@@ -19,7 +19,7 @@ use crate::forms::{CallbackFuture, FormState, RESOLVE_LIMIT, get_path, set_path,
 use crate::props::Prop;
 use crate::schema::Inner;
 use crate::tree::{self, Mode, Tree};
-use crate::{Binding, Context, Schema};
+use crate::{Context, Schema, Subject};
 
 type Authorize = Arc<dyn Fn(Context, Operation) -> CallbackFuture<()> + Send + Sync>;
 type Resolve<M> = Arc<dyn Fn(Context) -> CallbackFuture<M> + Send + Sync>;
@@ -33,8 +33,8 @@ type Check = Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>;
 /// An owned native relationship with optional additional persistence rules.
 #[derive(Clone)]
 pub struct Relationship<M: Model, N: Model> {
-    bind: Arc<dyn Fn(Persistence<N>, bool) -> RelationshipBinding + Send + Sync>,
-    persistence: Persistence<N>,
+    bind: Arc<dyn Fn(ModelPersistence<N>, bool) -> RelationshipSubject + Send + Sync>,
+    persistence: ModelPersistence<N>,
     parent: PhantomData<fn(M)>,
 }
 
@@ -46,20 +46,20 @@ impl<M: Model, N: Model> Relationship<M, N> {
         R: Relation<M, Related = N> + Fn(&M) -> Builder<N>,
     {
         Self {
-            bind: Arc::new(move |persistence, collection| RelationshipBinding::new(relation, persistence, collection)),
-            persistence: Persistence::new(),
+            bind: Arc::new(move |persistence, collection| RelationshipSubject::new(relation, persistence, collection)),
+            persistence: ModelPersistence::new(),
             parent: PhantomData,
         }
     }
 
     /// Adds child checks, server values or a custom save without replacing the root gate.
     #[must_use]
-    pub fn persistence(mut self, persistence: Persistence<N>) -> Self {
+    pub fn persistence(mut self, persistence: ModelPersistence<N>) -> Self {
         self.persistence = persistence;
         self
     }
 
-    pub(crate) fn into_binding(self, collection: bool) -> RelationshipBinding {
+    pub(crate) fn into_subject(self, collection: bool) -> RelationshipSubject {
         (self.bind)(self.persistence, collection)
     }
 }
@@ -79,7 +79,8 @@ impl<M: Model, N: Model> fmt::Debug for Relationship<M, N> {
     }
 }
 
-/// An operation checked by the root or an optional child authorizer.
+/// Record access checked by the root or an optional child persistence authorizer.
+/// These operations are not UI modes or application-defined policy abilities.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Operation {
     /// Reading a record into form state or callback context.
@@ -96,7 +97,7 @@ pub enum Operation {
 /// Only configured attributes are loaded or written. Every form owns its own
 /// root; configuring persistence never makes a sibling form save with it.
 #[derive(Clone)]
-pub struct Persistence<M: Model> {
+pub struct ModelPersistence<M: Model> {
     resolve: Option<Resolve<M>>,
     authorize: Option<Authorize>,
     attributes: Vec<Arc<dyn Attribute<M>>>,
@@ -109,7 +110,7 @@ pub struct Persistence<M: Model> {
     plans: Vec<Plan>,
 }
 
-impl<M: Model> Persistence<M> {
+impl<M: Model> ModelPersistence<M> {
     /// Configures a new root record, or the mapping of an owned related model.
     /// Roots require `authorize_using()`; their write gate protects every descendant.
     /// Owned children may add checks but need no separate authorizer.
@@ -141,8 +142,8 @@ impl<M: Model> Persistence<M> {
         self
     }
 
-    /// Authorizes each operation with its existing record, if any, in `record()`.
-    /// For related models, `parent_record()` supplies the immediate owner.
+    /// Authorizes each operation with its existing record, if any, in `subject()`.
+    /// For related models, `parent_subject()` supplies the immediate owner.
     /// Child checks supplement the root gate and cannot bypass a root denial.
     /// The callback may run more than once and must not write data.
     #[must_use]
@@ -190,7 +191,7 @@ impl<M: Model> Persistence<M> {
         mut self,
         path: impl Into<String>,
         relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
-        mapping: Persistence<N>,
+        mapping: ModelPersistence<N>,
     ) -> Self {
         let path = path.into();
         let load_path = path.clone();
@@ -285,7 +286,7 @@ impl<M: Model> Persistence<M> {
         mut self,
         path: impl Into<String>,
         relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
-        mapping: Persistence<N>,
+        mapping: ModelPersistence<N>,
     ) -> Self {
         let path = path.into();
         let load_path = path.clone();
@@ -459,10 +460,10 @@ impl<M: Model> Persistence<M> {
 
     pub(crate) fn into_form(self) -> PersistentForm {
         let mapping = Arc::new(self);
-        let mut binding = Binding::model::<M>();
+        let mut subject = Subject::of::<M>();
         if let Some(resolve) = mapping.resolve.clone() {
             let authorize = mapping.authorize.clone();
-            binding = binding.record_using(move |context: Context| {
+            subject = subject.resolve_using(move |context: Context| {
                 let resolve = Arc::clone(&resolve);
                 let authorize = authorize.clone();
                 async move {
@@ -470,7 +471,7 @@ impl<M: Model> Persistence<M> {
                     check_record_connection(&record)?;
                     authorize_record(
                         authorize.as_ref(),
-                        context.with_binding(None).for_record(Some(record.clone())),
+                        context.with_subject(None).for_record(Some(record.clone())),
                         Operation::Read,
                     )
                     .await?;
@@ -481,7 +482,7 @@ impl<M: Model> Persistence<M> {
         let load = Arc::clone(&mapping);
         let check = Arc::clone(&mapping);
         PersistentForm {
-            binding,
+            subject,
             check: Arc::new(move || check.check()),
             load: Arc::new(move |context, schema| {
                 let mut mapping = (*load).clone();
@@ -489,9 +490,9 @@ impl<M: Model> Persistence<M> {
                 let mapping = Arc::new(mapping);
                 Box::pin(async move {
                     mapping.check()?;
-                    match context.record::<M>()? {
+                    match context.subject::<M>()? {
                         Some(record) => mapping
-                            .load(context.with_binding(None), (*record).clone())
+                            .load(context.with_subject(None), (*record).clone())
                             .await
                             .map(Value::Object),
                         None => Ok(Value::Null),
@@ -510,7 +511,7 @@ impl<M: Model> Persistence<M> {
                 Box::pin(async move {
                     paths?;
                     mapping.check()?;
-                    let record = context.record::<M>()?.map(|record| (*record).clone());
+                    let record = context.subject::<M>()?.map(|record| (*record).clone());
                     let connection = match M::META.connection {
                         Some(name) => db::connection(name)?,
                         None => db::default_connection()?,
@@ -519,7 +520,7 @@ impl<M: Model> Persistence<M> {
                         .transaction(async |transaction| {
                             let saved = mapping
                                 .write(
-                                    context.with_binding(None),
+                                    context.with_subject(None),
                                     record,
                                     (*context.state().snapshot()).clone(),
                                     CreateBuilder::new(),
@@ -527,13 +528,13 @@ impl<M: Model> Persistence<M> {
                                 .await?;
                             if let Some(after_save) = &mapping.after_save {
                                 let after_save = Arc::clone(after_save);
-                                let context = context.with_binding(None).for_record(Some(saved.clone()));
+                                let context = context.with_subject(None).for_record(Some(saved.clone()));
                                 transaction.after_commit(move || after_save(context)).await?;
                             }
                             Ok(saved)
                         })
                         .await?;
-                    context.rebind(record)?;
+                    context.replace_subject(record)?;
                     Ok(())
                 })
             }),
@@ -842,16 +843,16 @@ impl<M: Model> Persistence<M> {
     }
 }
 
-impl<M: Model> Default for Persistence<M> {
+impl<M: Model> Default for ModelPersistence<M> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<M: Model> fmt::Debug for Persistence<M> {
+impl<M: Model> fmt::Debug for ModelPersistence<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
-            .debug_struct("Persistence")
+            .debug_struct("ModelPersistence")
             .field("model", &M::META.name)
             .finish_non_exhaustive()
     }
@@ -1024,7 +1025,7 @@ struct Planned {
     path: String,
     condition: bool,
     attribute: Option<ColumnBinding>,
-    relationship: Option<(RelationshipBinding, Prop<Schema>, Vec<Plan>)>,
+    relationship: Option<(RelationshipSubject, Prop<Schema>, Vec<Plan>)>,
 }
 
 type ReadColumn = Arc<dyn Fn(&Context) -> laravel::Result<Option<Value>> + Send + Sync>;
@@ -1048,7 +1049,7 @@ impl ColumnBinding {
             Arc::new(factory),
             Arc::new(move |context| {
                 context
-                    .record::<M>()?
+                    .subject::<M>()?
                     .map(|record| serde_json::to_value(column.get(&record)).map_err(Into::into))
                     .transpose()
             }),
@@ -1067,15 +1068,15 @@ impl fmt::Debug for ColumnBinding {
 }
 
 #[derive(Clone)]
-pub(crate) struct RelationshipBinding {
+pub(crate) struct RelationshipSubject {
     factory: Arc<dyn Any + Send + Sync>,
-    pub(crate) binding: Binding,
+    pub(crate) subject: Subject,
 }
 
-impl RelationshipBinding {
+impl RelationshipSubject {
     pub(crate) fn new<M: Model, N: Model>(
         relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
-        persistence: Persistence<N>,
+        persistence: ModelPersistence<N>,
         collection: bool,
     ) -> Self {
         // Only this private owned copy inherits the root boundary. Reusing the
@@ -1085,7 +1086,7 @@ impl RelationshipBinding {
             .authorize
             .get_or_insert_with(|| Arc::new(|_, _| Box::pin(async { Ok(()) })));
         let authorize = persistence.authorize.clone();
-        let binding = Binding::model::<N>().optional_record_using(move |context: Context| {
+        let subject = Subject::of::<N>().optional_resolve_using(move |context: Context| {
             let authorize = authorize.clone();
             async move {
                 let native = relation.__relation();
@@ -1100,7 +1101,7 @@ impl RelationshipBinding {
                         "a persistence tree must use one database connection",
                     ));
                 }
-                let parent = context.record::<M>()?;
+                let parent = context.subject::<M>()?;
                 let path = format!("{}._record", context.container());
                 let selector = get_path(&context.state().snapshot(), &path)
                     .filter(|value| !value.is_null())
@@ -1132,22 +1133,22 @@ impl RelationshipBinding {
             persistence.source = source;
             persistence.plans = plans;
             let mapping = if collection {
-                Persistence::<M>::new().has_many(path, relation, persistence)
+                ModelPersistence::<M>::new().has_many(path, relation, persistence)
             } else {
-                Persistence::<M>::new().has_one(path, relation, persistence)
+                ModelPersistence::<M>::new().has_one(path, relation, persistence)
             };
             mapping.related.into_iter().next().expect("one relationship")
         });
         Self {
             factory: Arc::new(factory),
-            binding,
+            subject,
         }
     }
 }
 
-impl fmt::Debug for RelationshipBinding {
+impl fmt::Debug for RelationshipSubject {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("RelationshipBinding").finish_non_exhaustive()
+        formatter.debug_struct("RelationshipSubject").finish_non_exhaustive()
     }
 }
 

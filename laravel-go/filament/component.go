@@ -9,7 +9,7 @@ type componentSettings struct {
 	afterUpdated          func(ctx *Context) error
 	hidden                Prop[bool]
 	disabled              Prop[bool]
-	binding               bindingSetting
+	subject               subjectSetting
 	relationship          *relationshipSetting
 	relationshipCondition Prop[bool]
 }
@@ -30,10 +30,10 @@ func NewComponentBase[Self any](self Self) ComponentBase[Self] {
 	return ComponentBase[Self]{self: self, componentSettings: componentSettings{relationshipCondition: fixed(true)}}
 }
 
-// Binding replaces the inherited model and record for this scope. Passing
+// Subject replaces the inherited model and record for this scope. Passing
 // nil explicitly makes it data-only. StatePath never selects a record.
-func (c *ComponentBase[Self]) Binding(binding *Binding) Self {
-	c.binding = bindingSetting{set: true, value: binding}
+func (c *ComponentBase[Self]) Subject(subject *Subject) Self {
+	c.subject = subjectSetting{set: true, value: subject}
 
 	return c.self
 }
@@ -41,7 +41,7 @@ func (c *ComponentBase[Self]) Binding(binding *Binding) Self {
 // Relationship loads and saves an owned singular relationship at StatePath.
 // Parent is explicit because the native model APIs require its static type.
 // An optional policy adds checks or custom persistence within the form's authorization.
-func (c *ComponentBase[Self]) Relationship[Parent, Related any](name string, policies ...*Persistence[Related]) Self {
+func (c *ComponentBase[Self]) Relationship[Parent, Related any](name string, policies ...*ModelPersistence[Related]) Self {
 	c.relationship = newRelationship[Parent, Related](name, policies, false)
 
 	return c.self

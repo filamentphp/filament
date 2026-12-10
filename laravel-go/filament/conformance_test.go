@@ -535,7 +535,7 @@ func conformanceFixture() *filament.Panel {
 			plans, amounts, concealed, crowded, busy, secrets, teams, addresses, lifecycle,
 		}),
 		conformanceCombinations(),
-		bindingConformancePage(),
+		subjectConformancePage(),
 		persistenceConformancePage(),
 		conformanceSelects(),
 		optionPredicatesConformancePage(),

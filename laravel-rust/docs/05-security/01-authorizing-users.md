@@ -35,7 +35,7 @@ The submit handler receives values the user chose. Check that the user may chang
 Database rules in a field's [`rules()`](../forms/overview#adding-validation-rules), such as `Rule::unique()` and `Rule::exists()`, query with values from the browser. They need Laravel Rust's `database` feature. Validation doesn't authorize anything, so:
 
 - Scope each rule to the rows the user may access with `.filter()`, such as `col("team_id").eq(team_id)`, with the team read from the request or the bound record, never from the form's state.
-- Take the ID a `unique` rule ignores from the server, such as the [bound record](../forms/model-binding) in a `rules()` closure. Never read it from the form's state, where the user could set any ID.
+- Take the ID a `unique` rule ignores from the server, such as the [bound record](../forms/subjects) in a `rules()` closure. Never read it from the form's state, where the user could set any ID.
 - Rules that read the request, such as `ignore_user()`, `ignore_route()`, route filters and `Rule::current_password()`, don't work in `rules()`, which validates without a request. They fail the request with a `500`. Use `.ignore(id)` with an ID read on the server instead.
 
 ```rust
@@ -46,7 +46,7 @@ use laravel::validation::{DatabaseRules, Rule};
 
 TextInput::new("slug")
     .rules(|context: Context| async move {
-        let id = context.record::<Post>()?.map(|post| post.id);
+        let id = context.subject::<Post>()?.map(|post| post.id);
 
         Ok(vec![Rule::unique(Post::slug).ignore(id).into()])
     })

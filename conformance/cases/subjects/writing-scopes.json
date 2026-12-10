@@ -1,10 +1,10 @@
 {
-    "description": "A nested write can change state and rebind its existing-record scope even when an existing-record ancestor resolves again. Exceeding the form item limit rolls back both changes. Changing a keyed ancestor starts a distinct scope even when its bound descendant keeps the same local key.",
+    "description": "A nested write can change state and replace its subject even when an ancestor's subject resolves again. Exceeding the form item limit rolls back both changes. Changing a keyed ancestor starts a distinct scope even when its bound descendant keeps the same local key.",
     "steps": [
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "nested.parent.scope.probe",
                     "method": "change",
@@ -45,7 +45,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "nested.parent.scope.probe",
                     "method": "overflow",
@@ -83,7 +83,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "roles.before.scope.probe",
                     "method": "change",
@@ -112,7 +112,7 @@
                                                 {
                                                     "type": "text",
                                                     "props": {
-                                                        "content": "model-only"
+                                                        "content": "type-only"
                                                     }
                                                 }
                                             ]

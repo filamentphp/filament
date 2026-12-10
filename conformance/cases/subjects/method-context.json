@@ -1,10 +1,10 @@
 {
-    "description": "Custom component methods use the same typed context. Read methods cannot rebind, mismatched record types are developer errors, and a write can explicitly rebind without erasing input. Rebinding is request-local.",
+    "description": "Custom component methods use the same typed context. Read methods cannot replace subjects, mismatched subject types are developer errors, and a write can explicitly replace its subject without erasing input. Replacing the subject is request-local.",
     "steps": [
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "methods.probe",
                     "method": "inspect",
@@ -16,7 +16,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "methods.probe",
                     "method": "readonly",
@@ -28,7 +28,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "methods.probe",
                     "method": "wrong",
@@ -40,7 +40,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "methods.probe",
                     "method": "replace",
@@ -70,7 +70,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "methods.probe",
                     "method": "inspect",
@@ -82,7 +82,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "methods.lookup",
                     "method": "search",
@@ -97,8 +97,8 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
-                "headers": { "X-Binding-Access": "denied" },
+                "path": "/admin/subjects",
+                "headers": { "X-Subject-Access": "denied" },
                 "json": {
                     "component": "methods.lookup",
                     "method": "search",
@@ -110,7 +110,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "methods.probe",
                     "method": "switch",

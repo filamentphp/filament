@@ -3,7 +3,7 @@ package filament
 import "slices"
 
 // Schema configures a fixed component list and its presentation columns.
-// It adds no key, state path, binding or persistence boundary. Assigning it
+// It adds no key, state path, subject or persistence boundary. Assigning it
 // snapshots its configuration, but does not clone the components themselves.
 // The zero Schema is an empty, one-column schema.
 type Schema struct {

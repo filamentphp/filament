@@ -59,7 +59,7 @@ Columns apply at viewport widths of 64rem and above; narrower screens use one co
 
 A `Schema` is reusable configuration. Assigning it snapshots its columns and component slice, so later calls to `Components()` or `Columns()` don't change earlier assignments. Resolving a callback snapshots its returned configuration too. Components themselves are shared, not cloned. Configure them before serving requests, and don't mutate shared configuration from request callbacks.
 
-A `Schema` doesn't introduce a key, state path, binding, execution boundary or persistence scope. Each form still owns its state and persistence independently.
+A `Schema` doesn't introduce a key, state path, subject, execution boundary or persistence scope. Each form still owns its state and persistence independently.
 
 ## Keys
 

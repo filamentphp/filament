@@ -1,13 +1,13 @@
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
 use filament::schema::{Component, CustomComponent, Section, Text};
-use filament::{Binding, Context, Page};
+use filament::{Context, Page, Subject};
 use laravel::model::model;
 use laravel::validation::InvalidInput;
 use serde_json::{Value, json};
 
 #[model]
 #[derive(Default)]
-struct BindingPost {
+struct SubjectPost {
     pub id: String,
     pub title: String,
     pub body: Option<String>,
@@ -15,17 +15,17 @@ struct BindingPost {
 }
 
 #[model]
-struct BindingUser {
+struct SubjectUser {
     pub id: String,
 }
 
 fn description(context: &Context) -> laravel::Result<String> {
-    if context.model().is_none() {
+    if context.subject_type().is_none() {
         return Ok("data-only".to_owned());
     }
     Ok(context
-        .record::<BindingPost>()?
-        .map_or_else(|| "model-only".to_owned(), |post| format!("{}:{}", post.id, post.title)))
+        .subject::<SubjectPost>()?
+        .map_or_else(|| "type-only".to_owned(), |post| format!("{}:{}", post.id, post.title)))
 }
 
 fn snapshot() -> Text {
@@ -34,48 +34,48 @@ fn snapshot() -> Text {
 
 #[expect(
     clippy::too_many_lines,
-    reason = "the fixture groups the existing, create, and independent binding scopes"
+    reason = "the fixture groups the existing, create, and independent subject scopes"
 )]
 pub(super) fn page() -> Page {
-    let existing = Binding::model::<BindingPost>().record_using(|context: Context| async move {
-        match context.request().header("x-binding-access") {
+    let existing = Subject::of::<SubjectPost>().resolve_using(|context: Context| async move {
+        match context.request().header("x-subject-access") {
             Some("denied") => return Err(laravel::abort(403)),
             Some("missing") => return Err(laravel::abort(404)),
             _ => {}
         }
-        Ok(BindingPost {
+        Ok(SubjectPost {
             id: "0".to_owned(),
             title: "Original".to_owned(),
             secret: "not for the browser".to_owned(),
             ..Default::default()
         })
     });
-    let dependent = Binding::model::<BindingPost>().record_using(|context: Context| async move {
-        let parent = context.record::<BindingPost>()?.expect("parent");
-        Ok(BindingPost {
+    let dependent = Subject::of::<SubjectPost>().resolve_using(|context: Context| async move {
+        let parent = context.subject::<SubjectPost>()?.expect("parent");
+        Ok(SubjectPost {
             id: format!("child-{}", parent.id),
             title: parent.title.clone(),
             ..Default::default()
         })
     });
     let form = Form::new("bound")
-        .binding(existing.clone())
+        .subject(existing.clone())
         .fill_using(|context: Context| async move {
-            let post = context.record::<BindingPost>()?.expect("post");
+            let post = context.subject::<SubjectPost>()?.expect("post");
             Ok(json!({ "headline": post.title, "body": post.body, "locked": "server", "members": [{}, {}] }))
         })
         .schema([
             Component::from(
                 TextInput::new("headline")
-                    .attribute(BindingPost::title)
-                    .required(|context: Context| async move { Ok(context.record::<BindingPost>()?.is_some()) })
+                    .attribute(SubjectPost::title)
+                    .required(|context: Context| async move { Ok(context.subject::<SubjectPost>()?.is_some()) })
                     .live(true)
                     .after_state_updated(|context: Context| async move {
                         context.set("seen", description(&context)?);
                         Ok(())
                     }),
             ),
-            TextInput::new(BindingPost::body).default("fallback").into(),
+            TextInput::new(SubjectPost::body).default("fallback").into(),
             TextInput::new("missing")
                 .default(|context: Context| async move { description(&context) })
                 .into(),
@@ -84,15 +84,15 @@ pub(super) fn page() -> Page {
             snapshot().into(),
             Section::new("Inherited").state_path("meta").schema([snapshot()]).into(),
             Section::new("New child")
-                .binding(Binding::model::<BindingPost>())
+                .subject(Subject::of::<SubjectPost>())
                 .schema([snapshot()])
                 .into(),
             Section::new("Data")
-                .binding(Binding::data_only())
+                .subject(Subject::none())
                 .schema([snapshot()])
                 .into(),
             Section::new("Child")
-                .binding(dependent)
+                .subject(dependent)
                 .schema(|context: Context| async move { Ok(vec![Text::new(description(&context)?).into()]) })
                 .into(),
             Repeater::new("members")
@@ -101,9 +101,9 @@ pub(super) fn page() -> Page {
             Form::new("independent").schema([snapshot()]).into(),
         ])
         .submit_using(|context: Context, input: Value| async move {
-            let post = context.record::<BindingPost>()?.expect("post");
+            let post = context.subject::<SubjectPost>()?.expect("post");
             let headline = input["headline"].as_str().expect("headline").to_owned();
-            context.rebind(BindingPost {
+            context.replace_subject(SubjectPost {
                 id: post.id.clone(),
                 title: headline.clone(),
                 ..Default::default()
@@ -115,32 +115,32 @@ pub(super) fn page() -> Page {
             Ok(())
         });
     let create = Form::new("create")
-        .binding(Binding::model::<BindingPost>())
+        .subject(Subject::of::<SubjectPost>())
         .fill_using(|context: Context| async move {
             Ok(context
-                .record::<BindingPost>()?
+                .subject::<SubjectPost>()?
                 .map(|post| json!({ "headline": post.title })))
         })
         .schema([
-            Component::from(TextInput::new("headline").attribute(BindingPost::title)),
+            Component::from(TextInput::new("headline").attribute(SubjectPost::title)),
             snapshot().into(),
         ])
         .submit_using(|context: Context, input: Value| async move {
-            context.rebind(BindingPost {
+            context.replace_subject(SubjectPost {
                 id: "created".to_owned(),
                 title: input["headline"].as_str().expect("headline").to_owned(),
                 ..Default::default()
             })
         });
 
-    Page::new("bindings").schema([
+    Page::new("subjects").schema([
         Component::from(form),
         create.into(),
         Form::new("data").schema([snapshot()]).into(),
         methods(existing.clone()).into(),
         nested(existing).into(),
         roles().into(),
-        probe().binding(Binding::model::<BindingPost>()).into(),
+        probe().subject(Subject::of::<SubjectPost>()).into(),
     ])
 }
 
@@ -152,17 +152,17 @@ fn probe() -> CustomComponent {
             |context: Context, _: Value| async move { description(&context) },
         )
         .method("readonly", |context: Context, _: Value| async move {
-            context.rebind(BindingPost {
+            context.replace_subject(SubjectPost {
                 id: "read".to_owned(),
                 ..Default::default()
             })
         })
         .method("wrong", |context: Context, _: Value| async move {
-            context.record::<BindingUser>()?;
+            context.subject::<SubjectUser>()?;
             Ok(())
         })
         .write_method("replace", |context: Context, _: Value| async move {
-            context.rebind(BindingPost {
+            context.replace_subject(SubjectPost {
                 id: "written".to_owned(),
                 title: "From a method".to_owned(),
                 ..Default::default()
@@ -175,7 +175,7 @@ fn probe() -> CustomComponent {
         })
         .write_method("change", |context: Context, _: Value| async move {
             context.set("headline", "changed");
-            context.rebind(BindingPost {
+            context.replace_subject(SubjectPost {
                 id: "written".to_owned(),
                 title: "From a method".to_owned(),
                 ..Default::default()
@@ -184,7 +184,7 @@ fn probe() -> CustomComponent {
         })
         .write_method("overflow", |context: Context, _: Value| async move {
             context.set("rows", json!(["a", "b"]));
-            context.rebind(BindingPost {
+            context.replace_subject(SubjectPost {
                 id: "rejected".to_owned(),
                 title: "Too many items".to_owned(),
                 ..Default::default()
@@ -192,16 +192,16 @@ fn probe() -> CustomComponent {
         })
 }
 
-fn methods(binding: Binding) -> Form {
-    let selected = Binding::model::<BindingPost>().record_using(|context: Context| async move {
-        Ok(BindingPost {
+fn methods(subject: Subject) -> Form {
+    let selected = Subject::of::<SubjectPost>().resolve_using(|context: Context| async move {
+        Ok(SubjectPost {
             id: context.get_string("headline").unwrap_or_default(),
             title: "Selected".to_owned(),
             ..Default::default()
         })
     });
-    Form::new("methods").binding(binding).schema([
-        Component::from(TextInput::new("headline").attribute(BindingPost::title)),
+    Form::new("methods").subject(subject).schema([
+        Component::from(TextInput::new("headline").attribute(SubjectPost::title)),
         probe().into(),
         Text::new("")
             .content(|context: Context| async move {
@@ -225,21 +225,21 @@ fn methods(binding: Binding) -> Form {
             .into(),
         Section::new("Selected")
             .key("selected")
-            .binding(selected)
+            .subject(selected)
             .schema([snapshot()])
             .into(),
     ])
 }
 
-fn nested(binding: Binding) -> Form {
+fn nested(subject: Subject) -> Form {
     Form::new("nested").max_items(1).schema([
         Component::from(TextInput::new("headline")),
         Section::new("Parent")
             .key("parent")
-            .binding(binding.clone())
+            .subject(subject.clone())
             .schema([Section::new("Nested")
                 .key("scope")
-                .binding(binding)
+                .subject(subject)
                 .schema([Component::from(probe()), snapshot().into()])])
             .into(),
         Repeater::new("rows").schema([TextInput::new("name")]).into(),
@@ -247,7 +247,7 @@ fn nested(binding: Binding) -> Form {
 }
 
 fn roles() -> Form {
-    let shared = Binding::model::<BindingPost>();
+    let shared = Subject::of::<SubjectPost>();
     Form::new("roles").schema([
         Component::from(TextInput::new("headline")),
         Section::new("Dynamic")
@@ -259,7 +259,7 @@ fn roles() -> Form {
                             .key(context.get_string("headline").unwrap_or_default())
                             .schema([Section::new("Scope")
                                 .key("scope")
-                                .binding(shared)
+                                .subject(shared)
                                 .schema([Component::from(probe()), snapshot().into()])])
                             .into(),
                     ])

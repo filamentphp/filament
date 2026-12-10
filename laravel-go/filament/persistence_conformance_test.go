@@ -9,21 +9,21 @@ import (
 )
 
 func persistenceConformancePage() *filament.Page {
-	mapping := func() *filament.Persistence[persistedArticle] {
-		return filament.NewPersistence[persistedArticle]().
-			AuthorizeUsing(func(ctx *filament.Context, _ filament.Operation) error {
+	mapping := func() *filament.ModelPersistence[persistedArticle] {
+		return filament.NewModelPersistence[persistedArticle]().
+			AuthorizeUsing(func(ctx *filament.Context, _ filament.PersistenceOperation) error {
 				if ctx.Request().Header.Get("X-Persistence-Access") == "denied" {
 					return web.Errorf(http.StatusForbidden, "Not authorized.")
 				}
 
 				return nil
 			}).
-			// Shared cases cover custom-write and binding protocol semantics;
+			// Shared cases cover custom-write and subject protocol semantics;
 			// persistence_test.go exercises real native database writes.
 			Save(func(ctx *filament.Context, input struct {
 				Headline string `json:"headline"`
 			}) (*persistedArticle, error) {
-				record, err := ctx.Record[persistedArticle]()
+				record, err := ctx.Subject[persistedArticle]()
 				if err != nil {
 					return nil, err
 				}
@@ -39,7 +39,7 @@ func persistenceConformancePage() *filament.Page {
 		return []filament.Component{
 			filament.NewTextInput("headline").Attribute("title").Required(true),
 			filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
-				record, err := ctx.Record[persistedArticle]()
+				record, err := ctx.Subject[persistedArticle]()
 				if err != nil || record == nil {
 					return "new", err
 				}

@@ -81,7 +81,7 @@ The relationship name defaults to the field name. Pass `relationship('comments')
 
 The repeater preserves an item's `_record` selector through filling, reordering, validation and submission. It remains separate from the browser item key. Existing items retain selectors and new items submit `null`. Duplication is disabled, and direct duplicate requests return 403.
 
-Relationship configuration enables identity automatically. The form must opt into persistence to load and save the collection. Permission to persist the main record covers its configured owned relationships; an optional related `Persistence` object can add checks or customize saving, but cannot bypass a denied main-record write. No Laravel relationship policy runs unless you explicitly configure it. For manual forms, `recordIdentity()` remains available to carry selectors without automatic persistence. It does not load, authorize or save relationships by itself. Treat `_record` as untrusted input and resolve it through the owning relationship.
+Relationship configuration enables identity automatically. The form must opt into persistence to load and save the collection. Permission to persist the main record covers its configured owned relationships; an optional related `ModelPersistence` object can add checks or customize saving, but cannot bypass a denied main-record write. No Laravel relationship policy runs unless you explicitly configure it. For manual forms, `recordIdentity()` remains available to carry selectors without automatic persistence. It does not load, authorize or save relationships by itself. Treat `_record` as untrusted input and resolve it through the owning relationship.
 
 Protected child fields follow record selectors rather than browser keys. Renaming or reordering browser keys cannot select another record's protected values. A normal reload orders persisted rows by primary key; reordering does not save a position column.
 
@@ -131,7 +131,7 @@ Repeater::make('members')
     ]);
 ```
 
-In per-item callbacks, `$record` and `$parentRecord` refer to the item's bound record and its parent. `$value` still contains the whole repeater's current value; use `$context->get()` to read the current item's fields.
+In per-item callbacks, `$subject` and `$parentSubject` refer to the item's bound record and its parent. `$value` still contains the whole repeater's current value; use `$context->get()` to read the current item's fields.
 
 The browser hides the buttons for changes these settings don't allow, and the server evaluates them again for each request, so a request that makes one anyway changes nothing. They control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so validate them there, such as their count, when a rule must hold for the saved data.
 

@@ -42,9 +42,9 @@ type Context struct {
 	Old any
 
 	where        where
-	binding      *bindingScope
-	itemBindings map[string]*bindingScope
-	replacements map[*bindingScope]any
+	subject      *subjectScope
+	itemSubjects map[string]*subjectScope
+	replacements map[*subjectScope]any
 }
 
 // where is where a callback's component is in its form: the state path of
@@ -111,13 +111,13 @@ func newContext(ctx context.Context, state *FormState) *Context {
 // at returns the context for the component where, with state as it is,
 // without a copy.
 func at(ctx context.Context, where where, state *FormState) *Context {
-	var binding *bindingScope
+	var subject *subjectScope
 	if parent, ok := ctx.(*Context); ok {
-		binding = parent.binding
+		subject = parent.subject
 		ctx = parent.Context
 	}
 
-	return &Context{Context: ctx, State: state, where: where, binding: binding}
+	return &Context{Context: ctx, State: state, where: where, subject: subject}
 }
 
 // whereOf returns where the component that ctx is for is, or nothing when

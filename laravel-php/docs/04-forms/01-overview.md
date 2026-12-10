@@ -34,7 +34,7 @@ Page::make('settings')
 
 Protect this page's panel with authentication middleware. Your application must authorize changes and choose which attributes to write. Form state and method arguments come from the browser; validation does not establish permission. Filament uses the panel's native Laravel `web` and application middleware for GET and POST routes, including sessions and CSRF protection.
 
-Laravel PHP provides `TextInput`, [Select](03-select.md), nested [Repeater](04-repeater.md), browser [expressions](../03-schemas/02-expressions.md), passive [model binding](06-model-binding.md) and opt-in [Eloquent persistence](07-persistence.md). Forms remain data-only unless you configure persistence or write through your submit handler.
+Laravel PHP provides `TextInput`, [Select](03-select.md), nested [Repeater](04-repeater.md), browser [expressions](../03-schemas/02-expressions.md), passive [subjects](06-subjects.md) and opt-in [Eloquent persistence](07-persistence.md). Forms remain data-only unless you configure persistence or write through your submit handler.
 
 ## Filling a form
 
@@ -201,7 +201,7 @@ Field submission callbacks return the transformed value; they do not save indepe
 
 ## Field callbacks
 
-Callbacks request only the arguments they need, in any order. Filament resolves reserved parameter names first, then native Laravel contextual attributes such as `#[CurrentUser]` and `#[Config]`, then contextual objects by a single class type or application services through Laravel's container. Parameters with defaults may be omitted; an unresolved required parameter fails clearly. Use `#[CurrentUser]` to inject the authenticated user. A [bound record's type](06-model-binding.md) injects that record; other model types use container resolution and do not identify a record.
+Callbacks request only the arguments they need, in any order. Filament resolves reserved parameter names first, then native Laravel contextual attributes such as `#[CurrentUser]` and `#[Config]`, then contextual objects by a single class type or application services through Laravel's container. Parameters with defaults may be omitted; an unresolved required parameter fails clearly. Use `#[CurrentUser]` to inject the authenticated user. A [subject's type](06-subjects.md) injects that object; other application types use container resolution and do not identify a subject. The reserved names `$subjectType`, `$subject` and `$parentSubject` expose the type, object and immediate parent explicitly.
 
 - `Context $context` or `$context` provides the scoped context.
 - `Get $get` and `Set $set`, from `Filament\Forms`, or the names `$get` and `$set`, provide invokable relative-state utilities.
@@ -231,7 +231,7 @@ The sibling `slug` field must exist in the same form. In a field's `fillUsing()`
 - `$context->state->get()`, `set()` and `all()` use absolute state paths, with `all()` returning nested values.
 - `$context->old()` reads the prior value in a field hook. It is `null` for container hooks.
 
-Settings and reading methods receive isolated state copies. Only hooks and writing methods change the form's working state. Callbacks can run several times per request, so keep settings free of side effects. Keep writes, emails and other lasting effects in your authorized submit handler. [Model binding](06-model-binding.md) supplies record context without implicit writes; [persistence](07-persistence.md) opts one form into Eloquent loading and saving.
+Settings and reading methods receive isolated state copies. Only hooks and writing methods change the form's working state. Callbacks can run several times per request, so keep settings free of side effects. Keep writes, emails and other lasting effects in your authorized submit handler. [Subjects](06-subjects.md) supply object context without implicit writes; [persistence](07-persistence.md) opts one form into Eloquent loading and saving.
 
 ## Converting custom-field values
 

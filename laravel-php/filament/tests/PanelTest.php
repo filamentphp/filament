@@ -1,6 +1,5 @@
 <?php
 
-use Filament\Binding;
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
@@ -40,10 +39,10 @@ it('registers the default dashboard and panel redirect', function (): void {
 it('keeps page query inputs in the advertised method URL for record resolution through cached routes', function (): void {
     Panel::make('admin')->path('staff')->pages([Page::make('edit')->schema([
         Form::make('form')
-            ->binding(Binding::model(RoutedRecord::class)->recordUsing(static fn (Request $request): RoutedRecord => new RoutedRecord($request->query('record'))))
+            ->subject(static fn (Request $request): RoutedRecord => new RoutedRecord($request->query('record')))
             ->schema([
                 TextInput::make('title'),
-                Text::make(static fn (RoutedRecord $record): string => $record->id),
+                Text::make(static fn (RoutedRecord $subject): string => $subject->id),
             ]),
     ])])->register();
 

@@ -1,22 +1,22 @@
 {
-    "description": "Page-level custom component writing methods can rebind and read their replacement. Reading methods cannot rebind, and the next request starts from model-only context again.",
+    "description": "Page-level custom component writing methods can replace their subject and read their replacement. Reading methods cannot replace subjects, and the next request starts from type-only context again.",
     "steps": [
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "probe",
                     "method": "inspect",
                     "arguments": {}
                 }
             },
-            "response": { "status": 200, "json": { "result": "model-only" } }
+            "response": { "status": 200, "json": { "result": "type-only" } }
         },
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "probe",
                     "method": "readonly",
@@ -28,7 +28,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "probe",
                     "method": "replace",
@@ -43,14 +43,14 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "probe",
                     "method": "inspect",
                     "arguments": {}
                 }
             },
-            "response": { "status": 200, "json": { "result": "model-only" } }
+            "response": { "status": 200, "json": { "result": "type-only" } }
         }
     ]
 }

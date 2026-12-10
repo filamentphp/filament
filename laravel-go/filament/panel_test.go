@@ -117,15 +117,15 @@ type routedPageQuery struct {
 }
 
 func TestAPanelPreservesPageQueryInputsForMethodRecordResolution(t *testing.T) {
-	binding := filament.NewBinding[routedRecord]().RecordUsing(func(ctx *filament.Context) (*routedRecord, error) {
+	subject := filament.NewSubject[routedRecord]().ResolveUsing(func(ctx *filament.Context) (*routedRecord, error) {
 		query, err := ctx.Request().Query[routedPageQuery]()
 		return &routedRecord{ID: query.Record}, err
 	})
 	client := newClient(t, filament.NewPanel("admin").Path("staff").Pages(filament.NewPage("edit").Schema([]filament.Component{
-		filament.NewForm("form").Binding(binding).Schema([]filament.Component{
+		filament.NewForm("form").Subject(subject).Schema([]filament.Component{
 			filament.NewTextInput("title"),
 			filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
-				record, err := ctx.Record[routedRecord]()
+				record, err := ctx.Subject[routedRecord]()
 				if err != nil {
 					return "", err
 				}

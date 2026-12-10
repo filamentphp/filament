@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
-use filament::persistence::{Operation, Persistence, Relationship};
+use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Prop;
 use filament::schema::{Component, CustomComponent, Section};
 use filament::{Context, Page, Panel};
@@ -121,7 +121,7 @@ async fn singular_conditions_accept_fixed_values_and_expressions_on_public_compo
                 .relationship_condition(|_: Context| async { Err(laravel::abort(500)) })
                 .relationship_condition(false)
                 .relationship(Relationship::new(Article::details).persistence(
-                    Persistence::<Details>::new().authorize_using(|_, _| async { Err(laravel::abort(403)) }),
+                    ModelPersistence::<Details>::new().authorize_using(|_, _| async { Err(laravel::abort(403)) }),
                 ))
                 .schema([TextInput::new(Details::summary)])
                 .into(),
@@ -168,8 +168,8 @@ async fn condition_callbacks_read_server_only_helpers_before_new_owners_exist_bu
     let callback: Prop<bool> = Prop::from(move |context: Context| {
         deciding.fetch_add(1, Ordering::SeqCst);
         async move {
-            assert!(context.parent_record::<Article>()?.is_none());
-            assert!(context.record::<Details>()?.is_none());
+            assert!(context.parent_subject::<Article>()?.is_none());
+            assert!(context.subject::<Details>()?.is_none());
             Ok(context.get_string("driver").as_deref() == Some("yes"))
         }
     });
@@ -184,13 +184,13 @@ async fn condition_callbacks_read_server_only_helpers_before_new_owners_exist_bu
             Section::new("Details")
                 .state_path("details")
                 .relationship(Relationship::new(Article::details).persistence(
-                    Persistence::<Details>::new().authorize_using(|context: Context, operation| async move {
+                    ModelPersistence::<Details>::new().authorize_using(|context: Context, operation| async move {
                         if operation == Operation::Create {
                             let parent = context
-                                .parent_record::<Article>()?
+                                .parent_subject::<Article>()?
                                 .expect("saved owner in write authorization");
                             assert_ne!(parent.id, 0);
-                            assert!(context.record::<Details>()?.is_none());
+                            assert!(context.subject::<Details>()?.is_none());
                         }
                         Ok(())
                     }),
@@ -266,8 +266,8 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
                                 "conditions run before field transforms"
                             );
                             assert_eq!(context.get_string("title").as_deref(), Some("Submitted"));
-                            let parent = context.parent_record::<Article>()?.expect("owning article");
-                            if let Some(record) = context.record::<Details>()? {
+                            let parent = context.parent_subject::<Article>()?.expect("owning article");
+                            if let Some(record) = context.subject::<Details>()? {
                                 assert_eq!(record.article_id, parent.id);
                             }
                             if context.get_string("mode").as_deref() == Some("error") {
@@ -400,10 +400,10 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
                 Section::new("Featured note")
                     .state_path("featured")
                     .relationship(Relationship::new(Article::featured_note).persistence(
-                        Persistence::<Note>::new().authorize_using(move |context: Context, operation| {
+                        ModelPersistence::<Note>::new().authorize_using(move |context: Context, operation| {
                             let denied = deny_note.load(Ordering::SeqCst);
                             async move {
-                                context.parent_record::<Article>()?.expect("owning article");
+                                context.parent_subject::<Article>()?.expect("owning article");
                                 if operation == Operation::Delete && denied {
                                     return Err(laravel::abort(403));
                                 }
@@ -417,16 +417,18 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
                         Section::new("Annotation")
                             .state_path("annotation")
                             .relationship(Relationship::new(Note::annotation).persistence(
-                                Persistence::<Annotation>::new().authorize_using(move |context: Context, operation| {
-                                    let denied = deny_annotation.load(Ordering::SeqCst);
-                                    async move {
-                                        context.parent_record::<Note>()?.expect("owning note");
-                                        if operation == Operation::Delete && denied {
-                                            return Err(laravel::abort(403));
+                                ModelPersistence::<Annotation>::new().authorize_using(
+                                    move |context: Context, operation| {
+                                        let denied = deny_annotation.load(Ordering::SeqCst);
+                                        async move {
+                                            context.parent_subject::<Note>()?.expect("owning note");
+                                            if operation == Operation::Delete && denied {
+                                                return Err(laravel::abort(403));
+                                            }
+                                            Ok(())
                                         }
-                                        Ok(())
-                                    }
-                                }),
+                                    },
+                                ),
                             ))
                             .relationship_condition(|_: Context| async { Err(laravel::abort(500)) })
                             .schema([TextInput::new(Annotation::content)])
@@ -514,7 +516,7 @@ async fn singular_conditions_keep_item_scopes_and_identity_across_collection_tra
                         TextInput::new("keep").default("no").submitted(false).into(),
                         Repeater::new("excluded_annotations")
                             .relationship(Relationship::new(Note::annotations).persistence(
-                                Persistence::<Annotation>::new().authorize_using(|_, operation| async move {
+                                ModelPersistence::<Annotation>::new().authorize_using(|_, operation| async move {
                                     if operation != Operation::Read {
                                         return Err(laravel::abort(403));
                                     }
@@ -531,8 +533,8 @@ async fn singular_conditions_keep_item_scopes_and_identity_across_collection_tra
                                 deciding.fetch_add(1, Ordering::SeqCst);
                                 async move {
                                     assert_eq!(context.get_string("../../mode").as_deref(), Some("allow"));
-                                    let note = context.parent_record::<Note>()?;
-                                    if let Some(annotation) = context.record::<Annotation>()? {
+                                    let note = context.parent_subject::<Note>()?;
+                                    if let Some(annotation) = context.subject::<Annotation>()? {
                                         assert_eq!(annotation.note_id, note.expect("owning note").id);
                                         assert!(context.get_string("body").expect("source body").starts_with("Edited"));
                                     } else {

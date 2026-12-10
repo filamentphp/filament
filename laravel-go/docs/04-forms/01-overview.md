@@ -35,7 +35,7 @@ func Settings() *filament.Page {
 }
 ```
 
-For native model writes, you may opt into [persistence](persistence) instead of `FillUsing()` and `SubmitUsing()`. Each form then creates or updates its own root and mapped owned relationships. [Model binding](model-binding) alone remains passive.
+For native model writes, you may opt into [persistence](persistence) instead of `FillUsing()` and `SubmitUsing()`. Each form then creates or updates its own root and mapped owned relationships. [Subjects](subjects) alone remain passive.
 
 ## Form fields
 
@@ -283,7 +283,7 @@ filament.NewTextInput("seats").
 	})
 ```
 
-The callback reads the form's state as the browser sent it. Read records and IDs that rules depend on from the request or the [bound record](model-binding), never from the form's state, as [authorizing users](../security/authorizing-users#validating-with-the-database) explains.
+The callback reads the form's state as the browser sent it. Read records and IDs that rules depend on from the request or the [bound record](subjects), never from the form's state, as [authorizing users](../security/authorizing-users#validating-with-the-database) explains.
 
 ### Changing how messages name a field
 
@@ -450,7 +450,7 @@ filament.NewTextInput("password").
 Every callback, whether it works out a [setting](../schemas/expressions) or is a callback such as `FillUsing()` or a hook, receives one `*filament.Context`, followed only by its own input, such as a search or a method's arguments:
 
 - It is the request's `context.Context`, as a handler's `*web.Request` is, so pass it to the database, the cache and auth.
-- `ctx.Request()` exposes the HTTP request, and `ctx.Model()` and `ctx.Record[Post]()` expose the nearest [model binding](model-binding) separately from unvalidated state.
+- `ctx.Request()` exposes the HTTP request, and `ctx.SubjectType()` and `ctx.Subject[Post]()` expose the nearest [subject](subjects) separately from unvalidated state.
 - `ctx.Get()`, `ctx.String()` and `ctx.Set()` read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
 - `ctx.State.Get()`, `ctx.State.String()` and `ctx.State.Set()` read and write the whole form's state by absolute state path.
 - `ctx.Old`, in a [hook](live-updates#running-a-hook-when-a-field-changes), is the field's value before the change.

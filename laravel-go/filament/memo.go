@@ -15,7 +15,7 @@ import (
 type memo struct {
 	fills    map[string]*FormState
 	trees    map[string]*tree
-	bindings map[string]resolvedBinding
+	subjects map[string]resolvedSubject
 	request  *web.Request
 }
 
@@ -23,7 +23,7 @@ type memoKey struct{}
 
 func withMemo(ctx context.Context) context.Context {
 	request, _ := ctx.(*web.Request)
-	return context.WithValue(ctx, memoKey{}, &memo{fills: map[string]*FormState{}, trees: map[string]*tree{}, bindings: map[string]resolvedBinding{}, request: request})
+	return context.WithValue(ctx, memoKey{}, &memo{fills: map[string]*FormState{}, trees: map[string]*tree{}, subjects: map[string]resolvedSubject{}, request: request})
 }
 
 // memoOf returns the memo of the request ctx is for, or nil outside one,

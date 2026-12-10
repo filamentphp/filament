@@ -2,20 +2,20 @@
 
 namespace Filament\Schema;
 
-use Filament\Binding\BindingScope;
 use Filament\Context;
 use Filament\Forms\State;
 use Filament\Schema\Components\Component;
+use Filament\Subject\SubjectScope;
 
 /** @internal */
 class ResolvedComponent
 {
-    public ?BindingScope $binding = null;
+    public ?SubjectScope $subject = null;
 
     public int $schemaColumns = 1;
 
-    /** @var array<string, BindingScope | null> */
-    public array $itemBindings = [];
+    /** @var array<string, SubjectScope | null> */
+    public array $itemSubjects = [];
 
     /** @param list<ResolvedComponent> $ancestors */
     public function __construct(
@@ -33,8 +33,8 @@ class ResolvedComponent
     {
         $state = $writing ? $state : clone $state;
 
-        return $context->withBindingScope($this->binding)->at($state, $this->container, $old)
-            ->withItemBindings($this->itemBindings)
+        return $context->withSubjectScope($this->subject)->at($state, $this->container, $old)
+            ->withItemSubjects($this->itemSubjects)
             ->withExpressionValues(fn (string $path): mixed => $this->tree->expressionValue($context, $state, $path));
     }
 

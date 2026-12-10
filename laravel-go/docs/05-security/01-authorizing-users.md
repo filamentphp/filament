@@ -32,7 +32,7 @@ The submit handler receives values the user chose. Check that the user may chang
 
 ## Validating with the database
 
-Database rules such as `rule.Unique()` and `rule.Exists()` check a table, not whether the user may read or change its records. Scope them to the records the user may access with `.Where()`, and take the IDs they ignore from the server, such as the [bound record](../forms/model-binding), never from the form's state, which the user can change:
+Database rules such as `rule.Unique()` and `rule.Exists()` check a table, not whether the user may read or change its records. Scope them to the records the user may access with `.Where()`, and take the IDs they ignore from the server, such as the [bound record](../forms/subjects), never from the form's state, which the user can change:
 
 ```go
 import (
@@ -49,7 +49,7 @@ type Post struct {
 
 filament.NewTextInput("slug").
 	Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
-		post, err := ctx.Record[Post]()
+		post, err := ctx.Subject[Post]()
 		if err != nil {
 			return nil, err
 		}

@@ -24,7 +24,7 @@ type Form struct {
 	fillUsing         func(ctx *Context) (any, error)
 	submitUsing       func(ctx *Context) error
 	maxItems          Prop[int]
-	binding           bindingSetting
+	subject           subjectSetting
 	persistence       *persistentForm
 }
 
@@ -35,18 +35,18 @@ func NewForm(key string) *Form {
 	return &Form{key: key, submitActionLabel: fixed("Save"), maxItems: fixed(DefaultFormMaxItems)}
 }
 
-// Binding sets trusted model context without filling or persisting values.
+// Subject binds a trusted subject without filling or persisting values.
 // Every form starts a fresh boundary, even inside another bound component.
-func (f *Form) Binding(binding *Binding) *Form {
-	f.binding = bindingSetting{set: true, value: binding}
+func (f *Form) Subject(subject *Subject) *Form {
+	f.subject = subjectSetting{set: true, value: subject}
 
 	return f
 }
 
 // Persistence loads and saves the mapped root and owned related records in
-// one transaction. Each form remains independent. Use it instead of Binding,
+// one transaction. Each form remains independent. Use it instead of Subject,
 // FillUsing and SubmitUsing, which remain available for manual and data-only forms.
-func (f *Form) Persistence[T any](persistence *Persistence[T]) *Form {
+func (f *Form) Persistence[T any](persistence *ModelPersistence[T]) *Form {
 	f.persistence = persistence.form()
 
 	return f
@@ -55,17 +55,17 @@ func (f *Form) Persistence[T any](persistence *Persistence[T]) *Form {
 func (f *Form) bound(ctx context.Context, key string) (*Context, error) {
 	here := rootPersistenceContext(newContext(ctx, nil))
 	if f.persistence != nil {
-		if f.binding.set || f.fillUsing != nil || f.submitUsing != nil {
-			return nil, errors.New("filament: persistence cannot be combined with a form's binding, fill or submit handler")
+		if f.subject.set || f.fillUsing != nil || f.submitUsing != nil {
+			return nil, errors.New("filament: persistence cannot be combined with a form's subject, fill or submit handler")
 		}
 		if err := f.persistence.check(); err != nil {
 			return nil, err
 		}
 
-		return (bindingSetting{set: true, value: f.persistence.binding}).context(here, key)
+		return (subjectSetting{set: true, value: f.persistence.subject}).context(here, key)
 	}
 
-	return f.binding.context(here, key)
+	return f.subject.context(here, key)
 }
 
 // Schema sets the fields and other components inside the form.
@@ -484,7 +484,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	}
 
 	if err == nil {
-		writing.publishBindings()
+		writing.publishSubjects()
 	}
 
 	return nil, err
@@ -793,9 +793,9 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, metho
 	if result, err = method.call(writing, request.Arguments); err != nil {
 		return nil, false, true, err
 	}
-	rebound := false
+	subjectsChanged := false
 	// Preserve the writing scope while the item check resolves the changed state.
-	rollback := writing.publishBindings()
+	rollback := writing.publishSubjects()
 
 	// A method that adds items past the form's MaxItems, such as a
 	// repeater's add when the form holds its most items, changes nothing,
@@ -811,12 +811,12 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, metho
 		ctx.State = copyState(before)
 		result = nil
 	} else {
-		rebound = rollback != nil
+		subjectsChanged = rollback != nil
 	}
 
 	// A field's method, such as a repeater's, changes only the field, unless
 	// hooks change more.
-	if !rebound && after.entries[index].field != nil && !after.hasHooks(index) {
+	if !subjectsChanged && after.entries[index].field != nil && !after.hasHooks(index) {
 		render.add([]string{request.Component})
 	} else {
 		render.add(nil)

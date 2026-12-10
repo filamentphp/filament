@@ -172,7 +172,7 @@ impl Page {
         let result = method
             .call(called.clone(), request.arguments.unwrap_or_default())
             .await?;
-        let _ = called.publish_binding();
+        let _ = called.publish_subject();
 
         Ok(Some(json!({ "result": result })))
     }

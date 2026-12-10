@@ -34,7 +34,7 @@ func (r *Rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
 - `Props()` returns the props of the React component, besides those every field sends.
 - The `var _ filament.Field` line makes the build fail when a method's signature is wrong. Without it, a method with the wrong signature hides `FieldBase`'s, so the type stops implementing `Field`, and Filament treats it as a plain component without saying so.
 
-Then register the React half under the same `type`, binding it to its form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
+Then register the React half under the same `type`, subject it to its form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
 
 Keep each custom field in its own file, named after its type. With several panels, give the ones they share their own package under `filament/`.
 

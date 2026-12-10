@@ -168,13 +168,13 @@ filament.NewRepeater("notes").
 	Schema([]filament.Component{filament.NewTextInput("body").Required(true)})
 ```
 
-The component owns relationship configuration, including loading and writes in the form's transaction. The root form's explicit authorization allows its declared owned tree; ordinary relationships need no separate policy. Pass an optional child `Persistence` to add checks, server values or a custom save, never to bypass root denial. Filament does not discover policies automatically.
+The component owns relationship configuration, including loading and writes in the form's transaction. The root form's explicit authorization allows its declared owned tree; ordinary relationships need no separate policy. Pass an optional child `ModelPersistence` to add checks, server values or a custom save, never to bypass root denial. Filament does not discover policies automatically.
 
 `Relationship()` automatically preserves each item's `_record` selector through fills, live requests, validation and submission, without rendering an input for it. Both model types are explicit for native Laravel Go queries; the related type can be inferred when a child policy is supplied. `RecordIdentity(true)` remains available for manual fill and submit handlers, which must resolve and authorize selectors themselves; it does not enable persistence.
 
 Browser item keys remain separate from record IDs. Reordering does not change which record an item selects. New items carry `null`; removing an item requests deletion only when the form submits successfully. Existing selectors resolve through the owner's relationship. Creates, updates and deletions require the root write permission and any optional child checks. Configure each nested owned collection's relationship on its own item field.
 
-`_record` is reserved item metadata in this mode. Do not add a field for it or treat it as trusted. Relationship-backed descendants automatically receive the authorized related-model [binding](model-binding), with a `nil` record for new items. `RecordIdentity()` alone keeps the inherited binding unchanged. Related persistence callbacks receive the native record and its parent.
+`_record` is reserved item metadata in this mode. Do not add a field for it or treat it as trusted. Relationship-backed descendants automatically receive the authorized related-model [subject](subjects), with a `nil` record for new items. `RecordIdentity()` alone keeps the inherited subject unchanged. Related persistence callbacks receive the native record and its parent.
 
 Disabled or server-hidden fields that opt into submission reload their protected values from the filled item with the same record selector, including nested collections. An existing selector absent from that authorized fill fails with `422`; new items use field defaults. If a hook or submit reload replaces an item's record selector, the browser replaces that item's whole subtree, discarding concurrent edits intended for the previous record.
 

@@ -1,0 +1,226 @@
+package filament_test
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/validation"
+	"go.laravel.com/web"
+)
+
+type subjectPost struct {
+	ID     string  `json:"id"`
+	Title  string  `json:"title"`
+	Body   *string `json:"body"`
+	Secret string  `json:"secret"`
+}
+
+type subjectUser struct {
+	ID string
+}
+
+type subjectProbe struct {
+	filament.ComponentBase[*subjectProbe]
+}
+
+func newSubjectProbe() *subjectProbe {
+	probe := &subjectProbe{}
+	probe.ComponentBase = filament.NewComponentBase(probe)
+	return probe.Key("probe")
+}
+
+func (*subjectProbe) Node() filament.Node {
+	return filament.Node{Type: "text", Props: map[string]any{"content": "Probe"}}
+}
+
+func (*subjectProbe) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"inspect": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (string, error) { return subjectDescription(ctx) }),
+		"readonly": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			return nil, ctx.ReplaceSubject(&subjectPost{ID: "read"})
+		}),
+		"wrong": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) { return ctx.Subject[subjectUser]() }),
+		"replace": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+			if err := ctx.ReplaceSubject(&subjectPost{ID: "written", Title: "From a method"}); err != nil {
+				return "", err
+			}
+			return subjectDescription(ctx)
+		}),
+		"switch": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			ctx.Set("headline", "second")
+			return nil, nil
+		}),
+		"change": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+			ctx.Set("headline", "changed")
+			if err := ctx.ReplaceSubject(&subjectPost{ID: "written", Title: "From a method"}); err != nil {
+				return "", err
+			}
+			return subjectDescription(ctx)
+		}),
+		"overflow": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			ctx.Set("rows", []any{"a", "b"})
+			return nil, ctx.ReplaceSubject(&subjectPost{ID: "rejected", Title: "Too many items"})
+		}),
+	}
+}
+
+func subjectDescription(ctx *filament.Context) (string, error) {
+	if ctx.SubjectType() == nil {
+		return "data-only", nil
+	}
+	post, err := ctx.Subject[subjectPost]()
+	if err != nil {
+		return "", err
+	}
+	if post == nil {
+		return "type-only", nil
+	}
+
+	return post.ID + ":" + post.Title, nil
+}
+
+func subjectSnapshot() *filament.Text {
+	return filament.NewText("").Content(subjectDescription)
+}
+
+func subjectConformancePage() *filament.Page {
+	existing := filament.NewSubject[subjectPost]().ResolveUsing(func(ctx *filament.Context) (*subjectPost, error) {
+		switch ctx.Request().Header.Get("X-Subject-Access") {
+		case "denied":
+			return nil, web.Errorf(http.StatusForbidden, "Not authorized.")
+		case "missing":
+			return nil, web.Errorf(http.StatusNotFound, "Not found.")
+		}
+
+		return &subjectPost{ID: "0", Title: "Original", Secret: "not for the browser"}, nil
+	})
+	dependent := filament.NewSubject[subjectPost]().ResolveUsing(func(ctx *filament.Context) (*subjectPost, error) {
+		parent, err := ctx.Subject[subjectPost]()
+		if err != nil {
+			return nil, err
+		}
+
+		return &subjectPost{ID: "child-" + parent.ID, Title: parent.Title}, nil
+	})
+
+	form := filament.NewForm("bound").Subject(existing).
+		FillUsing(func(ctx *filament.Context) (any, error) {
+			post, err := ctx.Subject[subjectPost]()
+			if err != nil {
+				return nil, err
+			}
+
+			return map[string]any{"headline": post.Title, "body": post.Body, "locked": "server", "members": []any{map[string]any{}, map[string]any{}}}, nil
+		}).
+		Schema([]filament.Component{
+			filament.NewTextInput("headline").Required(func(ctx *filament.Context) (bool, error) {
+				post, err := ctx.Subject[subjectPost]()
+
+				return post != nil, err
+			}).Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
+				label, err := subjectDescription(ctx)
+				ctx.Set("seen", label)
+
+				return err
+			}),
+			filament.NewTextInput("body").Default("fallback"),
+			filament.NewTextInput("missing").Default(subjectDescription),
+			filament.NewTextInput("locked").Disabled(true),
+			filament.NewTextInput("seen"),
+			subjectSnapshot(),
+			filament.NewSection("Inherited").StatePath("meta").Schema([]filament.Component{subjectSnapshot()}),
+			filament.NewSection("New child").Subject(filament.NewSubject[subjectPost]()).Schema([]filament.Component{subjectSnapshot()}),
+			filament.NewSection("Data").Subject(nil).Schema([]filament.Component{subjectSnapshot()}),
+			filament.NewSection("Child").Subject(dependent).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+				label, err := subjectDescription(ctx)
+
+				return []filament.Component{filament.NewText(label)}, err
+			}),
+			filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name").Default(subjectDescription)}),
+			filament.NewForm("independent").Schema([]filament.Component{subjectSnapshot()}),
+		}).
+		SubmitUsing(func(ctx *filament.Context, input map[string]any) error {
+			post, err := ctx.Subject[subjectPost]()
+			if err != nil {
+				return err
+			}
+			headline, _ := input["headline"].(string)
+			if err := ctx.ReplaceSubject(&subjectPost{ID: post.ID, Title: headline}); err != nil {
+				return err
+			}
+			if headline == "fail" {
+				var invalid validation.Errors
+				invalid.Add("headline", "Try another headline.")
+				return &web.InputError{Fields: invalid}
+			}
+			if _, leaked := input["locked"]; leaked {
+				return fmt.Errorf("locked field reached submission")
+			}
+
+			return nil
+		})
+
+	create := filament.NewForm("create").Subject(filament.NewSubject[subjectPost]()).
+		FillUsing(func(ctx *filament.Context) (any, error) {
+			post, err := ctx.Subject[subjectPost]()
+			if err != nil || post == nil {
+				return nil, err
+			}
+
+			return map[string]any{"headline": post.Title}, nil
+		}).
+		Schema([]filament.Component{filament.NewTextInput("headline"), subjectSnapshot()}).
+		SubmitUsing(func(ctx *filament.Context, input struct {
+			Headline *string `json:"headline"`
+		}) error {
+			return ctx.ReplaceSubject(&subjectPost{ID: "created", Title: *input.Headline})
+		})
+
+	selected := filament.NewSubject[subjectPost]().ResolveUsing(func(ctx *filament.Context) (*subjectPost, error) {
+		return &subjectPost{ID: ctx.String("headline"), Title: "Selected"}, nil
+	})
+	methods := filament.NewForm("methods").Subject(existing).Schema([]filament.Component{
+		filament.NewTextInput("headline"), newSubjectProbe(), filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
+			label, err := subjectDescription(ctx)
+			return label + "|" + ctx.String("headline"), err
+		}),
+		filament.NewSelect("lookup").SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
+			label, err := subjectDescription(ctx)
+			return []filament.SelectOption{{Value: "0", Label: label}}, err
+		}).ResolveOptionsUsing(func(ctx *filament.Context, _ []string) ([]filament.SelectOption, error) {
+			label, err := subjectDescription(ctx)
+			return []filament.SelectOption{{Value: "0", Label: label}}, err
+		}).DisableOptionWhen(func(ctx *filament.Context, value, label string) (bool, error) {
+			expected, err := subjectDescription(ctx)
+			return value != "0" || label != expected, err
+		}),
+		filament.NewSection("Selected").Key("selected").Subject(selected).Schema([]filament.Component{subjectSnapshot()}),
+	})
+	return filament.NewPage("subjects").Schema([]filament.Component{
+		form, create, filament.NewForm("data").Schema([]filament.Component{subjectSnapshot()}), methods,
+		filament.NewForm("nested").MaxItems(1).Schema([]filament.Component{
+			filament.NewTextInput("headline"),
+			filament.NewSection("Parent").Key("parent").Subject(existing).Schema([]filament.Component{
+				filament.NewSection("Nested").Key("scope").Subject(existing).Schema([]filament.Component{newSubjectProbe(), subjectSnapshot()}),
+			}),
+			filament.NewRepeater("rows").Schema([]filament.Component{filament.NewTextInput("name")}),
+		}),
+		subjectRoles(),
+		newSubjectProbe().Subject(filament.NewSubject[subjectPost]()),
+	})
+}
+
+func subjectRoles() *filament.Form {
+	shared := filament.NewSubject[subjectPost]()
+	return filament.NewForm("roles").Schema([]filament.Component{
+		filament.NewTextInput("headline"),
+		filament.NewSection("Dynamic").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			return []filament.Component{
+				filament.NewSection("Role").Key(ctx.String("headline")).Schema([]filament.Component{
+					filament.NewSection("Scope").Key("scope").Subject(shared).Schema([]filament.Component{newSubjectProbe(), subjectSnapshot()}),
+				}),
+			}, nil
+		}),
+	})
+}

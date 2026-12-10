@@ -8,7 +8,7 @@ use Filament\Expression;
 use Filament\Forms\Concerns\HasItemLimit;
 use Filament\Forms\Items;
 use Filament\Forms\State;
-use Filament\Persistence;
+use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Schema\ResolvedComponent;
@@ -33,7 +33,7 @@ class Form extends Component
     /** @var Closure(mixed ...): void | null */
     protected ?Closure $submitUsing = null;
 
-    protected ?Persistence $persistence = null;
+    protected ?ModelPersistence $persistence = null;
 
     /** @var string | Expression<string> | Closure(mixed ...): string */
     protected string | Expression | Closure $submitActionLabel = 'Save';
@@ -53,16 +53,19 @@ class Form extends Component
         return 'form';
     }
 
-    public function persistence(?Persistence $mapping): static
+    public function persistence(?ModelPersistence $mapping): static
     {
         $this->persistence = $mapping;
 
         return $this;
     }
 
-    public function getPersistence(): ?Persistence
+    public function getPersistence(?Context $context = null): ?ModelPersistence
     {
-        return $this->persistence?->withSchema($this->getSchema());
+        $mapping = $this->persistence?->withSchema($this->getSchema());
+        $subjectType = $context === null ? $this->subjectBinding?->getSubjectType() : $context->getSubjectType();
+
+        return $subjectType === null ? $mapping : $mapping?->withModel($subjectType);
     }
 
     public function validate(): void
@@ -70,17 +73,24 @@ class Form extends Component
         if ($this->persistence === null) {
             return;
         }
-        if ($this->hasBinding || $this->fillUsing !== null || $this->submitUsing !== null) {
-            throw new LogicException('Persistence cannot be combined with a form binding, fillUsing() or submitUsing().');
+        if ($this->subjectBinding === null || ($this->subjectBinding->getSubjectType() === null && ! $this->subjectBinding->isDynamic())) {
+            throw new LogicException('ModelPersistence requires an explicit subject() configuration.');
+        }
+        if ($this->fillUsing !== null || $this->submitUsing !== null) {
+            throw new LogicException('ModelPersistence cannot be combined with fillUsing() or submitUsing().');
         }
         $this->getPersistence()?->validate();
     }
 
-    public function bindContext(Context $context, string $address): Context
+    public function bindSubjectContext(Context $context, string $address): Context
     {
         $this->validate();
+        $context = parent::bindSubjectContext($context, $address);
+        $persistence = $this->getPersistence($context);
+        $persistence?->validate();
+        $persistence?->authorizeContext($context);
 
-        return $this->getPersistence()?->bindContext($context, $address) ?? parent::bindContext($context, $address);
+        return $context;
     }
 
     public function schema(array | Schema | Closure $components): static
@@ -122,7 +132,7 @@ class Form extends Component
     /** @return array{props: array{state: object, submitActionLabel: string}, schema: list<array<string, mixed>>, schemaColumns?: int} */
     public function render(Context $context, string $key, bool $isDisabled = false): array
     {
-        $context = $this->bindContext($context->at(new State)->withBindingScope(null), $key);
+        $context = $this->bindSubjectContext($context->at(new State)->withSubjectScope(null), $key);
         $state = $this->initialState($context, $key);
         $tree = $this->tree($context, $state, $key, $isDisabled);
         $label = $this->evaluate($this->submitActionLabel, $context->at(clone $state)
@@ -137,7 +147,7 @@ class Form extends Component
 
     protected function initialState(Context $context, string $key): State
     {
-        $persistence = $this->getPersistence();
+        $persistence = $this->getPersistence($context);
         $filled = $persistence !== null ? $persistence->load($context) : ($this->fillUsing === null ? [] : ($this->evaluate($this->fillUsing, $context->at(new State)) ?? []));
         $state = new State;
         $this->complete($context, $state, $key, $filled, true);
@@ -408,7 +418,7 @@ class Form extends Component
      */
     public function call(Context $context, string $key, array $request): array
     {
-        $context = $this->bindContext($context->at(new State)->withBindingScope(null), $key);
+        $context = $this->bindSubjectContext($context->at(new State)->withSubjectScope(null), $key);
         $initial = null;
         $defaults = [];
         $state = $this->browserState($context, $key, $request['state'], $initial, true, $defaults);
@@ -476,7 +486,7 @@ class Form extends Component
 
         $result = null;
         $methodChangedState = false;
-        $recordsChanged = false;
+        $subjectsChanged = false;
 
         if ($method !== null) {
             $entry = $this->tree($context, $state, $key)->find($request['component']);
@@ -486,14 +496,14 @@ class Form extends Component
             }
             abort_if($entry->isDisabled($context, $state), 403, 'This component is disabled.');
             $beforeMethod = $state->all();
-            $writing = $entry->context($context, $state, true)->writingRecords();
+            $writing = $entry->context($context, $state, true)->writingSubjects();
             $result = $method->call($writing, $request['arguments'], $entry->component);
-            $rollbackRecords = $writing->publishRecords($recordsChanged);
+            $rollbackSubjects = $writing->publishSubjects($subjectsChanged);
             $afterMethod = new Tree($this->getSchema(), $context, $state, $key, maxItems: PHP_INT_MAX);
             if ($afterMethod->getItemCount() > $this->getMaxItems($context)) {
                 $state = new State($beforeMethod);
-                $rollbackRecords();
-                $recordsChanged = false;
+                $rollbackSubjects();
+                $subjectsChanged = false;
             }
             $methodChangedState = $state->all() !== $beforeMethod;
         }
@@ -580,7 +590,7 @@ class Form extends Component
             $response['errors'] = (object) $errors;
         }
 
-        return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $recordsChanged)];
+        return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $subjectsChanged)];
     }
 
     /** @param list<string> $updated */
@@ -782,13 +792,13 @@ class Form extends Component
 
         try {
             if ($this->submitUsing !== null || $this->persistence !== null) {
-                $writing = $context->at($values)->writingRecords();
+                $writing = $context->at($values)->writingSubjects();
                 if ($this->persistence !== null) {
-                    $this->getPersistence()?->save($writing, $state, $tree, $submittedPaths);
+                    $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedPaths);
                 } else {
                     $this->evaluate($this->submitUsing, $writing, ['data' => $values->all()]);
                 }
-                $writing->publishRecords();
+                $writing->publishSubjects();
             }
         } catch (ValidationException $exception) {
             $messages = $exception->validator->errors();
@@ -807,7 +817,7 @@ class Form extends Component
      * @param  list<string>  $updated
      * @return array<string, mixed>
      */
-    protected function renderAfter(Context $context, State $state, string $key, array $updated, ?string $methodKey, bool $recordsChanged = false): array
+    protected function renderAfter(Context $context, State $state, string $key, array $updated, ?string $methodKey, bool $subjectsChanged = false): array
     {
         if ($updated === [] && $methodKey === null) {
             return [];
@@ -817,7 +827,7 @@ class Form extends Component
         $targets = [];
         $full = $methodKey !== null;
         $methodEntry = $methodKey === null ? null : $tree->find($methodKey);
-        if (! $recordsChanged && $methodEntry?->component instanceof Field && $methodEntry->component->getItemSchema() !== null) {
+        if (! $subjectsChanged && $methodEntry?->component instanceof Field && $methodEntry->component->getItemSchema() !== null) {
             $full = false;
             $targets[$methodEntry->key] = $methodEntry;
             foreach ([...$methodEntry->ancestors, $methodEntry] as $ancestor) {

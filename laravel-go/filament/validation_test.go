@@ -390,14 +390,14 @@ func TestAUniqueRuleIgnoresTheBoundRecord(t *testing.T) {
 	var selected int64
 
 	client := newRawInputPage(t, filament.NewForm("form").
-		Binding(filament.NewBinding[persistedArticle]().RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 			record, err := model.Find[persistedArticle](ctx, selected)
 			return &record, err
 		})).
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{
 			filament.NewTextInput("title").Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
-				record, err := ctx.Record[persistedArticle]()
+				record, err := ctx.Subject[persistedArticle]()
 				if err != nil {
 					return nil, err
 				}

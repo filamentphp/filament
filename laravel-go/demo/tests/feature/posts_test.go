@@ -13,7 +13,7 @@ import (
 	"app/tests"
 )
 
-func TestCreatingAPostRebindsAndReauthorizesItOnTheNextRequest(t *testing.T) {
+func TestCreatingAPostReplacesItsSubjectAndReauthorizesItOnTheNextRequest(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
 	browser := client.ActingAs(&user)

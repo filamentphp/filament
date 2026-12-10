@@ -85,7 +85,7 @@ class Page
 
         $here = $entry->context($context, $state);
         if ($method->isWriting()) {
-            $here = $here->writingRecords();
+            $here = $here->writingSubjects();
         }
 
         return ['result' => $method->call($here, $request['arguments'], $entry->component)];

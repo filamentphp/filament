@@ -11,22 +11,22 @@ use serde_json::Value;
 
 use crate::forms::CallbackFuture;
 use crate::tree::Tree;
-use crate::{Binding, Context, Schema};
+use crate::{Context, Schema, Subject};
 
 #[cfg(feature = "database")]
-pub use model::{Operation, Persistence, Relationship};
+pub use model::{ModelPersistence, Operation, Relationship};
 
 type Save = dyn Fn(Context, Arc<Tree>, HashSet<usize>, HashMap<usize, bool>) -> CallbackFuture<()> + Send + Sync;
 
 #[derive(Clone)]
 pub(crate) struct PersistentForm {
-    pub binding: Binding,
+    pub subject: Subject,
     pub check: Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>,
     pub load: Arc<dyn Fn(Context, Schema) -> CallbackFuture<Value> + Send + Sync>,
     pub save: Arc<Save>,
 }
 
-/// Persistence builders shared by built-in and application fields.
+/// Model persistence builders shared by built-in and application fields.
 #[doc(hidden)]
 #[cfg(feature = "database")]
 #[macro_export]
@@ -68,7 +68,7 @@ macro_rules! __persistence_field_builders {
     ($field:ty) => {};
 }
 
-/// Persistence builders shared by layout components.
+/// Model persistence builders shared by layout components.
 #[doc(hidden)]
 #[cfg(feature = "database")]
 #[macro_export]

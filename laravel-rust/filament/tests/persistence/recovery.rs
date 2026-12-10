@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use filament::forms::{Form, Repeater, TextInput};
-use filament::persistence::{Persistence, Relationship};
+use filament::persistence::{ModelPersistence, Relationship};
 use filament::schema::{Component, Section};
 use filament::{Context, Page, Panel};
 use laravel::model::UpdateBuilder;
@@ -72,7 +72,7 @@ async fn assert_counts(roots: u64, notes: u64) {
     assert_eq!(Annotation::query().count().await.expect("annotations"), notes);
 }
 
-fn owned_fields(details: Persistence<Details>) -> Vec<Component> {
+fn owned_fields(details: ModelPersistence<Details>) -> Vec<Component> {
     vec![
         TextInput::new(Article::title).into(),
         Repeater::new("notes")
@@ -96,7 +96,7 @@ fn owned_fields(details: Persistence<Details>) -> Vec<Component> {
 
 async fn assert_pending_writes(context: &Context) {
     let parent = context
-        .parent_record::<Article>()
+        .parent_subject::<Article>()
         .expect("parent type")
         .expect("owning article");
     assert_eq!(
@@ -123,11 +123,11 @@ async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_all
         let after_save = Arc::new(AtomicU64::new(0));
         let continuation = Arc::clone(&after_save);
         let details = if custom_save {
-            Persistence::<Details>::new().save(move |context: Context, input: Value| {
+            ModelPersistence::<Details>::new().save(move |context: Context, input: Value| {
                 let failing = Arc::clone(&saving);
                 async move {
                     assert_pending_writes(&context).await;
-                    let mut record = (*context.record::<Details>()?.expect("existing details")).clone();
+                    let mut record = (*context.subject::<Details>()?.expect("existing details")).clone();
                     UpdateBuilder::new(&mut record)
                         .set(Details::summary, input["summary"].as_str().expect("summary").to_owned())
                         .await?;
@@ -138,14 +138,14 @@ async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_all
                 }
             })
         } else {
-            Persistence::<Details>::new().value(Details::article_id, move |context: Context| {
+            ModelPersistence::<Details>::new().value(Details::article_id, move |context: Context| {
                 let failing = Arc::clone(&saving);
                 async move {
                     assert_pending_writes(&context).await;
                     Ok(if failing.load(Ordering::SeqCst) {
                         999_999
                     } else {
-                        context.parent_record::<Article>()?.expect("owning article").id
+                        context.parent_subject::<Article>()?.expect("owning article").id
                     })
                 }
             })
@@ -219,7 +219,7 @@ async fn a_reused_persistent_form_rejects_stale_related_selectors_after_switchin
                         async { Ok(()) }
                     }),
             )
-            .schema(owned_fields(Persistence::new()))])]),
+            .schema(owned_fields(ModelPersistence::new()))])]),
     ])
     .with_migrations(migrations())
     .create();

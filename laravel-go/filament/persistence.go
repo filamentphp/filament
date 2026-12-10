@@ -16,25 +16,26 @@ import (
 	"go.laravel.com/model"
 )
 
-// Operation is a persistence operation the application must authorize.
-type Operation string
+// PersistenceOperation identifies record access checked by a persistence authorizer.
+// Filament emits only the four operations below, not application-defined abilities.
+type PersistenceOperation string
 
 const (
-	// OperationRead loads a record into state or callback context.
-	OperationRead Operation = "read"
-	// OperationCreate creates a new record.
-	OperationCreate Operation = "create"
-	// OperationUpdate updates an existing record.
-	OperationUpdate Operation = "update"
-	// OperationDelete removes an owned related record.
-	OperationDelete Operation = "delete"
+	// PersistenceOperationRead loads a record into state or callback context.
+	PersistenceOperationRead PersistenceOperation = "read"
+	// PersistenceOperationCreate creates a new record.
+	PersistenceOperationCreate PersistenceOperation = "create"
+	// PersistenceOperationUpdate updates an existing record.
+	PersistenceOperationUpdate PersistenceOperation = "update"
+	// PersistenceOperationDelete removes an owned related record.
+	PersistenceOperationDelete PersistenceOperation = "delete"
 )
 
-// Persistence supplies an opt-in model policy. The schema declares the fields
+// ModelPersistence supplies an opt-in model policy. The schema declares the fields
 // and owned relationships to load and write. Each Form owns its own root.
-type Persistence[T any] struct {
+type ModelPersistence[T any] struct {
 	resolve       func(*Context) (*T, error)
-	authorize     func(*Context, Operation) error
+	authorize     func(*Context, PersistenceOperation) error
 	attributes    []persistenceAttribute
 	related       []persistedRelation[T]
 	save          func(*Context) (*T, error)
@@ -50,25 +51,25 @@ type Persistence[T any] struct {
 	root          bool
 }
 
-// NewPersistence configures a new root record, or an owned related model.
+// NewModelPersistence configures a new root record, or an owned related model.
 // Roots require explicit AuthorizeUsing rules. Owned relationships inherit
 // the form's authorization and may add their own checks.
-func NewPersistence[T any]() *Persistence[T] {
-	return &Persistence[T]{}
+func NewModelPersistence[T any]() *ModelPersistence[T] {
+	return &ModelPersistence[T]{}
 }
 
 // RecordUsing selects an existing root through an application-scoped lookup.
 // A lookup error or nil result never becomes a request to create a record.
-func (p *Persistence[T]) RecordUsing(resolve func(*Context) (*T, error)) *Persistence[T] {
+func (p *ModelPersistence[T]) RecordUsing(resolve func(*Context) (*T, error)) *ModelPersistence[T] {
 	p.resolve = resolve
 
 	return p
 }
 
 // AuthorizeUsing authorizes each operation with its existing Record, if any.
-// For related models, ParentRecord supplies the immediate owner. The callback
+// For related models, ParentSubject supplies the immediate owner. The callback
 // may run more than once and must not write data.
-func (p *Persistence[T]) AuthorizeUsing(authorize func(*Context, Operation) error) *Persistence[T] {
+func (p *ModelPersistence[T]) AuthorizeUsing(authorize func(*Context, PersistenceOperation) error) *ModelPersistence[T] {
 	p.authorize = authorize
 
 	return p
@@ -78,7 +79,7 @@ func (p *Persistence[T]) AuthorizeUsing(authorize func(*Context, Operation) erro
 // state. It takes a fixed value or func(*Context) (any, error), and replaces
 // a mapped value of the same column, if any.
 // Repeated calls for the same column replace the previous value or callback.
-func (p *Persistence[T]) Value(column string, value any) *Persistence[T] {
+func (p *ModelPersistence[T]) Value(column string, value any) *ModelPersistence[T] {
 	for index, attribute := range p.attributes {
 		if attribute.path == "" && attribute.column == column {
 			p.attributes = slices.Clone(p.attributes)
@@ -92,7 +93,7 @@ func (p *Persistence[T]) Value(column string, value any) *Persistence[T] {
 	return p
 }
 
-func hasOne[T, R any](path, relationship string, mapping *Persistence[R], condition bool) persistedRelation[T] {
+func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], condition bool) persistedRelation[T] {
 	return persistedRelation[T]{
 		path: path,
 		check: func() error {
@@ -151,7 +152,7 @@ func hasOne[T, R any](path, relationship string, mapping *Persistence[R], condit
 	}
 }
 
-func hasMany[T, R any](path, relationship string, mapping *Persistence[R]) persistedRelation[T] {
+func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) persistedRelation[T] {
 	return persistedRelation[T]{
 		path: path,
 		check: func() error {
@@ -275,7 +276,7 @@ func hasMany[T, R any](path, relationship string, mapping *Persistence[R]) persi
 // Save replaces this model's native write while retaining authorization,
 // the transaction and related writes. The callback must return the saved
 // model and maintain its owning relationship when creating it.
-func (p *Persistence[T]) Save[V any](save func(*Context, V) (*T, error)) *Persistence[T] {
+func (p *ModelPersistence[T]) Save[V any](save func(*Context, V) (*T, error)) *ModelPersistence[T] {
 	p.save = func(ctx *Context) (*T, error) {
 		var input V
 		if err := ctx.State.decode(&input); err != nil {
@@ -291,19 +292,19 @@ func (p *Persistence[T]) Save[V any](save func(*Context, V) (*T, error)) *Persis
 // AfterSave runs after a root transaction commits with its saved Record
 // available. Use it for a server-session or edit-route continuation. An error
 // here cannot roll back committed data. Related mappings cannot use this hook.
-func (p *Persistence[T]) AfterSave(callback func(*Context) error) *Persistence[T] {
+func (p *ModelPersistence[T]) AfterSave(callback func(*Context) error) *ModelPersistence[T] {
 	p.afterSave = callback
 
 	return p
 }
 
-func (p *Persistence[T]) form() *persistentForm {
+func (p *ModelPersistence[T]) form() *persistentForm {
 	configuration := *p
 	p = &configuration
 	p.root = true
-	binding := NewBinding[T]()
+	subject := NewSubject[T]()
 	if p.resolve != nil {
-		binding.RecordUsing(func(ctx *Context) (*T, error) {
+		subject.ResolveUsing(func(ctx *Context) (*T, error) {
 			record, err := p.resolve(ctx)
 			if err != nil {
 				return nil, err
@@ -311,7 +312,7 @@ func (p *Persistence[T]) form() *persistentForm {
 			if record == nil {
 				return nil, errors.New("filament: an existing-record resolver returned nil")
 			}
-			if err := p.authorizeRecord(recordContext(rootPersistenceContext(ctx), record), OperationRead); err != nil {
+			if err := p.authorizeRecord(recordContext(rootPersistenceContext(ctx), record), PersistenceOperationRead); err != nil {
 				return nil, err
 			}
 
@@ -320,20 +321,20 @@ func (p *Persistence[T]) form() *persistentForm {
 	}
 
 	return &persistentForm{
-		binding: binding,
+		subject: subject,
 		check:   p.check,
 		read: func(ctx *Context) error {
-			record, err := ctx.Record[T]()
+			record, err := ctx.Subject[T]()
 			if err != nil || record == nil {
 				return err
 			}
-			return p.authorizeRecord(recordContext(rootPersistenceContext(ctx), record), OperationRead)
+			return p.authorizeRecord(recordContext(rootPersistenceContext(ctx), record), PersistenceOperationRead)
 		},
 		save: func(ctx *Context, declared []Component) error {
 			if err := p.check(); err != nil {
 				return err
 			}
-			record, err := ctx.Record[T]()
+			record, err := ctx.Subject[T]()
 			if err != nil {
 				return err
 			}
@@ -364,7 +365,7 @@ func (p *Persistence[T]) form() *persistentForm {
 			if err != nil {
 				return err
 			}
-			if err := ctx.Rebind(saved); err != nil {
+			if err := ctx.ReplaceSubject(saved); err != nil {
 				return err
 			}
 
@@ -373,7 +374,7 @@ func (p *Persistence[T]) form() *persistentForm {
 	}
 }
 
-func (p *Persistence[T]) check() error {
+func (p *ModelPersistence[T]) check() error {
 	if p.authorize == nil {
 		return errors.New("filament: persistence requires explicit authorization")
 	}
@@ -404,7 +405,7 @@ func (p *Persistence[T]) check() error {
 	return nil
 }
 
-func (p *Persistence[T]) checkChild() error {
+func (p *ModelPersistence[T]) checkChild() error {
 	if p.resolve != nil || p.afterSave != nil {
 		return errors.New("filament: related persistence cannot configure a root resolver or AfterSave hook")
 	}
@@ -412,9 +413,9 @@ func (p *Persistence[T]) checkChild() error {
 	return p.check()
 }
 
-func (p *Persistence[T]) load(parent *Context, record *T) (map[string]any, error) {
+func (p *ModelPersistence[T]) load(parent *Context, record *T) (map[string]any, error) {
 	ctx := recordContext(parent, record)
-	if err := p.authorizeRecord(ctx, OperationRead); err != nil {
+	if err := p.authorizeRecord(ctx, PersistenceOperationRead); err != nil {
 		return nil, err
 	}
 	configured, err := p.configured(ctx, record, nil)
@@ -425,11 +426,11 @@ func (p *Persistence[T]) load(parent *Context, record *T) (map[string]any, error
 	return configured.loaded.All(), nil
 }
 
-func (p *Persistence[T]) write(parent *Context, record *T, values *FormState, create func(*Context, *T) error) (*T, error) {
+func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormState, create func(*Context, *T) error) (*T, error) {
 	ctx := recordContext(newContext(parent, values), record)
-	operation := OperationCreate
+	operation := PersistenceOperationCreate
 	if record != nil {
-		operation = OperationUpdate
+		operation = PersistenceOperationUpdate
 	}
 	if err := p.authorizeRecord(ctx, operation); err != nil {
 		return nil, err
@@ -533,9 +534,9 @@ func (p *Persistence[T]) write(parent *Context, record *T, values *FormState, cr
 	return saved, nil
 }
 
-func (p *Persistence[T]) delete(parent *Context, record *T) error {
+func (p *ModelPersistence[T]) delete(parent *Context, record *T) error {
 	ctx := recordContext(parent, record)
-	if err := p.authorizeRecord(ctx, OperationDelete); err != nil {
+	if err := p.authorizeRecord(ctx, PersistenceOperationDelete); err != nil {
 		return err
 	}
 	local := *p
@@ -554,7 +555,7 @@ func (p *Persistence[T]) delete(parent *Context, record *T) error {
 	return model.Delete(ctx, record)
 }
 
-func (p *Persistence[T]) authorizeRecord(ctx *Context, operation Operation) error {
+func (p *ModelPersistence[T]) authorizeRecord(ctx *Context, operation PersistenceOperation) error {
 	if p.authorize == nil {
 		return errors.New("filament: persistence requires explicit authorization")
 	}
@@ -563,7 +564,7 @@ func (p *Persistence[T]) authorizeRecord(ctx *Context, operation Operation) erro
 }
 
 type persistentForm struct {
-	binding *Binding
+	subject *Subject
 	check   func() error
 	read    func(*Context) error
 	save    func(*Context, []Component) error
@@ -587,7 +588,7 @@ type relationshipSetting struct {
 	err           error
 	parent        reflect.Type
 	build         func(string, []Component, [][]Component, []any, *Context, bool, bool) any
-	binding       *Binding
+	subject       *Subject
 	itemSchemas   [][]Component
 	itemSelectors []any
 	load          func(*Context, []Component) (any, bool, error)
@@ -595,32 +596,32 @@ type relationshipSetting struct {
 	excluded      bool
 }
 
-func newRelationship[Parent, Related any](name string, policies []*Persistence[Related], collection bool) *relationshipSetting {
+func newRelationship[Parent, Related any](name string, policies []*ModelPersistence[Related], collection bool) *relationshipSetting {
 	if len(policies) > 1 || (len(policies) == 1 && policies[0] == nil) {
 		return &relationshipSetting{err: errors.New("filament: Relationship accepts zero or one non-nil persistence policy")}
 	}
-	policy := NewPersistence[Related]()
+	policy := NewModelPersistence[Related]()
 	if len(policies) == 1 {
 		configuration := *policies[0]
 		policy = &configuration
 	}
 	if policy.authorize == nil {
-		policy.authorize = func(ctx *Context, operation Operation) error {
-			// Passive bindings leave read access to the application's resolver.
-			if operation == OperationRead {
+		policy.authorize = func(ctx *Context, operation PersistenceOperation) error {
+			// Passive subjects leave read access to the application's resolver.
+			if operation == PersistenceOperationRead {
 				return nil
 			}
-			boundary, _ := ctx.Value(persistenceBoundaryKey{}).(Operation)
-			if boundary == OperationCreate || boundary == OperationUpdate {
+			boundary, _ := ctx.Value(persistenceBoundaryKey{}).(PersistenceOperation)
+			if boundary == PersistenceOperationCreate || boundary == PersistenceOperationUpdate {
 				return nil
 			}
 			return errors.New("filament: related persistence requires an authorized form boundary")
 		}
 	}
 	name = db.ColumnName(name)
-	binding := NewBinding[Related]()
-	binding.resolverModel = reflect.TypeFor[Related]()
-	binding.resolve = func(ctx *Context) (any, error) {
+	subject := NewSubject[Related]()
+	subject.resolverType = reflect.TypeFor[Related]()
+	subject.resolve = func(ctx *Context) (any, error) {
 		kind := "has_one"
 		if collection {
 			kind = "has_many"
@@ -628,7 +629,7 @@ func newRelationship[Parent, Related any](name string, policies []*Persistence[R
 		if err := ownedRelationship[Parent, Related](name, kind); err != nil {
 			return nil, err
 		}
-		parent, err := ctx.Record[Parent]()
+		parent, err := ctx.Subject[Parent]()
 		if err != nil {
 			return nil, err
 		}
@@ -656,16 +657,16 @@ func newRelationship[Parent, Related any](name string, policies []*Persistence[R
 			}
 			record = records[0]
 		}
-		if err := policy.authorizeRecord(recordContext(ctx, &record), OperationRead); err != nil {
+		if err := policy.authorizeRecord(recordContext(ctx, &record), PersistenceOperationRead); err != nil {
 			return nil, err
 		}
 		return &record, nil
 	}
 	return &relationshipSetting{
 		parent:  reflect.TypeFor[Parent](),
-		binding: binding,
+		subject: subject,
 		load: func(ctx *Context, schema []Component) (any, bool, error) {
-			parent, err := ctx.Record[Parent]()
+			parent, err := ctx.Subject[Parent]()
 			if err != nil || parent == nil {
 				return nil, false, err
 			}
@@ -710,7 +711,7 @@ type persistenceField struct {
 func (p *persistenceField) base() *fieldSettings { return &p.settings }
 func (p *persistenceField) ItemSchema() *Schema  { return p.schema }
 
-func (p *Persistence[T]) scoped(ctx *Context, record *T, index int) *Context {
+func (p *ModelPersistence[T]) scoped(ctx *Context, record *T, index int) *Context {
 	if p.source == nil {
 		return ctx
 	}
@@ -765,18 +766,18 @@ func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
 		value, err = normalize(value)
 		return value, true, err
 	}
-	if ctx.binding == nil {
+	if ctx.subject == nil {
 		return nil, false, nil
 	}
-	record := ctx.binding.record
-	if replacement, ok := ctx.replacements[ctx.binding]; ok {
+	record := ctx.subject.instance
+	if replacement, ok := ctx.replacements[ctx.subject]; ok {
 		record = replacement
 	}
 	if record == nil {
 		return nil, false, nil
 	}
 	column := cmp.Or(field.attribute, field.name)
-	for _, attribute := range db.Fields(ctx.Model()) {
+	for _, attribute := range db.Fields(ctx.SubjectType()) {
 		if attribute.Column == column {
 			value, err := normalize(attribute.Value(reflect.ValueOf(record).Elem()).Interface())
 			return value, true, err
@@ -786,12 +787,12 @@ func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
 	if err != nil || !submitted {
 		return nil, false, err
 	}
-	return nil, false, fmt.Errorf("filament: %s has no column %q", ctx.Model(), column)
+	return nil, false, fmt.Errorf("filament: %s has no column %q", ctx.SubjectType(), column)
 }
 
 // Configuration is derived on a request-local copy. In particular, resolving a
 // dynamic schema must never append attributes to a shared policy.
-func (p *Persistence[T]) configured(ctx *Context, record *T, values *FormState) (*Persistence[T], error) {
+func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormState) (*ModelPersistence[T], error) {
 	local := *p
 	local.attributes = slices.Clone(p.attributes)
 	local.related = nil
@@ -986,7 +987,7 @@ func (p *Persistence[T]) configured(ctx *Context, record *T, values *FormState) 
 					here := source
 					if conditionSetting.dynamic() && relationship.source == nil {
 						var err error
-						here, err = (bindingSetting{set: true, value: relationship.binding}).context(source, join(base, path)+"/relationship-condition")
+						here, err = (subjectSetting{set: true, value: relationship.subject}).context(source, join(base, path)+"/relationship-condition")
 						if err != nil {
 							return err
 						}
@@ -1042,7 +1043,7 @@ func (p *Persistence[T]) configured(ctx *Context, record *T, values *FormState) 
 	return &local, nil
 }
 
-func (p *Persistence[T]) reconstructedSchema(ctx *Context) ([]Component, error) {
+func (p *ModelPersistence[T]) reconstructedSchema(ctx *Context) ([]Component, error) {
 	state := ctx.State
 	for range resolveLimit {
 		resolved := &tree{flags: map[int]ownFlags{}, hiddenUsing: map[int]bool{}, stale: true}
@@ -1186,9 +1187,9 @@ func persistenceKey[T any](record *T) string {
 
 func rootPersistenceContext(ctx *Context) *Context {
 	here := *ctx
-	here.binding = nil
+	here.subject = nil
 	here.replacements = nil
-	here.Context = context.WithValue(here.Context, persistenceBoundaryKey{}, Operation(""))
+	here.Context = context.WithValue(here.Context, persistenceBoundaryKey{}, PersistenceOperation(""))
 
 	return &here
 }

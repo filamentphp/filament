@@ -65,11 +65,11 @@ class Tree
             }
             $key = trim($parentKey . '.' . $component->getKey(), '.');
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
-            $bound = $component instanceof Form ? $context : $component->bindContext($context->at(clone $state, $container), $key . '/' . $location . '/' . $index);
+            $bound = $component instanceof Form ? $context : $component->bindSubjectContext($context->at(clone $state, $container), $key . '/' . $location . '/' . $index);
             $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $location . '/' . $index, $this);
-            $entry->binding = $bound->getBindingScope();
+            $entry->subject = $bound->getSubjectScope();
             if ($component instanceof Item && $ancestors !== []) {
-                $ancestors[array_key_last($ancestors)]->itemBindings[$path] = $entry->binding;
+                $ancestors[array_key_last($ancestors)]->itemSubjects[$path] = $entry->subject;
             }
             $this->entries[] = $entry;
             if ($component instanceof Field) {
@@ -102,11 +102,11 @@ class Tree
                 $children = [];
                 foreach (array_keys($items) as $item) {
                     $child = (new Item((string) $item, $component))->schema($schema);
-                    if (($relationship = $component->getRelationship($bound->getModel())) !== null) {
+                    if (($relationship = $component->getRelationship($bound->getSubjectType())) !== null) {
                         if ($relationship['mapping'] === null) {
                             throw new LogicException('A relationship requires a parent model.');
                         }
-                        $child->binding($relationship['mapping']->relatedBinding($relationship['name'], $item . '._record'));
+                        $child->subjectBinding($relationship['mapping']->relatedSubject($relationship['name'], $item . '._record'));
                     }
                     $children[] = $child;
                 }

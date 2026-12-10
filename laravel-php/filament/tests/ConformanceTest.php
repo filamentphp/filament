@@ -1,6 +1,5 @@
 <?php
 
-use Filament\Binding;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Alignment;
@@ -14,7 +13,7 @@ use Filament\Forms\SelectOption;
 use Filament\Forms\State;
 use Filament\Page;
 use Filament\Panel;
-use Filament\Persistence;
+use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Section;
@@ -199,7 +198,7 @@ class ConformanceFixture
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
-            static::bindingPage(), static::persistencePage(), Page::make('lock-resolution')->schema([$lockResolution]),
+            static::subjectPage(), static::persistencePage(), Page::make('lock-resolution')->schema([$lockResolution]),
             Page::make('protected-defaults')->schema([static::recordingForm('form', [
                 Repeater::make('items')->schema([
                     TextInput::make('kind')->disabled()->default('K')->submittedWhenDisabled(),
@@ -799,70 +798,70 @@ class ConformanceFixture
 
     protected static function persistencePage(): Page
     {
-        $mapping = static fn (): Persistence => Persistence::make(ConformanceEloquentPost::class)
+        $mapping = static fn (): ModelPersistence => ModelPersistence::make()
             ->authorizeUsing(static fn (Context $context): bool => $context->request->header('X-Persistence-Access') !== 'denied')
-            ->saveUsing(static fn (?ConformanceEloquentPost $record, array $data): ConformanceEloquentPost => (new ConformanceEloquentPost)->newFromBuilder([
-                'id' => $record?->getKey() ?? 10, 'title' => $data['headline'], 'owner' => 'not for the browser',
+            ->saveUsing(static fn (?ConformanceEloquentPost $subject, array $data): ConformanceEloquentPost => (new ConformanceEloquentPost)->newFromBuilder([
+                'id' => $subject?->getKey() ?? 10, 'title' => $data['headline'], 'owner' => 'not for the browser',
             ]));
         $fields = static fn (): array => [
             TextInput::make('headline')->attribute('title')->required(),
-            Text::make(static fn (?ConformanceEloquentPost $record): string => $record === null ? 'new' : (string) $record->getKey()),
+            Text::make(static fn (?ConformanceEloquentPost $subject): string => $subject === null ? 'new' : (string) $subject->getKey()),
         ];
 
         return Page::make('persistence')->schema([
-            Form::make('create')->persistence($mapping())->schema($fields()),
-            Form::make('edit')->persistence($mapping()->recordUsing(static fn (): ConformanceEloquentPost => (new ConformanceEloquentPost)->newFromBuilder([
+            Form::make('create')->subject(ConformanceEloquentPost::class)->persistence($mapping())->schema($fields()),
+            Form::make('edit')->subject(static fn (): ConformanceEloquentPost => (new ConformanceEloquentPost)->newFromBuilder([
                 'id' => 7, 'title' => 'Original', 'owner' => 'not for the browser',
-            ])))->schema($fields()),
+            ]))->persistence($mapping())->schema($fields()),
         ]);
     }
 
-    protected static function bindingPage(): Page
+    protected static function subjectPage(): Page
     {
-        $existing = Binding::model(ConformancePost::class)->recordUsing(static function (Context $context): ConformancePost {
-            abort_if($context->request->header('X-Binding-Access') === 'denied', 403);
-            abort_if($context->request->header('X-Binding-Access') === 'missing', 404);
+        $existing = static function (Context $context): ConformancePost {
+            abort_if($context->request->header('X-Subject-Access') === 'denied', 403);
+            abort_if($context->request->header('X-Subject-Access') === 'missing', 404);
 
             return new ConformancePost('0', 'Original');
-        });
+        };
         $description = static function (Context $context): string {
-            if ($context->getModel() === null) {
+            if ($context->getSubjectType() === null) {
                 return 'data-only';
             }
-            $record = $context->getRecord(ConformancePost::class);
+            $subject = $context->getSubject(ConformancePost::class);
 
-            return $record === null ? 'model-only' : $record->id . ':' . $record->title;
+            return $subject === null ? 'type-only' : $subject->id . ':' . $subject->title;
         };
         $snapshot = static fn (): Text => Text::make($description);
         $probe = static fn (): Text => Text::make('Probe')->key('probe')->methods([
             'inspect' => Method::make($description),
-            'readonly' => Method::make(static fn (Context $context) => $context->rebind(new ConformancePost('read', ''))),
-            'wrong' => Method::make(static fn (Context $context) => $context->getRecord(stdClass::class)),
+            'readonly' => Method::make(static fn (Context $context) => $context->replaceSubject(new ConformancePost('read', ''))),
+            'wrong' => Method::make(static fn (Context $context) => $context->getSubject(stdClass::class)),
             'replace' => Method::write(static function (Context $context) use ($description): string {
-                $context->rebind(new ConformancePost('written', 'From a method'));
+                $context->replaceSubject(new ConformancePost('written', 'From a method'));
 
                 return $description($context);
             }),
             'switch' => Method::write(static fn (Context $context) => $context->set('headline', 'second')),
             'change' => Method::write(static function (Context $context) use ($description): string {
                 $context->set('headline', 'changed');
-                $context->rebind(new ConformancePost('written', 'From a method'));
+                $context->replaceSubject(new ConformancePost('written', 'From a method'));
 
                 return $description($context);
             }),
             'overflow' => Method::write(static function (Context $context): void {
                 $context->set('rows', ['a', 'b']);
-                $context->rebind(new ConformancePost('rejected', 'Too many items'));
+                $context->replaceSubject(new ConformancePost('rejected', 'Too many items'));
             }),
         ]);
-        $dependent = Binding::model(ConformancePost::class)->recordUsing(static fn (ConformancePost $record): ConformancePost => new ConformancePost('child-' . $record->id, $record->title));
-        $shared = Binding::model(ConformancePost::class);
+        $dependent = static fn (ConformancePost $subject): ConformancePost => new ConformancePost('child-' . $subject->id, $subject->title);
+        $shared = ConformancePost::class;
 
-        return Page::make('bindings')->schema([
-            Form::make('bound')->binding($existing)
-                ->fillUsing(static fn (ConformancePost $record): array => ['headline' => $record->title, 'body' => null, 'locked' => 'server', 'members' => [[], []]])
-                ->submitUsing(static function (Context $context, ConformancePost $record, array $data): void {
-                    $context->rebind(new ConformancePost($record->id, $data['headline']));
+        return Page::make('subjects')->schema([
+            Form::make('bound')->subject($existing)
+                ->fillUsing(static fn (ConformancePost $subject): array => ['headline' => $subject->title, 'body' => null, 'locked' => 'server', 'members' => [[], []]])
+                ->submitUsing(static function (Context $context, ConformancePost $subject, array $data): void {
+                    $context->replaceSubject(new ConformancePost($subject->id, $data['headline']));
                     if ($data['headline'] === 'fail') {
                         throw ValidationException::withMessages(['headline' => 'Try another headline.']);
                     }
@@ -870,36 +869,35 @@ class ConformanceFixture
                         throw new LogicException('Locked field reached submission.');
                     }
                 })->schema([
-                    TextInput::make('headline')->required(static fn ($record): bool => $record !== null)->live()
+                    TextInput::make('headline')->required(static fn ($subject): bool => $subject !== null)->live()
                         ->afterStateUpdated(static fn (Context $context) => $context->set('seen', $description($context))),
                     TextInput::make('body')->default('fallback'),
                     TextInput::make('missing')->default($description),
                     TextInput::make('locked')->disabled(),
                     TextInput::make('seen'), $snapshot(),
                     Section::make('Inherited')->statePath('meta')->schema([$snapshot()]),
-                    Section::make('New child')->binding(Binding::model(ConformancePost::class))->schema([$snapshot()]),
-                    Section::make('Data')->binding(null)->schema([$snapshot()]),
-                    Section::make('Child')->binding($dependent)->schema(static fn (Context $context): array => [Text::make($description($context))]),
+                    Section::make('New child')->subject(ConformancePost::class)->schema([$snapshot()]),
+                    Section::make('Data')->subject(null)->schema([$snapshot()]),
+                    Section::make('Child')->subject($dependent)->schema(static fn (Context $context): array => [Text::make($description($context))]),
                     Repeater::make('members')->schema([TextInput::make('name')->default($description)]),
                     Form::make('independent')->schema([$snapshot()]),
                 ]),
-            Form::make('create')->binding(Binding::model(ConformancePost::class))
-                ->fillUsing(static fn (?ConformancePost $record): ?array => $record === null ? null : ['headline' => $record->title])
-                ->submitUsing(static fn (Context $context, array $data) => $context->rebind(new ConformancePost('created', $data['headline'])))
+            Form::make('create')->subject(ConformancePost::class)
+                ->fillUsing(static fn (?ConformancePost $subject): ?array => $subject === null ? null : ['headline' => $subject->title])
+                ->submitUsing(static fn (Context $context, array $data) => $context->replaceSubject(new ConformancePost('created', $data['headline'])))
                 ->schema([TextInput::make('headline'), $snapshot()]),
             Form::make('data')->schema([$snapshot()]),
-            Form::make('methods')->binding($existing)->schema([
+            Form::make('methods')->subject($existing)->schema([
                 TextInput::make('headline'), $probe(), Text::make(static fn (Context $context): string => $description($context) . '|' . $context->getString('headline')),
                 Select::make('lookup')->searchOptionsUsing(static fn (Context $context): array => ['0' => $description($context)])
                     ->resolveOptionsUsing(static fn (Context $context): array => ['0' => $description($context)])
                     ->disableOptionWhen(static fn (Context $context, string $value, string $label): bool => $value !== '0' || $label !== $description($context)),
-                Section::make('Selected')->key('selected')->binding(Binding::model(ConformancePost::class)
-                    ->recordUsing(static fn (Context $context): ConformancePost => new ConformancePost($context->getString('headline'), 'Selected')))->schema([$snapshot()]),
+                Section::make('Selected')->key('selected')->subject(static fn (Context $context): ConformancePost => new ConformancePost($context->getString('headline'), 'Selected'))->schema([$snapshot()]),
             ]),
             Form::make('nested')->maxItems(1)->schema([
                 TextInput::make('headline'),
-                Section::make('Parent')->key('parent')->binding($existing)->schema([
-                    Section::make('Nested')->key('scope')->binding($existing)->schema([$probe(), $snapshot()]),
+                Section::make('Parent')->key('parent')->subject($existing)->schema([
+                    Section::make('Nested')->key('scope')->subject($existing)->schema([$probe(), $snapshot()]),
                 ]),
                 Repeater::make('rows')->schema([TextInput::make('name')]),
             ]),
@@ -907,11 +905,11 @@ class ConformanceFixture
                 TextInput::make('headline'),
                 Section::make('Dynamic')->schema(static fn (Context $context): array => [
                     Section::make('Role')->key($context->getString('headline'))->schema([
-                        Section::make('Scope')->key('scope')->binding($shared)->schema([$probe(), $snapshot()]),
+                        Section::make('Scope')->key('scope')->subject($shared)->schema([$probe(), $snapshot()]),
                     ]),
                 ]),
             ]),
-            $probe()->binding(Binding::model(ConformancePost::class)),
+            $probe()->subject(ConformancePost::class),
         ]);
     }
 

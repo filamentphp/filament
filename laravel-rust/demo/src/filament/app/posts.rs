@@ -1,5 +1,5 @@
 use filament::forms::{Form, Repeater, TextInput};
-use filament::persistence::Persistence;
+use filament::persistence::ModelPersistence;
 use filament::schema::{Component, Section, Text};
 use filament::{Context, Page};
 use laravel::OrAbort;
@@ -14,13 +14,13 @@ pub fn page() -> Page {
             let user = context.request().user::<User>().await?.or_abort(401)?;
             let continuation = format!("post_editor.{}", user.id);
             let selected = context.request().session()?.get::<u64>(&continuation);
-            let mut persistence = Persistence::<Post>::new()
+            let mut persistence = ModelPersistence::<Post>::new()
                 .value(Post::user_id, |context: Context| async move {
                     Ok(context.request().user::<User>().await?.or_abort(401)?.id)
                 })
                 .authorize_using(|context: Context, _| async move {
                     let user = context.request().user::<User>().await?.or_abort(401)?;
-                    if let Some(post) = context.record::<Post>()? {
+                    if let Some(post) = context.subject::<Post>()? {
                         user.authorize(PostPolicy::update, &post).await?;
                     }
                     Ok(())
@@ -28,7 +28,7 @@ pub fn page() -> Page {
                 .after_save(move |context: Context| {
                     let continuation = continuation.clone();
                     async move {
-                        let post = context.record::<Post>()?.expect("saved post");
+                        let post = context.subject::<Post>()?.expect("saved post");
                         context.request().session()?.put(&continuation, post.id);
                         Ok(())
                     }
@@ -53,7 +53,7 @@ pub fn page() -> Page {
                         TextInput::new(Post::body).into(),
                         Text::new("")
                             .content(|context: Context| async move {
-                                Ok(context.record::<Post>()?.map_or_else(
+                                Ok(context.subject::<Post>()?.map_or_else(
                                     || "No post has been created yet.".to_owned(),
                                     |post| format!("Editing post {}", post.id),
                                 ))

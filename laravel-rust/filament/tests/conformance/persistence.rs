@@ -1,5 +1,5 @@
 use filament::forms::{Form, TextInput};
-use filament::persistence::{Operation, Persistence};
+use filament::persistence::{ModelPersistence, Operation};
 use filament::schema::{Component, Text};
 use filament::{Context, Page};
 use laravel::model::model;
@@ -18,19 +18,19 @@ struct Input {
     headline: String,
 }
 
-fn mapping() -> Persistence<Article> {
-    Persistence::new()
+fn mapping() -> ModelPersistence<Article> {
+    ModelPersistence::new()
         .authorize_using(|context: Context, _: Operation| async move {
             if context.request().header("x-persistence-access") == Some("denied") {
                 return Err(laravel::abort(403));
             }
             Ok(())
         })
-        // The shared fixture checks custom-write and binding protocol semantics;
+        // The shared fixture checks custom-write and subject protocol semantics;
         // `tests/persistence.rs` exercises real native database writes.
         .save(|context: Context, input: Input| async move {
             Ok(Article {
-                id: context.record::<Article>()?.map_or(10, |record| record.id),
+                id: context.subject::<Article>()?.map_or(10, |record| record.id),
                 title: input.headline,
                 secret: "not for the browser".to_owned(),
                 ..Default::default()
@@ -47,7 +47,7 @@ fn fields() -> Vec<Component> {
         Text::new("")
             .content(|context: Context| async move {
                 Ok(context
-                    .record::<Article>()?
+                    .subject::<Article>()?
                     .map_or_else(|| "new".to_owned(), |record| record.id.to_string()))
             })
             .into(),

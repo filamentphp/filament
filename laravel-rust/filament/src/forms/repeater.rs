@@ -426,12 +426,12 @@ fn inside(context: &Context, name: &str, item: &str) -> Context {
         .cloned()
         .chain([name.to_owned(), item.to_owned()])
         .collect();
-    context.at(&levels).with_binding(
+    context.at(&levels).with_subject(
         context
-            .item_bindings
+            .item_subjects
             .get(item)
             .cloned()
-            .unwrap_or_else(|| context.binding.clone()),
+            .unwrap_or_else(|| context.subject.clone()),
     )
 }
 

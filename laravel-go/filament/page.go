@@ -127,7 +127,7 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 	}
 	response.Result, err = method.call(called, request.Arguments)
 	if err == nil {
-		called.publishBindings()
+		called.publishSubjects()
 	}
 
 	return response, true, err

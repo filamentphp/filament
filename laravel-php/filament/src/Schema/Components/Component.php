@@ -3,28 +3,28 @@
 namespace Filament\Schema\Components;
 
 use Closure;
-use Filament\Binding;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
-use Filament\Persistence;
+use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Method;
+use Filament\Subject;
 use LogicException;
 
 abstract class Component
 {
-    protected ?Binding $binding = null;
+    protected ?Subject $subjectBinding = null;
 
-    protected bool $hasBinding = false;
+    protected bool $hasSubject = false;
 
-    /** @var array{name: string, mapping: Persistence | null} | null */
+    /** @var array{name: string, mapping: ModelPersistence | null} | null */
     protected ?array $relationship = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $relationshipCondition = true;
 
-    public function relationship(string $name, ?Persistence $persistence = null): static
+    public function relationship(string $name, ?ModelPersistence $persistence = null): static
     {
         $this->relationship = ['name' => $name, 'mapping' => $persistence];
 
@@ -33,13 +33,13 @@ abstract class Component
 
     /**
      * @param  class-string | null  $parentModel
-     * @return ($parentModel is null ? array{name: string, mapping: Persistence | null} | null : array{name: string, mapping: Persistence} | null)
+     * @return ($parentModel is null ? array{name: string, mapping: ModelPersistence | null} | null : array{name: string, mapping: ModelPersistence} | null)
      */
     public function getRelationship(?string $parentModel = null): ?array
     {
         $relationship = $this->relationship;
         if ($relationship !== null && $parentModel !== null) {
-            $relationship['mapping'] = Persistence::related($parentModel, $relationship['name'], $relationship['mapping'], $this);
+            $relationship['mapping'] = ModelPersistence::related($parentModel, $relationship['name'], $relationship['mapping'], $this);
         }
 
         return $relationship;
@@ -81,34 +81,45 @@ abstract class Component
     /** @var array<string, Method> */
     protected array $methods = [];
 
-    public function binding(?Binding $binding): static
+    /**
+     * Binds the type or object this component is about, without loading or saving form state.
+     *
+     * @param  class-string | object | Closure(mixed ...): (class-string | object) | null  $subject
+     */
+    public function subject(string | object | null $subject): static
     {
-        $this->hasBinding = true;
-        $this->binding = $binding;
+        return $this->subjectBinding(Subject::make($subject));
+    }
+
+    /** @internal */
+    public function subjectBinding(?Subject $subject): static
+    {
+        $this->hasSubject = true;
+        $this->subjectBinding = $subject;
 
         return $this;
     }
 
     /** @internal */
-    public function bindContext(Context $context, string $address): Context
+    public function bindSubjectContext(Context $context, string $address): Context
     {
-        if (($relationship = $this->getRelationship($context->getModel())) !== null) {
-            if ($this->hasBinding) {
-                throw new LogicException('A relationship component cannot also configure a binding.');
+        if (($relationship = $this->getRelationship($context->getSubjectType())) !== null) {
+            if ($this->hasSubject) {
+                throw new LogicException('A relationship component cannot also configure a subject.');
             }
             if (! $this instanceof Field || $this->getItemSchema() === null) {
                 if ($relationship['mapping'] === null) {
                     throw new LogicException('A relationship requires a parent model.');
                 }
 
-                return $relationship['mapping']->relatedBinding($relationship['name'])->resolve($context, $address);
+                return $relationship['mapping']->relatedSubject($relationship['name'])->resolve($context, $address);
             }
         }
-        if (! $this->hasBinding) {
+        if (! $this->hasSubject) {
             return $context;
         }
 
-        return $this->binding?->resolve($context, $address) ?? $context->withBindingScope(null);
+        return $this->subjectBinding?->resolve($context, $address) ?? $context->withSubjectScope(null);
     }
 
     public function statePath(string $path): static

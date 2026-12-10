@@ -16,21 +16,21 @@ func posts() *filament.Page {
 		filament.NewSection("Your post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			user := models.CurrentUser(ctx)
 			continuation := "post_editor." + strconv.FormatInt(user.ID, 10)
-			persistence := filament.NewPersistence[models.Post]().
+			persistence := filament.NewModelPersistence[models.Post]().
 				Value("user_id", func(ctx *filament.Context) (any, error) { return models.CurrentUser(ctx).ID, nil }).
-				AuthorizeUsing(func(ctx *filament.Context, operation filament.Operation) error {
-					post, err := ctx.Record[models.Post]()
+				AuthorizeUsing(func(ctx *filament.Context, operation filament.PersistenceOperation) error {
+					post, err := ctx.Subject[models.Post]()
 					if err != nil {
 						return err
 					}
-					if operation == filament.OperationCreate {
+					if operation == filament.PersistenceOperationCreate {
 						return auth.Allow(models.CurrentUser(ctx) != nil)
 					}
 
 					return auth.Authorize(ctx, models.UpdatePost(post))
 				}).
 				AfterSave(func(ctx *filament.Context) error {
-					post, err := ctx.Record[models.Post]()
+					post, err := ctx.Subject[models.Post]()
 					if err != nil {
 						return err
 					}
@@ -55,7 +55,7 @@ func posts() *filament.Page {
 						filament.NewTextInput("headline").Attribute("title").Required(true).MaxLength(255),
 						filament.NewTextInput("body"),
 						filament.NewText("New post").Content(func(ctx *filament.Context) (string, error) {
-							post, err := ctx.Record[models.Post]()
+							post, err := ctx.Subject[models.Post]()
 							if err != nil || post == nil {
 								return "No post has been created yet.", err
 							}

@@ -16,12 +16,12 @@ use serde_json::{Map, Value, json};
 use super::{CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys, join, relative, set_path};
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
-use crate::persistence::Persistence;
+use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::Prop;
 use crate::schema::{Component, Inner, Method, Node};
 use crate::tree::{self, Mode, Tree};
-use crate::{Binding, Context, Schema};
+use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
 use values::inside;
 
@@ -56,7 +56,7 @@ pub struct Form {
     pub(crate) max_items: Limit,
     fill_using: Option<FillUsingFn>,
     submit_using: Option<SubmitUsingFn>,
-    binding: Option<Binding>,
+    subject: Option<Subject>,
     persistence: Option<PersistentForm>,
 }
 
@@ -72,42 +72,42 @@ impl Form {
             max_items: Limit::from(DEFAULT_FORM_MAX_ITEMS),
             fill_using: None,
             submit_using: None,
-            binding: None,
+            subject: None,
             persistence: None,
         }
     }
 
-    /// Sets trusted model context without filling or persisting values.
+    /// Binds a trusted subject without filling or persisting values.
     /// Every form starts a fresh boundary, even inside a bound component.
     #[must_use]
-    pub fn binding(mut self, binding: Binding) -> Self {
-        self.binding = Some(binding);
+    pub fn subject(mut self, subject: Subject) -> Self {
+        self.subject = Some(subject);
         self
     }
 
     /// Loads and saves the mapped root and related records in one transaction.
     /// This form remains independent of sibling forms. Use this instead of
-    /// `binding()`, `fill_using()` and `submit_using()`, which remain data-only/manual APIs.
+    /// `subject()`, `fill_using()` and `submit_using()`, which remain data-only/manual APIs.
     #[cfg(feature = "database")]
     #[must_use]
-    pub fn persistence<M: laravel::model::Model>(mut self, persistence: Persistence<M>) -> Self {
+    pub fn persistence<M: laravel::model::Model>(mut self, persistence: ModelPersistence<M>) -> Self {
         self.persistence = Some(persistence.into_form());
         self
     }
 
     async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
-        let context = context.with_binding(None);
+        let context = context.with_subject(None);
         if let Some(persistence) = &self.persistence {
-            if self.binding.is_some() || self.fill_using.is_some() || self.submit_using.is_some() {
+            if self.subject.is_some() || self.fill_using.is_some() || self.submit_using.is_some() {
                 return Err(laravel::Error::msg(
-                    "persistence cannot be combined with a form's binding, fill or submit handler",
+                    "persistence cannot be combined with a form's subject, fill or submit handler",
                 ));
             }
             (persistence.check)()?;
-            return persistence.binding.context(&context, key).await;
+            return persistence.subject.context(&context, key).await;
         }
-        match &self.binding {
-            Some(binding) => binding.context(&context, key).await,
+        match &self.subject {
+            Some(subject) => subject.context(&context, key).await,
             None => Ok(context),
         }
     }
@@ -443,7 +443,7 @@ impl Form {
             return Ok(Some(invalid));
         }
 
-        let _ = writing.publish_binding();
+        let _ = writing.publish_subject();
         Ok(None)
     }
 
@@ -708,7 +708,7 @@ impl Form {
             let writing = tree.at(called, index).writing();
             result = write.method.call(writing.clone(), write.arguments).await?;
             // Preserve the writing scope while the item check resolves the changed state.
-            let rollback = writing.publish_binding();
+            let rollback = writing.publish_subject();
 
             // A method that adds items past the form's own limit, such as a repeater's `add`,
             // changes nothing, as one at its field's limit does.
@@ -721,7 +721,7 @@ impl Form {
                     return Err(error);
                 }
             };
-            let rebound = if too_many {
+            let subject_changed = if too_many {
                 if let Some(rollback) = rollback {
                     rollback();
                 }
@@ -741,7 +741,7 @@ impl Form {
             // A field's method, such as a repeater's, changes only the field, unless hooks
             // change more.
             render = render.and(
-                if !rebound && tree.entries[index].field().is_some() && !tree.has_hooks(index) {
+                if !subject_changed && tree.entries[index].field().is_some() && !tree.has_hooks(index) {
                     Some(vec![write.component])
                 } else {
                     None

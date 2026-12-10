@@ -4,7 +4,7 @@ mod common;
 
 use filament::forms::{Form, Select, TextInput};
 use filament::schema::{Component, Text};
-use filament::{Binding, Context, Page, Panel};
+use filament::{Context, Page, Panel, Subject};
 use laravel::cookie::EncryptCookies;
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::http::{Middleware, MiddlewareGroup, Next, Request, Response, middleware};
@@ -137,7 +137,7 @@ struct RoutedPageQuery {
 
 #[laravel::test]
 async fn a_panel_preserves_page_query_inputs_for_method_record_resolution() {
-    let binding = Binding::model::<RoutedRecord>().record_using(|context: Context| async move {
+    let subject = Subject::of::<RoutedRecord>().resolve_using(|context: Context| async move {
         let query: RoutedPageQuery = context.request().query().await?;
         Ok(RoutedRecord {
             id: query.record,
@@ -146,12 +146,12 @@ async fn a_panel_preserves_page_query_inputs_for_method_record_resolution() {
     });
     let app = common::app([Panel::new("admin")
         .path("staff")
-        .pages([Page::new("edit").schema([Form::new("form").binding(binding).schema([
+        .pages([Page::new("edit").schema([Form::new("form").subject(subject).schema([
             Component::from(TextInput::new("title")),
             Text::new("")
-                .content(
-                    |context: Context| async move { Ok(context.record::<RoutedRecord>()?.expect("record").id.clone()) },
-                )
+                .content(|context: Context| async move {
+                    Ok(context.subject::<RoutedRecord>()?.expect("record").id.clone())
+                })
                 .into(),
         ])])])]);
     let url = "/staff/edit?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine";

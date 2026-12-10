@@ -1,5 +1,5 @@
 {
-    "description": "Opt-in persistence loads only mapped values, validates before writes, and rebinds the form's own native root after a custom save.",
+    "description": "Opt-in persistence loads only mapped values, validates before writes, and replaces the subject of the form's own native root after a custom save.",
     "steps": [
         {
             "request": {

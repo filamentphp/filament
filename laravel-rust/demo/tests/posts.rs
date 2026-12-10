@@ -3,7 +3,7 @@ use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 
 #[laravel::test]
-async fn creating_a_post_rebinds_and_reauthorizes_it_on_the_next_request(app: Application) {
+async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_request(app: Application) {
     let user = User::factory().create().await.expect("user");
     app.get("/app/posts")
         .acting_as(&user)

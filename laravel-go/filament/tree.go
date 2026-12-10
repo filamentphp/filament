@@ -94,8 +94,8 @@ type entry struct {
 	// dynamic is whether the components inside it come from a
 	// [ComponentBase.Schema] callback.
 	dynamic      bool
-	binding      *bindingScope
-	itemBindings map[string]*bindingScope
+	subject      *subjectScope
+	itemSubjects map[string]*subjectScope
 }
 
 func (e *entry) form() *Form {
@@ -270,16 +270,16 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			}
 		}
 		if mode.live {
-			setting := bindingSetting{}
+			setting := subjectSetting{}
 			ownKey := ""
 			if field, ok := component.(Field); ok {
-				setting = field.base().binding
+				setting = field.base().subject
 				ownKey = field.base().fieldKey()
 			} else if settings := settingsOf(component); settings != nil {
-				setting = settings.binding
+				setting = settings.subject
 				ownKey = settings.key
 				if !setting.set && settings.relationship != nil {
-					setting = bindingSetting{set: true, value: settings.relationship.binding}
+					setting = subjectSetting{set: true, value: settings.relationship.subject}
 				}
 			}
 			if setting.set {
@@ -290,7 +290,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				mode.ctx = bound
 			}
 			if bound, ok := mode.ctx.(*Context); ok {
-				here.binding = bound.binding
+				here.subject = bound.subject
 			}
 		}
 
@@ -340,20 +340,20 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				itemKeys := with(fieldKeys, item)
 				itemState := with(fieldState, item)
 				itemMode := mode
-				itemBinding := here.binding
+				itemSubject := here.subject
 				if mode.live && component.base().relationship != nil {
-					bound, err := (bindingSetting{set: true, value: component.base().relationship.binding}).context(
+					bound, err := (subjectSetting{set: true, value: component.base().relationship.subject}).context(
 						at(mode.ctx, where{container: fieldState, path: strings.Join(itemState, ".")}, mode.state), strings.Join(itemKeys, ".")+"/relationship")
 					if err != nil {
 						return err
 					}
 					itemMode.ctx = bound
-					itemBinding = bound.binding
+					itemSubject = bound.subject
 				}
-				if t.entries[index].itemBindings == nil {
-					t.entries[index].itemBindings = map[string]*bindingScope{}
+				if t.entries[index].itemSubjects == nil {
+					t.entries[index].itemSubjects = map[string]*subjectScope{}
 				}
-				t.entries[index].itemBindings[item] = itemBinding
+				t.entries[index].itemSubjects[item] = itemSubject
 				itemIndex := t.push(entry{
 					item:          item,
 					key:           strings.Join(itemKeys, "."),
@@ -362,7 +362,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 					path:          strings.Join(itemState, "."),
 					location:      location + "/" + item,
 					parent:        index,
-					binding:       itemBinding,
+					subject:       itemSubject,
 					schemaColumns: itemSchema.wireColumns(),
 				})
 
@@ -475,8 +475,8 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 	outside := whereOf(ctx)
 
 	here := at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: t}, state)
-	here.binding = entry.binding
-	here.itemBindings = entry.itemBindings
+	here.subject = entry.subject
+	here.itemSubjects = entry.itemSubjects
 
 	return here
 }

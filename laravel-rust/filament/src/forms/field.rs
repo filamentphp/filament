@@ -13,7 +13,7 @@ use super::{
 use crate::props::{Prop, Props};
 use crate::schema::{Component, Inner, Method, Node, Schema};
 use crate::tree::{Inherited, OwnFlags, Resolution};
-use crate::{Binding, Context};
+use crate::{Context, Subject};
 
 pub(crate) type TransformFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
@@ -182,7 +182,7 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     }
 
     /// An untrusted identity selector carried with each item, separate from its browser key.
-    /// The form preserves it without rendering an input. Persistence must resolve and authorize it.
+    /// The form preserves it without rendering an input. `ModelPersistence` must resolve and authorize it.
     fn item_identity(&self) -> Option<&str> {
         #[cfg(feature = "database")]
         if self.base().relationship.is_some() {
@@ -207,9 +207,9 @@ pub struct FieldBase {
     #[cfg(feature = "database")]
     pub(crate) attribute: Option<crate::persistence::model::ColumnBinding>,
     #[cfg(feature = "database")]
-    pub(crate) relationship: Option<crate::persistence::model::RelationshipBinding>,
+    pub(crate) relationship: Option<crate::persistence::model::RelationshipSubject>,
     #[doc(hidden)]
-    pub binding: Option<Binding>,
+    pub subject: Option<Subject>,
     /// The `type` of the field's React component.
     #[doc(hidden)]
     pub kind: String,
@@ -272,7 +272,7 @@ impl FieldBase {
             attribute: name.attribute,
             #[cfg(feature = "database")]
             relationship: None,
-            binding: None,
+            subject: None,
             kind: kind.into(),
             label: Prop::fixed(default_label(&name.name)),
             key: None,
@@ -313,7 +313,7 @@ impl FieldBase {
         &mut self,
         relationship: impl Into<crate::persistence::Relationship<M, N>>,
     ) {
-        self.relationship = Some(relationship.into().into_binding(true));
+        self.relationship = Some(relationship.into().into_subject(true));
     }
 }
 

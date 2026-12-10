@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use filament::forms::{Form, Repeater, TextInput};
-use filament::persistence::{Operation, Persistence, Relationship};
+use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::schema::{Component, Section};
-use filament::{Binding, Context, Page, Panel};
+use filament::{Context, Page, Panel, Subject};
 use laravel::model::UpdateBuilder;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -103,9 +103,9 @@ async fn root_authorization_alone_allows_default_nested_creates_updates_and_recu
 }
 
 async fn custom_note_save(context: Context, input: Value) -> laravel::Result<Note> {
-    let parent = context.parent_record::<Article>()?.expect("owning article");
+    let parent = context.parent_subject::<Article>()?.expect("owning article");
     let body = format!("Custom {}", input["body"].as_str().expect("body"));
-    if let Some(record) = context.record::<Note>()? {
+    if let Some(record) = context.subject::<Note>()? {
         let mut record = (*record).clone();
         UpdateBuilder::new(&mut record).set(Note::body, body).await?;
         Ok(record)
@@ -124,11 +124,11 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
     let editing = Arc::clone(&selected);
     let saves = Arc::new(AtomicU64::new(0));
     let saving = Arc::clone(&saves);
-    let persistence = Persistence::<Article>::new()
+    let persistence = ModelPersistence::<Article>::new()
         .value(Article::owner, "server".to_owned())
         .authorize_using(|context: Context, operation| async move {
-            context.record::<Article>()?;
-            assert!(context.parent_record::<Article>()?.is_none());
+            context.subject::<Article>()?;
+            assert!(context.parent_subject::<Article>()?.is_none());
             let denied = match operation {
                 Operation::Read => "read",
                 Operation::Create => "create",
@@ -140,9 +140,9 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
             }
             Ok(())
         });
-    let child = Persistence::<Note>::new()
+    let child = ModelPersistence::<Note>::new()
         .authorize_using(|context: Context, _| async move {
-            context.record::<Note>()?;
+            context.subject::<Note>()?;
             Ok(())
         })
         .save(move |context, input: Value| {
@@ -258,7 +258,7 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
                     .into(),
                 Repeater::new("notes")
                     .relationship(Relationship::new(Article::notes).persistence(
-                        Persistence::<Note>::new().authorize_using(|context: Context, operation| async move {
+                        ModelPersistence::<Note>::new().authorize_using(|context: Context, operation| async move {
                             let denied = match operation {
                                 Operation::Read => "read",
                                 Operation::Create => "create",
@@ -328,7 +328,7 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
 
 #[laravel::test]
 async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standalone_root_policies() {
-    let child = Persistence::<Note>::new().save(custom_note_save);
+    let child = ModelPersistence::<Note>::new().save(custom_note_save);
     let app = common::configure([
         Panel::new("admin").pages([Page::new("settings").schema([Section::new("Editor").schema(
             move |context: Context| {
@@ -339,7 +339,7 @@ async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standal
                             .persistence(child)
                             .schema([TextInput::new(Note::body)]),
                         Some("standalone") => Form::new("settings")
-                            .persistence(Persistence::<Article>::new())
+                            .persistence(ModelPersistence::<Article>::new())
                             .schema([TextInput::new(Article::title)]),
                         _ => Form::new("settings").persistence(mapping()).schema([
                             Component::from(TextInput::new(Article::title)),
@@ -350,7 +350,7 @@ async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standal
                             Section::new("Details")
                                 .state_path("details")
                                 .relationship(Relationship::new(Article::details).persistence(
-                                    Persistence::new().value(Details::summary, "Server summary".to_owned()),
+                                    ModelPersistence::new().value(Details::summary, "Server summary".to_owned()),
                                 ))
                                 .schema([TextInput::new(Details::summary)])
                                 .into(),
@@ -396,7 +396,7 @@ async fn passive_relationships_scope_callbacks_without_automatic_filling_writes_
     let editing = Arc::clone(&selected);
     let app = common::configure([
         Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
-            .binding(Binding::model::<Article>().record_using(move |context: Context| {
+            .subject(Subject::of::<Article>().resolve_using(move |context: Context| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move {
                     if context.request().header("x-deny-root").is_some() {
@@ -406,7 +406,7 @@ async fn passive_relationships_scope_callbacks_without_automatic_filling_writes_
                 }
             }))
             .submit_using(|context: Context, _: Value| async move {
-                context.record::<Article>()?.expect("application-resolved root");
+                context.subject::<Article>()?.expect("application-resolved root");
                 Ok(())
             })
             .schema([
@@ -417,9 +417,9 @@ async fn passive_relationships_scope_callbacks_without_automatic_filling_writes_
                     .relationship(Article::details)
                     .schema([
                         TextInput::new(Details::summary).placeholder(|context: Context| async move {
-                            let parent = context.parent_record::<Article>()?.expect("owning article");
+                            let parent = context.parent_subject::<Article>()?.expect("owning article");
                             let record = context
-                                .record::<Details>()?
+                                .subject::<Details>()?
                                 .expect("related context without persistence");
                             assert_eq!(record.article_id, parent.id);
                             Ok(record.summary.clone())
@@ -430,7 +430,7 @@ async fn passive_relationships_scope_callbacks_without_automatic_filling_writes_
                     .key("checked")
                     .state_path("checked")
                     .relationship(Relationship::new(Article::details).persistence(
-                        Persistence::<Details>::new().authorize_using(|context: Context, operation| async move {
+                        ModelPersistence::<Details>::new().authorize_using(|context: Context, operation| async move {
                             assert_eq!(operation, Operation::Read);
                             if context.request().header("x-deny-child").is_some() {
                                 return Err(laravel::abort(403));

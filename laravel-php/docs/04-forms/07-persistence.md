@@ -1,57 +1,64 @@
 ---
-title: Persistence
+title: Model persistence
 ---
 
 ## Introduction
 
-Use `Form::persistence()` to load and save Eloquent attributes inferred from your fields and owned relationships configured on your components. Without `recordUsing()` the form creates its own root; with it the form updates the resolved record. Each form owns an independent root, including sibling forms for the same model.
+Use `Form::persistence(ModelPersistence::make())` to load and save Eloquent attributes inferred from your fields and owned relationships configured on your components. The form's `subject()` supplies its model: a class creates a record, and an existing saved object updates that record. Each form owns an independent root, including sibling forms for the same model. Plain PHP objects remain supported through manual [subject](06-subjects.md), not automatic model persistence.
 
 ```php
 use App\Models\Post;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
-use Filament\Persistence;
+use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Illuminate\Support\Facades\Gate;
 
 Form::make('post')
-    ->persistence(Persistence::make(Post::class)
-        ->authorizeUsing(static fn (Operation $operation, ?Post $record) => Gate::authorize(
+    ->subject(Post::class)
+    ->persistence(ModelPersistence::make()
+        ->authorizeUsing(static fn (Operation $operation, ?Post $subject) => Gate::authorize(
             match ($operation) {
                 Operation::Read => 'view',
                 Operation::Create => 'create',
                 Operation::Update => 'update',
                 Operation::Delete => 'delete',
             },
-            $record ?? Post::class,
+            $subject ?? Post::class,
         )))
     ->schema([TextInput::make('title')->required()]);
 ```
 
 Protect the panel with your authentication middleware. The root persistence requires `authorizeUsing()`, returning `true` or an allowed native Laravel authorization `Response` to grant access. Every other result, including `null` or a missing return, denies access. Read permission does not grant write permission. The example explicitly uses Laravel policies; Filament does not discover or invoke them automatically. Native authorization exceptions and denied responses retain their status. Type the record as nullable when handling creation.
 
+`Operation` describes persistence work, not a form's UI mode or a Laravel policy ability. `Read` applies when loading an edit form too; map it to the native ability your application requires, such as `view` in the example. `Create`, `Update` and `Delete` describe changes to each record, so one submission can require all three for different related records.
+
+Custom workflows such as publishing belong in an authorized `submitUsing()` handler or registered component method, with their own native policy checks. A writing component method can change form state without saving records. Custom `saveUsing()` callbacks still require the normal persistence authorization; they do not add enum cases or replace the root permission check.
+
 Root read permission covers loading the configured owned relationship tree. Root create or update permission covers saving that tree, including creating, updating and deleting related records. A denied root write stops all relationship writes and custom savers. Relationship-specific authorization is optional and can only add restrictions; it never replaces the root check.
 
-Persistence replaces the form's `binding()`, `fillUsing()` and `submitUsing()` configuration. Combining them is a configuration error. Data-only forms and [passive binding](06-model-binding.md) remain available for manual or service-backed writes.
+`ModelPersistence` consumes the form's `subject()` context; it does not select a second model or record. It provides automatic filling and submission, so combining it with form-level `fillUsing()` or `submitUsing()` is a configuration error. Use `saveUsing()` on the persistence configuration to customize Eloquent writes. Data-only forms and [passive subject](06-subjects.md) remain available for manual or service-backed writes.
 
 ## Resolving and authorizing records
 
-Use `recordUsing()` to resolve an existing root through a scoped Eloquent query. For example, in an authenticated application with a `posts` relationship:
+Use `subject()` to resolve an existing root through a scoped Eloquent query. For example, in an authenticated application with a `posts` relationship:
 
-<DynamicSetting language="php" methods="recordUsing() authorizeUsing()" expressions="none" />
+<DynamicSetting language="php" methods="subject() authorizeUsing()" expressions="none" />
 
 ```php
 use App\Models\Post;
-use Filament\Persistence;
+use Filament\Forms\Components\Form;
 use Illuminate\Http\Request;
 
-Persistence::make(Post::class)
-    ->recordUsing(static fn (Request $request): Post => $request->user()->posts()->findOrFail($request->route('post')));
+Form::make('post')
+    ->subject(static fn (Request $request): Post => $request->user()->posts()->findOrFail($request->route('post')));
 ```
 
 Add authorization and the form schema from the introductory example. Resolution and read authorization run on each request that uses this form, before exposing records to dependent callbacks. A missing or denied record retains its native error status; it never becomes a create.
 
-Callbacks receive the native `$record`, or `null` during creation. A related mapping receives its immediate owning `$parentRecord`, including a newly saved parent. You can also use `Context::getRecord()` and `getParentRecord()`. Browser state remains separate, untrusted input.
+You can also pass a saved Eloquent object directly. A callback may return a model class to select creation dynamically, or a saved object for editing. It must not return `null` for a missing edit target. Unsaved objects and non-Eloquent classes are rejected. Reusing one persistence configuration on forms with different bound models does not share their record context.
+
+Callbacks receive the native `$subject`, or `null` during creation. A related mapping receives its immediate owning `$parentSubject`, including a newly saved parent. You can also use `Context::getSubject()` and `getParentSubject()`. Browser state remains separate, untrusted input.
 
 ## Mapping allowed attributes
 
@@ -62,6 +69,8 @@ Use `submitted(false)` to load a field without writing it, including helper fiel
 Use `value('user_id', $callback)` for a server-owned attribute that need not appear in form state. It runs after mapped assignments, overriding input for the same attribute. An expression reading editable state does not make that state trusted.
 
 <DynamicSetting language="php" methods="value()" expressions="server" />
+
+Calling `value()` again for the same column replaces its previous value or callback; replaced callbacks do not run. Values for other columns remain configured.
 
 Field fills, defaults, validation, hidden/disabled protection and submission transformations run before persistence. Filament never mass-assigns the form's array to a model.
 
@@ -84,35 +93,35 @@ Repeater::make('comments')
 
 Declare relationships as public, non-static model methods with no required parameters and a single declared `HasOne` or `HasMany` return type, or a subclass of either. Untyped methods and union return types are not supported. Filament rejects inherited Eloquent operations and magic method dispatch before invoking the configured method.
 
-Place this component inside a form with root persistence and authorization. Descendant callbacks receive the related `$record`, or `null` for a new item, and its immediate `$parentRecord`. Existing records always resolve through the owning relationship. Optional related read checks run before callbacks receive the record. You cannot combine `relationship()` and `binding()` on the same component.
+Place this component inside a form with root persistence and authorization. Descendant callbacks receive the related `$subject`, or `null` for a new item, and its immediate `$parentSubject`. Existing records always resolve through the owning relationship. Optional related read checks run before callbacks receive the record. You cannot combine `relationship()` and `subject()` on the same component.
 
-You can also use a relationship inside a manually bound form to supply related record context to callbacks. Without root persistence it does not automatically fill or save the form, and Filament has no root authorization callback to run. Authorize the root in your binding's resolver and authorize writes in your manual submit handler. Optional child checks still run; without them, the application-authorized root exposes its declared owned relationships to callbacks.
+You can also use a relationship inside a manually bound form to supply related record context to callbacks. Without root persistence it does not automatically fill or save the form, and Filament has no root authorization callback to run. Authorize the root in your subject's resolver and authorize writes in your manual submit handler. Optional child checks still run; without them, the application-authorized root exposes its declared owned relationships to callbacks.
 
 For a singular relationship, use a layout such as `Section::make('Metadata')->relationship('metadata')->schema([...])`. Its state path defaults to the relationship name. An explicit `statePath('details')` overrides that default whether you set it before or after `relationship()`; an explicitly empty path is invalid. Its child fields infer attributes of the related model. A relationship declaration does not save anything unless the containing form opts into persistence. Laravel Rust and Laravel Go retain explicit native relationship configuration rather than inferring a relationship from a string field name.
 
-Pass a `Persistence` object as the second argument when a relationship needs extra authorization, server-owned values or a custom `saveUsing()` callback. You do not need to add `authorizeUsing()` merely to customize its save. For example, add native Laravel policy checks explicitly:
+Pass a `ModelPersistence` object as the second argument when a relationship needs extra authorization, server-owned values or a custom `saveUsing()` callback. You do not need to add `authorizeUsing()` merely to customize its save. For example, add native Laravel policy checks explicitly:
 
 ```php
 use App\Models\Comment;
 use Filament\Forms\Components\Repeater;
-use Filament\Persistence;
+use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Illuminate\Support\Facades\Gate;
 
 Repeater::make('comments')
-    ->relationship(persistence: Persistence::make(Comment::class)
-        ->authorizeUsing(static fn (Operation $operation, ?Comment $record) => Gate::authorize(
+    ->relationship(persistence: ModelPersistence::make()
+        ->authorizeUsing(static fn (Operation $operation, ?Comment $subject) => Gate::authorize(
             match ($operation) {
                 Operation::Read => 'view',
                 Operation::Create => 'create',
                 Operation::Update => 'update',
                 Operation::Delete => 'delete',
             },
-            $record ?? Comment::class,
+            $subject ?? Comment::class,
         )));
 ```
 
-Child configuration cannot supply `recordUsing()` or `afterSave()`: the owning relationship selects its records and the form owns the transaction continuation. Reusing a child configuration as a standalone form still requires explicit root authorization.
+Child configuration does not repeat the related model or select its records: the owning relationship supplies both. It cannot configure `afterSave()`, since the form owns the transaction continuation. Reusing a child configuration as a standalone form still requires explicit root authorization and a form subject.
 
 Use `relationshipCondition()` to control whether that singular record should exist when the layout's data is submitted. It defaults to `true`, which creates or updates the record. A false result skips creation or deletes an existing owned record through its normal delete authorization. For example, you can make metadata optional:
 
@@ -129,7 +138,7 @@ Section::make('Metadata')
 
 <DynamicSetting language="php" methods="relationshipCondition()" expressions="server" />
 
-It runs only when the singular path reaches persistence and reads the full, untransformed source state retained from validation. Like other layout settings, state paths are relative to the layout's containing scope. Relationship components must have distinct state paths within each persistence scope, even when they have different component keys. A condition callback sees the related record and its owning record **before** that owner is written; `$parentRecord` is `null` when creating a new root, so type it as nullable. Related write authorization still receives the saved parent.
+It runs only when the singular path reaches persistence and reads the full, untransformed source state retained from validation. Like other layout settings, state paths are relative to the layout's containing scope. Relationship components must have distinct state paths within each persistence scope, even when they have different component keys. A condition callback sees the related record and its owning record **before** that owner is written; `$parentSubject` is `null` when creating a new root, so type it as nullable. Related write authorization still receives the saved parent.
 
 The condition does not prevent loading, change visibility, bypass validation or grant permission. Make child validation conditional too when empty data should delete the record. If hidden, disabled or excluded child fields leave no submitted relationship path, the relationship stays unchanged and the condition does not run. This setting is not provided on collection Repeaters. Expressions follow the normal [state-path rules](../03-schemas/02-expressions.md#building-expressions): server-hidden drivers read as `null`. Use a callback to read a server-only helper instead.
 
@@ -152,7 +161,7 @@ Additional rows introduced by a trusted collection transform rebuild only their 
 
 ## Continuing after a save
 
-Filament rebinds the saved root and refills the form after success. `afterSave()` runs with that root after the outermost native commit. A surrounding rollback discards the callback. Use it for a server-session continuation so the next request resolves a new record instead of creating another. Rebinding alone is request-local.
+Filament replaces the subject of the saved root and refills the form after success. `afterSave()` runs with that root after the outermost native commit. A surrounding rollback discards the callback. Use it for a server-session continuation so the next request resolves a new record instead of creating another. Replacing the subject alone is request-local.
 
 <DynamicSetting language="php" methods="afterSave()" expressions="none" />
 
@@ -168,4 +177,4 @@ The callback receives submitted data, not an attribute-filtered array. It replac
 
 ## Deleting a root record
 
-Persistence does not delete roots. Implement root deletion as an explicit application action with its own scoped lookup, authorization, transaction and relationship policy. Omitting a form or clearing its state never deletes its root.
+ModelPersistence does not delete roots. Implement root deletion as an explicit application action with its own scoped lookup, authorization, transaction and relationship policy. Omitting a form or clearing its state never deletes its root.

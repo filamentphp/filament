@@ -1,22 +1,22 @@
 ---
-title: Persistence
+title: Model persistence
 ---
 
 ## Introduction
 
 Use `Form::persistence()` to load and save a native Laravel model and its configured owned relationships. Fields declare the attributes, and schema components declare the relationships; you do not repeat them in a separate mapping tree. Without `record_using()`, the form creates its own root record; with it, the form updates the resolved record. Each form owns an independent root, even when sibling forms use the same model type. Submitting one never saves the others.
 
-Enable Filament's `database` feature and a Laravel database driver, such as `database-sqlite`. Data-only forms and passive [model binding](model-binding) need neither. Persistence replaces the form's `binding()`, `fill_using()` and `submit_using()` settings; combining them is a configuration error. Those APIs remain available for manual writes and service-backed forms.
+Enable Filament's `database` feature and a Laravel database driver, such as `database-sqlite`. Data-only forms and passive [subjects](subjects) need neither. `ModelPersistence` replaces the form's `subject()`, `fill_using()` and `submit_using()` settings; combining them is a configuration error. Those APIs remain available for manual writes and service-backed forms.
 
 For example, using your application's native `Post` model and authorization helper:
 
 ```rust
 use crate::models::{Post, authorize_post};
 use filament::forms::{Form, TextInput};
-use filament::persistence::Persistence;
+use filament::persistence::ModelPersistence;
 
 Form::new("post")
-    .persistence(Persistence::<Post>::new()
+    .persistence(ModelPersistence::<Post>::new()
         .authorize_using(authorize_post))
     .schema([
         TextInput::new(Post::title)
@@ -36,11 +36,11 @@ Use `record_using()` for an existing root. Scope the native lookup to records th
 ```rust
 use crate::models::{Post, User, authorize_post};
 use filament::Context;
-use filament::persistence::Persistence;
+use filament::persistence::ModelPersistence;
 use laravel::OrAbort;
 
-pub fn edit_post(selected: u64) -> Persistence<Post> {
-    Persistence::<Post>::new()
+pub fn edit_post(selected: u64) -> ModelPersistence<Post> {
+    ModelPersistence::<Post>::new()
         .record_using(move |context: Context| async move {
             let user = context.request().user::<User>().await?.or_abort(401)?;
             Post::query()
@@ -54,9 +54,13 @@ pub fn edit_post(selected: u64) -> Persistence<Post> {
 
 A failed lookup retains its error status; it never falls back to creation. Resolution and authorization run on each request that uses the form, not only on submit. Browser IDs and route parameters are selectors, not authorization.
 
-Every form's root `Persistence` requires `authorize_using()`. Filament fails closed without it and calls it with `Operation::Read`, `Create` or `Update` as needed. The root's create or update check protects every descendant write, including custom child saves and recursive deletion. `Read` protects loading records into state or callback context; it does not grant write permission. Filament does not discover policies automatically or replay the typed root authorizer against child models. Delegate root checks to your native Laravel policies or gates when appropriate. The callback may run more than once, so keep it read-only.
+Every form's root `ModelPersistence` requires `authorize_using()`. Filament fails closed without it and calls it with `Operation::Read`, `Create` or `Update` as needed. The root's create or update check protects every descendant write, including custom child saves and recursive deletion. `Read` protects loading records into state or callback context; it does not grant write permission. Filament does not discover policies automatically or replay the typed root authorizer against child models. Delegate root checks to your native Laravel policies or gates when appropriate. The callback may run more than once, so keep it read-only.
 
-In authorization and save callbacks, `context.record::<Post>()?` supplies the native existing record, or `None` during creation. A related mapping's `context.parent_record::<Post>()?` supplies its immediate owner, including a newly saved parent. The root has no parent context. Asking for the wrong model type is a developer error. State remains untrusted input, separate from these records.
+`filament::persistence::Operation` describes persistence work, not a form's UI mode or a Laravel policy ability. `Read` applies when loading an edit form too; explicitly map each operation to the native policy method your application requires, such as `PostPolicy::view` or `PostPolicy::update`. `Create`, `Update` and `Delete` describe changes to each record, so one submission can require all three for different related records.
+
+Custom workflows such as publishing belong in an authorized `submit_using()` handler or registered component method, with their own native policy checks. A writing component method can change form state without saving records. Custom `save()` callbacks still require the normal persistence authorization; they do not add enum variants or replace the root permission check.
+
+In authorization and save callbacks, `context.subject::<Post>()?` supplies the native existing record, or `None` during creation. A related mapping's `context.parent_subject::<Post>()?` supplies its immediate owner, including a newly saved parent. The root has no parent context. Asking for the wrong model type is a developer error. State remains untrusted input, separate from these records.
 
 ## Mapping allowed attributes
 
@@ -66,7 +70,7 @@ A string-only field in a persistent form is a helper, not a writable native attr
 
 Only declared fields are loaded and written by the native writer; Filament does not mass-assign arbitrary JSON. Layout `state_path()` settings nest the input source without changing the native attribute. `submitted(false)` still fills an attribute but excludes it from writes. Missing submitted paths leave columns unchanged on update. Primary-key writes and descriptors for a different model are rejected. Normal defaults, conversion, validation, hidden/disabled protection and submitted-state transformations still apply before persistence.
 
-Persistence uses the server schema that validation resolved, including per-item dynamic schemas. Helpers excluded with `submitted(false)` can select those schemas; projecting submitted values or transforming a field does not select a different write schema.
+Model persistence uses the server schema that validation resolved, including per-item dynamic schemas. Helpers excluded with `submitted(false)` can select those schemas; projecting submitted values or transforming a field does not select a different write schema.
 
 For an intentional name override:
 
@@ -84,10 +88,10 @@ Use `value()` for a server-controlled column without adding it to form state:
 ```rust
 use crate::models::{Post, User, authorize_post};
 use filament::Context;
-use filament::persistence::Persistence;
+use filament::persistence::ModelPersistence;
 use laravel::OrAbort;
 
-Persistence::<Post>::new()
+ModelPersistence::<Post>::new()
     .authorize_using(authorize_post)
     .value(Post::user_id, |context: Context| async move {
         Ok(context.request().user::<User>().await?.or_abort(401)?.id)
@@ -109,11 +113,11 @@ Keep the native relationship descriptor and the layout's state path explicit. La
 ```rust
 use crate::models::{Comment, Post, PostMetadata, authorize_post};
 use filament::forms::{Form, Repeater, TextInput};
-use filament::persistence::Persistence;
+use filament::persistence::ModelPersistence;
 use filament::schema::{Component, Section};
 
 Form::new("post")
-    .persistence(Persistence::<Post>::new()
+    .persistence(ModelPersistence::<Post>::new()
         .authorize_using(authorize_post))
     .schema([
         Component::from(TextInput::new(Post::title)),
@@ -129,25 +133,25 @@ Form::new("post")
     ])
 ```
 
-Ordinary owned relationships need no child `Persistence` or authorizer: the authorized root owns their write boundary. Related records are always resolved through the native relationship, not a global model lookup. Related mappings cannot configure `record_using()` or `after_save()`.
+Ordinary owned relationships need no child `ModelPersistence` or authorizer: the authorized root owns their write boundary. Related records are always resolved through the native relationship, not a global model lookup. Related mappings cannot configure `record_using()` or `after_save()`.
 
-The root authorization and automatic writes described here apply only to forms configured with `persistence()`. Beneath an application-resolved [passive binding](model-binding#inheriting-and-overriding-context), `relationship()` may instead supply scoped related callback context without filling or saving state. Your resolver and manual handlers remain responsible for root access and all writes; Filament does not implicitly authorize them.
+The root authorization and automatic writes described here apply only to forms configured with `persistence()`. Beneath an application-resolved [passive subject](subjects#inheriting-and-overriding-context), `relationship()` may instead supply scoped related callback context without filling or saving state. Your resolver and manual handlers remain responsible for root access and all writes; Filament does not implicitly authorize them.
 
 For additional child checks, server values or a custom save, pass a typed `Relationship` configuration instead of the bare native relation:
 
 ```rust
 use crate::models::{Comment, Post, authorize_comment};
 use filament::forms::{Repeater, TextInput};
-use filament::persistence::{Persistence, Relationship};
+use filament::persistence::{ModelPersistence, Relationship};
 
 Repeater::new("comments")
     .relationship(Relationship::new(Post::comments)
-        .persistence(Persistence::<Comment>::new()
+        .persistence(ModelPersistence::<Comment>::new()
             .authorize_using(authorize_comment)))
     .schema([TextInput::new(Comment::body)])
 ```
 
-The optional child authorizer receives its own `Read`, `Create`, `Update` and `Delete` operations, with `record()` and `parent_record()` supplying its model and immediate owner. It adds checks and can never bypass a root denial. You may omit it when configuring only child server values or `save()`. This permission is local to the owned relationship: reusing that `Persistence` as a form root still requires explicit root authorization.
+The optional child authorizer receives its own `Read`, `Create`, `Update` and `Delete` operations, with `subject()` and `parent_subject()` supplying its model and immediate owner. It adds checks and can never bypass a root denial. You may omit it when configuring only child server values or `save()`. This permission is local to the owned relationship: reusing that `ModelPersistence` as a form root still requires explicit root authorization.
 
 The submitted shape determines the write:
 
@@ -156,11 +160,11 @@ The submitted shape determines the write:
 - A collection is a list of objects. An item without `_record` (or with `null`) creates a record. An existing `_record` must select a native ID within this parent's relationship; duplicate or out-of-scope selectors fail. Existing rows omitted from the submitted list are individually authorized for deletion. An empty list deletes all existing rows after authorization.
 
 > [!WARNING]
-> `_record` is untrusted record identity, separate from a repeater's browser item key. `relationship()` enables identity automatically for collection items, including custom item fields using the public field builders. A state path or passive binding alone does not connect a component to a related record. Select relationship persistence is not provided.
+> `_record` is untrusted record identity, separate from a repeater's browser item key. `relationship()` enables identity automatically for collection items, including custom item fields using the public field builders. A state path or passive subject alone does not connect a component to a related record. Select relationship persistence is not provided.
 
-Descendant callbacks receive the related model's context automatically. Existing item selectors resolve only through the authorized owning relationship, with any configured child `Read` check applied before callbacks can use the record. New items receive the child model with no record, and `parent_record()` supplies the owner when it exists. You do not need to reproduce the relationship as a binding tree.
+Descendant callbacks receive the related model's context automatically. Existing item selectors resolve only through the authorized owning relationship, with any configured child `Read` check applied before callbacks can use the record. New items receive the child model with no record, and `parent_subject()` supplies the owner when it exists. You do not need to reproduce the relationship as a subject tree.
 
-Do not nest a relationship component inside a plain collection without its own `relationship()`. Such a collection has no related owner for its items, so Filament rejects the configuration instead of binding nested relationships to the root model.
+Do not nest a relationship component inside a plain collection without its own `relationship()`. Such a collection has no related owner for its items, so Filament rejects the configuration instead of subject nested relationships to the root model.
 
 The root and mapped related writes run in one native transaction on one database connection. A failure in a mapped write or authorization check rolls back that transaction. Use one connection for the whole tree. Resolved records must use their model's configured connection, or the application's default when none is configured; per-query connection overrides to another database are rejected. Belongs-to and many-to-many mappings are not supported.
 
@@ -186,11 +190,11 @@ For example, a helper excluded from writes can decide whether to keep metadata:
 use crate::models::{Post, PostMetadata, authorize_post};
 use filament::expression::state;
 use filament::forms::{Form, TextInput};
-use filament::persistence::Persistence;
+use filament::persistence::ModelPersistence;
 use filament::schema::{Component, Section};
 
 Form::new("post")
-    .persistence(Persistence::<Post>::new()
+    .persistence(ModelPersistence::<Post>::new()
         .authorize_using(authorize_post))
     .schema([
         Component::from(TextInput::new(Post::title)),
@@ -212,13 +216,13 @@ Form::new("post")
 
 Conditions govern submitted singular paths only. An absent path, or one whose fields are excluded from submission, stays unchanged without evaluating its condition. Loading and ordinary reads never evaluate conditions or suppress related data. Visibility, disabled state and validation remain independent: a false condition does not exempt a submitted field from its validation rules.
 
-Filament evaluates conditions after validation succeeds, using the full source state and related model scopes, before field submission transforms run or helpers are dropped. This happens before writing the owner: `parent_record()` is `None` when the owner is new, including a new root. Write authorization still receives the newly saved parent. In collections, frozen decisions retain the original browser item containers and follow existing native record IDs through transforms. Additional rows introduced by a trusted collection transform evaluate their conditions from their own reconstructed values and defaults, with the full root source state, like their dynamic schemas. Excluded fields and relationship collections remain excluded in those fallback writes.
+Filament evaluates conditions after validation succeeds, using the full source state and related model scopes, before field submission transforms run or helpers are dropped. This happens before writing the owner: `parent_subject()` is `None` when the owner is new, including a new root. Write authorization still receives the newly saved parent. In collections, frozen decisions retain the original browser item containers and follow existing native record IDs through transforms. Additional rows introduced by a trusted collection transform evaluate their conditions from their own reconstructed values and defaults, with the full root source state, like their dynamic schemas. Excluded fields and relationship collections remain excluded in those fallback writes.
 
 Expressions retain their normal readable-field boundary, even though this setting runs only on the server: a server-hidden driver field reads as `null` unless a non-server-hidden field shares its path. Use a callback reading `context.get()` or `context.get_string()` when the decision needs a server-only helper.
 
 ## Continuing after a save
 
-Filament rebinds the saved root and refills the form after a successful submission. `after_save()` runs after the transaction commits, with that root in `context.record::<Post>()?`. Use it to store a server-session continuation or arrange an edit-route continuation, so a later request resolves the newly created record rather than creating again. Rebinding is request-local; it does not select a record for the next request.
+Filament replaces the subject of the saved root and refills the form after a successful submission. `after_save()` runs after the transaction commits, with that root in `context.subject::<Post>()?`. Use it to store a server-session continuation or arrange an edit-route continuation, so a later request resolves the newly created record rather than creating again. Replacing the subject is request-local; it does not select a record for the next request.
 
 <DynamicSetting language="rust" methods="after_save()" expressions="none" />
 
@@ -226,7 +230,7 @@ Inside an enclosing transaction, `after_save()` waits for the outermost commit; 
 
 ## Replacing the native write
 
-Use `Persistence::save()` for a custom write of one mapped model. Its callback receives `Context` and a deserialized input type, and must return the saved native model. Authorization, the surrounding transaction and mapped related writes still run. For a related create, preserve the owning native relationship; Filament checks that the returned record belongs to it.
+Use `ModelPersistence::save()` for a custom write of one mapped model. Its callback receives `Context` and a deserialized input type, and must return the saved native model. Authorization, the surrounding transaction and mapped related writes still run. For a related create, preserve the owning native relationship; Filament checks that the returned record belongs to it.
 
 <DynamicSetting language="rust" methods="save()" expressions="none" />
 
@@ -234,4 +238,4 @@ The custom callback receives submitted state, not an attribute-filtered write se
 
 ## Deleting a root record
 
-Persistence does not delete the root. Implement root deletion as an explicit application action with its own scoped lookup, authorization, transaction and related-record policy. Removing a form, clearing its state or omitting it from a schema never requests root deletion.
+Model persistence does not delete the root. Implement root deletion as an explicit application action with its own scoped lookup, authorization, transaction and related-record policy. Removing a form, clearing its state or omitting it from a schema never requests root deletion.

@@ -27,10 +27,10 @@ func TestRootAuthorizationAllowsOrdinaryOwnedRelationshipsAndTheirDescendants(t 
 			}),
 		}).Relationship[persistedArticle, persistedNote]("Notes"),
 	}
-	root := filament.NewPersistence[persistedArticle]().
-		AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).Value("owner", "server")
+	root := filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).Value("owner", "server")
 	create := filament.NewForm("create").Persistence(root.AfterSave(func(ctx *filament.Context) error {
-		record, err := ctx.Record[persistedArticle]()
+		record, err := ctx.Subject[persistedArticle]()
 		if err == nil {
 			selected = record.ID
 		}
@@ -75,18 +75,18 @@ func TestRootAuthorizationAllowsOrdinaryOwnedRelationshipsAndTheirDescendants(t 
 }
 
 func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
-	for _, operation := range []filament.Operation{filament.OperationRead, filament.OperationCreate, filament.OperationUpdate} {
+	for _, operation := range []filament.PersistenceOperation{filament.PersistenceOperationRead, filament.PersistenceOperationCreate, filament.PersistenceOperationUpdate} {
 		t.Run(string(operation), func(t *testing.T) {
 			var selected int64
 			childSaves := 0
 			rootSaves := 0
-			child := filament.NewPersistence[persistedNote]().
-				AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+			child := filament.NewModelPersistence[persistedNote]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 				Save(func(ctx *filament.Context, _ struct{ Body string }) (*persistedNote, error) {
 					childSaves++
 					return nil, fmt.Errorf("child save must not run")
 				})
-			root := filament.NewPersistence[persistedArticle]().AuthorizeUsing(func(_ *filament.Context, requested filament.Operation) error {
+			root := filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(func(_ *filament.Context, requested filament.PersistenceOperation) error {
 				if requested == operation {
 					return web.Errorf(http.StatusForbidden, "Root denied.")
 				}
@@ -95,7 +95,7 @@ func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
 				rootSaves++
 				return nil, fmt.Errorf("root save must not run")
 			})
-			if operation != filament.OperationCreate {
+			if operation != filament.PersistenceOperationCreate {
 				root.RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 					record, err := model.Find[persistedArticle](ctx, selected)
 					return &record, err
@@ -124,7 +124,7 @@ func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
 			} {
 				submit(client, state).AssertStatus(http.StatusForbidden)
 			}
-			if operation == filament.OperationRead {
+			if operation == filament.PersistenceOperationRead {
 				client.Get(editPage).AssertStatus(http.StatusForbidden)
 			}
 			client.AssertDatabaseCount("persisted_articles", 1).AssertDatabaseHas("persisted_articles", db.Values{"title": "Original"}).
@@ -138,11 +138,11 @@ func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
 }
 
 func TestOptionalChildDenialsRollBackTheWholeOwnedTree(t *testing.T) {
-	for _, denied := range []filament.Operation{filament.OperationRead, filament.OperationCreate, filament.OperationUpdate, filament.OperationDelete} {
+	for _, denied := range []filament.PersistenceOperation{filament.PersistenceOperationRead, filament.PersistenceOperationCreate, filament.PersistenceOperationUpdate, filament.PersistenceOperationDelete} {
 		t.Run(string(denied), func(t *testing.T) {
 			var selected int64
-			client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
-				AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 					record, err := model.Find[persistedArticle](ctx, selected)
 					return &record, err
@@ -151,8 +151,8 @@ func TestOptionalChildDenialsRollBackTheWholeOwnedTree(t *testing.T) {
 				filament.NewSection("").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").Schema([]filament.Component{filament.NewTextInput("summary")}),
 				filament.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
 					filament.NewTextInput("body"),
-					filament.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewPersistence[persistedAnnotation]().
-						AuthorizeUsing(func(_ *filament.Context, operation filament.Operation) error {
+					filament.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().
+						AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
 							if operation == denied {
 								return web.Errorf(http.StatusForbidden, "Child denied.")
 							}
@@ -179,13 +179,13 @@ func TestOptionalChildDenialsRollBackTheWholeOwnedTree(t *testing.T) {
 			}
 			state := map[string]any{"title": "Must roll back", "details.summary": "Must roll back", "notes": []string{"row"}, "notes.row._record": note.ID, "notes.row.body": "Must roll back", "notes.row.annotation.content": "Must roll back"}
 			switch denied {
-			case filament.OperationCreate:
+			case filament.PersistenceOperationCreate:
 				delete(state, "notes.row._record")
-			case filament.OperationDelete:
+			case filament.PersistenceOperationDelete:
 				state["notes"] = []string{}
 			}
 			submit(client, state).AssertStatus(http.StatusForbidden)
-			if denied == filament.OperationRead {
+			if denied == filament.PersistenceOperationRead {
 				client.Get(editPage).AssertStatus(http.StatusForbidden)
 			}
 			client.AssertDatabaseCount("persisted_articles", 1).AssertDatabaseHas("persisted_articles", db.Values{"title": "Original"}).
@@ -200,13 +200,13 @@ func TestChildCustomSavesNeedNoAuthorizerAndDoNotAuthorizeAReusedRootPolicy(t *t
 	var selected int64
 	saves := 0
 	rootResolutions := 0
-	child := filament.NewPersistence[persistedNote]().Save(func(ctx *filament.Context, input struct{ Body string }) (*persistedNote, error) {
+	child := filament.NewModelPersistence[persistedNote]().Save(func(ctx *filament.Context, input struct{ Body string }) (*persistedNote, error) {
 		saves++
-		parent, err := ctx.ParentRecord[persistedArticle]()
+		parent, err := ctx.ParentSubject[persistedArticle]()
 		if err != nil || parent == nil || parent.ID != selected {
 			return nil, fmt.Errorf("wrong owner: %v: %w", parent, err)
 		}
-		record, err := ctx.Record[persistedNote]()
+		record, err := ctx.Subject[persistedNote]()
 		if err != nil {
 			return nil, err
 		}
@@ -217,15 +217,15 @@ func TestChildCustomSavesNeedNoAuthorizerAndDoNotAuthorizeAReusedRootPolicy(t *t
 		return record, model.Update(ctx, record, db.Values{"body": "Custom " + input.Body})
 	})
 	client := newPage(t,
-		filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
-			AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+		filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+			AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 			RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 				record, err := model.Find[persistedArticle](ctx, selected)
 				return &record, err
 			})).Schema([]filament.Component{
 			filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", child).Schema([]filament.Component{
 				filament.NewTextInput("body"),
-				filament.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewPersistence[persistedAnnotation]().Value("content", "Server")).Schema([]filament.Component{filament.NewTextInput("content")}),
+				filament.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().Value("content", "Server")).Schema([]filament.Component{filament.NewTextInput("content")}),
 			}),
 		}),
 		filament.NewForm("reused").Persistence(child.RecordUsing(func(ctx *filament.Context) (*persistedNote, error) {
@@ -233,7 +233,7 @@ func TestChildCustomSavesNeedNoAuthorizerAndDoNotAuthorizeAReusedRootPolicy(t *t
 			record, err := model.Query[persistedNote]().First(ctx)
 			return &record, err
 		})).Schema([]filament.Component{filament.NewTextInput("body")}),
-		filament.NewForm("missing").Persistence(filament.NewPersistence[persistedNote]()).Schema([]filament.Component{filament.NewTextInput("body")}),
+		filament.NewForm("missing").Persistence(filament.NewModelPersistence[persistedNote]()).Schema([]filament.Component{filament.NewTextInput("body")}),
 	)
 	record := persistedArticle{Title: "Original", Owner: "server"}
 	if err := model.Create(client.Context(), &record); err != nil {
@@ -260,7 +260,7 @@ func TestChildCustomSavesNeedNoAuthorizerAndDoNotAuthorizeAReusedRootPolicy(t *t
 	client.AssertDatabaseCount("persisted_notes", 1)
 }
 
-func TestPassiveBindingsScopeRelationshipsWithoutAutomaticallyFillingOrWritingThem(t *testing.T) {
+func TestPassiveSubjectsScopeRelationshipsWithoutAutomaticallyFillingOrWritingThem(t *testing.T) {
 	for _, childChecks := range []bool{false, true} {
 		t.Run(fmt.Sprintf("child checks=%v", childChecks), func(t *testing.T) {
 			var selected int64
@@ -268,7 +268,7 @@ func TestPassiveBindingsScopeRelationshipsWithoutAutomaticallyFillingOrWritingTh
 			rootAllowed := true
 			details := filament.NewSection("").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details")
 			if childChecks {
-				details.Relationship[persistedArticle]("Details", filament.NewPersistence[persistedDetails]().AuthorizeUsing(func(*filament.Context, filament.Operation) error {
+				details.Relationship[persistedArticle]("Details", filament.NewModelPersistence[persistedDetails]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error {
 					if deny {
 						return web.Errorf(http.StatusForbidden, "Child denied.")
 					}
@@ -276,14 +276,14 @@ func TestPassiveBindingsScopeRelationshipsWithoutAutomaticallyFillingOrWritingTh
 				}))
 			}
 			details.Schema([]filament.Component{filament.NewTextInput("summary").Label(func(ctx *filament.Context) (string, error) {
-				record, err := ctx.Record[persistedDetails]()
+				record, err := ctx.Subject[persistedDetails]()
 				if err != nil || record == nil || record.ArticleID != selected {
 					return "", fmt.Errorf("incorrect owned record: %v: %w", record, err)
 				}
 				return record.Summary, nil
 			})})
-			client := newPage(t, filament.NewForm("form").Binding(filament.NewBinding[persistedArticle]().
-				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+			client := newPage(t, filament.NewForm("form").Subject(filament.NewSubject[persistedArticle]().
+				ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 					if !rootAllowed {
 						return nil, web.Errorf(http.StatusForbidden, "Root denied by application resolver.")
 					}
@@ -322,8 +322,8 @@ func TestOrdinaryRelationshipsRetainNativeCardinalityAndRelatedTypeChecks(t *tes
 	} {
 		t.Run(name, func(t *testing.T) {
 			var selected int64
-			client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
-				AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 					record, err := model.Find[persistedArticle](ctx, selected)
 					return &record, err
@@ -342,9 +342,9 @@ func TestOrdinaryRelationshipsRetainNativeCardinalityAndRelatedTypeChecks(t *tes
 
 func TestRelationshipPoliciesRejectNilOrMultipleArguments(t *testing.T) {
 	for _, collection := range []bool{false, true} {
-		for _, policies := range [][]*filament.Persistence[persistedNote]{
+		for _, policies := range [][]*filament.ModelPersistence[persistedNote]{
 			{nil},
-			{filament.NewPersistence[persistedNote](), filament.NewPersistence[persistedNote]()},
+			{filament.NewModelPersistence[persistedNote](), filament.NewModelPersistence[persistedNote]()},
 		} {
 			t.Run(fmt.Sprintf("collection=%v policies=%d", collection, len(policies)), func(t *testing.T) {
 				var component filament.Component = filament.NewSection("").StatePath("notes").Relationship[persistedArticle]("Notes", policies...)

@@ -4,12 +4,12 @@ namespace Filament;
 
 use ArrayObject;
 use Closure;
-use Filament\Binding\BindingScope;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Forms\State;
 use Filament\Schema\Components\Component;
+use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
 use Illuminate\Http\Request;
@@ -23,19 +23,19 @@ use WeakMap;
 class Context
 {
     /**
-     * @var ArrayObject<string, array{identity: object, model: class-string, passive: bool, parent: ?BindingScope, parentRevision: int, parentResolution: int, container: string, state: array<array-key, mixed>, scope: BindingScope}>
+     * @var ArrayObject<string, array{identity: object, type: class-string, passive: bool, parent: ?SubjectScope, parentRevision: int, parentResolution: int, container: string, state: array<array-key, mixed>, scope: SubjectScope}>
      *
      * @internal
      */
-    public ArrayObject $bindings;
+    public ArrayObject $subjects;
 
-    protected ?BindingScope $binding = null;
+    protected ?SubjectScope $subject = null;
 
-    /** @var array<string, BindingScope | null> */
-    protected array $itemBindings = [];
+    /** @var array<string, SubjectScope | null> */
+    protected array $itemSubjects = [];
 
-    /** @var WeakMap<BindingScope, object> | null */
-    protected ?WeakMap $recordReplacements = null;
+    /** @var WeakMap<SubjectScope, object> | null */
+    protected ?WeakMap $subjectReplacements = null;
 
     /** @var WeakMap<Closure, list<ReflectionParameter>> | null */
     protected static ?WeakMap $callbackParameters = null;
@@ -52,7 +52,7 @@ class Context
         protected string $container = '',
         protected mixed $previous = null,
     ) {
-        $this->bindings = new ArrayObject;
+        $this->subjects = new ArrayObject;
     }
 
     public function getContainer(): string
@@ -61,84 +61,84 @@ class Context
     }
 
     /** @return class-string | null */
-    public function getModel(): ?string
+    public function getSubjectType(): ?string
     {
-        return $this->binding?->model;
+        return $this->subject?->type;
     }
 
     /**
-     * @template TRecord of object
+     * @template TSubject of object
      *
-     * @param  class-string<TRecord> | null  $model
-     * @return ($model is null ? object : TRecord) | null
+     * @param  class-string<TSubject> | null  $subjectType
+     * @return ($subjectType is null ? object : TSubject) | null
      */
-    public function getRecord(?string $model = null): ?object
+    public function getSubject(?string $subjectType = null): ?object
     {
-        if ($this->binding === null) {
+        if ($this->subject === null) {
             return null;
         }
-        if ($model !== null && $model !== $this->binding->model) {
-            throw new LogicException('The requested record type does not match the bound model.');
+        if ($subjectType !== null && $subjectType !== $this->subject->type) {
+            throw new LogicException('The requested subject type does not match the configured subject.');
         }
 
-        return $this->recordReplacements[$this->binding] ?? $this->binding->record;
+        return $this->subjectReplacements[$this->subject] ?? $this->subject->instance;
     }
 
-    /** @param class-string | null $model */
-    public function getParentRecord(?string $model = null): ?object
+    /** @param class-string | null $subjectType */
+    public function getParentSubject(?string $subjectType = null): ?object
     {
-        return $this->withBindingScope($this->binding?->parent)->getRecord($model);
+        return $this->withSubjectScope($this->subject?->parent)->getSubject($subjectType);
     }
 
-    public function rebind(object $record): void
+    public function replaceSubject(object $subject): void
     {
-        if ($this->recordReplacements === null || $this->binding === null) {
-            throw new LogicException('Records may only be rebound by submit handlers and writing methods with a binding.');
+        if ($this->subjectReplacements === null || $this->subject === null) {
+            throw new LogicException('Subjects may only be replaced by submit handlers and writing methods with a subject.');
         }
-        if (! $record instanceof $this->binding->model) {
-            throw new LogicException('A replacement record must match the bound model.');
+        if (! $subject instanceof $this->subject->type) {
+            throw new LogicException('A replacement subject must match the configured subject type.');
         }
-        $this->recordReplacements[$this->binding] = $record;
+        $this->subjectReplacements[$this->subject] = $subject;
     }
 
     /** @internal */
-    public function getBindingScope(): ?BindingScope
+    public function getSubjectScope(): ?SubjectScope
     {
-        return $this->binding;
+        return $this->subject;
     }
 
     /** @internal */
-    public function withBindingScope(?BindingScope $scope): static
+    public function withSubjectScope(?SubjectScope $scope): static
     {
         $context = clone $this;
-        $context->binding = $scope;
+        $context->subject = $scope;
 
         return $context;
     }
 
     /** @internal */
-    public function writingRecords(): static
+    public function writingSubjects(): static
     {
         $context = clone $this;
-        $context->recordReplacements = new WeakMap;
+        $context->subjectReplacements = new WeakMap;
 
         return $context;
     }
 
     /** @internal */
-    public function publishRecords(bool &$published = false): Closure
+    public function publishSubjects(bool &$published = false): Closure
     {
         $before = [];
-        foreach ($this->recordReplacements ?? [] as $scope => $record) {
-            $before[] = [$scope, $scope->record, $scope->revision];
-            $scope->record = $record;
+        foreach ($this->subjectReplacements ?? [] as $scope => $subject) {
+            $before[] = [$scope, $scope->instance, $scope->revision];
+            $scope->instance = $subject;
             $scope->revision++;
         }
         $published = $before !== [];
 
         return static function () use ($before): void {
-            foreach ($before as [$scope, $record, $revision]) {
-                $scope->record = $record;
+            foreach ($before as [$scope, $subject, $revision]) {
+                $scope->instance = $subject;
                 $scope->revision = $revision;
             }
         };
@@ -198,13 +198,13 @@ class Context
             'request' => $this->request,
             'state' => $this->state,
             'old' => $this->old(),
-            'model' => $this->getModel(),
-            'record' => $this->getRecord(),
-            'parentRecord' => $this->getParentRecord(),
+            'subjectType' => $this->getSubjectType(),
+            'subject' => $this->getSubject(),
+            'parentSubject' => $this->getParentSubject(),
         ];
         $objects = [$this, $this->request, $this->state];
-        if (($record = $this->getRecord()) !== null) {
-            $objects[] = $record;
+        if (($subject = $this->getSubject()) !== null) {
+            $objects[] = $subject;
         }
 
         if ($component !== null) {
@@ -269,8 +269,8 @@ class Context
                     }
                 }
 
-                if ($this->getModel() !== null && is_a($this->getModel(), $class, true)) {
-                    $arguments[] = $this->getRecord();
+                if ($this->getSubjectType() !== null && is_a($this->getSubjectType(), $class, true)) {
+                    $arguments[] = $this->getSubject();
 
                     continue;
                 }
@@ -340,21 +340,21 @@ class Context
     {
         $container = State::relative($this->container, $container);
         $context = $this->at(clone $this->state, $container)
-            ->withBindingScope($this->itemBindings[$container] ?? $this->binding);
-        $context->recordReplacements = null;
+            ->withSubjectScope($this->itemSubjects[$container] ?? $this->subject);
+        $context->subjectReplacements = null;
 
         return $context;
     }
 
     /**
-     * @param  array<string, BindingScope | null>  $bindings
+     * @param  array<string, SubjectScope | null>  $subjects
      *
      * @internal
      */
-    public function withItemBindings(array $bindings): static
+    public function withItemSubjects(array $subjects): static
     {
         $context = clone $this;
-        $context->itemBindings = $bindings;
+        $context->itemSubjects = $subjects;
 
         return $context;
     }

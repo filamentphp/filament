@@ -1,13 +1,13 @@
 //! The shared conformance cases in `conformance/cases/`, which Laravel PHP and Laravel Go run too,
 //! against the fixture panel that `conformance/README.md` describes.
 
-#[path = "conformance/binding.rs"]
-mod binding;
 mod common;
 #[path = "conformance/fill_callbacks.rs"]
 mod fill_callbacks;
 #[path = "conformance/persistence.rs"]
 mod persistence;
+#[path = "conformance/subjects.rs"]
+mod subjects;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -153,7 +153,7 @@ fn fixture() -> Panel {
         )),
         combinations(),
         schema_layout(),
-        binding::page(),
+        subjects::page(),
         persistence::page(),
         record_items(),
         selects(),

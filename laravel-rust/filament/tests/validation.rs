@@ -370,7 +370,7 @@ async fn a_rule_that_needs_the_request_fails_the_submission() {
 #[cfg(feature = "database")]
 mod database {
     use filament::forms::{Form, TextInput};
-    use filament::{Binding, Context, Page, Panel};
+    use filament::{Context, Page, Panel, Subject};
     use laravel::db;
     use laravel::model::model;
     use laravel::testing::prelude::*;
@@ -392,14 +392,14 @@ mod database {
         let app =
             common::configure([
                 Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
-                    .binding(Binding::model::<Article>().record_using(|_| async {
+                    .subject(Subject::of::<Article>().resolve_using(|_| async {
                         Article::query()
                             .filter(Article::title.eq("Edited"))
                             .first_or_fail()
                             .await
                     }))
                     .schema([TextInput::new("title").rules(|context: Context| async move {
-                        let id = context.record::<Article>()?.map(|article| article.id);
+                        let id = context.subject::<Article>()?.map(|article| article.id);
                         Ok(vec![Rule::unique(Article::title).ignore(id).into()])
                     })])
                     .submit_using(|_, _: serde_json::Value| async { Ok(()) })])]),

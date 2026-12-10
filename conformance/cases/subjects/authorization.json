@@ -4,18 +4,18 @@
         {
             "request": {
                 "method": "GET",
-                "path": "/admin/bindings",
-                "headers": { "X-Inertia": "true", "X-Binding-Access": "denied" }
+                "path": "/admin/subjects",
+                "headers": { "X-Inertia": "true", "X-Subject-Access": "denied" }
             },
             "response": { "status": 403 }
         },
         {
             "request": {
                 "method": "GET",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "headers": {
                     "X-Inertia": "true",
-                    "X-Binding-Access": "missing"
+                    "X-Subject-Access": "missing"
                 }
             },
             "response": { "status": 404 }
@@ -23,8 +23,8 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
-                "headers": { "X-Binding-Access": "denied" },
+                "path": "/admin/subjects",
+                "headers": { "X-Subject-Access": "denied" },
                 "json": {
                     "component": "bound",
                     "method": "afterStateUpdated",
@@ -37,8 +37,8 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
-                "headers": { "X-Binding-Access": "missing" },
+                "path": "/admin/subjects",
+                "headers": { "X-Subject-Access": "missing" },
                 "json": {
                     "component": "bound",
                     "method": "submit",
@@ -50,7 +50,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "bound",
                     "method": "afterStateUpdated",
@@ -69,8 +69,8 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
-                "headers": { "X-Binding-Access": "denied" },
+                "path": "/admin/subjects",
+                "headers": { "X-Subject-Access": "denied" },
                 "json": {
                     "component": "bound",
                     "method": "submit",

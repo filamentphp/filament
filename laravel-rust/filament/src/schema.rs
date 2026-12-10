@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::props::{IntoProps, Prop, Props};
-use crate::{Binding, Context};
+use crate::{Context, Subject};
 
 pub use section::Section;
 pub use text::Text;
@@ -165,8 +165,8 @@ macro_rules! component_builders {
         impl $type {
             /// Replaces the inherited model and record for this scope.
             #[must_use]
-            pub fn binding(mut self, binding: $crate::Binding) -> Self {
-                self.component = self.component.binding(binding);
+            pub fn subject(mut self, subject: $crate::Subject) -> Self {
+                self.component = self.component.subject(subject);
                 self
             }
 
@@ -259,10 +259,10 @@ pub(crate) enum Inner {
 #[derive(Clone, Debug)]
 pub struct CustomComponent {
     #[cfg(feature = "database")]
-    pub(crate) relationship: Option<crate::persistence::model::RelationshipBinding>,
+    pub(crate) relationship: Option<crate::persistence::model::RelationshipSubject>,
     #[cfg(feature = "database")]
     pub(crate) relationship_condition: Option<Arc<Prop<bool>>>,
-    pub(crate) binding: Option<Binding>,
+    pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
     /// The state path the components inside it nest their state under.
@@ -305,7 +305,7 @@ impl CustomComponent {
             relationship: None,
             #[cfg(feature = "database")]
             relationship_condition: None,
-            binding: None,
+            subject: None,
             kind: kind.into(),
             key: None,
             state_path: None,
@@ -325,7 +325,7 @@ impl CustomComponent {
         mut self,
         relationship: impl Into<crate::persistence::Relationship<M, N>>,
     ) -> Self {
-        self.relationship = Some(relationship.into().into_binding(false));
+        self.relationship = Some(relationship.into().into_subject(false));
         self
     }
 
@@ -363,11 +363,11 @@ impl CustomComponent {
         self
     }
 
-    /// Replaces the inherited model and record. Use [`Binding::data_only`]
+    /// Replaces the inherited model and record. Use [`Subject::none`]
     /// to stop inheritance. State paths never select records.
     #[must_use]
-    pub fn binding(mut self, binding: Binding) -> Self {
-        self.binding = Some(binding);
+    pub fn subject(mut self, subject: Subject) -> Self {
+        self.subject = Some(subject);
         self
     }
 

@@ -56,7 +56,7 @@ Section::new("Address")
 
 Columns apply at viewport widths of 64rem and above; narrower screens use one column. Arrays and vectors remain shorthand for a one-column schema. Columns arrange immediate children; nested schemas configure their layout independently. On a repeater, columns arrange the fields inside each item, not the list of items.
 
-A `Schema` is reusable configuration: clone it when using the same collection in several places. It doesn't introduce a key, state path, binding, execution boundary or persistence scope. Each form still owns its state and persistence independently.
+A `Schema` is reusable configuration: clone it when using the same collection in several places. It doesn't introduce a key, state path, subject, execution boundary or persistence scope. Each form still owns its state and persistence independently.
 
 ## Keys
 

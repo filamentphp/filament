@@ -354,8 +354,8 @@ func inside(ctx *Context, name, key string) *Context {
 	here.container = with(with(ctx.where.container, name), key)
 
 	inside := at(ctx, here, ctx.State)
-	if binding, exists := ctx.itemBindings[key]; exists {
-		inside.binding = binding
+	if subject, exists := ctx.itemSubjects[key]; exists {
+		inside.subject = subject
 	}
 	return inside
 }

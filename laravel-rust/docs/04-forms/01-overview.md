@@ -39,7 +39,7 @@ pub fn page() -> Page {
 }
 ```
 
-For native model writes, you may opt into [persistence](persistence) instead of `fill_using()` and `submit_using()`. Each form then creates or updates its own root and mapped owned relationships. [Model binding](model-binding) alone remains passive.
+For native model writes, you may opt into [persistence](persistence) instead of `fill_using()` and `submit_using()`. Each form then creates or updates its own root and mapped owned relationships. [Subjects](subjects) alone remain passive.
 
 ## Form fields
 
@@ -441,7 +441,7 @@ TextInput::new("password")
 Every closure, whether it works out a [setting](../schemas/expressions) or is a callback such as `fill_using()` or a hook, receives one `Context`, followed only by its own input, such as a search or a method's arguments:
 
 - `context.request()` is the current request, such as to read the logged-in user.
-- `context.model()` and `context.record::<Post>()?` expose the nearest [model binding](model-binding) separately from unvalidated state.
+- `context.subject_type()` and `context.subject::<Post>()?` expose the nearest [subject](subjects) separately from unvalidated state.
 - `context.get()`, `context.get_string()` and `context.set()` read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
 - `context.state()` is the whole form's state, read and written by absolute state path.
 - `context.old()`, in a [hook](live-updates#running-a-hook-when-a-field-changes), is the field's value before the change.

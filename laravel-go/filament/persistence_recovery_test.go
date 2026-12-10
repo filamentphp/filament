@@ -51,7 +51,7 @@ func assertRecoveryTree(t *testing.T, client *laraveltest.Client, tree recoveryT
 	}
 }
 
-func recoveryFields(details *filament.Persistence[persistedDetails]) []filament.Component {
+func recoveryFields(details *filament.ModelPersistence[persistedDetails]) []filament.Component {
 	return []filament.Component{
 		filament.NewTextInput("title"),
 		filament.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
@@ -101,7 +101,7 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 			var selected int64
 			fail := true
 			afterSave := 0
-			details := filament.NewPersistence[persistedDetails]()
+			details := filament.NewModelPersistence[persistedDetails]()
 			if failure == "database" {
 				details.Value("article_id", func(ctx *filament.Context) (any, error) {
 					assertPendingRecoveryWrites(ctx, t, selected)
@@ -113,7 +113,7 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 			} else {
 				details.Save(func(ctx *filament.Context, input struct{ Summary string }) (*persistedDetails, error) {
 					assertPendingRecoveryWrites(ctx, t, selected)
-					record, err := ctx.Record[persistedDetails]()
+					record, err := ctx.Subject[persistedDetails]()
 					if err != nil {
 						return nil, err
 					}
@@ -126,8 +126,8 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 					return record, nil
 				})
 			}
-			client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
-				AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 					record, err := model.Find[persistedArticle](ctx, selected)
 					return &record, err
@@ -171,12 +171,12 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 func TestReusedPersistentFormRejectsStaleRelatedSelectorsAfterSwitchingExistingRoots(t *testing.T) {
 	var selected int64
 	afterSave := 0
-	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
-		AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 		RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 			record, err := model.Find[persistedArticle](ctx, selected)
 			return &record, err
-		}).AfterSave(func(*filament.Context) error { afterSave++; return nil })).Schema(recoveryFields(filament.NewPersistence[persistedDetails]())))
+		}).AfterSave(func(*filament.Context) error { afterSave++; return nil })).Schema(recoveryFields(filament.NewModelPersistence[persistedDetails]())))
 	first := seedRecoveryTree(client.Context(), t, "A")
 	second := seedRecoveryTree(client.Context(), t, "B")
 	for index, tree := range []recoveryTree{first, second} {

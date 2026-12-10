@@ -1,12 +1,12 @@
 ---
-title: Persistence
+title: Model persistence
 ---
 
 ## Introduction
 
 Use `Form.Persistence()` to load and save a native Laravel model and its mapped, owned relationships. Without `RecordUsing()`, the form creates its own root record; with it, the form updates the resolved record. Each form owns an independent root, even when sibling forms use the same model type. Submitting one never saves the others.
 
-Use native Laravel Go models and a configured database connection. Data-only forms and passive [model binding](model-binding) need no database. Persistence replaces the form's `Binding()`, `FillUsing()` and `SubmitUsing()` settings; combining them is a configuration error. Those APIs remain available for manual writes and service-backed forms.
+Use native Laravel Go models and a configured database connection. Data-only forms and passive [subjects](subjects) need no database. `ModelPersistence` replaces the form's `Subject()`, `FillUsing()` and `SubmitUsing()` settings; combining them is a configuration error. Those APIs remain available for manual writes and service-backed forms.
 
 For example, using your application's native `Post` model and authorization helper:
 
@@ -17,7 +17,7 @@ import (
 )
 
 filament.NewForm("post").
-	Persistence(filament.NewPersistence[models.Post]().
+	Persistence(filament.NewModelPersistence[models.Post]().
 		AuthorizeUsing(models.AuthorizePost)).
 	Schema([]filament.Component{
 		filament.NewTextInput("title").Required(true),
@@ -25,7 +25,7 @@ filament.NewForm("post").
 	})
 ```
 
-`models.AuthorizePost` is application code with the signature `func(*filament.Context, filament.Operation) error`, not a Filament helper. It must check your authenticated user's permissions for each operation described below.
+`models.AuthorizePost` is application code with the signature `func(*filament.Context, filament.PersistenceOperation) error`, not a Filament helper. It must check your authenticated user's permissions for each operation described below.
 
 ## Resolving and authorizing records
 
@@ -40,8 +40,8 @@ import (
 	"app/models"
 )
 
-func editPost(selected int64) *filament.Persistence[models.Post] {
-	return filament.NewPersistence[models.Post]().
+func editPost(selected int64) *filament.ModelPersistence[models.Post] {
+	return filament.NewModelPersistence[models.Post]().
 		RecordUsing(func(ctx *filament.Context) (*models.Post, error) {
 			post, err := model.Query[models.Post]().
 				Where("user_id", "=", models.CurrentUser(ctx).ID).
@@ -57,11 +57,15 @@ func editPost(selected int64) *filament.Persistence[models.Post] {
 
 A failed lookup retains its error status; it never falls back to creation. Resolution and authorization run on each request that uses the form, not only on submit. Browser IDs and route parameters are selectors, not authorization.
 
-The root persistence requires `AuthorizeUsing()`. Filament fails closed without it and calls it with `OperationRead`, `OperationCreate` or `OperationUpdate` as needed. Root read permission allows loading the declared owned relationship tree; root create or update permission allows writing that tree, including creating, updating and deleting owned descendants. Declare only relationships that belong within that permission boundary. `OperationRead` does not grant write permission, and root denial prevents every descendant write, including custom saves.
+The root persistence requires `AuthorizeUsing()`. Filament fails closed without it and calls it with `PersistenceOperationRead`, `PersistenceOperationCreate` or `PersistenceOperationUpdate` as needed. Root read permission allows loading the declared owned relationship tree; root create or update permission allows writing that tree, including creating, updating and deleting owned descendants. Declare only relationships that belong within that permission boundary. `PersistenceOperationRead` does not grant write permission, and root denial prevents every descendant write, including custom saves.
 
-Child persistence checks are optional and can only restrict this boundary, never bypass it. When configured, child `AuthorizeUsing()` receives `OperationRead`, `OperationCreate`, `OperationUpdate` or `OperationDelete` as needed. Delegate checks to your native Laravel policies or gates explicitly; Filament does not discover policies automatically. Authorization callbacks may run more than once, so keep them read-only.
+Child persistence checks are optional and can only restrict this boundary, never bypass it. When configured, child `AuthorizeUsing()` receives `PersistenceOperationRead`, `PersistenceOperationCreate`, `PersistenceOperationUpdate` or `PersistenceOperationDelete` as needed. Delegate checks to your native Laravel policies or gates explicitly; Filament does not discover policies automatically. Authorization callbacks may run more than once, so keep them read-only.
 
-In authorization and save callbacks, `ctx.Record[models.Post]()` supplies the native existing record, or `nil` during creation. A related mapping's `ctx.ParentRecord[models.Post]()` supplies its immediate owner, including a newly saved parent. Handle the error returned by either method. The root has no parent context. Asking for the wrong model type is a developer error. State remains untrusted input, separate from these records.
+`PersistenceOperation` describes persistence work, not a form's UI mode or a Laravel policy ability. `PersistenceOperationRead` applies when loading an edit form too; explicitly map each operation to the native ability function your application requires, using `auth.Authorize()`. Create, update and delete describe changes to each record, so one submission can require all three for different related records.
+
+Custom workflows such as publishing belong in an authorized `SubmitUsing()` handler or registered component method, with their own native policy checks. A writing component method can change form state without saving records. Filament emits only the four declared persistence operations; converting a custom string to `PersistenceOperation` does not register another operation. Custom `Save()` callbacks still require the normal persistence authorization and cannot replace the root permission check.
+
+In authorization and save callbacks, `ctx.Subject[models.Post]()` supplies the native existing record, or `nil` during creation. A related mapping's `ctx.ParentSubject[models.Post]()` supplies its immediate owner, including a newly saved parent. Handle the error returned by either method. The root has no parent context. Asking for the wrong model type is a developer error. State remains untrusted input, separate from these records.
 
 ## Mapping allowed attributes
 
@@ -77,7 +81,7 @@ import (
 	"app/models"
 )
 
-filament.NewPersistence[models.Post]().
+filament.NewModelPersistence[models.Post]().
 	AuthorizeUsing(models.AuthorizePost).
 	Value("user_id", func(ctx *filament.Context) (any, error) {
 		return models.CurrentUser(ctx).ID, nil
@@ -103,7 +107,7 @@ import (
 )
 
 filament.NewForm("post").
-	Persistence(filament.NewPersistence[models.Post]().
+	Persistence(filament.NewModelPersistence[models.Post]().
 		AuthorizeUsing(models.AuthorizePost)).
 	Schema([]filament.Component{
 		filament.NewTextInput("title"),
@@ -117,9 +121,9 @@ filament.NewForm("post").
 	})
 ```
 
-Related records are resolved through the native relationship, not a global model lookup. Descendant field and component callbacks automatically receive the authorized related-model scope, including a `nil` record for new items; you do not need to reconstruct a `Binding()` tree. Custom fields embedding `FieldBase` and custom components embedding `ComponentBase` have the same APIs.
+Related records are resolved through the native relationship, not a global model lookup. Descendant field and component callbacks automatically receive the authorized related-model scope, including a `nil` record for new items; you do not need to reconstruct a `Subject()` tree. Custom fields embedding `FieldBase` and custom components embedding `ComponentBase` have the same APIs.
 
-Pass one optional `Persistence[Related]` to add child authorization, server values or a custom save. For example, add a comment-specific restriction on top of the root's permission:
+Pass one optional `ModelPersistence[Related]` to add child authorization, server values or a custom save. For example, add a comment-specific restriction on top of the root's permission:
 
 ```go
 import (
@@ -128,14 +132,14 @@ import (
 )
 
 filament.NewRepeater("comments").
-	Relationship[models.Post]("Comments", filament.NewPersistence[models.Comment]().
+	Relationship[models.Post]("Comments", filament.NewModelPersistence[models.Comment]().
 		AuthorizeUsing(models.AuthorizeComment)).
 	Schema([]filament.Component{filament.NewTextInput("body")})
 ```
 
-The related type can be inferred when you supply a policy. `models.AuthorizeComment` is application code with the same signature as `models.AuthorizePost`; use `Record()` and `ParentRecord()` for record-specific checks. You can also supply a child policy with only `Value()` or `Save()` and no authorizer. Supplied policies are copied, so using one on a relationship does not remove the explicit authorization requirement if you reuse it as a root. Passing `nil` or more than one policy is a configuration error. Related policies cannot configure `RecordUsing()` or `AfterSave()`.
+The related type can be inferred when you supply a policy. `models.AuthorizeComment` is application code with the same signature as `models.AuthorizePost`; use `Subject()` and `ParentSubject()` for record-specific checks. You can also supply a child policy with only `Value()` or `Save()` and no authorizer. Supplied policies are copied, so using one on a relationship does not remove the explicit authorization requirement if you reuse it as a root. Passing `nil` or more than one policy is a configuration error. Related policies cannot configure `RecordUsing()` or `AfterSave()`.
 
-Without form persistence, a relationship under an application-resolved passive binding can still scope callbacks through the owner's native lookup. It does not automatically fill fields, write records or grant authorization. The binding resolver and manual handlers remain responsible for root access and writes; optional child authorization adds checks. See [model binding](model-binding#inheriting-and-overriding-context). The automatic root authorization boundary described on this page applies only to forms with `Persistence()`.
+Without form persistence, a relationship under an application-resolved passive subject can still scope callbacks through the owner's native lookup. It does not automatically fill fields, write records or grant authorization. The subject resolver and manual handlers remain responsible for root access and writes; optional child authorization adds checks. See [subject inheritance](subjects#inheriting-and-overriding-context). The automatic root authorization boundary described on this page applies only to forms with `Persistence()`.
 
 Dynamic schemas retain the full root state and each item's original browser-key container, so they may read root helpers such as `ctx.Get("../../mode")` even when those helpers use `Submitted(false)`. A relationship cannot be nested inside a plain, nonrelationship collection: configure the owning collection's relationship first, rather than treating its entire value as an attribute.
 
@@ -146,11 +150,11 @@ Transform-created rows rebuild only their item schema, without the containing re
 The submitted shape determines the write:
 
 - An absent relationship path leaves it unchanged.
-- A singular object creates or updates the owned record. Explicit `null` deletes it within the root write permission, with `OperationDelete` checked when a child authorizer is configured.
+- A singular object creates or updates the owned record. Explicit `null` deletes it within the root write permission, with `PersistenceOperationDelete` checked when a child authorizer is configured.
 - A collection is a list of objects. An item without `_record` (or with `null`) creates a record. An existing `_record` must select a native ID within this parent's relationship; duplicate or out-of-scope selectors fail. Existing rows omitted from the submitted list are deleted within the root write permission and any optional child checks. An empty list deletes all existing rows on that basis.
 
 > [!WARNING]
-> `_record` is untrusted record identity, separate from a repeater's browser item key. `Relationship()` automatically preserves it and disables duplication for relationship collections. Never add a writable field for this metadata. A state path or passive binding alone does not opt into persistence. Select relationship integrations are not provided yet.
+> `_record` is untrusted record identity, separate from a repeater's browser item key. `Relationship()` automatically preserves it and disables duplication for relationship collections. Never add a writable field for this metadata. A state path or passive subject alone does not opt into persistence. Select relationship integrations are not provided yet.
 
 The root and mapped related writes run in one native transaction on one database connection. A failure in a mapped write or authorization check rolls back that transaction. Use one connection for the whole tree. Belongs-to and many-to-many mappings are not supported.
 
@@ -160,7 +164,7 @@ An omitted row has no browser item state. Filament reconstructs its deletion sch
 
 ### Conditioning singular relationship writes
 
-Use `RelationshipCondition(false)` on a singular relationship layout to skip creating its owned record, or to delete an existing record through the root write permission, optional child `OperationDelete` checks and recursive deletion. The default is `true`, which creates or updates submitted relationship data normally:
+Use `RelationshipCondition(false)` on a singular relationship layout to skip creating its owned record, or to delete an existing record through the root write permission, optional child `PersistenceOperationDelete` checks and recursive deletion. The default is `true`, which creates or updates submitted relationship data normally:
 
 ```go
 import (
@@ -179,7 +183,7 @@ filament.NewSection("Metadata").
 
 For example, use `RelationshipCondition(filament.State("metadata_mode").Is("enabled"))`. The last call replaces the previous setting, and you may configure it before or after `Relationship()`. Custom layouts embedding `ComponentBase` have the same API; relationship collections do not have this setting.
 
-Filament evaluates the condition only for submitted singular relationship data, after validation and against the full source state, before submitted fields are projected or transformed. You can read helpers using `Submitted(false)`. Conditions inside relationship collections retain their original browser-key container and authorized related-model scope: `Record()` supplies the related record or `nil`, and `ParentRecord()` supplies its owner. `Get()` reads relative to the layout's containing state path, as other layout settings do. A condition error stops the submission without writing data.
+Filament evaluates the condition only for submitted singular relationship data, after validation and against the full source state, before submitted fields are projected or transformed. You can read helpers using `Submitted(false)`. Conditions inside relationship collections retain their original browser-key container and authorized related-model scope: `Subject()` supplies the related record or `nil`, and `ParentSubject()` supplies its owner. `Get()` reads relative to the layout's containing state path, as other layout settings do. A condition error stops the submission without writing data.
 
 Conditions run before the owner is written. For a new root or collection item, its owning record is therefore still `nil` in the condition; write authorization later receives the newly saved parent. Expressions read server-hidden driver fields as `null`, just as other expressions do. Use a callback with `ctx.Get()` when the condition needs a server-only helper's value.
 
@@ -192,7 +196,7 @@ An absent or excluded relationship path stays unchanged, even when the condition
 
 ## Continuing after a save
 
-Filament rebinds the saved root and refills the form after a successful submission. `AfterSave()` runs after the transaction commits, with that root in `ctx.Record[models.Post]()`. Use it to store a server-session continuation or arrange an edit-route continuation, so a later request resolves the newly created record rather than creating again. Rebinding is request-local; it does not select a record for the next request.
+Filament replaces the subject of the saved root and refills the form after a successful submission. `AfterSave()` runs after the transaction commits, with that root in `ctx.Subject[models.Post]()`. Use it to store a server-session continuation or arrange an edit-route continuation, so a later request resolves the newly created record rather than creating again. Replacing the subject is request-local; it does not select a record for the next request.
 
 <DynamicSetting language="go" methods="AfterSave()" expressions="none" />
 
@@ -200,7 +204,7 @@ Inside an enclosing transaction, `AfterSave()` waits for the outermost commit; r
 
 ## Replacing the native write
 
-Use `Persistence.Save()` for a custom write of one mapped model. Its callback receives `*filament.Context` and a decoded input type, and must return the saved native model pointer and an error. Authorization, the surrounding transaction and mapped related writes still run. For a related create, preserve the owning native relationship; Filament checks that the returned record belongs to it.
+Use `ModelPersistence.Save()` for a custom write of one mapped model. Its callback receives `*filament.Context` and a decoded input type, and must return the saved native model pointer and an error. Authorization, the surrounding transaction and mapped related writes still run. For a related create, preserve the owning native relationship; Filament checks that the returned record belongs to it.
 
 <DynamicSetting language="go" methods="Save()" expressions="none" />
 
@@ -208,4 +212,4 @@ The custom callback receives submitted state, not an attribute-filtered write se
 
 ## Deleting a root record
 
-Persistence does not delete the root. Implement root deletion as an explicit application action with its own scoped lookup, authorization, transaction and related-record policy. Removing a form, clearing its state or omitting it from a schema never requests root deletion.
+ModelPersistence does not delete the root. Implement root deletion as an explicit application action with its own scoped lookup, authorization, transaction and related-record policy. Removing a form, clearing its state or omitting it from a schema never requests root deletion.

@@ -45,7 +45,7 @@ Form::make('settings')
 
 `columns()` takes a positive integer. The schema uses that many columns at viewport widths of 64rem and above, and one column below. The default is one column at every width. Columns arrange only immediate children: a page's columns arrange its sections or forms, a section's columns arrange its content, and a repeater's columns arrange the fields inside each item. Inner schemas have their own layout and do not inherit the outer column count.
 
-Use `Schema` with page, form, repeater, section and custom-component `schema()` setters. Arrays remain shorthand for a default-layout schema. A schema adds no component key, state path, model binding or persistence boundary; form initialization, validation and submission still belong to the form. Setters copy the schema's configuration and component list, but do not clone the components themselves, so changing the original schema's columns or list later does not reconfigure its owners.
+Use `Schema` with page, form, repeater, section and custom-component `schema()` setters. Arrays remain shorthand for a default-layout schema. A schema adds no component key, state path, subject or persistence boundary; form initialization, validation and submission still belong to the form. Setters copy the schema's configuration and component list, but do not clone the components themselves, so changing the original schema's columns or list later does not reconfigure its owners.
 
 ## Resolving settings from the request
 

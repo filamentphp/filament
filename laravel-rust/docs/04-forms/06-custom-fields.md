@@ -47,7 +47,7 @@ impl Field for Rating {
 - `filament::field_builders!()` gives the type the builders every field has.
 - `props()` returns the props of the React component, besides those every field sends, built with `Props`, as [adding settings](#adding-settings) explains.
 
-Then register the React half under the same `type`, binding it to its form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
+Then register the React half under the same `type`, subject it to its form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
 
 Keep each custom field in its own file. With several panels, keep the ones they share directly in `src/filament/`.
 

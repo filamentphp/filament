@@ -14,13 +14,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde_json::{Map, Value, json};
 
 use crate::Context;
-use crate::binding::{Bindings, Scope};
 #[cfg(feature = "database")]
 use crate::forms::get_path;
 use crate::forms::{
     AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component, item_keys, keyed_items,
 };
 use crate::schema::{Component, CustomComponent, Inner, Method, Node, NodeProps};
+use crate::subject::{Scope, Subjects};
 
 /// How a walk finds the components inside others.
 #[derive(Clone, Copy)]
@@ -35,8 +35,8 @@ pub(crate) enum Mode<'a> {
 
 /// One component of a [`Tree`], or one repeater item.
 pub(crate) struct Entry {
-    pub(crate) binding: Option<Arc<Scope>>,
-    item_bindings: Arc<HashMap<String, Option<Arc<Scope>>>>,
+    pub(crate) subject: Option<Arc<Scope>>,
+    item_subjects: Arc<HashMap<String, Option<Arc<Scope>>>>,
     /// The component, or `None` for a repeater item.
     pub(crate) component: Option<Component>,
     /// A repeater item's key.
@@ -74,8 +74,8 @@ impl Entry {
         parent: Option<usize>,
     ) -> Self {
         Self {
-            binding: None,
-            item_bindings: Arc::default(),
+            subject: None,
+            item_subjects: Arc::default(),
             component: component.cloned(),
             item: None,
             key: None,
@@ -98,8 +98,8 @@ impl Entry {
         inherited: Option<Arc<Scope>>,
     ) -> laravel::Result<()> {
         let (setting, own_key) = match &*component.0 {
-            Inner::Node(node) => (node.binding.as_ref(), node.key.as_deref().unwrap_or_default()),
-            Inner::Field(field) => (field.base().binding.as_ref(), field.key()),
+            Inner::Node(node) => (node.subject.as_ref(), node.key.as_deref().unwrap_or_default()),
+            Inner::Field(field) => (field.base().subject.as_ref(), field.key()),
             Inner::Form(_) => (None, ""),
         };
         #[cfg(feature = "database")]
@@ -107,23 +107,23 @@ impl Entry {
             Inner::Node(node) => node
                 .relationship
                 .as_ref()
-                .map(|relationship| &relationship.binding)
+                .map(|relationship| &relationship.subject)
                 .or(setting),
             _ => setting,
         };
-        self.binding = match setting {
-            Some(binding) => {
+        self.subject = match setting {
+            Some(subject) => {
                 let context = context
                     .at(&self.container)
                     .with_state(values.snapshot())
-                    .with_binding(inherited);
-                binding
+                    .with_subject(inherited);
+                subject
                     .context(
                         &context,
                         &format!("{}/{}/{own_key}", self.keys.join("."), self.location),
                     )
                     .await?
-                    .binding
+                    .subject
             }
             None => inherited,
         };
@@ -260,9 +260,9 @@ impl Tree {
         let mut context = self.root(
             &context
                 .at(&self.entries[index].container)
-                .with_binding(self.entries[index].binding.clone()),
+                .with_subject(self.entries[index].subject.clone()),
         );
-        context.item_bindings = Arc::clone(&self.entries[index].item_bindings);
+        context.item_subjects = Arc::clone(&self.entries[index].item_subjects);
         context
     }
 
@@ -868,7 +868,7 @@ async fn withheld(
                 } else {
                     let at = context
                         .at(&entry.container)
-                        .with_binding(entry.binding.clone())
+                        .with_subject(entry.subject.clone())
                         .with_paths(Arc::clone(&items), Arc::default(), None);
                     let resolved = prop.resolve_in(&at, state).await?;
                     by_closure.insert(index, resolved);
@@ -994,7 +994,7 @@ fn walk<'f>(
             let mut here = Entry::new(Some(component), keys, state, location.clone(), parent);
             if let Mode::Live { context, state: values } = mode {
                 let inherited =
-                    parent.map_or_else(|| context.binding.clone(), |parent| entries[parent].binding.clone());
+                    parent.map_or_else(|| context.subject.clone(), |parent| entries[parent].subject.clone());
                 here.bind(component, context, values, inherited).await?;
             }
 
@@ -1063,7 +1063,7 @@ async fn walk_node(
         (Some(schema), _) => schema.clone(),
         (None, Mode::Live { context, state: values }) => {
             node.schema
-                .resolve_in(&context.at(state).with_binding(entries[index].binding.clone()), values)
+                .resolve_in(&context.at(state).with_subject(entries[index].subject.clone()), values)
                 .await?
         }
         (None, Mode::Static) => return Ok(()),
@@ -1099,29 +1099,29 @@ async fn walk_items(
     for item in items {
         let item_keys = with(keys, &item);
         let item_state = with(state, &item);
-        let binding = entries[index].binding.clone();
+        let subject = entries[index].subject.clone();
         #[cfg(feature = "database")]
-        let binding =
+        let subject =
             if let (Some(relationship), Mode::Live { context, state: values }) = (&field.base().relationship, mode) {
                 relationship
-                    .binding
+                    .subject
                     .context(
                         &context
                             .at(&item_state)
                             .with_state(values.snapshot())
-                            .with_binding(binding),
+                            .with_subject(subject),
                         &format!("relationship/{}/{location}/{item}", keys.join(".")),
                     )
                     .await?
-                    .binding
+                    .subject
             } else {
-                binding
+                subject
             };
-        Arc::make_mut(&mut entries[index].item_bindings).insert(item.clone(), binding.clone());
+        Arc::make_mut(&mut entries[index].item_subjects).insert(item.clone(), subject.clone());
         let item_index = push(
             entries,
             Entry {
-                binding,
+                subject,
                 item: Some(item.clone()),
                 key: Some(item_keys.join(".")),
                 path: Some(item_state.join(".")),
@@ -1149,7 +1149,7 @@ async fn walk_items(
 /// the callbacks find.
 #[derive(Default)]
 pub(crate) struct Memo {
-    pub(crate) bindings: Bindings,
+    pub(crate) subjects: Subjects,
     fills: Mutex<HashMap<String, Arc<Map<String, Value>>>>,
     trees: Mutex<HashMap<String, Arc<Tree>>>,
 }

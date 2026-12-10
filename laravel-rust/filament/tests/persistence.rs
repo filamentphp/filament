@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use filament::forms::{
     BoxFuture, Field, FieldBase, FieldName, Form, Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
-use filament::persistence::{Operation, Persistence, Relationship};
+use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Props;
 use filament::schema::{Component, Section};
 use filament::{Context, Page, Panel};
@@ -91,8 +91,8 @@ impl Field for ApplicationField {
     }
 }
 
-fn mapping() -> Persistence<Article> {
-    Persistence::new()
+fn mapping() -> ModelPersistence<Article> {
+    ModelPersistence::new()
         .authorize_using(|_, _| async { Ok(()) })
         .value(Article::owner, "server".to_owned())
 }
@@ -109,31 +109,29 @@ fn fields(details_disabled: Arc<AtomicBool>, deny_delete: Arc<AtomicBool>) -> Ve
             .schema([TextInput::new(Details::summary).disabled(move |context: Context| {
                 let disabled = details_disabled.load(Ordering::SeqCst);
                 async move {
-                    context.record::<Details>()?;
-                    context.parent_record::<Article>()?;
+                    context.subject::<Details>()?;
+                    context.parent_subject::<Article>()?;
                     Ok(disabled)
                 }
             })])
             .into(),
         Repeater::new("notes")
-            .relationship(
-                Relationship::new(Article::notes).persistence(Persistence::<Note>::new().authorize_using(
-                    |context: Context, _| async move {
-                        let parent = context.parent_record::<Article>()?.expect("persisted parent");
-                        assert_ne!(parent.id, 0);
-                        Ok(())
-                    },
-                )),
-            )
+            .relationship(Relationship::new(Article::notes).persistence(
+                ModelPersistence::<Note>::new().authorize_using(|context: Context, _| async move {
+                    let parent = context.parent_subject::<Article>()?.expect("persisted parent");
+                    assert_ne!(parent.id, 0);
+                    Ok(())
+                }),
+            ))
             .schema([
                 Component::from(TextInput::new(Note::body).required(true)),
                 Section::new("Annotation")
                     .state_path("annotation")
                     .relationship(Relationship::new(Note::annotation).persistence(
-                        Persistence::<Annotation>::new().authorize_using(move |context: Context, operation| {
+                        ModelPersistence::<Annotation>::new().authorize_using(move |context: Context, operation| {
                             let deny_delete = Arc::clone(&deny_delete);
                             async move {
-                                let parent = context.parent_record::<Note>()?.expect("persisted note");
+                                let parent = context.parent_subject::<Note>()?.expect("persisted note");
                                 assert_ne!(parent.id, 0);
                                 if operation == Operation::Delete && deny_delete.load(Ordering::SeqCst) {
                                     return Err(laravel::abort(403));
@@ -165,7 +163,10 @@ async fn persistence_isolates_forms_and_atomically_saves_their_owned_trees() {
             .persistence(mapping().after_save(move |context: Context| {
                 let created = Arc::clone(&created);
                 async move {
-                    created.store(context.record::<Article>()?.expect("saved record").id, Ordering::SeqCst);
+                    created.store(
+                        context.subject::<Article>()?.expect("saved record").id,
+                        Ordering::SeqCst,
+                    );
                     Ok(())
                 }
             }))
@@ -288,7 +289,7 @@ async fn persistence_replaces_values_for_the_same_column_without_running_replace
     let app = common::configure([
         Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
             .persistence(
-                Persistence::<Article>::new()
+                ModelPersistence::<Article>::new()
                     .authorize_using(|_, _| async { Ok(()) })
                     .value(Article::owner, |_: Context| async {
                         Err::<String, _>(laravel::Error::msg("replaced value callback"))
@@ -336,13 +337,13 @@ async fn persistence_defers_continuation_until_the_outermost_commit() {
         .middleware(enclosing_transaction)
         .pages([Page::new("settings").schema([Form::new("settings")
             .persistence(
-                Persistence::<Article>::new()
+                ModelPersistence::<Article>::new()
                     .authorize_using(|_, _| async { Ok(()) })
                     .value(Article::owner, "server".to_owned())
                     .after_save(move |context: Context| {
                         let continuation = Arc::clone(&continuation);
                         async move {
-                            continuation.store(context.record::<Article>()?.expect("saved root").id, Ordering::SeqCst);
+                            continuation.store(context.subject::<Article>()?.expect("saved root").id, Ordering::SeqCst);
                             Ok(())
                         }
                     }),
@@ -377,7 +378,7 @@ async fn persistence_rejects_records_from_another_database_connection() {
     let app = common::configure([
         Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
             .persistence(
-                Persistence::<Article>::new()
+                ModelPersistence::<Article>::new()
                     .record_using(|_| async { Article::query().connection("tenant").first_or_fail().await })
                     .authorize_using(|_, _| async { Ok(()) }),
             )
@@ -433,7 +434,7 @@ async fn native_field_constructors_infer_typed_attributes_and_fill_without_submi
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
         Form::new("edit")
             .persistence(
-                Persistence::<Article>::new()
+                ModelPersistence::<Article>::new()
                     .record_using(move |_| {
                         let selected = editing.load(Ordering::SeqCst);
                         async move { Article::find_or_fail(selected).await }
@@ -445,7 +446,7 @@ async fn native_field_constructors_infer_typed_attributes_and_fill_without_submi
                 TextInput::new(Article::owner).submitted(false).into(),
             ])]),
         Form::new("note")
-            .persistence(Persistence::<Note>::new().authorize_using(|_, _| async { Ok(()) }))
+            .persistence(ModelPersistence::<Note>::new().authorize_using(|_, _| async { Ok(()) }))
             .schema([
                 Component::from(Select::new(Note::article_id).options(move |_: Context| {
                     let selected = options.load(Ordering::SeqCst);
@@ -529,8 +530,8 @@ async fn persistence_freezes_the_validated_dynamic_schema_before_projection_and_
                         Component::from(TextInput::new("driver").submitted(false)),
                         Section::new("Per item")
                             .schema(|context: Context| async move {
-                                context.record::<Note>()?;
-                                context.parent_record::<Article>()?;
+                                context.subject::<Note>()?;
+                                context.parent_subject::<Article>()?;
                                 Ok(if context.get_string("driver").as_deref() == Some("alias") {
                                     vec![TextInput::new("caption").attribute(Note::body).required(true).into()]
                                 } else {
@@ -577,9 +578,9 @@ async fn related_dynamic_schemas_keep_root_helpers_and_original_item_contexts() 
                         Component::from(TextInput::new("driver").default("native").submitted(false)),
                         Section::new("Per item")
                             .schema(|context: Context| async move {
-                                let record = context.record::<Note>()?;
+                                let record = context.subject::<Note>()?;
                                 assert!(record.is_some(), "existing selectors establish the child context");
-                                context.parent_record::<Article>()?.expect("owning article");
+                                context.parent_subject::<Article>()?.expect("owning article");
                                 if context.get_string("../../mode").as_deref() != Some("shown") {
                                     return Ok(Vec::new());
                                 }
@@ -687,12 +688,12 @@ async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_d
                                         Section::new("Annotation")
                                             .state_path("annotation")
                                             .relationship(Relationship::new(Note::annotation).persistence(
-                                                Persistence::<Annotation>::new().authorize_using(
+                                                ModelPersistence::<Annotation>::new().authorize_using(
                                                     move |context: Context, operation| {
                                                         let denied = Arc::clone(&denied);
                                                         let attempts = Arc::clone(&attempts);
                                                         async move {
-                                                            context.parent_record::<Note>()?.expect("owning note");
+                                                            context.parent_subject::<Note>()?.expect("owning note");
                                                             if operation == Operation::Delete {
                                                                 assert_eq!(
                                                                     context.get_string("../../../mode").as_deref(),
@@ -773,8 +774,8 @@ async fn repeater_delete_guards_use_the_related_record_and_parent_for_rendering_
             .schema([Repeater::new("notes")
                 .relationship(Article::notes)
                 .deletable(|context: Context| async move {
-                    let record = context.record::<Note>()?.expect("related note");
-                    let parent = context.parent_record::<Article>()?.expect("owning article");
+                    let record = context.subject::<Note>()?.expect("related note");
+                    let parent = context.parent_subject::<Article>()?.expect("owning article");
                     assert_eq!(record.article_id, parent.id);
                     assert_eq!(parent.title, "Article");
                     Ok(record.body != "Locked")
@@ -890,12 +891,12 @@ async fn transform_created_items_never_borrow_an_existing_records_dynamic_schema
                 Component::from(TextInput::new("mode").default("shown").submitted(false)),
                 Repeater::new("notes")
                     .relationship(Relationship::new(Article::notes).persistence(
-                        Persistence::<Note>::new().authorize_using(move |context: Context, operation| {
+                        ModelPersistence::<Note>::new().authorize_using(move |context: Context, operation| {
                             let creates = Arc::clone(&authorizing);
                             async move {
-                                context.parent_record::<Article>()?.expect("owning article");
+                                context.parent_subject::<Article>()?.expect("owning article");
                                 if operation == Operation::Create {
-                                    assert!(context.record::<Note>()?.is_none());
+                                    assert!(context.subject::<Note>()?.is_none());
                                     creates.fetch_add(1, Ordering::SeqCst);
                                 }
                                 Ok(())
@@ -970,7 +971,7 @@ async fn string_only_helpers_do_not_make_an_unsubmitted_native_attribute_writabl
     let app = common::configure([
         Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
             .persistence(
-                Persistence::<Article>::new()
+                ModelPersistence::<Article>::new()
                     .record_using(move |_| {
                         let selected = editing.load(Ordering::SeqCst);
                         async move { Article::find_or_fail(selected).await }
@@ -1055,7 +1056,7 @@ async fn primary_keys_can_fill_when_the_field_is_not_submitted() {
 }
 
 #[laravel::test]
-async fn relationships_beneath_plain_collections_fail_before_binding_or_writing() {
+async fn relationships_beneath_plain_collections_fail_before_subject_or_writing() {
     let app = common::configure([
         Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
             .persistence(mapping())

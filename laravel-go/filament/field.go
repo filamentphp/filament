@@ -93,7 +93,7 @@ type Field interface {
 	// ctx.Get("status") reads its fields. None by default.
 	ItemProps(ctx *Context) (map[string]any, error)
 	// ItemIdentity names an untrusted selector carried with each item without
-	// rendering an input. Persistence must resolve and authorize it.
+	// rendering an input. ModelPersistence must resolve and authorize it.
 	ItemIdentity() string
 
 	base() *fieldSettings
@@ -216,7 +216,7 @@ type fieldSettings struct {
 	rendersOnlyKeys   Prop[[]string]
 	maxItems          Prop[int]
 	maxItemsSet       bool
-	binding           bindingSetting
+	subject           subjectSetting
 	attribute         string
 	relationship      *relationshipSetting
 }
@@ -238,10 +238,10 @@ func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
 	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), maxItems: fixed(DefaultMaxItems)}}
 }
 
-// Binding replaces the inherited model and record for this field and its
+// Subject replaces the inherited model and record for this field and its
 // item schema. Passing nil explicitly makes the scope data-only.
-func (f *FieldBase[Self]) Binding(binding *Binding) Self {
-	f.binding = bindingSetting{set: true, value: binding}
+func (f *FieldBase[Self]) Subject(subject *Subject) Self {
+	f.subject = subjectSetting{set: true, value: subject}
 
 	return f.self
 }
@@ -256,7 +256,7 @@ func (f *FieldBase[Self]) Attribute(column string) Self {
 // Relationship loads and saves an owned collection through the parent model.
 // Parent is explicit because the native model APIs require its static type.
 // An optional policy adds checks or custom persistence within the form's authorization.
-func (f *FieldBase[Self]) Relationship[Parent, Related any](name string, policies ...*Persistence[Related]) Self {
+func (f *FieldBase[Self]) Relationship[Parent, Related any](name string, policies ...*ModelPersistence[Related]) Self {
 	f.relationship = newRelationship[Parent, Related](name, policies, true)
 
 	return f.self

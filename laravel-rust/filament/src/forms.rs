@@ -24,8 +24,8 @@ macro_rules! field_builders {
         impl $field {
             /// Replaces the inherited model and record for this field and its item schema.
             #[must_use]
-            pub fn binding(mut self, binding: $crate::Binding) -> Self {
-                $crate::forms::Field::base_mut(&mut self).binding = Some(binding);
+            pub fn subject(mut self, subject: $crate::Subject) -> Self {
+                $crate::forms::Field::base_mut(&mut self).subject = Some(subject);
                 self
             }
 

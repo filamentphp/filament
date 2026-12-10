@@ -1,10 +1,10 @@
 {
-    "description": "Explicit request-local rebinding survives the successful-submit refill and refreshes parent-dependent children. A failed handler retains input without publishing its replacement. The next request resolves the original record again; binding never persists it.",
+    "description": "Explicit request-local subject replacement survives the successful-submit refill and refreshes parent-dependent children. A failed handler retains input without publishing its replacement. The next request resolves the original record again; subject never persists it.",
     "steps": [
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "create",
                     "method": "submit",
@@ -31,7 +31,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "bound",
                     "method": "submit",
@@ -82,7 +82,7 @@
                                 "schema": [
                                     {
                                         "type": "text",
-                                        "props": { "content": "model-only" }
+                                        "props": { "content": "type-only" }
                                     }
                                 ]
                             },
@@ -116,7 +116,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "bound",
                     "method": "submit",
@@ -160,7 +160,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "bound",
                     "method": "afterStateUpdated",

@@ -1,10 +1,10 @@
 {
-    "description": "Binding is server-owned context, not automatic fill or persistence. Explicit projection renames attributes, keeps null and defaults, and omits the secret. Containers and repeater items inherit, overrides replace or clear, and nested forms start fresh.",
+    "description": "Subject is server-owned context, not automatic fill or persistence. Explicit projection renames attributes, keeps null and defaults, and omits the secret. Containers and repeater items inherit, overrides replace or clear, and nested forms start fresh.",
     "steps": [
         {
             "request": {
                 "method": "GET",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "headers": { "X-Inertia": "true" }
             },
             "response": {
@@ -58,7 +58,7 @@
                                                 {
                                                     "type": "text",
                                                     "props": {
-                                                        "content": "model-only"
+                                                        "content": "type-only"
                                                     }
                                                 }
                                             ]
@@ -105,7 +105,7 @@
                                         "$any",
                                         {
                                             "type": "text",
-                                            "props": { "content": "model-only" }
+                                            "props": { "content": "type-only" }
                                         }
                                     ]
                                 },
@@ -140,14 +140,15 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "bound",
                     "method": "afterStateUpdated",
                     "state": {
                         "headline": "Edited",
                         "id": "forged",
-                        "model": "Forged",
+                        "subjectType": "Forged",
+                        "subject": { "id": "forged", "title": "Forged subject" },
                         "locked": "forged"
                     },
                     "updated": ["headline"]
@@ -164,7 +165,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings",
+                "path": "/admin/subjects",
                 "json": {
                     "component": "bound",
                     "method": "submit",

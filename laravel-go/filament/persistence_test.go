@@ -79,34 +79,34 @@ func TestPersistenceIsolatesFormsAndAtomicallySavesTheirOwnedTrees(t *testing.T)
 	var selected int64
 	denyDelete := false
 	detailsDisabled := false
-	allow := func(*filament.Context, filament.Operation) error { return nil }
-	notes := filament.NewPersistence[persistedNote]().AuthorizeUsing(func(ctx *filament.Context, _ filament.Operation) error {
-		parent, err := ctx.ParentRecord[persistedArticle]()
+	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
+	notes := filament.NewModelPersistence[persistedNote]().AuthorizeUsing(func(ctx *filament.Context, _ filament.PersistenceOperation) error {
+		parent, err := ctx.ParentSubject[persistedArticle]()
 		if err != nil || parent == nil || parent.ID == 0 {
 			return fmt.Errorf("missing persisted parent: %w", err)
 		}
 		return nil
 	})
-	annotation := filament.NewPersistence[persistedAnnotation]().AuthorizeUsing(func(ctx *filament.Context, operation filament.Operation) error {
-		parent, err := ctx.ParentRecord[persistedNote]()
+	annotation := filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(func(ctx *filament.Context, operation filament.PersistenceOperation) error {
+		parent, err := ctx.ParentSubject[persistedNote]()
 		if err != nil || parent == nil || parent.ID == 0 {
 			return fmt.Errorf("missing persisted note: %w", err)
 		}
-		if operation == filament.OperationDelete && denyDelete {
+		if operation == filament.PersistenceOperationDelete && denyDelete {
 			return web.Errorf(http.StatusForbidden, "Deleting this note is forbidden.")
 		}
 
 		return nil
 	})
-	mapping := func() *filament.Persistence[persistedArticle] {
-		return filament.NewPersistence[persistedArticle]().
+	mapping := func() *filament.ModelPersistence[persistedArticle] {
+		return filament.NewModelPersistence[persistedArticle]().
 			AuthorizeUsing(allow).
 			Value("owner", "server")
 	}
 	fields := func() []filament.Component {
 		return []filament.Component{
 			filament.NewTextInput("headline").Attribute("title").Required(true),
-			filament.NewSection("Details").StatePath("details").Relationship[persistedArticle]("Details", filament.NewPersistence[persistedDetails]().AuthorizeUsing(allow)).Schema([]filament.Component{
+			filament.NewSection("Details").StatePath("details").Relationship[persistedArticle]("Details", filament.NewModelPersistence[persistedDetails]().AuthorizeUsing(allow)).Schema([]filament.Component{
 				filament.NewTextInput("summary").Disabled(func(*filament.Context) (bool, error) { return detailsDisabled, nil }),
 			}),
 			filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", notes).Schema([]filament.Component{
@@ -117,7 +117,7 @@ func TestPersistenceIsolatesFormsAndAtomicallySavesTheirOwnedTrees(t *testing.T)
 	}
 	client := newPage(t,
 		filament.NewForm("create").Persistence(mapping().AfterSave(func(ctx *filament.Context) error {
-			record, err := ctx.Record[persistedArticle]()
+			record, err := ctx.Subject[persistedArticle]()
 			if err == nil {
 				selected = record.ID
 			}
@@ -189,8 +189,8 @@ func TestPersistenceIsolatesFormsAndAtomicallySavesTheirOwnedTrees(t *testing.T)
 }
 
 func TestPersistenceReplacesValuesForTheSameColumnWithoutRunningReplacedCallbacks(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
-		AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 		Value("owner", func(*filament.Context) (any, error) {
 			return nil, fmt.Errorf("replaced value callback")
 		}).
@@ -205,8 +205,8 @@ func TestPersistenceReplacesValuesForTheSameColumnWithoutRunningReplacedCallback
 }
 
 func TestPersistenceValueReplacementPreservesPreviouslyConfiguredForms(t *testing.T) {
-	mapping := filament.NewPersistence[persistedArticle]().
-		AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+	mapping := filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 		Value("owner", "first")
 	first := filament.NewForm("first").Persistence(mapping).
 		Schema([]filament.Component{filament.NewTextInput("headline").Attribute("title")})
@@ -225,11 +225,11 @@ func TestPersistenceValueReplacementPreservesPreviouslyConfiguredForms(t *testin
 
 func TestPersistenceDefersContinuationUntilTheOutermostCommit(t *testing.T) {
 	var continued int64
-	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
-		AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 		Value("owner", "server").
 		AfterSave(func(ctx *filament.Context) error {
-			record, err := ctx.Record[persistedArticle]()
+			record, err := ctx.Subject[persistedArticle]()
 			if err == nil {
 				continued = record.ID
 			}
@@ -280,14 +280,14 @@ func (p *persistenceInput) Props(*filament.Context, filament.ResolvedField) (any
 func (p *persistenceInput) Methods() map[string]filament.Method {
 	return map[string]filament.Method{
 		"replace": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
-			record, err := ctx.Record[persistedNote]()
+			record, err := ctx.Subject[persistedNote]()
 			if err != nil {
 				return nil, err
 			}
 			replacement := *record
 			replacement.Body = "Replacement"
 			ctx.Set("body", "Browser value")
-			return nil, ctx.Rebind(&replacement)
+			return nil, ctx.ReplaceSubject(&replacement)
 		}),
 	}
 }
@@ -306,8 +306,8 @@ func (p *persistenceLayout) Node() filament.Node { return filament.Node{Type: "s
 
 func TestPersistenceInfersAttributesThroughCustomComponentsAndFillsUnsubmittedFields(t *testing.T) {
 	var selected int64
-	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
-		AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 		RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 			record, err := model.Find[persistedArticle](ctx, selected)
 			return &record, err
@@ -334,8 +334,8 @@ func TestPersistenceSnapshotsDynamicSchemasBeforeSubmissionProjectionAndTransfor
 			} else {
 				driver.SubmitUsing(func(*filament.Context, any) (any, error) { return "hidden", nil })
 			}
-			client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
-				AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).Value("title", "hidden")).Schema([]filament.Component{
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).Value("title", "hidden")).Schema([]filament.Component{
 				driver,
 				filament.NewSection("").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 					if ctx.Get("title") != "shown" {
@@ -371,14 +371,14 @@ func (p *persistenceCollection) Props(*filament.Context, filament.ResolvedField)
 func TestPersistenceScopesCustomRelationshipDescendantsAndSnapshotsEachItem(t *testing.T) {
 	var selected int64
 	var existingSeen, newSeen bool
-	allow := func(*filament.Context, filament.Operation) error { return nil }
+	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
 	notes := newPersistenceCollection("notes", []filament.Component{
 		newPersistenceInput("body").Label(func(ctx *filament.Context) (string, error) {
-			parent, err := ctx.ParentRecord[persistedArticle]()
+			parent, err := ctx.ParentSubject[persistedArticle]()
 			if err != nil || parent == nil || parent.ID != selected {
 				return "", fmt.Errorf("wrong parent: %w", err)
 			}
-			record, err := ctx.Record[persistedNote]()
+			record, err := ctx.Subject[persistedNote]()
 			if err != nil {
 				return "", err
 			}
@@ -395,11 +395,11 @@ func TestPersistenceScopesCustomRelationshipDescendantsAndSnapshotsEachItem(t *t
 				return nil, nil
 			}
 			return []filament.Component{
-				newPersistenceLayout().StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewPersistence[persistedAnnotation]().AuthorizeUsing(allow)).Schema([]filament.Component{newPersistenceInput("content")}),
+				newPersistenceLayout().StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(allow)).Schema([]filament.Component{newPersistenceInput("content")}),
 			}, nil
 		}),
-	}).Relationship[persistedArticle]("Notes", filament.NewPersistence[persistedNote]().AuthorizeUsing(allow))
-	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().AuthorizeUsing(allow).
+	}).Relationship[persistedArticle]("Notes", filament.NewModelPersistence[persistedNote]().AuthorizeUsing(allow))
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow).
 		RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 			record, err := model.Find[persistedArticle](ctx, selected)
 			return &record, err
@@ -430,8 +430,8 @@ func TestPersistenceFillsNewDynamicFieldsAfterTransformingTheirDriverOnce(t *tes
 	var selected int64
 	fills := 0
 	callbacks := 0
-	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
-		AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 		RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 			record, err := model.Find[persistedArticle](ctx, selected)
 			return &record, err
@@ -477,13 +477,13 @@ func TestPersistenceKeepsRootHelpersAndBrowserKeyScopesForRelatedSchemas(t *test
 			if nativeDriver {
 				driver.Attribute("body")
 			}
-			allow := func(*filament.Context, filament.Operation) error { return nil }
-			authorizeAnnotation := func(ctx *filament.Context, operation filament.Operation) error {
-				if operation != filament.OperationDelete {
+			allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
+			authorizeAnnotation := func(ctx *filament.Context, operation filament.PersistenceOperation) error {
+				if operation != filament.PersistenceOperationDelete {
 					return nil
 				}
 				deleteChecks++
-				record, err := ctx.Record[persistedAnnotation]()
+				record, err := ctx.Subject[persistedAnnotation]()
 				if err != nil {
 					return err
 				}
@@ -492,13 +492,13 @@ func TestPersistenceKeepsRootHelpersAndBrowserKeyScopesForRelatedSchemas(t *test
 				}
 				return nil
 			}
-			client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().AuthorizeUsing(allow).
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow).
 				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 					record, err := model.Find[persistedArticle](ctx, selected)
 					return &record, err
 				})).Schema([]filament.Component{
 				filament.NewTextInput("mode").Default("shown").Submitted(false),
-				filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", filament.NewPersistence[persistedNote]().AuthorizeUsing(allow)).Schema([]filament.Component{
+				filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", filament.NewModelPersistence[persistedNote]().AuthorizeUsing(allow)).Schema([]filament.Component{
 					driver,
 					filament.NewSection("").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 						if ctx.Get("../../mode") != "shown" {
@@ -511,7 +511,7 @@ func TestPersistenceKeepsRootHelpersAndBrowserKeyScopesForRelatedSchemas(t *test
 						}
 						return []filament.Component{
 							filament.NewTextInput("body"),
-							filament.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewPersistence[persistedAnnotation]().AuthorizeUsing(authorizeAnnotation)).Schema([]filament.Component{filament.NewTextInput("content")}),
+							filament.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(authorizeAnnotation)).Schema([]filament.Component{filament.NewTextInput("content")}),
 						}, nil
 					}),
 				}),
@@ -570,19 +570,19 @@ func TestPersistenceKeepsRootHelpersAndBrowserKeyScopesForRelatedSchemas(t *test
 
 func TestPersistenceBindsRepeaterDeleteGuardsToTheRelatedRecordAndParent(t *testing.T) {
 	var selected int64
-	allow := func(*filament.Context, filament.Operation) error { return nil }
-	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().AuthorizeUsing(allow).
+	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow).
 		RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 			record, err := model.Find[persistedArticle](ctx, selected)
 			return &record, err
 		})).Schema([]filament.Component{
-		filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", filament.NewPersistence[persistedNote]().AuthorizeUsing(allow)).
+		filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", filament.NewModelPersistence[persistedNote]().AuthorizeUsing(allow)).
 			Deletable(func(ctx *filament.Context) (bool, error) {
-				record, err := ctx.Record[persistedNote]()
+				record, err := ctx.Subject[persistedNote]()
 				if err != nil {
 					return false, err
 				}
-				parent, err := ctx.ParentRecord[persistedArticle]()
+				parent, err := ctx.ParentSubject[persistedArticle]()
 				if err != nil {
 					return false, err
 				}
@@ -648,8 +648,8 @@ func TestPersistenceBoundsProtectedHelperFillsWhenSubmittingUnchangedState(t *te
 			}
 			return true, nil
 		}).Schema([]filament.Component{filament.NewTextInput("content")}))
-	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
-		AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 		RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 			record, err := model.Find[persistedArticle](ctx, selected)
 			return &record, err
@@ -688,7 +688,7 @@ func TestPersistenceRejectsRelationshipsInsidePlainCollections(t *testing.T) {
 	page := filament.NewPage("settings").Schema([]filament.Component{
 		filament.NewForm("form").Schema([]filament.Component{
 			filament.NewRepeater("plain").Schema([]filament.Component{
-				filament.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewPersistence[persistedAnnotation]()),
+				filament.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]()),
 			}),
 		}),
 	})
@@ -700,15 +700,15 @@ func TestPersistenceRejectsRelationshipsInsidePlainCollections(t *testing.T) {
 
 func TestPersistencePreservesRelatedScopeReplacementsWhenStateChanges(t *testing.T) {
 	var selected int64
-	allow := func(*filament.Context, filament.Operation) error { return nil }
-	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().AuthorizeUsing(allow).
+	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow).
 		RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 			record, err := model.Find[persistedArticle](ctx, selected)
 			return &record, err
 		})).Schema([]filament.Component{
-		filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", filament.NewPersistence[persistedNote]().AuthorizeUsing(allow)).Schema([]filament.Component{
+		filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", filament.NewModelPersistence[persistedNote]().AuthorizeUsing(allow)).Schema([]filament.Component{
 			newPersistenceInput("body").Label(func(ctx *filament.Context) (string, error) {
-				record, err := ctx.Record[persistedNote]()
+				record, err := ctx.Subject[persistedNote]()
 				if err != nil || record == nil {
 					return "New", err
 				}
@@ -736,14 +736,14 @@ func TestPersistenceMatchesTransformedRowsByRecordSelectorBeforeUsingDefaults(t 
 	for _, prepend := range []bool{true, false} {
 		t.Run(fmt.Sprintf("prepend=%v", prepend), func(t *testing.T) {
 			var selected int64
-			allow := func(*filament.Context, filament.Operation) error { return nil }
-			client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().AuthorizeUsing(allow).
+			allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow).
 				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 					record, err := model.Find[persistedArticle](ctx, selected)
 					return &record, err
 				})).Schema([]filament.Component{
 				filament.NewTextInput("mode").Default("enabled").Submitted(false),
-				filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", filament.NewPersistence[persistedNote]().AuthorizeUsing(allow)).
+				filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", filament.NewModelPersistence[persistedNote]().AuthorizeUsing(allow)).
 					SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 						items := value.([]any)
 						added := map[string]any{"_record": nil, "body": "Plain", "note": "Injected"}

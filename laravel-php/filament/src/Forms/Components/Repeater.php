@@ -7,7 +7,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Alignment;
 use Filament\Forms\Items;
-use Filament\Persistence;
+use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Method;
 use Illuminate\Validation\ValidationException;
@@ -17,7 +17,7 @@ class Repeater extends Field
 {
     protected bool $hasRecordIdentity = false;
 
-    public function relationship(?string $name = null, ?Persistence $persistence = null): static
+    public function relationship(?string $name = null, ?ModelPersistence $persistence = null): static
     {
         return parent::relationship($name ?? $this->getName(), $persistence);
     }

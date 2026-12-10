@@ -1,15 +1,17 @@
 <?php
 
-namespace Filament;
+namespace Filament\Persistence;
 
 use Closure;
-use Filament\Binding\BindingScope;
+use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\State;
-use Filament\Persistence\Operation;
+use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Tree;
+use Filament\Subject;
+use Filament\Subject\SubjectScope;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
@@ -21,17 +23,13 @@ use LogicException;
 use ReflectionMethod;
 use ReflectionNamedType;
 
-class Persistence
+class ModelPersistence
 {
-    protected ?Closure $recordUsing = null;
-
     protected ?Closure $authorizeUsing = null;
 
     protected ?Closure $saveUsing = null;
 
     protected ?Closure $afterSave = null;
-
-    protected ?Binding $binding = null;
 
     protected ?object $relationshipIdentity = null;
 
@@ -41,13 +39,24 @@ class Persistence
     /** @var array<string, mixed> */
     protected array $values = [];
 
-    /** @param class-string<Model> $model */
-    public function __construct(protected string $model) {}
+    /** @var class-string<Model> */
+    protected string $model;
 
-    /** @param class-string<Model> $model */
-    public static function make(string $model): static
+    public static function make(): static
     {
-        return app(static::class, ['model' => $model]);
+        return app(static::class);
+    }
+
+    /** @internal */
+    public function withModel(string $model): static
+    {
+        if (! is_subclass_of($model, Model::class)) {
+            throw new LogicException('ModelPersistence requires an Eloquent model.');
+        }
+        $mapping = clone $this;
+        $mapping->model = $model;
+
+        return $mapping;
     }
 
     /**
@@ -62,22 +71,11 @@ class Persistence
         }
         $relationship = static::resolveRelationship(app($parentModel), $name);
         $model = get_class($relationship->getRelated());
-        $mapping = clone ($persistence ?? static::make($model));
-        if ($mapping->model !== $model) {
-            throw new LogicException('Relationship persistence must use the native related model.');
-        }
+        $mapping = ($persistence ?? static::make())->withModel($model);
         $mapping->relationshipIdentity = $persistence ?? $identity;
         $mapping->authorizeUsing ??= static fn (): bool => true;
 
         return $mapping;
-    }
-
-    public function recordUsing(Closure $callback): static
-    {
-        $this->recordUsing = $callback;
-        $this->binding = null;
-
-        return $this;
     }
 
     public function authorizeUsing(Closure $callback): static
@@ -94,9 +92,6 @@ class Persistence
      */
     public function withSchema(array | Schema | Component $schema): static
     {
-        if ($this->recordUsing !== null) {
-            $this->getBinding();
-        }
         $mapping = clone $this;
         $mapping->schema = $schema instanceof Schema ? $schema->getComponents() : $schema;
 
@@ -126,11 +121,14 @@ class Persistence
 
     public function validate(bool $related = false, ?Connection $connection = null): void
     {
-        if (! is_subclass_of($this->model, Model::class) || $this->authorizeUsing === null) {
-            throw new LogicException('Persistence requires an Eloquent model and explicit authorization.');
+        if ($this->authorizeUsing === null) {
+            throw new LogicException('ModelPersistence requires an Eloquent model and explicit authorization.');
         }
-        if ($related && ($this->recordUsing !== null || $this->afterSave !== null)) {
-            throw new LogicException('Related persistence cannot configure a root resolver or afterSave() hook.');
+        if ($related && $this->afterSave !== null) {
+            throw new LogicException('Related persistence cannot configure an afterSave() hook.');
+        }
+        if (! isset($this->model)) {
+            return;
         }
         $model = app($this->model);
         $connection ??= $model->getConnection();
@@ -140,7 +138,7 @@ class Persistence
         $mapping = $this->mapping();
         foreach ([...array_values($mapping['attributes']), ...array_keys($this->values)] as $column) {
             if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1 || (array_key_exists($column, $this->values) && $column === $model->getKeyName())) {
-                throw new LogicException('Persistence requires native columns other than the primary key.');
+                throw new LogicException('ModelPersistence requires native columns other than the primary key.');
             }
         }
         foreach ($mapping['relationships'] as $configuration) {
@@ -149,35 +147,20 @@ class Persistence
     }
 
     /** @internal */
-    public function getBinding(): Binding
+    public function authorizeContext(Context $context): void
     {
-        return $this->binding ??= Binding::model($this->model)->recordUsing(function (Context $context): Model {
-            if ($this->recordUsing === null) {
-                throw new LogicException('This persistence mapping has no existing-record resolver.');
-            }
-            $record = $this->checkedRecord($context->evaluate($this->recordUsing));
-            $this->authorize($this->recordContext($context, $record), Operation::Read);
-
-            return $record;
-        });
-    }
-
-    /** @internal */
-    public function bindContext(Context $context, string $key): Context
-    {
-        $this->validate();
-        if ($this->recordUsing === null) {
-            return Binding::model($this->model)->resolve($context, $key);
+        $record = $context->getSubject($this->model);
+        if ($record !== null) {
+            $this->checkedRecord($record);
+            $this->authorize($context, Operation::Read);
         }
-
-        return $this->getBinding()->resolve($context, $key);
     }
 
     /** @internal */
-    public function relatedBinding(string $relationship, ?string $selector = null): Binding
+    public function relatedSubject(string $relationship, ?string $selector = null): Subject
     {
-        return Binding::related($this->model, function (Context $context) use ($relationship, $selector): ?Model {
-            $parent = $context->getRecord();
+        return Subject::related($this->model, function (Context $context) use ($relationship, $selector): ?Model {
+            $parent = $context->getSubject();
             if ($parent === null) {
                 return null;
             }
@@ -213,15 +196,15 @@ class Persistence
     /** @return array<array-key, mixed> */
     public function load(Context $context): array
     {
-        $record = $context->getRecord($this->model);
+        $record = $context->getSubject($this->model);
 
-        return $record === null ? [] : $this->loadRecord($context->withBindingScope(null)->at(new State), $this->checkedRecord($record));
+        return $record === null ? [] : $this->loadRecord($context->withSubjectScope(null)->at(new State), $this->checkedRecord($record));
     }
 
     /** @internal */
     public function loadField(Context $context, Field $field, bool &$exists): mixed
     {
-        $record = $context->getRecord();
+        $record = $context->getSubject();
         $exists = false;
         if (! $record instanceof Model) {
             return null;
@@ -248,18 +231,18 @@ class Persistence
     /** @param array<string, true> $submitted */
     public function save(Context $context, State $source, Tree $tree, array $submitted): void
     {
-        $record = $context->getRecord($this->model);
+        $record = $context->getSubject($this->model);
         $connection = app($this->model)->getConnection();
         $saved = $connection->transaction(function () use ($context, $record, $connection, $source, $tree, $submitted): Model {
-            $saved = $this->write($context->withBindingScope(null), $record === null ? null : $this->checkedRecord($record), $context->state->all(), $connection, $tree, source: $context->at(clone $source), submitted: $submitted);
+            $saved = $this->write($context->withSubjectScope(null), $record === null ? null : $this->checkedRecord($record), $context->state->all(), $connection, $tree, source: $context->at(clone $source), submitted: $submitted);
             if ($this->afterSave !== null) {
-                $after = $this->recordContext($context->withBindingScope(null), $saved);
+                $after = $this->recordContext($context->withSubjectScope(null), $saved);
                 $connection->afterCommit(fn () => $after->evaluate($this->afterSave));
             }
 
             return $saved;
         });
-        $context->rebind($saved);
+        $context->replaceSubject($saved);
     }
 
     /** @return array<array-key, mixed> */
@@ -305,7 +288,7 @@ class Persistence
         $context = $this->recordContext($parent->at(new State($data)), $record);
         $this->authorize($context, $record === null ? Operation::Create : Operation::Update);
         $source ??= $context;
-        $mapping = $tree === null ? $this->mapping($source->withBindingScope($context->getBindingScope())) : $this->resolvedMapping($tree, $source, $submitted);
+        $mapping = $tree === null ? $this->mapping($source->withSubjectScope($context->getSubjectScope())) : $this->resolvedMapping($tree, $source, $submitted);
         $conditions = [];
         foreach ($mapping['relationships'] as $path => $configuration) {
             if (! $configuration['many'] && Arr::has($data, $path)) {
@@ -422,7 +405,7 @@ class Persistence
     {
         $this->checkedRecord($record, $connection);
         $source ??= $parent;
-        $context = $this->recordContext($source->at(clone $source->state, $source->getContainer())->withBindingScope($parent->getBindingScope()), $record);
+        $context = $this->recordContext($source->at(clone $source->state, $source->getContainer())->withSubjectScope($parent->getSubjectScope()), $record);
         $this->authorize($context, Operation::Delete);
         foreach ($this->mapping($context, $record, reconstruct: true)['relationships'] as $path => $configuration) {
             foreach ($this->relationship($record, $configuration)->get() as $child) {
@@ -439,7 +422,7 @@ class Persistence
     protected function authorize(Context $context, Operation $operation): void
     {
         if ($this->authorizeUsing === null) {
-            throw new LogicException('Persistence requires explicit authorization.');
+            throw new LogicException('ModelPersistence requires explicit authorization.');
         }
         $result = $context->evaluate($this->authorizeUsing, parameters: ['operation' => $operation]);
         if ($result instanceof Response) {
@@ -456,13 +439,13 @@ class Persistence
             $this->checkedRecord($record);
         }
 
-        return $parent->withBindingScope(new BindingScope($this->model, $record, $parent->getBindingScope()));
+        return $parent->withSubjectScope(new SubjectScope($this->model, $record, $parent->getSubjectScope()));
     }
 
     protected function checkedRecord(mixed $record, ?Connection $connection = null, bool $mustExist = true): Model
     {
         if (! $record instanceof Model || ! $record instanceof $this->model || ($mustExist && ! $record->exists)) {
-            throw new LogicException('Persistence requires a saved native record of the mapped model.');
+            throw new LogicException('ModelPersistence requires a saved native record of the mapped model.');
         }
         $native = app($this->model)->getConnection();
         if ($record->getConnection() !== $native || ($connection !== null && $native !== $connection)) {
@@ -476,7 +459,7 @@ class Persistence
     {
         $key = $record->getKey();
         if (! is_int($key) && ! is_string($key)) {
-            throw new LogicException('Persistence requires a scalar native record key.');
+            throw new LogicException('ModelPersistence requires a scalar native record key.');
         }
 
         return (string) $key;
@@ -529,7 +512,7 @@ class Persistence
             } elseif ($component instanceof Field) {
                 $column = $component->getAttribute();
                 if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1) {
-                    throw new LogicException('Persistence requires native attribute names.');
+                    throw new LogicException('ModelPersistence requires native attribute names.');
                 }
                 $attributes[$path] = $column;
             }
@@ -596,7 +579,7 @@ class Persistence
                 }
                 $mapping = $relationship['mapping']->withSchema($component);
                 if (! $component instanceof Field && $context !== null && $loading === null && ! $reconstruct) {
-                    $child = $component->bindContext(
+                    $child = $component->bindSubjectContext(
                         $context->at(clone $context->state, State::relative($context->getContainer(), $container)),
                         'persistence:' . State::relative($context->getContainer(), $path),
                     );
@@ -609,7 +592,7 @@ class Persistence
                     'name' => $relationship['name'],
                     'many' => $component instanceof Field && $component->getItemSchema() !== null,
                     'mapping' => $mapping,
-                    'condition' => static fn (): bool => $context === null || $component->getRelationshipCondition($component->bindContext(
+                    'condition' => static fn (): bool => $context === null || $component->getRelationshipCondition($component->bindSubjectContext(
                         $context->at(clone $context->state, State::relative($context->getContainer(), $container)),
                         'persistence:' . State::relative($context->getContainer(), $path),
                     )),
@@ -623,7 +606,7 @@ class Persistence
                 }
                 $column = $component->getAttribute();
                 if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1) {
-                    throw new LogicException('Persistence requires native attribute names.');
+                    throw new LogicException('ModelPersistence requires native attribute names.');
                 }
                 $attributes[$path] = $column;
                 if ($context !== null) {
@@ -667,10 +650,10 @@ class Persistence
     {
         $relationship = static::resolveRelationship($record, $configuration['name']);
         if (($configuration['many'] && ! $relationship instanceof HasMany) || (! $configuration['many'] && ! $relationship instanceof HasOne)) {
-            throw new LogicException('Persistence requires the mapped native has-one or has-many relationship.');
+            throw new LogicException('ModelPersistence requires the mapped native has-one or has-many relationship.');
         }
         if (get_class($relationship->getRelated()) !== $configuration['mapping']->model) {
-            throw new LogicException('Persistence requires the mapped native has-one or has-many relationship.');
+            throw new LogicException('ModelPersistence requires the mapped native has-one or has-many relationship.');
         }
         $configuration['mapping']->validate(true, $record->getConnection());
 
@@ -692,7 +675,7 @@ class Persistence
 
         $relationship = $record->{$name}();
         if (! $relationship instanceof HasOne && ! $relationship instanceof HasMany) {
-            throw new LogicException('Persistence requires an owned native has-one or has-many relationship.');
+            throw new LogicException('ModelPersistence requires an owned native has-one or has-many relationship.');
         }
 
         return $relationship;
