@@ -18,7 +18,7 @@ use laravel::testing::TestResponse;
 use laravel::view::Html;
 use serde_json::{Value, json};
 
-struct HandleInertiaRequests;
+pub struct HandleInertiaRequests;
 
 impl inertia::Middleware for HandleInertiaRequests {
     fn root_view(&self, page: &RootPage<'_>) -> laravel::Result<Html> {

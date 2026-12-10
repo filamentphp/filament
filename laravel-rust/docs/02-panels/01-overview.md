@@ -63,7 +63,7 @@ Each page has separate `GET` and `POST` routes at the same URL, such as `/admin/
 
 Use the server-advertised `page.methodsUrl` for method requests. It includes the page's query string, so record resolvers can read the same query selectors on the subsequent POST. These selectors remain untrusted: resolve and authorize the record on every request. Form values, method arguments and changed fields belong in the JSON body, never in the URL. Do not derive the endpoint from `window.location` or append a suffix.
 
-The shared frontend sends `Accept: application/json`, `Content-Type: application/json` and the CSRF token without `X-Inertia`. Method requests are not Inertia visits: JSON requests carrying `X-Inertia` fail with `400`, and non-JSON bodies fail with `415`. Both routes retain your app's `web` middleware and your panel middleware, including authentication and CSRF checks. Authentication failures use Laravel Rust's JSON response when the request accepts JSON; your middleware may reject a request before Filament checks its body.
+The shared frontend sends `Accept: application/json`, `Content-Type: application/json` and the CSRF token without `X-Inertia`. Method requests are not Inertia visits: JSON requests carrying `X-Inertia` fail with `400`, and non-JSON bodies fail with `415`. Both routes use the panel's middleware group and additions, including any configured authentication and CSRF checks. Authentication failures use Laravel Rust's JSON response when the request accepts JSON; your middleware may reject a request before Filament checks its body.
 
 Method bodies are limited to 512 KiB, 64 nesting levels and the app's `server.max_input_vars` value count (1,000 by default), counting object members and list items recursively. Oversized bodies or value counts fail with `413`; excessive nesting fails with `400`. The 512 KiB limit belongs only to the POST route, not GET page rendering.
 
@@ -82,7 +82,9 @@ Panel::new("admin")
 
 ## Protecting a panel
 
-Panels have no access control of their own. You may run middleware on every route of the panel, after your app's `web` middleware, using the `middleware()` method. For example, to let only logged-in users in:
+Panels inherit your app's `web` middleware group, including your application's changes to it. Keep your application's Inertia middleware in this group. Filament does not install a second copy of Laravel Rust's middleware stack.
+
+Panels have no access control of their own. You may append middleware to every route of the panel using the `middleware()` method. For example, to let only logged-in users in:
 
 ```rust
 use filament::Panel;
@@ -94,6 +96,27 @@ Panel::new("app")
 
 > [!WARNING]
 > The middleware protects the panel's pages and the requests their components make, not what each user may see or change inside the panel, which [authorizing users](../security/authorizing-users) explains.
+
+### Replacing the middleware group
+
+If a panel needs a different base stack, pass a fully configured native `MiddlewareGroup` to `middleware_group()`. For example, a panel factory can receive the group your application's bootstrap code builds:
+
+```rust
+use filament::Panel;
+use laravel::auth::Authenticate;
+use laravel::http::MiddlewareGroup;
+
+pub fn staff_panel(group: MiddlewareGroup) -> Panel {
+    Panel::new("staff")
+        .middleware_group(group)
+        .middleware(Authenticate)
+}
+```
+
+This replaces the inherited `web` group for this panel only. Global middleware still runs, followed by your replacement group and panel additions in order. Repeated `middleware_group()` calls replace the group; repeated `middleware()` calls append additions, regardless of which setter you call first. An empty group explicitly removes the inherited group rather than restoring the default.
+
+> [!WARNING]
+> You own the replacement stack, including cookie handling, sessions, request-forgery protection and your application's Inertia integration. Retain any authentication session-loading middleware your application needs, and configure panel access separately. `Authenticate` checks access; it does not replace middleware that loads the signed-in user. Reuse your application's configured middleware instances and services rather than rebuilding a second stack with different session storage. A separate group does not isolate session cookies: configure cookie names, paths and domains for your deployment if isolation is required.
 
 ## Using a custom theme
 

@@ -2,8 +2,17 @@ package filament_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/inertia"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/middleware"
+	"go.laravel.com/session"
 	"go.laravel.com/web"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -155,4 +164,92 @@ func TestAPanelRunsItsMiddlewareOnEveryRoute(t *testing.T) {
 	allowed.WithoutRedirects().Get("/admin").AssertRedirect(editPage)
 	allowed.Get(editPage).AssertOK()
 	allowed.PostJSON(methodsURL, options).AssertOK()
+}
+
+func TestAPanelReplacesOnlyItsBaseGroupAndRetainsAdditionsAndNativeProtections(t *testing.T) {
+	trace := func(name string) web.Middleware {
+		return web.MiddlewareFunc(func(request *web.Request, next web.Next) *web.Response {
+			order := request.Header.Get("X-Middleware-Trace")
+			if order != "" {
+				order += ","
+			}
+			request.Header.Set("X-Middleware-Trace", order+name)
+			response := next(request)
+			return response.WithHeader("X-Middleware-Trace", request.Header.Get("X-Middleware-Trace"))
+		})
+	}
+	denyHost := web.MiddlewareFunc(func(*web.Request, web.Next) *web.Response {
+		return web.Abort(http.StatusUnauthorized)
+	})
+	requirePass := web.MiddlewareFunc(func(request *web.Request, next web.Next) *web.Response {
+		if request.Header.Get("X-Pass") == "" {
+			return web.Abort(http.StatusForbidden)
+		}
+		return next(request)
+	})
+	group := web.Stack{
+		middleware.EncryptCookies{},
+		middleware.StartSession{Store: session.NewMemoryStore(120 * time.Minute)},
+		middleware.ValidateCSRFToken{},
+		inertia.Middleware{},
+		trace("base"),
+	}
+	panel := filament.NewPanel("staff").
+		Middleware(trace("first"), requirePass).
+		MiddlewareGroup(web.Stack{denyHost}).
+		MiddlewareGroup(group).
+		Middleware(trace("second")).
+		Pages(filament.NewPage("settings").Schema([]filament.Component{
+			filament.NewForm("settings").
+				FillUsing(func(ctx *filament.Context) (any, error) {
+					name := ctx.Request().Session().Get("staff.name")
+					if name == nil {
+						name = "Initial"
+					}
+					return map[string]any{"name": name}, nil
+				}).
+				SubmitUsing(func(ctx *filament.Context, values map[string]any) error {
+					ctx.Request().Session().Put("staff.name", values["name"])
+					return nil
+				}).
+				Schema([]filament.Component{filament.NewTextInput("name")}),
+		}))
+	group[0] = denyHost
+	client := laraveltest.New(t, laravel.Options{
+		Packages: []laravel.Package{
+			filament.NewPanel("admin"),
+			panel,
+			filament.NewPanel("bare").MiddlewareGroup(nil).Middleware(trace("bare")),
+		},
+		Middleware: func(stack *laravel.Middleware, _ *config.Config) {
+			stack.Global.Append(trace("global"))
+			stack.Web.Append(denyHost)
+		},
+		Views: fstest.MapFS{"app.html": {Data: []byte(rootView)}},
+	})
+
+	client.WithoutRedirects().Get("/admin").AssertUnauthorized()
+	client.Get("/admin/dashboard").AssertUnauthorized()
+	client.PostJSON("/admin/dashboard", map[string]any{}).AssertUnauthorized()
+	client.WithoutRedirects().Get("/bare").AssertRedirect("/bare/dashboard").
+		AssertHeader("X-Middleware-Trace", "global,bare")
+	client.Get("/staff").AssertForbidden()
+	client.Get("/staff/settings").AssertForbidden()
+	client.PostJSON("/staff/settings", map[string]any{}).AssertForbidden()
+
+	allowed := client.WithHeader("X-Pass", "1")
+	allowed.WithoutRedirects().Get("/staff").AssertRedirect("/staff/settings").
+		AssertHeader("X-Middleware-Trace", "global,base,first,second")
+	allowed.Get("/staff/settings").AssertOK().AssertInertia("filament/Page").
+		AssertHeader("X-Middleware-Trace", "global,base,first,second").
+		AssertProp("page.schema.0.props.state.name", "Initial")
+
+	body := map[string]any{"component": "settings", "method": "submit", "state": map[string]any{"name": "North Studio"}}
+	allowed.WithHeader("Sec-Fetch-Site", "cross-site").PostJSON("/staff/settings", body).AssertStatus(419)
+	allowed.PostJSON("/staff/settings", body).AssertOK().AssertJSONPath("submitted.state.name", "North Studio").
+		AssertHeader("X-Middleware-Trace", "global,base,first,second")
+	allowed.Get("/staff/settings").AssertOK().AssertProp("page.schema.0.props.state.name", "North Studio")
+	allowed.WithHeader("X-Inertia", "true").PostJSON("/staff/settings", body).AssertBadRequest()
+	allowed.Post("/staff/settings", nil).AssertStatus(http.StatusUnsupportedMediaType)
+	allowed.PostJSON("/staff/settings", map[string]any{"padding": strings.Repeat("x", 512*1024)}).AssertStatus(http.StatusRequestEntityTooLarge)
 }

@@ -27,12 +27,13 @@ const pageComponent = "node_modules/@filament-hq/ui/react/pages/page.tsx"
 // Panel is a set of pages under one path, such as /admin. Install each panel
 // with laravel.Options.Packages.
 type Panel struct {
-	id         string
-	path       string
-	brandName  string
-	viteTheme  string
-	middleware []web.Middleware
-	pages      []*Page
+	id              string
+	path            string
+	brandName       string
+	viteTheme       string
+	middlewareGroup *web.Stack
+	middleware      []web.Middleware
+	pages           []*Page
 }
 
 // NewPanel returns a panel served at /{id}, with the ID as its brand name and
@@ -76,8 +77,19 @@ func (p *Panel) ViteTheme(path string) *Panel {
 	return p
 }
 
-// Middleware runs middleware on every route of the panel, after the app's
-// web middleware, such as auth.Authenticate{} to let only logged-in users in.
+// MiddlewareGroup replaces the inherited web middleware on this panel's routes.
+// The group must provide cookies, sessions, request-forgery protection and Inertia
+// integration. Global middleware and additions from Middleware still run.
+// Each call replaces the previous group.
+func (p *Panel) MiddlewareGroup(middleware web.Stack) *Panel {
+	group := slices.Clone(middleware)
+	p.middlewareGroup = &group
+
+	return p
+}
+
+// Middleware appends middleware to every route of the panel, after its base
+// middleware group, such as auth.Authenticate{} to let only logged-in users in.
 // Panels have no access control of their own.
 func (p *Panel) Middleware(middleware ...web.Middleware) *Panel {
 	p.middleware = append(p.middleware, middleware...)
@@ -103,7 +115,10 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		return err
 	}
 
-	app.Web(func(route *routing.Router, _ *config.Config) {
+	register := func(route *routing.Router, _ *config.Config) {
+		if p.middlewareGroup != nil {
+			route = route.Middleware((*p.middlewareGroup)...)
+		}
 		route = route.Middleware(p.middleware...)
 		name := "filament." + p.id
 
@@ -143,7 +158,13 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				})
 			}).Name(pageName)
 		}
-	})
+	}
+
+	if p.middlewareGroup == nil {
+		app.Web(register)
+	} else {
+		app.Bare(register)
+	}
 
 	return nil
 }

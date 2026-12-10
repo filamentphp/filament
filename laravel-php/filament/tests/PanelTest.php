@@ -7,8 +7,10 @@ use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema\Components\Text;
+use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Inertia\Middleware;
 
 it('registers the default dashboard and panel redirect', function (): void {
     Panel::make('admin')->register();
@@ -115,6 +117,65 @@ it('runs application middleware on panel pages and the redirect', function (): v
     $this->get('/admin/dashboard', ['X-Inertia' => 'true', 'X-Panel-Access' => 'allowed'])->assertOk();
 });
 
+it('replaces only the selected panel middleware group while retaining additions and native protections', function (bool $cached): void {
+    $this->app['env'] = 'local';
+    $this->app->make(Kernel::class)->pushMiddleware(PanelMiddlewareTrace::class . ':global');
+    Route::middlewareGroup('staff-web', [
+        ...Route::getMiddlewareGroups()['web'],
+        Middleware::class,
+        PanelMiddlewareTrace::class . ':base',
+    ]);
+    Route::pushMiddlewareToGroup('web', 'auth');
+    Route::middlewareGroup('empty', []);
+
+    Panel::make('admin')->register();
+    Panel::make('bare')->middlewareGroup('empty')->middleware([PanelMiddlewareTrace::class . ':bare'])->register();
+    Panel::make('staff')
+        ->middleware([PanelMiddlewareTrace::class . ':first', PanelAccessMiddleware::class])
+        ->middlewareGroup('unused')
+        ->middlewareGroup('staff-web')
+        ->middleware([PanelMiddlewareTrace::class . ':second'])
+        ->pages([Page::make('settings')->schema([
+            Form::make('settings')
+                ->fillUsing(static fn (Request $request): array => ['name' => $request->session()->get('staff.name', 'Initial')])
+                ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('staff.name', $data['name']))
+                ->schema([TextInput::make('name')]),
+        ])])
+        ->register();
+
+    if ($cached) {
+        $routes = Route::getRoutes();
+        foreach ($routes as $route) {
+            $route->prepareForSerialization();
+        }
+        Route::setCompiledRoutes($routes->compile());
+    }
+
+    $this->getJson('/admin')->assertUnauthorized();
+    $this->getJson('/admin/dashboard')->assertUnauthorized();
+    $this->postJson('/admin/dashboard', [], ['Sec-Fetch-Site' => 'same-origin'])->assertUnauthorized();
+    $this->get('/bare')->assertRedirect('/bare/dashboard')->assertHeader('X-Middleware-Trace', 'global,bare');
+    $this->getJson('/staff')->assertForbidden();
+    $this->getJson('/staff/settings')->assertForbidden();
+    $this->postJson('/staff/settings', [], ['Sec-Fetch-Site' => 'same-origin'])->assertForbidden();
+
+    $headers = ['X-Panel-Access' => 'allowed', 'Sec-Fetch-Site' => 'same-origin'];
+    $this->get('/staff', $headers)->assertRedirect('/staff/settings')->assertHeader('X-Middleware-Trace', 'global,base,first,second');
+    $this->get('/staff/settings', [...$headers, 'X-Inertia' => 'true'])->assertOk()
+        ->assertHeader('X-Middleware-Trace', 'global,base,first,second')
+        ->assertJsonPath('props.page.schema.0.props.state.name', 'Initial');
+
+    $body = ['component' => 'settings', 'method' => 'submit', 'state' => ['name' => 'North Studio']];
+    $this->postJson('/staff/settings', $body, ['X-Panel-Access' => 'allowed'])->assertStatus(419);
+    $this->postJson('/staff/settings', $body, $headers)->assertOk()
+        ->assertHeader('X-Middleware-Trace', 'global,base,first,second')->assertSessionHas('staff.name', 'North Studio');
+    $this->get('/staff/settings', [...$headers, 'X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state.name', 'North Studio');
+    $this->postJson('/staff/settings', $body, [...$headers, 'X-Inertia' => 'true'])->assertBadRequest();
+    $this->post('/staff/settings', [], [...$headers, 'Accept' => 'application/json'])->assertStatus(415);
+    $this->postJson('/staff/settings', [...$body, 'padding' => str_repeat('x', 512 * 1024)], $headers)->assertStatus(413);
+})->with(['uncached' => false, 'cached' => true]);
+
 it('accepts page classes and instances and uses their overridden getters', function (): void {
     Panel::make('admin')->pages([Settings::class, Page::make('help')->title('Help')])->register();
     Panel::make('app')->pages([
@@ -182,6 +243,19 @@ class PanelAccessMiddleware
         abort_unless($request->header('X-Panel-Access') === 'allowed', 403);
 
         return $next($request);
+    }
+}
+
+class PanelMiddlewareTrace
+{
+    public function handle(Request $request, Closure $next, string $name): mixed
+    {
+        $request->attributes->set('middlewareTrace', [...$request->attributes->get('middlewareTrace', []), $name]);
+
+        $response = $next($request);
+        $response->headers->set('X-Middleware-Trace', implode(',', $request->attributes->get('middlewareTrace')));
+
+        return $response;
     }
 }
 

@@ -56,6 +56,7 @@ pub struct Panel {
     path: String,
     brand_name: String,
     vite_theme: Option<String>,
+    middleware_group: Option<MiddlewareGroup>,
     middleware: MiddlewareGroup,
     pages: Vec<Arc<Page>>,
 }
@@ -72,6 +73,7 @@ impl Panel {
             brand_name: id.clone(),
             id,
             vite_theme: None,
+            middleware_group: None,
             middleware: MiddlewareGroup::new(),
             pages: vec![Arc::new(Page::new("dashboard").title("Dashboard"))],
         }
@@ -100,9 +102,18 @@ impl Panel {
         self
     }
 
-    /// Runs this middleware on every route of the panel, after the app's `web` middleware, such
-    /// as `laravel::auth::Authenticate` to let only logged-in users in. Panels have no access
-    /// control of their own.
+    /// Replaces the inherited `web` middleware on this panel's routes. The group must provide
+    /// cookies, sessions, request-forgery protection and Inertia integration. Global middleware
+    /// and additions from `middleware()` still run. Each call replaces the previous group.
+    #[must_use]
+    pub fn middleware_group(mut self, middleware: MiddlewareGroup) -> Self {
+        self.middleware_group = Some(middleware);
+        self
+    }
+
+    /// Appends middleware to every route of the panel, after its base middleware group, such as
+    /// `laravel::auth::Authenticate` to let only logged-in users in. Panels have no access control
+    /// of their own.
     #[must_use]
     pub fn middleware(mut self, middleware: impl IntoMiddleware) -> Self {
         self.middleware.append(middleware);
@@ -185,9 +196,16 @@ impl ServiceProvider for Panel {
     /// Registers the panel's routes.
     fn register(&self, app: &mut Registrar) {
         let panel = self.clone();
+        let inherits_web_middleware = panel.middleware_group.is_none();
 
-        app.routing().web(move |route| {
-            route.middleware(panel.middleware.clone()).group(|route| {
+        let register = move |route: &mut Router| {
+            let middleware = panel
+                .middleware_group
+                .clone()
+                .unwrap_or_default()
+                .with(panel.middleware.clone());
+
+            route.middleware(middleware).group(|route| {
                 if let Some(first) = panel.pages.first() {
                     let url = panel.url(first);
 
@@ -227,7 +245,13 @@ impl ServiceProvider for Panel {
                     });
                 }
             });
-        });
+        };
+
+        if inherits_web_middleware {
+            app.routing().web(register);
+        } else {
+            app.routing().routes(register);
+        }
     }
 
     /// Stops the app from starting when a page, form, or field can't work as configured, such

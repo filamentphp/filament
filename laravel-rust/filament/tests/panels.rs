@@ -5,7 +5,11 @@ mod common;
 use filament::forms::{Form, Select, TextInput};
 use filament::schema::{Component, Text};
 use filament::{Binding, Context, Page, Panel};
-use laravel::http::{Next, Request, Response, middleware};
+use laravel::cookie::EncryptCookies;
+use laravel::http::middleware::PreventRequestForgery;
+use laravel::http::{Middleware, MiddlewareGroup, Next, Request, Response, middleware};
+use laravel::inertia;
+use laravel::session::StartSession;
 use laravel::testing::prelude::*;
 
 use common::Submission;
@@ -202,4 +206,130 @@ async fn a_panel_runs_its_middleware_on_every_route() {
         .json(json!({ "component": "settings", "method": "afterStateUpdated", "updated": ["country"] }))
         .await
         .assert_ok();
+}
+
+#[derive(Clone, Debug)]
+struct MiddlewareTrace(&'static str);
+
+impl Middleware for MiddlewareTrace {
+    async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
+        let mut trace = request.extension::<Vec<&'static str>>().cloned().unwrap_or_default();
+        trace.push(self.0);
+        request.extensions_mut().insert(trace.clone());
+
+        let response = next.run(request).await;
+        if response.headers().contains_key("x-middleware-trace") {
+            return Ok(response);
+        }
+
+        Ok(response.with_header("x-middleware-trace", trace.join(",")))
+    }
+}
+
+#[middleware]
+#[expect(
+    clippy::unused_async,
+    reason = "the native `middleware` macro requires an async function"
+)]
+async fn deny_host(_request: Request, _next: Next) -> laravel::Result<Response> {
+    Err(laravel::abort(401))
+}
+
+#[laravel::test]
+async fn a_panel_replaces_only_its_base_group_and_retains_additions_and_native_protections() {
+    let group = MiddlewareGroup::new()
+        .with(EncryptCookies::default())
+        .with(StartSession)
+        .with(PreventRequestForgery::new())
+        .with(inertia::middleware(common::HandleInertiaRequests))
+        .with(MiddlewareTrace("base"));
+    let panel = Panel::new("staff")
+        .middleware(MiddlewareTrace("first"))
+        .middleware(require_pass)
+        .middleware_group(MiddlewareGroup::new().with(deny_host))
+        .middleware_group(group)
+        .middleware(MiddlewareTrace("second"))
+        .pages([Page::new("settings").schema([Form::new("settings")
+            .fill_using(|context: Context| async move {
+                Ok(json!({ "name": context.request().session()?.get::<String>("staff.name").unwrap_or_else(|| "Initial".to_owned()) }))
+            })
+            .submit_using(|context: Context, values: serde_json::Value| async move {
+                context.request().session()?.put("staff.name", &values["name"]);
+                Ok(())
+            })
+            .schema([TextInput::new("name")])])]);
+    let app = common::configure([
+        Panel::new("admin"),
+        panel,
+        Panel::new("bare")
+            .middleware_group(MiddlewareGroup::new())
+            .middleware(MiddlewareTrace("bare")),
+    ])
+    .with_middleware(|middleware, _| {
+        middleware.append(MiddlewareTrace("global"));
+        middleware.web(|web| {
+            web.append(deny_host);
+        });
+    })
+    .create();
+
+    app.get("/admin").await.assert_status(401);
+    app.get("/admin/dashboard").await.assert_status(401);
+    app.post("/admin/dashboard").json(json!({})).await.assert_status(401);
+    app.get("/bare")
+        .await
+        .assert_redirect_to("/bare/dashboard")
+        .assert_header("x-middleware-trace", "global,bare");
+    app.get("/staff").await.assert_forbidden();
+    app.get("/staff/settings").await.assert_forbidden();
+    app.post("/staff/settings").json(json!({})).await.assert_forbidden();
+
+    app.get("/staff")
+        .header("x-pass", "1")
+        .await
+        .assert_redirect_to("/staff/settings")
+        .assert_header("x-middleware-trace", "global,base,first,second");
+    app.get("/staff/settings")
+        .header("x-pass", "1")
+        .await
+        .assert_header("x-middleware-trace", "global,base,first,second")
+        .assert_inertia()
+        .equals("page.schema.0.props.state.name", "Initial");
+
+    let body = common::submit(json!({ "name": "North Studio" }));
+    app.post("/staff/settings")
+        .header("x-pass", "1")
+        .header("sec-fetch-site", "cross-site")
+        .json(body.clone())
+        .await
+        .assert_status(419);
+    let submitted = app
+        .post("/staff/settings")
+        .header("x-pass", "1")
+        .json(body.clone())
+        .await;
+    submitted
+        .assert_submitted()
+        .assert_header("x-middleware-trace", "global,base,first,second");
+    app.get("/staff/settings")
+        .header("x-pass", "1")
+        .with_cookies_from(&submitted)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.name", "North Studio");
+    app.post("/staff/settings")
+        .header("x-pass", "1")
+        .header("x-inertia", "true")
+        .json(body)
+        .await
+        .assert_status(400);
+    app.post("/staff/settings")
+        .header("x-pass", "1")
+        .await
+        .assert_status(415);
+    app.post("/staff/settings")
+        .header("x-pass", "1")
+        .json(json!({ "padding": "x".repeat(512 * 1024) }))
+        .await
+        .assert_status(413);
 }

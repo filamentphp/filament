@@ -19,6 +19,8 @@ class Panel
 
     protected string $viteTheme = 'node_modules/@filament-hq/ui/core/theme.css';
 
+    protected string $middlewareGroup = 'web';
+
     /** @var list<string> */
     protected array $middleware = [];
 
@@ -54,6 +56,13 @@ class Panel
     public function viteTheme(string $path): static
     {
         $this->viteTheme = $path;
+
+        return $this;
+    }
+
+    public function middlewareGroup(string $middlewareGroup): static
+    {
+        $this->middlewareGroup = $middlewareGroup;
 
         return $this;
     }
@@ -97,7 +106,7 @@ class Panel
             return;
         }
 
-        Route::middleware(['web', ...$this->middleware])
+        Route::middleware([$this->middlewareGroup, ...$this->middleware])
             ->name('filament.' . $this->id)
             ->group(function (): void {
                 if ($this->pages !== []) {
