@@ -56,7 +56,7 @@ func assetClient(t *testing.T, hot bool) *laraveltest.Client {
 				return next(request.WithContext(vite.WithCSPNonce(request.Context(), "asset-nonce")))
 			}), inertia.Middleware{})
 		},
-	}, laraveltest.Env(map[string]string{"APP_BASE_PATH": base, "APP_DEBUG": "true"}))
+	}, laraveltest.Env(map[string]string{"APP_BASE_PATH": base, "APP_DEBUG": "true", "DATABASE_URL": ""}))
 }
 
 func TestTheHelperKeepsHotPanelAndApplicationEntriesIsolatedAndOrdered(t *testing.T) {
