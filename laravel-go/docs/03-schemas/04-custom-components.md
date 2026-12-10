@@ -4,17 +4,17 @@ title: Custom components
 
 ## Introduction
 
-A custom component has two halves: a React component that renders it, and a Go type that sends that component's props. The Go type implements `Component`, whose `Node()` returns a `filamentlaravel.Node` with the `type` of its React component and its props, which encode to a JSON object. The page adds the rest, such as the component's key and whether it's hidden:
+A custom component has two halves: a React component that renders it, and a Go type that sends that component's props. The Go type implements `Component`, whose `Node()` returns a `filament.Node` with the `type` of its React component and its props, which encode to a JSON object. The page adds the rest, such as the component's key and whether it's hidden:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 type Badge struct{ Label string }
 
-var _ filamentlaravel.Component = Badge{}
+var _ filament.Component = Badge{}
 
-func (b Badge) Node() filamentlaravel.Node {
-	return filamentlaravel.Node{Type: "badge", Props: map[string]any{"label": b.Label}}
+func (b Badge) Node() filament.Node {
+	return filament.Node{Type: "badge", Props: map[string]any{"label": b.Label}}
 }
 ```
 
@@ -33,65 +33,65 @@ import "github.com/filamentphp/filament-laravel-go"
 
 type Greeting struct{}
 
-var _ filamentlaravel.Renderer = Greeting{}
+var _ filament.Renderer = Greeting{}
 
-func (Greeting) Node() filamentlaravel.Node {
-	return filamentlaravel.Node{Type: "greeting", Props: map[string]any{"name": ""}}
+func (Greeting) Node() filament.Node {
+	return filament.Node{Type: "greeting", Props: map[string]any{"name": ""}}
 }
 
-func (Greeting) Render(ctx *filamentlaravel.Context) (filamentlaravel.Node, error) {
-	return filamentlaravel.Node{Type: "greeting", Props: map[string]any{"name": ctx.String("name")}}, nil
+func (Greeting) Render(ctx *filament.Context) (filament.Node, error) {
+	return filament.Node{Type: "greeting", Props: map[string]any{"name": ctx.String("name")}}, nil
 }
 ```
 
 ### Following expressions
 
-You may let a prop follow an [expression](expressions), or a callback, by putting a `filamentlaravel.Prop` in the map of props `Render()` returns. The form replaces it with its value, and sends the browser its expression, which works it out as the user types:
+You may let a prop follow an [expression](expressions), or a callback, by putting a `filament.Prop` in the map of props `Render()` returns. The form replaces it with its value, and sends the browser its expression, which works it out as the user types:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 type Badge struct {
-	label filamentlaravel.Prop[string]
+	label filament.Prop[string]
 }
 
-func (b *Badge) Label[V string | func(*filamentlaravel.Context) (string, error) | filamentlaravel.Expression[string]](label V) *Badge {
-	b.label = filamentlaravel.NewProp[string](label)
+func (b *Badge) Label[V string | func(*filament.Context) (string, error) | filament.Expression[string]](label V) *Badge {
+	b.label = filament.NewProp[string](label)
 
 	return b
 }
 
-func (*Badge) Node() filamentlaravel.Node {
-	return filamentlaravel.Node{Type: "badge", Props: map[string]any{}}
+func (*Badge) Node() filament.Node {
+	return filament.Node{Type: "badge", Props: map[string]any{}}
 }
 
-func (b *Badge) Render(*filamentlaravel.Context) (filamentlaravel.Node, error) {
-	return filamentlaravel.Node{Type: "badge", Props: map[string]any{"label": b.label}}, nil
+func (b *Badge) Render(*filament.Context) (filament.Node, error) {
+	return filament.Node{Type: "badge", Props: map[string]any{"label": b.label}}, nil
 }
 ```
 
-`filamentlaravel.MapProp()`, `filamentlaravel.ResolvedProp()` and `filamentlaravel.OrIfBlank()` cover props whose value needs converting, which the [custom fields documentation](../forms/custom-fields#adding-settings) explains.
+`filament.MapProp()`, `filament.ResolvedProp()` and `filament.OrIfBlank()` cover props whose value needs converting, which the [custom fields documentation](../forms/custom-fields#adding-settings) explains.
 
 ## Holding other components
 
-A component holds other components by embedding `filamentlaravel.ComponentBase`, as `Section` does. Embed it with a pointer to your type, and set it in your constructor with `filamentlaravel.NewComponentBase()`, so its setters return your type and chain with your own:
+A component holds other components by embedding `filament.ComponentBase`, as `Section` does. Embed it with a pointer to your type, and set it in your constructor with `filament.NewComponentBase()`, so its setters return your type and chain with your own:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 type Card struct {
-	filamentlaravel.ComponentBase[*Card]
+	filament.ComponentBase[*Card]
 }
 
 func NewCard() *Card {
 	card := &Card{}
-	card.ComponentBase = filamentlaravel.NewComponentBase(card)
+	card.ComponentBase = filament.NewComponentBase(card)
 
 	return card
 }
 
-func (*Card) Node() filamentlaravel.Node {
-	return filamentlaravel.Node{Type: "card", Props: map[string]any{}}
+func (*Card) Node() filament.Node {
+	return filament.Node{Type: "card", Props: map[string]any{}}
 }
 ```
 
@@ -99,8 +99,8 @@ Its `Schema()` method sets the components inside it, which its React component r
 
 ```go
 NewCard().
-	Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("company_name"),
+	Schema([]filament.Component{
+		filament.NewTextInput("company_name"),
 	})
 ```
 
@@ -118,7 +118,7 @@ A component that embeds [`ComponentBase`](#holding-other-components) has the `Hi
 
 ```go
 NewCard().
-	Hidden(filamentlaravel.State("type").Is("company").Not())
+	Hidden(filament.State("type").Is("company").Not())
 ```
 
 ## Adding methods
@@ -133,25 +133,25 @@ import (
 )
 
 type MarkdownPreview struct {
-	filamentlaravel.ComponentBase[*MarkdownPreview]
+	filament.ComponentBase[*MarkdownPreview]
 }
 
-var _ filamentlaravel.MethodComponent = (*MarkdownPreview)(nil)
+var _ filament.MethodComponent = (*MarkdownPreview)(nil)
 
 func NewMarkdownPreview() *MarkdownPreview {
 	preview := &MarkdownPreview{}
-	preview.ComponentBase = filamentlaravel.NewComponentBase(preview)
+	preview.ComponentBase = filament.NewComponentBase(preview)
 
 	return preview.Key("preview")
 }
 
-func (*MarkdownPreview) Node() filamentlaravel.Node {
-	return filamentlaravel.Node{Type: "markdown-preview", Props: map[string]any{}}
+func (*MarkdownPreview) Node() filament.Node {
+	return filament.Node{Type: "markdown-preview", Props: map[string]any{}}
 }
 
-func (*MarkdownPreview) Methods() map[string]filamentlaravel.Method {
-	return map[string]filamentlaravel.Method{
-		"render": filamentlaravel.NewMethod(func(_ *filamentlaravel.Context, preview struct {
+func (*MarkdownPreview) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"render": filament.NewMethod(func(_ *filament.Context, preview struct {
 			Text string `json:"text"`
 		}) (map[string]string, error) {
 			return map[string]string{"html": strings.ToUpper(preview.Text)}, nil
@@ -179,25 +179,25 @@ You may add a method that changes the form's state with `NewWriteMethod()`, such
 import "github.com/filamentphp/filament-laravel-go"
 
 type TemplatePicker struct {
-	filamentlaravel.ComponentBase[*TemplatePicker]
+	filament.ComponentBase[*TemplatePicker]
 }
 
-var _ filamentlaravel.MethodComponent = (*TemplatePicker)(nil)
+var _ filament.MethodComponent = (*TemplatePicker)(nil)
 
 func NewTemplatePicker() *TemplatePicker {
 	picker := &TemplatePicker{}
-	picker.ComponentBase = filamentlaravel.NewComponentBase(picker)
+	picker.ComponentBase = filament.NewComponentBase(picker)
 
 	return picker.Key("template")
 }
 
-func (*TemplatePicker) Node() filamentlaravel.Node {
-	return filamentlaravel.Node{Type: "template-picker", Props: map[string]any{}}
+func (*TemplatePicker) Node() filament.Node {
+	return filament.Node{Type: "template-picker", Props: map[string]any{}}
 }
 
-func (*TemplatePicker) Methods() map[string]filamentlaravel.Method {
-	return map[string]filamentlaravel.Method{
-		"apply": filamentlaravel.NewWriteMethod(func(ctx *filamentlaravel.Context, _ struct{}) (any, error) {
+func (*TemplatePicker) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"apply": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 			ctx.Set("site_name", "Acme Inc.")
 
 			return nil, nil

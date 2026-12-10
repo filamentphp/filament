@@ -7,7 +7,7 @@ title: Custom components
 A custom component has two halves: a React component that renders it, and a Rust value that sends that component's props. Create the Rust half with `CustomComponent::new()`, passing the `type` of its React component and its props, a value that serializes to a JSON object, such as a struct, or `()` for none:
 
 ```rust
-use filament_laravel::schema::CustomComponent;
+use filament::schema::CustomComponent;
 use serde_json::json;
 
 CustomComponent::new("badge", json!({ "label": "New" }))
@@ -24,8 +24,8 @@ Keep each custom component in its own file. With several panels, keep the ones t
 You may pass a callback to `CustomComponent::new()` to work out its props each time the page renders. The callback receives the [`Context`](../forms/overview#field-callbacks), with the request and the values of the form around the component, which are empty outside a form:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::schema::CustomComponent;
+use filament::Context;
+use filament::schema::CustomComponent;
 use serde_json::json;
 
 CustomComponent::new("greeting", |context: Context| async move {
@@ -42,10 +42,10 @@ You may replace either form using `props()`, which also accepts a fixed value or
 You may let a prop follow an [expression](expressions), or a closure, by returning `Props` and adding the setting with `Props::prop()`. It sends the setting's value, and the expression the browser works it out with as the user types:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::expression::{state, when};
-use filament_laravel::forms::{Prop, Props};
-use filament_laravel::schema::CustomComponent;
+use filament::Context;
+use filament::expression::{state, when};
+use filament::forms::{Prop, Props};
+use filament::schema::CustomComponent;
 
 let label: Prop<String> = when(state("plan").is("pro"), "Pro", "Free").into();
 
@@ -63,7 +63,7 @@ CustomComponent::new("badge", move |context: Context| {
 You may set the components inside a custom component using the `schema()` method. It also takes a closure that [works out its components](overview#working-out-components-from-the-forms-state) from the form's state. Its React component receives them already rendered:
 
 ```rust
-use filament_laravel::schema::{CustomComponent, Text};
+use filament::schema::{CustomComponent, Text};
 
 CustomComponent::new("card", ())
     .schema([Text::new("Inside the card.")])
@@ -76,8 +76,8 @@ Fields inside it render, validate and submit as part of the form around it. Cust
 You may hide a custom component using the `hidden()` method, or its opposite `visible()`, and disable the fields inside it using the `disabled()` method. They work as a [section's](overview#hiding-components) do, taking a fixed value, a closure or an [expression](expressions):
 
 ```rust
-use filament_laravel::expression::state;
-use filament_laravel::schema::CustomComponent;
+use filament::expression::state;
+use filament::schema::CustomComponent;
 
 CustomComponent::new("notes", ())
     .visible(state("type").is("company"))
@@ -88,8 +88,8 @@ CustomComponent::new("notes", ())
 You may add a method that the React component calls on the server using the `method()` method, such as to load data as the user types. The method needs the component to have a [key](overview#keys). It receives the `Context` and the JSON arguments the browser sent, decoded into a type, and returns a result the browser receives as JSON:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::schema::CustomComponent;
+use filament::Context;
+use filament::schema::CustomComponent;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -121,8 +121,8 @@ Methods only read: they may run alongside the form's other requests, so changes 
 You may add a method that changes the form's state using the `write_method()` method, such as to fill fields from a template:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::schema::CustomComponent;
+use filament::Context;
+use filament::schema::CustomComponent;
 use serde::de::IgnoredAny;
 
 CustomComponent::new("template-picker", ())

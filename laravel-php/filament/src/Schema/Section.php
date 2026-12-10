@@ -1,10 +1,10 @@
 <?php
 
-namespace Filament\Laravel\Schema;
+namespace Filament\Schema;
 
 use Closure;
-use Filament\Laravel\Context;
-use Filament\Laravel\Expression;
+use Filament\Context;
+use Filament\Expression;
 
 class Section extends Component
 {

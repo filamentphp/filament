@@ -7,8 +7,8 @@ title: Overview
 A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `Form::new()`, passing its [key](../schemas/overview#keys), and add it to a page's schema:
 
 ```rust
-use filament_laravel::Page;
-use filament_laravel::forms::{Form, TextInput};
+use filament::Page;
+use filament::forms::{Form, TextInput};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Deserialize, Serialize)]
@@ -55,7 +55,7 @@ A field's name is its [state path](../schemas/overview#state-paths) relative to 
 You may load the form's initial values each time the page renders, such as a record's attributes, using the `fill_using()` method. The callback returns a value that serializes to a JSON object, such as a struct with a field for each form field:
 
 ```rust
-use filament_laravel::forms::Form;
+use filament::forms::Form;
 use serde_json::json;
 
 Form::new("settings")
@@ -71,7 +71,7 @@ Each field converts its filled value to the type its React component sends back,
 You may transform a loaded value or default using the field's `fill_using()` method. It receives the scoped `Context` and the raw value, before the field normalizes it for the browser:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 use serde_json::Value;
 
 TextInput::new("slug")
@@ -89,7 +89,7 @@ Fields fill in schema order. A callback reading a sibling sees its transformed v
 You may handle a valid submission using the `submit_using()` method. The handler receives the [`Context`](#field-callbacks) and the values of the form's enabled, visible fields, nested by state path and decoded into a type:
 
 ```rust
-use filament_laravel::forms::Form;
+use filament::forms::Form;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -117,7 +117,7 @@ An empty text input and an empty select submit `null`, so their fields in the ty
 Any other error fails the request, such as `laravel::abort(409)`. Return an `InvalidInput` to show messages under fields, by state path, as validation messages do:
 
 ```rust
-use filament_laravel::forms::Form;
+use filament::forms::Form;
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
 
@@ -141,7 +141,7 @@ Form::new("settings")
 You may set the label of the submit button using the `submit_label()` method:
 
 ```rust
-use filament_laravel::forms::Form;
+use filament::forms::Form;
 
 Form::new("settings")
     .submit_label("Save settings")
@@ -154,7 +154,7 @@ The `submit_label()` method also takes a closure, which works out the label from
 A field's label comes from its name until you set one, so `support_email` is labelled "Support email". You may set another using the `label()` method:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("name")
     .label("Full name")
@@ -163,8 +163,8 @@ TextInput::new("name")
 Like every setting of a field, the `label()` method also takes a closure, which works out the label each time the form renders, or an [expression](../schemas/expressions), which the browser follows as the user types:
 
 ```rust
-use filament_laravel::expression::{state, when};
-use filament_laravel::forms::TextInput;
+use filament::expression::{state, when};
+use filament::forms::TextInput;
 
 TextInput::new("name")
     .label(when(state("type").is("company"), "Company name", "Full name"))
@@ -175,7 +175,7 @@ TextInput::new("name")
 You may set the text shown under a field using the `helper_text()` method, which also takes a closure or an [expression](../schemas/expressions). An empty text shows none:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("support_email")
     .helper_text("Customers reply to this address.")
@@ -190,7 +190,7 @@ Fields that hold one value, such as the [text input](text-input#setting-the-defa
 You may require a value using the `required()` method, which also takes a closure or an [expression](../schemas/expressions). A blank value fails:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("site_name")
     .required(true)
@@ -203,7 +203,7 @@ Each field also validates its own value, such as a text input's `max_length()` o
 You may add Laravel validation rules to a field using the `rules()` method. They run on the server after the field's built-in validation passes:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 use laravel::validation::Rule;
 
 TextInput::new("username")
@@ -217,8 +217,8 @@ Each field shows only its first failure. Its rules stop at the first one that fa
 The `rules()` method also takes a closure, which works out the rules from the [`Context`](#field-callbacks) when the form validates. Use one for rules that depend on other fields:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::forms::TextInput;
+use filament::Context;
+use filament::forms::TextInput;
 use laravel::validation::Rule;
 
 TextInput::new("seats")
@@ -252,7 +252,7 @@ Laravel Rust validates without a request here, so some rules aren't supported:
 You may change how validation messages name the field, without changing its label, using the `validation_attribute()` method. It names the field in its built-in messages and its rules' messages. It also takes a closure or an [expression](../schemas/expressions):
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("username")
     .required(true)
@@ -266,7 +266,7 @@ An empty username now shows "The login name field is required."
 You may replace the messages of a field's built-in validation using the `validation_messages()` method. Key each message by the constraint that fails. `:attribute` in a message names the field, and `:max` gives the limit:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("nickname")
     .required(true)
@@ -294,7 +294,7 @@ An empty or blank message keeps the default one. These messages don't apply to `
 A field with `submitted(false)` still validates. You may skip all its validation, built-in and `rules()`, by passing `false` to the `validated()` method, which also takes a closure or an [expression](../schemas/expressions):
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 use laravel::validation::Rule;
 
 TextInput::new("token")
@@ -310,7 +310,7 @@ A field that is submitted always validates, whatever `validated()` says. A hidde
 You may stop the user changing a field's value using the `disabled()` method, which also takes a closure or an [expression](../schemas/expressions):
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("site_name")
     .disabled(true)
@@ -321,7 +321,7 @@ A disabled field keeps its initial value, or its default when the fill has none.
 You may submit a disabled field anyway using the `submitted_when_disabled()` method, which also takes a closure or an expression. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("slug")
     .disabled(true)
@@ -337,8 +337,8 @@ Keep protection callbacks consistent when a protected value resets to its server
 You may hide a field using the `hidden()` method, or show it using its opposite, the `visible()` method. Both take a fixed value, a closure or an [expression](../schemas/expressions):
 
 ```rust
-use filament_laravel::expression::state;
-use filament_laravel::forms::TextInput;
+use filament::expression::state;
+use filament::forms::TextInput;
 
 TextInput::new("company_name")
     .visible(state("type").is("company"))
@@ -349,8 +349,8 @@ A hidden field isn't validated or submitted, its hook doesn't run, and its metho
 You may submit a hidden field anyway using the `submitted_when_hidden()` method, which also takes a closure or an expression:
 
 ```rust
-use filament_laravel::expression::state;
-use filament_laravel::forms::TextInput;
+use filament::expression::state;
+use filament::forms::TextInput;
 
 TextInput::new("company_name")
     .visible(state("type").is("company"))
@@ -368,7 +368,7 @@ A field that is both hidden and disabled needs both methods. A [repeater](repeat
 You may transform a field's value before the submit handler receives it using the `submit_using()` method, such as to hash a password. It runs only when the form saves, after validation and the field's built-in submitted-value conversion. Calling it again replaces the previous callback:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("password")
     .password()
@@ -383,7 +383,7 @@ TextInput::new("password")
 You may leave a field out of the values the submit handler receives by passing `false` to the `submitted()` method. It still validates:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("password_confirmation")
     .password()
@@ -393,8 +393,8 @@ TextInput::new("password_confirmation")
 The `submitted()` method also takes a closure or an [expression](../schemas/expressions), such as to keep an empty password from replacing the current one:
 
 ```rust
-use filament_laravel::expression::state;
-use filament_laravel::forms::TextInput;
+use filament::expression::state;
+use filament::forms::TextInput;
 
 TextInput::new("password")
     .password()

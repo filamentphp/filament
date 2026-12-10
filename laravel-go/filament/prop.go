@@ -1,4 +1,4 @@
-package filamentlaravel
+package filament
 
 import (
 	"context"
@@ -29,8 +29,8 @@ type Prop[T any] struct {
 // NewProp returns the setting value: a T, a func(*Context) (T, error), or an
 // [Expression][T]. A setter checks which it takes with a type constraint:
 //
-//	func (r *Rating) Stars[V int | func(*filamentlaravel.Context) (int, error) | filamentlaravel.Expression[int]](stars V) *Rating {
-//		r.stars = filamentlaravel.NewProp[int](stars)
+//	func (r *Rating) Stars[V int | func(*filament.Context) (int, error) | filament.Expression[int]](stars V) *Rating {
+//		r.stars = filament.NewProp[int](stars)
 //
 //		return r
 //	}
@@ -48,7 +48,7 @@ func NewProp[T any](value any) Prop[T] {
 
 	var zero T
 
-	panic(fmt.Sprintf("filament: a %T setting takes a %T, a func(*filamentlaravel.Context) (%T, error) or a filamentlaravel.Expression[%T], not a %T", zero, zero, zero, zero, value))
+	panic(fmt.Sprintf("filament: a %T setting takes a %T, a func(*filament.Context) (%T, error) or a filament.Expression[%T], not a %T", zero, zero, zero, zero, value))
 }
 
 // Value returns the fixed value, and whether the setting has one rather than

@@ -9,9 +9,9 @@ A schema is a list of components that make up a page's content, or the content o
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewPage("dashboard").Schema([]filamentlaravel.Component{
-	filamentlaravel.NewSection("Welcome").
-		Schema([]filamentlaravel.Component{filamentlaravel.NewText("Choose a page from the navigation to get started.")}),
+filament.NewPage("dashboard").Schema([]filament.Component{
+	filament.NewSection("Welcome").
+		Schema([]filament.Component{filament.NewText("Choose a page from the navigation to get started.")}),
 })
 ```
 
@@ -31,10 +31,10 @@ A component's key addresses it on its page: the browser uses it to call the comp
 import "github.com/filamentphp/filament-laravel-go"
 
 // The text input's absolute key is `settings.billing.city`.
-filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{
-	filamentlaravel.NewSection("Billing").
+filament.NewForm("settings").Schema([]filament.Component{
+	filament.NewSection("Billing").
 		Key("billing").
-		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("city")}),
+		Schema([]filament.Component{filament.NewTextInput("city")}),
 })
 ```
 
@@ -53,10 +53,10 @@ A field's state path says where its value lives in its form's state. It's the fi
 import "github.com/filamentphp/filament-laravel-go"
 
 // The text input's state path is `address.city`.
-filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{
-	filamentlaravel.NewSection("Address").
+filament.NewForm("settings").Schema([]filament.Component{
+	filament.NewSection("Address").
 		StatePath("address").
-		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("city")}),
+		Schema([]filament.Component{filament.NewTextInput("city")}),
 })
 ```
 
@@ -71,18 +71,18 @@ Two fields may share a state path when their keys differ, such as variants of a 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-[]filamentlaravel.Component{
-	filamentlaravel.NewTextInput("contact").
+[]filament.Component{
+	filament.NewTextInput("contact").
 		Key("contact_email").
 		Email().
-		Visible(filamentlaravel.State("method").Is("email")),
-	filamentlaravel.NewSelect("contact").
+		Visible(filament.State("method").Is("email")),
+	filament.NewSelect("contact").
 		Key("contact_team").
-		Options([]filamentlaravel.SelectOption{
-			filamentlaravel.NewSelectOption("sales", "Sales"),
-			filamentlaravel.NewSelectOption("support", "Support"),
+		Options([]filament.SelectOption{
+			filament.NewSelectOption("sales", "Sales"),
+			filament.NewSelectOption("support", "Support"),
 		}).
-		Visible(filamentlaravel.State("method").Is("team")),
+		Visible(filament.State("method").Is("team")),
 }
 ```
 
@@ -95,7 +95,7 @@ You may hide a section, text or a custom component using the `Hidden()` method:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSection("Advanced").
+filament.NewSection("Advanced").
 	Hidden(true)
 ```
 
@@ -106,8 +106,8 @@ The `Hidden()` method, and its opposite `Visible()`, also take a callback, which
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSection("Company").
-	Visible(func(ctx *filamentlaravel.Context) (bool, error) {
+filament.NewSection("Company").
+	Visible(func(ctx *filament.Context) (bool, error) {
 		return ctx.String("billing_type") == "company", nil
 	})
 ```
@@ -124,7 +124,7 @@ You may disable every field inside a section, or a custom component, using the `
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSection("Billing").
+filament.NewSection("Billing").
 	Disabled(true)
 ```
 
@@ -137,20 +137,20 @@ The same `Schema()` method accepts a component slice or a callback. Use a callba
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSection("Billing").
+filament.NewSection("Billing").
 	Key("billing").
-	Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
-		fields := []filamentlaravel.Component{
-			filamentlaravel.NewSelect("billing_type").
-				Options([]filamentlaravel.SelectOption{
-					filamentlaravel.NewSelectOption("person", "Person"),
-					filamentlaravel.NewSelectOption("company", "Company"),
+	Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+		fields := []filament.Component{
+			filament.NewSelect("billing_type").
+				Options([]filament.SelectOption{
+					filament.NewSelectOption("person", "Person"),
+					filament.NewSelectOption("company", "Company"),
 				}).
 				Live(true),
 		}
 
 		if ctx.String("billing_type") == "company" {
-			fields = append(fields, filamentlaravel.NewTextInput("company_name").Required(true))
+			fields = append(fields, filament.NewTextInput("company_name").Required(true))
 		}
 
 		return fields, nil

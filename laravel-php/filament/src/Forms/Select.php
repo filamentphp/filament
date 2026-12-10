@@ -1,12 +1,12 @@
 <?php
 
-namespace Filament\Laravel\Forms;
+namespace Filament\Forms;
 
 use Closure;
-use Filament\Laravel\Context;
-use Filament\Laravel\Expression;
-use Filament\Laravel\Forms\Rules\SelectValue;
-use Filament\Laravel\Method;
+use Filament\Context;
+use Filament\Expression;
+use Filament\Forms\Rules\SelectValue;
+use Filament\Method;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use stdClass;

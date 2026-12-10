@@ -1,8 +1,8 @@
 <?php
 
-namespace Filament\Laravel\Forms;
+namespace Filament\Forms;
 
-use Filament\Laravel\Context;
+use Filament\Context;
 
 class Get
 {

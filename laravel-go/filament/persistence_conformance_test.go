@@ -1,17 +1,17 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"net/http"
 	"strconv"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/web"
 )
 
-func persistenceConformancePage() *filamentlaravel.Page {
-	mapping := func() *filamentlaravel.Persistence[persistedArticle] {
-		return filamentlaravel.NewPersistence[persistedArticle]().
-			AuthorizeUsing(func(ctx *filamentlaravel.Context, _ filamentlaravel.Operation) error {
+func persistenceConformancePage() *filament.Page {
+	mapping := func() *filament.Persistence[persistedArticle] {
+		return filament.NewPersistence[persistedArticle]().
+			AuthorizeUsing(func(ctx *filament.Context, _ filament.Operation) error {
 				if ctx.Request().Header.Get("X-Persistence-Access") == "denied" {
 					return web.Errorf(http.StatusForbidden, "Not authorized.")
 				}
@@ -20,7 +20,7 @@ func persistenceConformancePage() *filamentlaravel.Page {
 			}).
 			// Shared cases cover custom-write and binding protocol semantics;
 			// persistence_test.go exercises real native database writes.
-			Save(func(ctx *filamentlaravel.Context, input struct {
+			Save(func(ctx *filament.Context, input struct {
 				Headline string `json:"headline"`
 			}) (*persistedArticle, error) {
 				record, err := ctx.Record[persistedArticle]()
@@ -35,10 +35,10 @@ func persistenceConformancePage() *filamentlaravel.Page {
 				return &persistedArticle{ID: id, Title: input.Headline, Owner: "not for the browser"}, nil
 			})
 	}
-	fields := func() []filamentlaravel.Component {
-		return []filamentlaravel.Component{
-			filamentlaravel.NewTextInput("headline").Attribute("title").Required(true),
-			filamentlaravel.NewText("").Content(func(ctx *filamentlaravel.Context) (string, error) {
+	fields := func() []filament.Component {
+		return []filament.Component{
+			filament.NewTextInput("headline").Attribute("title").Required(true),
+			filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
 				record, err := ctx.Record[persistedArticle]()
 				if err != nil || record == nil {
 					return "new", err
@@ -49,9 +49,9 @@ func persistenceConformancePage() *filamentlaravel.Page {
 		}
 	}
 
-	return filamentlaravel.NewPage("persistence").Schema([]filamentlaravel.Component{
-		filamentlaravel.NewForm("create").Persistence(mapping()).Schema(fields()),
-		filamentlaravel.NewForm("edit").Persistence(mapping().RecordUsing(func(*filamentlaravel.Context) (*persistedArticle, error) {
+	return filament.NewPage("persistence").Schema([]filament.Component{
+		filament.NewForm("create").Persistence(mapping()).Schema(fields()),
+		filament.NewForm("edit").Persistence(mapping().RecordUsing(func(*filament.Context) (*persistedArticle, error) {
 			return &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}, nil
 		})).Schema(fields()),
 	})

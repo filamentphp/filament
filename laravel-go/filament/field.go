@@ -1,4 +1,4 @@
-package filamentlaravel
+package filament
 
 import (
 	"cmp"
@@ -21,24 +21,24 @@ import (
 // Required, Live, AfterStateUpdated, ...) and defaults for the rest:
 //
 //	type Rating struct {
-//		filamentlaravel.FieldBase[*Rating]
+//		filament.FieldBase[*Rating]
 //
-//		stars filamentlaravel.Prop[int]
+//		stars filament.Prop[int]
 //	}
 //
 //	// The compiler checks it's a field: a method with the wrong signature
 //	// would make it a plain component.
-//	var _ filamentlaravel.Field = (*Rating)(nil)
+//	var _ filament.Field = (*Rating)(nil)
 //
 //	func NewRating(name string) *Rating {
-//		rating := &Rating{stars: filamentlaravel.NewProp[int](5)}
-//		rating.FieldBase = filamentlaravel.NewFieldBase(rating, "rating", name)
+//		rating := &Rating{stars: filament.NewProp[int](5)}
+//		rating.FieldBase = filament.NewFieldBase(rating, "rating", name)
 //
 //		return rating
 //	}
 //
 //	// The form resolves the Prop, and the browser follows its Expression.
-//	func (r *Rating) Props(*filamentlaravel.Context, filamentlaravel.ResolvedField) (any, error) {
+//	func (r *Rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
 //		return map[string]any{"stars": r.stars}, nil
 //	}
 //

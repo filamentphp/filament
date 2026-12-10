@@ -16,16 +16,16 @@ import (
 	"app/models"
 )
 
-filamentlaravel.NewForm("post").
-	Persistence(filamentlaravel.NewPersistence[models.Post]().
+filament.NewForm("post").
+	Persistence(filament.NewPersistence[models.Post]().
 		AuthorizeUsing(models.AuthorizePost)).
-	Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("title").Required(true),
-		filamentlaravel.NewTextInput("body"),
+	Schema([]filament.Component{
+		filament.NewTextInput("title").Required(true),
+		filament.NewTextInput("body"),
 	})
 ```
 
-`models.AuthorizePost` is application code with the signature `func(*filamentlaravel.Context, filamentlaravel.Operation) error`, not a Filament helper. It must check your authenticated user's permissions for each operation described below.
+`models.AuthorizePost` is application code with the signature `func(*filament.Context, filament.Operation) error`, not a Filament helper. It must check your authenticated user's permissions for each operation described below.
 
 ## Resolving and authorizing records
 
@@ -38,9 +38,9 @@ import (
 	"app/models"
 )
 
-func editPost(selected int64) *filamentlaravel.Persistence[models.Post] {
-	return filamentlaravel.NewPersistence[models.Post]().
-		RecordUsing(func(ctx *filamentlaravel.Context) (*models.Post, error) {
+func editPost(selected int64) *filament.Persistence[models.Post] {
+	return filament.NewPersistence[models.Post]().
+		RecordUsing(func(ctx *filament.Context) (*models.Post, error) {
 			post, err := model.Query[models.Post]().
 				Where("user_id", "=", models.CurrentUser(ctx).ID).
 				Find(ctx, selected)
@@ -75,9 +75,9 @@ import (
 	"app/models"
 )
 
-filamentlaravel.NewPersistence[models.Post]().
+filament.NewPersistence[models.Post]().
 	AuthorizeUsing(models.AuthorizePost).
-	Value("user_id", func(ctx *filamentlaravel.Context) (any, error) {
+	Value("user_id", func(ctx *filament.Context) (any, error) {
 		return models.CurrentUser(ctx).ID, nil
 	})
 ```
@@ -96,18 +96,18 @@ import (
 	"app/models"
 )
 
-filamentlaravel.NewForm("post").
-	Persistence(filamentlaravel.NewPersistence[models.Post]().
+filament.NewForm("post").
+	Persistence(filament.NewPersistence[models.Post]().
 		AuthorizeUsing(models.AuthorizePost)).
-	Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("title"),
-		filamentlaravel.NewSection("Metadata").
+	Schema([]filament.Component{
+		filament.NewTextInput("title"),
+		filament.NewSection("Metadata").
 			StatePath("metadata").
 			Relationship[models.Post, models.PostMetadata]("Metadata").
-			Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("summary")}),
-		filamentlaravel.NewRepeater("comments").
+			Schema([]filament.Component{filament.NewTextInput("summary")}),
+		filament.NewRepeater("comments").
 			Relationship[models.Post, models.Comment]("Comments").
-			Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("body")}),
+			Schema([]filament.Component{filament.NewTextInput("body")}),
 	})
 ```
 
@@ -121,10 +121,10 @@ import (
 	"app/models"
 )
 
-filamentlaravel.NewRepeater("comments").
-	Relationship[models.Post]("Comments", filamentlaravel.NewPersistence[models.Comment]().
+filament.NewRepeater("comments").
+	Relationship[models.Post]("Comments", filament.NewPersistence[models.Comment]().
 		AuthorizeUsing(models.AuthorizeComment)).
-	Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("body")})
+	Schema([]filament.Component{filament.NewTextInput("body")})
 ```
 
 The related type can be inferred when you supply a policy. `models.AuthorizeComment` is application code with the same signature as `models.AuthorizePost`; use `Record()` and `ParentRecord()` for record-specific checks. You can also supply a child policy with only `Value()` or `Save()` and no authorizer. Supplied policies are copied, so using one on a relationship does not remove the explicit authorization requirement if you reuse it as a root. Passing `nil` or more than one policy is a configuration error. Related policies cannot configure `RecordUsing()` or `AfterSave()`.
@@ -162,14 +162,14 @@ import (
 	"app/models"
 )
 
-filamentlaravel.NewSection("Metadata").
+filament.NewSection("Metadata").
 	StatePath("metadata").
 	Relationship[models.Post, models.PostMetadata]("Metadata").
 	RelationshipCondition(false).
-	Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("summary")})
+	Schema([]filament.Component{filament.NewTextInput("summary")})
 ```
 
-The setting also accepts a callback or an expression, such as `RelationshipCondition(filamentlaravel.State("metadata_mode").Is("enabled"))`. The last call replaces the previous setting, and you may configure it before or after `Relationship()`. Custom layouts embedding `ComponentBase` have the same API; relationship collections do not have this setting.
+The setting also accepts a callback or an expression, such as `RelationshipCondition(filament.State("metadata_mode").Is("enabled"))`. The last call replaces the previous setting, and you may configure it before or after `Relationship()`. Custom layouts embedding `ComponentBase` have the same API; relationship collections do not have this setting.
 
 Filament evaluates the condition only for submitted singular relationship data, after validation and against the full source state, before submitted fields are projected or transformed. You can read helpers using `Submitted(false)`. Conditions inside relationship collections retain their original browser-key container and authorized related-model scope: `Record()` supplies the related record or `nil`, and `ParentRecord()` supplies its owner. `Get()` reads relative to the layout's containing state path, as other layout settings do. A condition error stops the submission without writing data.
 
@@ -190,7 +190,7 @@ Inside an enclosing transaction, `AfterSave()` waits for the outermost commit; r
 
 ## Replacing the native write
 
-Use `Persistence.Save()` for a custom write of one mapped model. Its callback receives `*filamentlaravel.Context` and a decoded input type, and must return the saved native model pointer and an error. Authorization, the surrounding transaction and mapped related writes still run. For a related create, preserve the owning native relationship; Filament checks that the returned record belongs to it.
+Use `Persistence.Save()` for a custom write of one mapped model. Its callback receives `*filament.Context` and a decoded input type, and must return the saved native model pointer and an error. Authorization, the surrounding transaction and mapped related writes still run. For a related create, preserve the owning native relationship; Filament checks that the returned record belongs to it.
 
 The custom callback receives submitted state, not an attribute-filtered write set. It replaces native attribute and server-`Value()` assignment, so explicitly allow-list input and apply server-controlled values yourself. Pass `ctx` to native database calls to retain the transaction; external side effects are not rolled back.
 

@@ -1,7 +1,7 @@
 # Filament for Laravel Rust
 
 - This implementation is unreleased and experimental, with no compatibility guarantees. Classic is the separate Livewire implementation in `../packages/`.
-- `filament/` is the `filament-laravel` crate, imported as `filament_laravel`. `demo/` depends on `filament-laravel = { path = "../filament" }` without an alias, following the laravel/rust skeleton with deliberate cuts (`demo/.skeleton`; sync it with the `syncing-neo-demo-skeletons` skill when asked).
+- `filament/` is the `filament-laravel` crate, imported as `filament`. `demo/` depends on `filament-laravel = { path = "../filament" }` without an alias, following the laravel/rust skeleton with deliberate cuts (`demo/.skeleton`; sync it with the `syncing-neo-demo-skeletons` skill when asked).
 - Install the pinned toolchain and `cargo-deny` with `.agents/toolchain laravel-rust`.
 - Check everything CI checks with `bin/check laravel-rust` from the repository root (`--db mysql|mariadb|pgsql` after `.agents/database start <db>` for another database). CI formats with `cargo fmt` after merge, so formatting never fails a PR.
 - Each component has its own file: schema components in `src/schema/`, fields and forms in `src/forms/`. The request pipeline is in `src/forms/form.rs` (values in `form/values.rs`, hooks in `form/hooks.rs`), and `src/tree.rs` resolves the schema per request.

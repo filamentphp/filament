@@ -9,7 +9,7 @@ A section groups components under a heading:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSection("General").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("site_name")})
+filament.NewSection("General").Schema([]filament.Component{filament.NewTextInput("site_name")})
 ```
 
 ## Adding a description
@@ -19,7 +19,7 @@ You may set the text shown under the heading using the `Description()` method. A
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSection("Billing").
+filament.NewSection("Billing").
 	Description("Invoices are sent to this address.")
 ```
 
@@ -32,7 +32,7 @@ Sections have no key by default, so they add nothing to the keys of the componen
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSection("Billing").
+filament.NewSection("Billing").
 	Key("billing")
 ```
 
@@ -43,9 +43,9 @@ You may nest the state of the fields inside a section under a path using the `St
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSection("Address").
+filament.NewSection("Address").
 	StatePath("address").
-	Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("city")})
+	Schema([]filament.Component{filament.NewTextInput("city")})
 ```
 
 ## Hiding, disabling and working out the components

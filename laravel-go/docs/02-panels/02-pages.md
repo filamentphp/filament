@@ -9,8 +9,8 @@ A page is served at its panel's path followed by its slug, such as `/admin/setti
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-func Settings() *filamentlaravel.Page {
-	return filamentlaravel.NewPage("settings")
+func Settings() *filament.Page {
+	return filament.NewPage("settings")
 }
 ```
 
@@ -23,7 +23,7 @@ A page's title is its slug until you set one using the `Title()` method. It's sh
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewPage("settings").
+filament.NewPage("settings").
 	Title("Site settings")
 ```
 
@@ -34,12 +34,12 @@ You may set the components that make up the page's content using the `Schema()` 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewPage("dashboard").
+filament.NewPage("dashboard").
 	Title("Dashboard").
-	Schema([]filamentlaravel.Component{
-		filamentlaravel.NewSection("Welcome").
+	Schema([]filament.Component{
+		filament.NewSection("Welcome").
 			Description("Everything you need to run the site.").
-			Schema([]filamentlaravel.Component{filamentlaravel.NewText("Choose a page from the navigation to get started.")}),
+			Schema([]filament.Component{filament.NewText("Choose a page from the navigation to get started.")}),
 	})
 ```
 
@@ -48,9 +48,9 @@ A page can hold any [schema components](../schemas/overview), including [forms](
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewPage("settings").Schema([]filamentlaravel.Component{
-	filamentlaravel.NewText("These settings apply to the whole site."),
-	filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("site_name")}),
+filament.NewPage("settings").Schema([]filament.Component{
+	filament.NewText("These settings apply to the whole site."),
+	filament.NewForm("settings").Schema([]filament.Component{filament.NewTextInput("site_name")}),
 })
 ```
 

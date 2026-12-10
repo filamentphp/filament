@@ -2,13 +2,13 @@
 package app
 
 import (
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/auth"
 )
 
-func Panel() *filamentlaravel.Panel {
-	return filamentlaravel.NewPanel("app").
+func Panel() *filament.Panel {
+	return filament.NewPanel("app").
 		BrandName("App").
 		Middleware(auth.Authenticate{}).
-		Pages(filamentlaravel.NewPage("dashboard").Title("Dashboard"), posts())
+		Pages(filament.NewPage("dashboard").Title("Dashboard"), posts())
 }

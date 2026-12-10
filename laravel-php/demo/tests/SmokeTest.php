@@ -1,6 +1,6 @@
 <?php
 
-use Filament\Laravel\FilamentServiceProvider;
+use Filament\FilamentServiceProvider;
 use Illuminate\Support\Facades\DB;
 
 it('discovers the local Filament package and renders the development page', function (): void {

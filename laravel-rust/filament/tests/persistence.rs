@@ -12,12 +12,12 @@ mod recovery;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use filament_laravel::forms::{
+use filament::forms::{
     BoxFuture, Field, FieldBase, FieldName, Form, Props, Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
-use filament_laravel::persistence::{Operation, Persistence, Relationship};
-use filament_laravel::schema::{Component, Section};
-use filament_laravel::{Context, Page, Panel};
+use filament::persistence::{Operation, Persistence, Relationship};
+use filament::schema::{Component, Section};
+use filament::{Context, Page, Panel};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;
 use laravel::http::{Next, Request, Response, middleware};
@@ -70,7 +70,7 @@ struct Annotation {
 #[derive(Clone, Debug)]
 struct ApplicationField(FieldBase);
 
-filament_laravel::field_builders!(ApplicationField);
+filament::field_builders!(ApplicationField);
 
 impl ApplicationField {
     fn new(name: impl Into<FieldName>) -> Self {

@@ -7,8 +7,8 @@ title: Repeater
 The repeater holds a list of items that each have the same fields, which the user adds, deletes, duplicates and reorders:
 
 ```rust
-use filament_laravel::forms::{Repeater, Select, TextInput};
-use filament_laravel::schema::Component;
+use filament::forms::{Repeater, Select, TextInput};
+use filament::schema::Component;
 
 Repeater::new("members").schema([
     Component::from(TextInput::new("name").required(true)),
@@ -41,7 +41,7 @@ The form's [`fill_using()`](overview#filling-a-form) fills them from a list too.
 The button that adds an item is labelled "Add to" and the repeater's label until you set another using the `add_label()` method:
 
 ```rust
-use filament_laravel::forms::Repeater;
+use filament::forms::Repeater;
 
 Repeater::new("members")
     .add_label("Add member")
@@ -54,8 +54,8 @@ The `add_label()` method also takes a closure, such as to work out the label fro
 The user adds, deletes, duplicates and reorders items until you prevent it using the `addable()`, `deletable()`, `duplicable()` and `reorderable()` methods. The fields inside the items stay editable, so a list whose items come from elsewhere can still have its values changed:
 
 ```rust
-use filament_laravel::forms::{Repeater, TextInput};
-use filament_laravel::schema::Component;
+use filament::forms::{Repeater, TextInput};
+use filament::schema::Component;
 
 Repeater::new("members")
     .addable(false)
@@ -68,9 +68,9 @@ Repeater::new("members")
 Each method also takes a closure or an [expression](../schemas/expressions). `addable()` and `reorderable()` are worked out for the whole repeater, and `deletable()` and `duplicable()` for each item, inside it, so `context.get()` reads the item's own fields:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::forms::{Repeater, TextInput};
-use filament_laravel::schema::Component;
+use filament::Context;
+use filament::forms::{Repeater, TextInput};
+use filament::schema::Component;
 
 Repeater::new("members")
     .deletable(|context: Context| async move {
@@ -89,7 +89,7 @@ The browser hides the buttons for changes these settings don't allow, and the se
 The user adds items at the end of the list. You may also let them add an item between two others using the `add_between()` method, which shows a button between each pair of items:
 
 ```rust
-use filament_laravel::forms::Repeater;
+use filament::forms::Repeater;
 
 Repeater::new("members")
     .add_between(true)
@@ -103,7 +103,7 @@ The new item gets its fields' defaults, and the repeater's `after_state_updated(
 The add button sits at the start of the line under the items until you move it using the `add_alignment()` method:
 
 ```rust
-use filament_laravel::forms::{Alignment, Repeater};
+use filament::forms::{Alignment, Repeater};
 
 Repeater::new("members")
     .add_alignment(Alignment::Center)
@@ -116,7 +116,7 @@ It takes `Alignment::Start`, `Alignment::Center` or `Alignment::End`, a closure,
 A repeater holds at most 100 items, `DEFAULT_MAX_ITEMS`, until you set another limit using the `max_items()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
 
 ```rust
-use filament_laravel::forms::Repeater;
+use filament::forms::Repeater;
 
 Repeater::new("members")
     .max_items(20)
@@ -127,7 +127,7 @@ The `max_items()` method also takes a closure, which works out the limit from th
 Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DEFAULT_FORM_MAX_ITEMS`, so nested repeaters can't multiply. You may change that limit using the form's `max_items()` method:
 
 ```rust
-use filament_laravel::forms::Form;
+use filament::forms::Form;
 
 Form::new("settings")
     .max_items(1000)
@@ -144,8 +144,8 @@ Each item has a key, which the server makes when the form fills or the user adds
 Closures and expressions inside an item read its fields with `context.get()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::forms::TextInput;
+use filament::Context;
+use filament::forms::TextInput;
 
 TextInput::new("total").placeholder(|context: Context| async move {
     let quantity = context.get_string("quantity").unwrap_or_default();
@@ -163,7 +163,7 @@ Use `relationship()` when the repeater edits an [owned collection](persistence#s
 
 ```rust
 use crate::models::{Post, PostNote};
-use filament_laravel::forms::{Repeater, TextInput};
+use filament::forms::{Repeater, TextInput};
 
 Repeater::new("notes")
     .relationship(Post::notes)
@@ -186,7 +186,7 @@ Record-backed items cannot be duplicated: the button is disabled and direct dupl
 A [hook](live-updates#running-a-hook-when-a-field-changes) may set the repeater's value to a list of item values, which get keys as a fill's do. An object of item values keeps its keys, in its order:
 
 ```rust
-use filament_laravel::forms::Select;
+use filament::forms::Select;
 use serde_json::json;
 
 Select::new("team")

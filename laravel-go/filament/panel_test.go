@@ -1,4 +1,4 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"net/http"
@@ -6,11 +6,11 @@ import (
 
 	"go.laravel.com/web"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 )
 
 func TestAPanelRedirectsToItsFirstPage(t *testing.T) {
-	client := newClient(t, filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("posts"), filamentlaravel.NewPage("users")))
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("posts"), filament.NewPage("users")))
 
 	client.WithoutRedirects().Get("/admin").AssertRedirect("/admin/posts")
 	client.Get("/admin/users").AssertOK()
@@ -26,7 +26,7 @@ func TestAPanelPathIsNormalized(t *testing.T) {
 		"team/app": "/team/app",
 	} {
 		t.Run(path, func(t *testing.T) {
-			client := newClient(t, filamentlaravel.NewPanel("admin").Path(path).Pages(filamentlaravel.NewPage("posts")))
+			client := newClient(t, filament.NewPanel("admin").Path(path).Pages(filament.NewPage("posts")))
 
 			url := want + "/posts"
 			if want == "/" {
@@ -43,9 +43,9 @@ func TestAPanelPathIsNormalized(t *testing.T) {
 }
 
 func TestAPanelPageSendsThePanelAndItsNavigation(t *testing.T) {
-	client := newClient(t, filamentlaravel.NewPanel("admin").
+	client := newClient(t, filament.NewPanel("admin").
 		BrandName("Acme").
-		Pages(filamentlaravel.NewPage("dashboard").Title("Dashboard"), filamentlaravel.NewPage("settings")))
+		Pages(filament.NewPage("dashboard").Title("Dashboard"), filament.NewPage("settings")))
 
 	client.Get("/admin/settings").
 		AssertOK().
@@ -63,15 +63,15 @@ func TestAPanelPageSendsThePanelAndItsNavigation(t *testing.T) {
 }
 
 func TestANewPanelHasADashboard(t *testing.T) {
-	client := newClient(t, filamentlaravel.NewPanel("admin"))
+	client := newClient(t, filament.NewPanel("admin"))
 
 	client.Get("/admin/dashboard").AssertOK().AssertProp("panel.brandName", "admin").AssertProp("page.title", "Dashboard")
 }
 
 func TestAPanelPagePassesItsThemeToTheRootView(t *testing.T) {
 	client := newClient(t,
-		filamentlaravel.NewPanel("admin"),
-		filamentlaravel.NewPanel("app").ViteTheme("resources/css/filament/app/theme.css"),
+		filament.NewPanel("admin"),
+		filament.NewPanel("app").ViteTheme("resources/css/filament/app/theme.css"),
 	)
 
 	client.Get("/admin/dashboard").
@@ -86,7 +86,7 @@ func TestAPanelPagePassesItsThemeToTheRootView(t *testing.T) {
 }
 
 func TestAPanelNamesItsRoutes(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form"))
+	client := newPage(t, filament.NewForm("form"))
 
 	for name, want := range map[string]string{
 		"filament.admin":                    "/admin",
@@ -108,14 +108,14 @@ type routedPageQuery struct {
 }
 
 func TestAPanelPreservesPageQueryInputsForMethodRecordResolution(t *testing.T) {
-	binding := filamentlaravel.NewBinding[routedRecord]().RecordUsing(func(ctx *filamentlaravel.Context) (*routedRecord, error) {
+	binding := filament.NewBinding[routedRecord]().RecordUsing(func(ctx *filament.Context) (*routedRecord, error) {
 		query, err := ctx.Request().Query[routedPageQuery]()
 		return &routedRecord{ID: query.Record}, err
 	})
-	client := newClient(t, filamentlaravel.NewPanel("admin").Path("staff").Pages(filamentlaravel.NewPage("edit").Schema([]filamentlaravel.Component{
-		filamentlaravel.NewForm("form").Binding(binding).Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("title"),
-			filamentlaravel.NewText("").Content(func(ctx *filamentlaravel.Context) (string, error) {
+	client := newClient(t, filament.NewPanel("admin").Path("staff").Pages(filament.NewPage("edit").Schema([]filament.Component{
+		filament.NewForm("form").Binding(binding).Schema([]filament.Component{
+			filament.NewTextInput("title"),
+			filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
 				record, err := ctx.Record[routedRecord]()
 				if err != nil {
 					return "", err
@@ -141,9 +141,9 @@ func TestAPanelRunsItsMiddlewareOnEveryRoute(t *testing.T) {
 		return next(r)
 	})
 
-	client := newClient(t, filamentlaravel.NewPanel("admin").
+	client := newClient(t, filament.NewPanel("admin").
 		Middleware(requireKey).
-		Pages(filamentlaravel.NewPage("edit").Schema([]filamentlaravel.Component{filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{filamentlaravel.NewSelect("status").Live(true)})})))
+		Pages(filament.NewPage("edit").Schema([]filament.Component{filament.NewForm("form").Schema([]filament.Component{filament.NewSelect("status").Live(true)})})))
 
 	options := map[string]any{"component": "form", "method": "afterStateUpdated", "updated": []string{"status"}}
 

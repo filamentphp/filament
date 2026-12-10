@@ -4,32 +4,32 @@ import (
 	"fmt"
 	"strconv"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/auth"
 	"go.laravel.com/model"
 
 	"app/models"
 )
 
-func posts() *filamentlaravel.Page {
-	return filamentlaravel.NewPage("posts").Title("Post editor").Schema([]filamentlaravel.Component{
-		filamentlaravel.NewSection("Your post").Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+func posts() *filament.Page {
+	return filament.NewPage("posts").Title("Post editor").Schema([]filament.Component{
+		filament.NewSection("Your post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			user := models.CurrentUser(ctx)
 			continuation := "post_editor." + strconv.FormatInt(user.ID, 10)
-			persistence := filamentlaravel.NewPersistence[models.Post]().
-				Value("user_id", func(ctx *filamentlaravel.Context) (any, error) { return models.CurrentUser(ctx).ID, nil }).
-				AuthorizeUsing(func(ctx *filamentlaravel.Context, operation filamentlaravel.Operation) error {
+			persistence := filament.NewPersistence[models.Post]().
+				Value("user_id", func(ctx *filament.Context) (any, error) { return models.CurrentUser(ctx).ID, nil }).
+				AuthorizeUsing(func(ctx *filament.Context, operation filament.Operation) error {
 					post, err := ctx.Record[models.Post]()
 					if err != nil {
 						return err
 					}
-					if operation == filamentlaravel.OperationCreate {
+					if operation == filament.OperationCreate {
 						return auth.Allow(models.CurrentUser(ctx) != nil)
 					}
 
 					return auth.Authorize(ctx, models.UpdatePost(post))
 				}).
-				AfterSave(func(ctx *filamentlaravel.Context) error {
+				AfterSave(func(ctx *filament.Context) error {
 					post, err := ctx.Record[models.Post]()
 					if err != nil {
 						return err
@@ -39,7 +39,7 @@ func posts() *filamentlaravel.Page {
 					return nil
 				})
 			if selected := ctx.Request().Session().Get(continuation); selected != nil {
-				persistence.RecordUsing(func(ctx *filamentlaravel.Context) (*models.Post, error) {
+				persistence.RecordUsing(func(ctx *filament.Context) (*models.Post, error) {
 					post, err := model.Query[models.Post]().Where("user_id", "=", models.CurrentUser(ctx).ID).Find(ctx, selected)
 					if err != nil {
 						return nil, err
@@ -48,13 +48,13 @@ func posts() *filamentlaravel.Page {
 				})
 			}
 
-			return []filamentlaravel.Component{
-				filamentlaravel.NewForm("post").Persistence(persistence).
+			return []filament.Component{
+				filament.NewForm("post").Persistence(persistence).
 					SubmitLabel("Save post").
-					Schema([]filamentlaravel.Component{
-						filamentlaravel.NewTextInput("headline").Attribute("title").Required(true).MaxLength(255),
-						filamentlaravel.NewTextInput("body"),
-						filamentlaravel.NewText("New post").Content(func(ctx *filamentlaravel.Context) (string, error) {
+					Schema([]filament.Component{
+						filament.NewTextInput("headline").Attribute("title").Required(true).MaxLength(255),
+						filament.NewTextInput("body"),
+						filament.NewText("New post").Content(func(ctx *filament.Context) (string, error) {
 							post, err := ctx.Record[models.Post]()
 							if err != nil || post == nil {
 								return "No post has been created yet.", err
@@ -62,8 +62,8 @@ func posts() *filamentlaravel.Page {
 
 							return fmt.Sprintf("Editing post %d", post.ID), nil
 						}),
-						filamentlaravel.NewRepeater("notes").Relationship[models.Post, models.PostNote]("Notes").Schema([]filamentlaravel.Component{
-							filamentlaravel.NewTextInput("body").Label("Note").Required(true),
+						filament.NewRepeater("notes").Relationship[models.Post, models.PostNote]("Notes").Schema([]filament.Component{
+							filament.NewTextInput("body").Label("Note").Required(true),
 						}),
 					}),
 			}, nil

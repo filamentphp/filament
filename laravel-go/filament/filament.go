@@ -1,4 +1,4 @@
-// Package filamentlaravel is Filament for Laravel Go applications.
+// Package filament is Filament for Laravel Go applications.
 //
 // Install each [Panel] with laravel.Options.Packages. Its pages render with
 // Inertia, so the app needs inertia.Middleware, and its root view loads the
@@ -11,4 +11,4 @@
 // ctx.State, so they can depend on the logged-in user, through
 // auth.User[U](ctx), and on other fields. Panels have no access control of
 // their own: protect them with [Panel.Middleware].
-package filamentlaravel
+package filament

@@ -9,9 +9,9 @@ A page is served at its panel's path followed by its slug, such as `/admin/setti
 Use `schema()` to compose a page from [schema components](../03-schemas/01-overview.md):
 
 ```php
-use Filament\Laravel\Page;
-use Filament\Laravel\Schema\Section;
-use Filament\Laravel\Schema\Text;
+use Filament\Page;
+use Filament\Schema\Section;
+use Filament\Schema\Text;
 
 Page::make('dashboard')
     ->title('Dashboard')
@@ -33,9 +33,9 @@ Extend `Page` and override its getters to define a page in its own PHP class. Ro
 ```php
 namespace App\Filament\Pages;
 
-use Filament\Laravel\Page;
-use Filament\Laravel\Schema\Section;
-use Filament\Laravel\Schema\Text;
+use Filament\Page;
+use Filament\Schema\Section;
+use Filament\Schema\Text;
 
 class Settings extends Page
 {
@@ -65,8 +65,8 @@ Register the class name in `pages()`. You can mix page classes and instances:
 
 ```php
 use App\Filament\Pages\Settings;
-use Filament\Laravel\Page;
-use Filament\Laravel\Panel;
+use Filament\Page;
+use Filament\Panel;
 
 Panel::make('admin')
     ->pages([

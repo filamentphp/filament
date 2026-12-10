@@ -2,10 +2,10 @@
 
 mod common;
 
-use filament_laravel::Context;
-use filament_laravel::expression::{Expression, all, any, case, state, switch, value, when};
-use filament_laravel::forms::{Form, Prop, Props, TextInput};
-use filament_laravel::schema::{Component, CustomComponent};
+use filament::Context;
+use filament::expression::{Expression, all, any, case, state, switch, value, when};
+use filament::forms::{Form, Prop, Props, TextInput};
+use filament::schema::{Component, CustomComponent};
 use laravel::Application;
 use laravel::testing::prelude::*;
 use serde::Serialize;

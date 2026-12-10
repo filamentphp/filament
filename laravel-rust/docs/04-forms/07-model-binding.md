@@ -14,8 +14,8 @@ Use `Binding::model()` when creating a record. It identifies your model type wit
 
 ```rust
 use crate::models::Post;
-use filament_laravel::Binding;
-use filament_laravel::forms::Form;
+use filament::Binding;
+use filament::forms::Form;
 
 Form::new("post")
     .binding(Binding::model::<Post>())
@@ -29,8 +29,8 @@ Add `record_using()` to resolve an existing record. Perform a scoped lookup and 
 
 ```rust
 use crate::models::{Post, PostPolicy, User};
-use filament_laravel::{Binding, Context};
-use filament_laravel::forms::Form;
+use filament::{Binding, Context};
+use filament::forms::Form;
 use laravel::OrAbort;
 use laravel::auth::Authorizable;
 
@@ -59,8 +59,8 @@ Use the existing `fill_using()` callback to project only attributes the form nee
 
 ```rust
 use crate::models::Post;
-use filament_laravel::{Binding, Context};
-use filament_laravel::forms::{Form, TextInput};
+use filament::{Binding, Context};
+use filament::forms::{Form, TextInput};
 use serde_json::json;
 
 Form::new("post")

@@ -8,14 +8,14 @@ Each setting's method takes one of three forms:
 
 - A fixed value, such as `label("Full name")` or `required(true)`.
 - A closure, `|context: Context| async move { Ok(value) }`, which the server runs each time the form renders, validates and submits. It reads the request and the form's state through the [`Context`](../forms/overview#field-callbacks). The setter accepts several forms, so the closure's argument needs its type, `Context`.
-- An expression, a `filament_laravel::expression::Expression`, built from the form's state, which both the server and the browser evaluate.
+- An expression, a `filament::expression::Expression`, built from the form's state, which both the server and the browser evaluate.
 
 The browser follows an expression as the user types, without a request. The server applies the same rule each time it renders, validates and submits, so the two agree. Here the contact field's label, input type and requirement follow the "Contact by" select, and the "Agency" section shows once the agency is filled in:
 
 ```rust
-use filament_laravel::expression::{case, state, switch, when};
-use filament_laravel::forms::{InputType, Select, TextInput};
-use filament_laravel::schema::{Component, Section};
+use filament::expression::{case, state, switch, when};
+use filament::forms::{InputType, Select, TextInput};
+use filament::schema::{Component, Section};
 
 Section::new("Contact").schema([
     Component::from(
@@ -68,8 +68,8 @@ You may combine completed expressions with `and()` and `or()`. Calls group from 
 Use `all()` for an explicit group that holds when every expression does, and `any()` for one that holds when at least one does. Negate an expression with `!`:
 
 ```rust
-use filament_laravel::expression::{any, state};
-use filament_laravel::forms::TextInput;
+use filament::expression::{any, state};
+use filament::forms::TextInput;
 
 TextInput::new("vat_number")
     .visible(
@@ -88,8 +88,8 @@ TextInput::new("vat_number")
 You may work out a value other than a `bool` with `when()`, which returns its second argument while its first holds, and its third otherwise. You may also use `switch()`, which returns the value of the first `case()` whose value equals the subject, as `is()` compares them. When none does, it returns the default it takes after the subject. Result branches must be literal values of the same type that serialize to JSON, not operands or nested expressions:
 
 ```rust
-use filament_laravel::expression::{case, state, switch};
-use filament_laravel::forms::TextInput;
+use filament::expression::{case, state, switch};
+use filament::forms::TextInput;
 
 TextInput::new("contact")
     .placeholder(switch(state("contact_by"), "", [

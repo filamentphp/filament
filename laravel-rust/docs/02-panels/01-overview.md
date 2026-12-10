@@ -7,7 +7,7 @@ title: Overview
 A panel is a set of pages under one path, such as `/admin`, with a navigation that lists them. Create one with `Panel::new()`, passing its ID:
 
 ```rust
-use filament_laravel::Panel;
+use filament::Panel;
 
 pub fn panel() -> Panel {
     Panel::new("admin")
@@ -21,8 +21,8 @@ use laravel::Application;
 
 Application::configure().with_providers(|providers| {
     providers
-        .add(filament_laravel::Panel::new("admin"))
-        .add(filament_laravel::Panel::new("app"));
+        .add(filament::Panel::new("admin"))
+        .add(filament::Panel::new("app"));
 });
 ```
 
@@ -33,7 +33,7 @@ A new panel is served at `/{id}`, with its ID as its brand name and one empty "D
 You may set the panel's pages using the `pages()` method:
 
 ```rust
-use filament_laravel::{Page, Panel};
+use filament::{Page, Panel};
 
 Panel::new("admin")
     .pages([
@@ -49,7 +49,7 @@ The pages appear in the navigation in this order, and the panel's own path redir
 A panel is served at its ID by default. You may serve it at another path using the `path()` method:
 
 ```rust
-use filament_laravel::Panel;
+use filament::Panel;
 
 Panel::new("app")
     .path("/")
@@ -74,7 +74,7 @@ The previous `/methods` endpoint is not registered. Reload pages left open acros
 The name shown at the top of the panel is its ID by default. You may set another using the `brand_name()` method:
 
 ```rust
-use filament_laravel::Panel;
+use filament::Panel;
 
 Panel::new("admin")
     .brand_name("Acme Admin")
@@ -85,7 +85,7 @@ Panel::new("admin")
 Panels have no access control of their own. You may run middleware on every route of the panel, after your app's `web` middleware, using the `middleware()` method. For example, to let only logged-in users in:
 
 ```rust
-use filament_laravel::Panel;
+use filament::Panel;
 use laravel::auth::Authenticate;
 
 Panel::new("app")

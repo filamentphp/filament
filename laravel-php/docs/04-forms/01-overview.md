@@ -7,10 +7,10 @@ title: Overview
 A form fills fields, validates their values and passes a nested array to your submit handler. Add it to a page's schema:
 
 ```php
-use Filament\Laravel\Context;
-use Filament\Laravel\Forms\Form;
-use Filament\Laravel\Forms\TextInput;
-use Filament\Laravel\Page;
+use Filament\Context;
+use Filament\Forms\Form;
+use Filament\Forms\TextInput;
+use Filament\Page;
 
 Page::make('settings')
     ->schema([
@@ -48,8 +48,8 @@ The form runs pending hooks, validates fields and calls your handler. An empty t
 Throw Laravel's `ValidationException` from the handler to return field errors without reloading the form:
 
 ```php
-use Filament\Laravel\Context;
-use Filament\Laravel\Forms\Form;
+use Filament\Context;
+use Filament\Forms\Form;
 use Illuminate\Validation\ValidationException;
 
 Form::make('settings')
@@ -77,7 +77,7 @@ A component's `statePath()` nests the values inside it. A section with `statePat
 Use `rules()` to add Laravel rules alongside a field's built-in constraints. Pass an array of rule strings, rule objects or Laravel validation closures, or a callback returning that array:
 
 ```php
-use Filament\Laravel\Forms\TextInput;
+use Filament\Forms\TextInput;
 use Illuminate\Validation\Rule;
 
 TextInput::make('role')
@@ -92,8 +92,8 @@ TextInput::make('role')
 Cross-field rules such as `same:email` and `required_if:plan,team` name other fields relative to the field's container, as `Get` does: the [repeater](04-repeater.md) item the field is in, a section with a `statePath()`, or otherwise the form. Inside a repeater item, `same:email` compares with that item's `email`, not a form-level `email`:
 
 ```php
-use Filament\Laravel\Forms\Repeater;
-use Filament\Laravel\Forms\TextInput;
+use Filament\Forms\Repeater;
+use Filament\Forms\TextInput;
 
 Repeater::make('members')
     ->schema([
@@ -117,7 +117,7 @@ Scope database rules such as `Rule::exists()` and `Rule::unique()` to records th
 A field with `submitted(false)` still validates. Pass `false` to `validated()` to skip all its validation, built-in constraints and `rules()` alike:
 
 ```php
-use Filament\Laravel\Forms\TextInput;
+use Filament\Forms\TextInput;
 
 TextInput::make('token')
     ->submitted(false)
@@ -142,7 +142,7 @@ Keep protection callbacks consistent when a protected value resets to its server
 Use a field's `fillUsing()` to transform its loaded value or default before the field converts it into its working representation. Return the transformed value:
 
 ```php
-use Filament\Laravel\Forms\TextInput;
+use Filament\Forms\TextInput;
 
 TextInput::make('support_email')
     ->email()
@@ -158,8 +158,8 @@ Fields fill in schema order. A callback reading a sibling sees its transformed v
 `submitted(false)` excludes a field from the handler's array while still validating it, unless it also has [`validated(false)`](#skipping-validation-of-a-field-that-isnt-submitted). A field's `submitUsing()` transforms its value only after every field validates, for example to hash a password:
 
 ```php
-use Filament\Laravel\Context;
-use Filament\Laravel\Forms\TextInput;
+use Filament\Context;
+use Filament\Forms\TextInput;
 use Illuminate\Support\Facades\Hash;
 
 TextInput::make('password')
@@ -175,16 +175,16 @@ TextInput::make('password')
 Callbacks request only the arguments they need, in any order. Filament resolves reserved parameter names first, then native Laravel contextual attributes such as `#[CurrentUser]` and `#[Config]`, then contextual objects by a single class type or application services through Laravel's container. Parameters with defaults may be omitted; an unresolved required parameter fails clearly. Use `#[CurrentUser]` to inject the authenticated user. A [bound record's type](06-model-binding.md) injects that record; other model types use container resolution and do not identify a record.
 
 - `Context $context` or `$context` provides the scoped context.
-- `Get $get` and `Set $set`, from `Filament\Laravel\Forms`, or the names `$get` and `$set`, provide invokable relative-state utilities.
+- `Get $get` and `Set $set`, from `Filament\Forms`, or the names `$get` and `$set`, provide invokable relative-state utilities.
 - `Request $request` or `$request` provides the native Laravel request.
 - A component class type or `$component` provides the current component instance.
-- `State $state`, from `Filament\Laravel\Forms`, or `$state` provides the whole form-state object. `$value` provides the current field's value; outside field callbacks it is unavailable.
+- `State $state`, from `Filament\Forms`, or `$state` provides the whole form-state object. `$value` provides the current field's value; outside field callbacks it is unavailable.
 - `$old` provides the previous field value in a change hook, or `null` when none is available. `$data` is available to form submit handlers; `$arguments` is available to registered method callbacks. Browser argument keys never override contextual injections.
 
 ```php
-use Filament\Laravel\Forms\Get;
-use Filament\Laravel\Forms\Set;
-use Filament\Laravel\Forms\TextInput;
+use Filament\Forms\Get;
+use Filament\Forms\Set;
+use Filament\Forms\TextInput;
 use Illuminate\Support\Str;
 
 TextInput::make('title')
@@ -206,4 +206,4 @@ Settings and reading methods receive isolated state copies. Only hooks and writi
 
 ## Converting custom-field values
 
-Custom fields extending `Filament\Laravel\Forms\Field` can override `toBrowser()` to convert loaded, default and hook-written values to the type their React component holds. Filament also uses it to normalize outgoing browser state and old values. Make this conversion idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fillUsing()` instead.
+Custom fields extending `Filament\Forms\Field` can override `toBrowser()` to convert loaded, default and hook-written values to the type their React component holds. Filament also uses it to normalize outgoing browser state and old values. Make this conversion idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fillUsing()` instead.

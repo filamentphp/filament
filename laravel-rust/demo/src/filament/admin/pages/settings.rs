@@ -1,7 +1,7 @@
-use filament_laravel::expression::{case, state, switch, when};
-use filament_laravel::forms::{Form, InputType, Repeater, Select, SelectOption, TextInput};
-use filament_laravel::schema::{Component, Section};
-use filament_laravel::{Context, Page};
+use filament::expression::{case, state, switch, when};
+use filament::forms::{Form, InputType, Repeater, Select, SelectOption, TextInput};
+use filament::schema::{Component, Section};
+use filament::{Context, Page};
 use laravel::cache;
 use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};

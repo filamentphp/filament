@@ -11,17 +11,17 @@ A setting given an [expression](../schemas/expressions) follows the form's state
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-[]filamentlaravel.Component{
-	filamentlaravel.NewSelect("country").
-		Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("fr", "France"), filamentlaravel.NewSelectOption("gb", "United Kingdom")}).
+[]filament.Component{
+	filament.NewSelect("country").
+		Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
 		Live(true),
-	filamentlaravel.NewSelect("city").
-		Options(func(ctx *filamentlaravel.Context) ([]filamentlaravel.SelectOption, error) {
+	filament.NewSelect("city").
+		Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 			switch ctx.String("country") {
 			case "gb":
-				return []filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("london", "London")}, nil
+				return []filament.SelectOption{filament.NewSelectOption("london", "London")}, nil
 			case "fr":
-				return []filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("paris", "Paris")}, nil
+				return []filament.SelectOption{filament.NewSelectOption("paris", "Paris")}, nil
 			}
 
 			return nil, nil
@@ -40,7 +40,7 @@ You may send the change when the user leaves the field instead, using the `LiveO
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("title").
+filament.NewTextInput("title").
 	LiveOnBlur()
 ```
 
@@ -53,11 +53,11 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 )
 
-filamentlaravel.NewTextInput("title").
+filament.NewTextInput("title").
 	LiveDebounce(750 * time.Millisecond)
 ```
 
-The two shortcuts combine. The `Live()` method also takes `false`, for a field that isn't live, or a `filamentlaravel.Live` value, whose `OnBlur` and `Debounce` match `LiveOnBlur()` and `LiveDebounce()`. A later call to `Live()` replaces what the shortcuts set:
+The two shortcuts combine. The `Live()` method also takes `false`, for a field that isn't live, or a `filament.Live` value, whose `OnBlur` and `Debounce` match `LiveOnBlur()` and `LiveDebounce()`. A later call to `Live()` replaces what the shortcuts set:
 
 ```go
 import (
@@ -66,11 +66,11 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 )
 
-filamentlaravel.NewTextInput("title").
-	Live(filamentlaravel.Live{OnBlur: true, Debounce: 750 * time.Millisecond})
+filament.NewTextInput("title").
+	Live(filament.Live{OnBlur: true, Debounce: 750 * time.Millisecond})
 ```
 
-You may also decide whether a field is live, and how, each time the form renders, by passing the `Live()` method a callback. It returns a `*filamentlaravel.Live`, or `nil` for a field that isn't live. `Live()` doesn't take an expression.
+You may also decide whether a field is live, and how, each time the form renders, by passing the `Live()` method a callback. It returns a `*filament.Live`, or `nil` for a field that isn't live. `Live()` doesn't take an expression.
 
 ## Running a hook when a field changes
 
@@ -79,10 +79,10 @@ You may run a hook on the server after the user changes a field using the `After
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("country").
-	Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("fr", "France"), filamentlaravel.NewSelectOption("gb", "United Kingdom")}).
+filament.NewSelect("country").
+	Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
 	Live(true).
-	AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+	AfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("city", nil)
 
 		return nil
@@ -110,9 +110,9 @@ func slug(title string) string {
 	return strings.ReplaceAll(strings.ToLower(title), " ", "-")
 }
 
-filamentlaravel.NewTextInput("title").
+filament.NewTextInput("title").
 	LiveOnBlur().
-	AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+	AfterStateUpdated(func(ctx *filament.Context) error {
 		old, _ := ctx.Old.(string)
 
 		if ctx.String("slug") == slug(old) {
@@ -135,15 +135,15 @@ You may run a hook after any field inside a [section](../schemas/sections), or a
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSection("Address").
-	AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+filament.NewSection("Address").
+	AfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("verified", false)
 
 		return nil
 	}).
-	Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("street"),
-		filamentlaravel.NewTextInput("city"),
+	Schema([]filament.Component{
+		filament.NewTextInput("street"),
+		filament.NewTextInput("city"),
 	})
 ```
 
@@ -156,13 +156,13 @@ A live change renders the whole form again by default. When only some components
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-[]filamentlaravel.Component{
-	filamentlaravel.NewSelect("unit").
-		Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("kg", "Kilograms"), filamentlaravel.NewSelectOption("lb", "Pounds")}).
+[]filament.Component{
+	filament.NewSelect("unit").
+		Options([]filament.SelectOption{filament.NewSelectOption("kg", "Kilograms"), filament.NewSelectOption("lb", "Pounds")}).
 		Live(true).
 		RendersOnly([]string{"weight"}),
-	filamentlaravel.NewTextInput("weight").
-		Suffix(func(ctx *filamentlaravel.Context) (string, error) {
+	filament.NewTextInput("weight").
+		Suffix(func(ctx *filament.Context) (string, error) {
 			return ctx.String("unit"), nil
 		}),
 }

@@ -4,9 +4,9 @@
 //! Pass an [`Expression`] to a setter instead of a fixed value or a closure:
 //!
 //! ```no_run
-//! use filament_laravel::expression::{case, state, switch, when};
-//! use filament_laravel::forms::{InputType, TextInput};
-//! use filament_laravel::schema::Section;
+//! use filament::expression::{case, state, switch, when};
+//! use filament::forms::{InputType, TextInput};
+//! use filament::schema::Section;
 //!
 //! Section::new("Company").visible(state("has_company").is_true());
 //! TextInput::new("contact")
@@ -255,8 +255,8 @@ pub fn case<T: Serialize>(when: impl Serialize, then: T) -> Case<T> {
 /// type for each contact method:
 ///
 /// ```no_run
-/// # use filament_laravel::expression::{case, state, switch};
-/// # use filament_laravel::forms::InputType;
+/// # use filament::expression::{case, state, switch};
+/// # use filament::forms::InputType;
 /// switch(state("contact_by"), InputType::Email, [case("phone", InputType::Tel)]);
 /// ```
 #[must_use]

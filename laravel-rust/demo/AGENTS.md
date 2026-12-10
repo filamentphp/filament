@@ -1,6 +1,6 @@
 # Filament demo for Laravel Rust
 
-A Laravel Rust application whose only routes are its Filament panels, with an Inertia + React + TypeScript frontend. It exercises `filament-laravel`, imported as `filament_laravel`, end to end; keep app code that isn't a panel out of it.
+A Laravel Rust application whose only routes are its Filament panels, with an Inertia + React + TypeScript frontend. It exercises `filament-laravel`, imported as `filament`, end to end; keep app code that isn't a panel out of it.
 
 ## Project Layout
 

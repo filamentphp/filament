@@ -1,11 +1,11 @@
 <?php
 
-namespace Filament\Laravel\Forms;
+namespace Filament\Forms;
 
 use Closure;
-use Filament\Laravel\Context;
-use Filament\Laravel\Expression;
-use Filament\Laravel\Schema\Component;
+use Filament\Context;
+use Filament\Expression;
+use Filament\Schema\Component;
 use Illuminate\Support\Str;
 
 abstract class Field extends Component

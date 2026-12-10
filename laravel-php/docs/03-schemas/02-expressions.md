@@ -7,9 +7,9 @@ title: Expressions
 Settings can take a fixed value, a PHP callback, or an `Expression`. The browser follows an expression as the user types, without a request. The server evaluates the same rule when it renders, validates and submits:
 
 ```php
-use Filament\Laravel\Expression;
-use Filament\Laravel\Forms\TextInput;
-use Filament\Laravel\Schema\Section;
+use Filament\Expression;
+use Filament\Forms\TextInput;
+use Filament\Schema\Section;
 
 Section::make('Support')
     ->schema([
@@ -44,8 +44,8 @@ Neither field needs `live()`. The phone field appears when the email is blank, a
 Combine boolean expressions with `and()` and `or()`, or use `Expression::all(...$expressions)` and `Expression::any(...$expressions)` for a group. Each method returns a new expression without changing the original. Logic treats only literal `true` as true:
 
 ```php
-use Filament\Laravel\Expression;
-use Filament\Laravel\Forms\TextInput;
+use Filament\Expression;
+use Filament\Forms\TextInput;
 
 TextInput::make('vat_number')
     ->visible(
@@ -61,8 +61,8 @@ Mixed chains group from left to right: `$first->or($second)->and($third)` means 
 `Expression::when($condition, then: $then, otherwise: $otherwise)` selects a literal value. `Expression::switch($subject, cases: $cases, otherwise: $otherwise)` selects the first matching `[value, result]` pair, or the fallback. Named arguments let you list cases before the fallback. Branch results and case keys must be literal JSON values, not state operands or nested expressions. Choose results of the type the setting expects. Boolean settings reject non-boolean expression results instead of converting them to booleans:
 
 ```php
-use Filament\Laravel\Expression;
-use Filament\Laravel\Forms\TextInput;
+use Filament\Expression;
+use Filament\Forms\TextInput;
 
 TextInput::make('contact')
     ->label(Expression::when(
@@ -92,9 +92,9 @@ A form inside a section that an expression disables does not follow that express
 Use `Context::prop()` in `getProps()` to resolve a setting and register its expression for the browser. Calling `evaluate()` alone resolves an expression only on the server:
 
 ```php
-use Filament\Laravel\Context;
-use Filament\Laravel\Expression;
-use Filament\Laravel\Schema\Component;
+use Filament\Context;
+use Filament\Expression;
+use Filament\Schema\Component;
 
 class ContactStatus extends Component
 {

@@ -7,8 +7,8 @@ title: Custom fields
 A custom field works exactly as Filament's own do: it gets the same builders, such as `label()`, `required()`, `live()` and `after_state_updated()`, and the form handles what they set. Like a [custom component](../schemas/custom-components), it has two halves: a React component that renders it, and a Rust type that implements the `Field` trait:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::forms::{BoxFuture, Field, FieldBase, FieldName, Prop, Props, ResolvedField};
+use filament::Context;
+use filament::forms::{BoxFuture, Field, FieldBase, FieldName, Prop, Props, ResolvedField};
 
 #[derive(Clone, Debug)]
 pub struct Rating {
@@ -16,7 +16,7 @@ pub struct Rating {
     stars: Prop<u64>,
 }
 
-filament_laravel::field_builders!(Rating);
+filament::field_builders!(Rating);
 
 impl Rating {
     pub fn new(name: impl Into<FieldName>) -> Self {
@@ -43,7 +43,7 @@ impl Field for Rating {
 ```
 
 - `FieldBase::new()` takes the `type` of the field's React component and the field's name. The field keeps it and returns it from `base()` and `base_mut()`.
-- `filament_laravel::field_builders!()` gives the type the builders every field has.
+- `filament::field_builders!()` gives the type the builders every field has.
 - `props()` returns the props of the React component, besides those every field sends, built with `Props`, as [adding settings](#adding-settings) explains.
 
 Then register the React half under the same `type`, binding it to its form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
@@ -55,7 +55,7 @@ Keep each custom field in its own file. With several panels, keep the ones they 
 Keep each setting that can depend on the form in a `Prop<T>`, and give it one setter taking `impl Into<Prop<T>>`. It then takes a fixed value, a closure or an [expression](../schemas/expressions), like Filament's own settings. `Prop::fixed()` holds a value, and `resolve()` works out the value from the `Context`:
 
 ```rust
-use filament_laravel::forms::{FieldBase, Prop};
+use filament::forms::{FieldBase, Prop};
 
 #[derive(Clone, Debug)]
 pub struct Rating {

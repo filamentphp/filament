@@ -1,11 +1,11 @@
 <?php
 
-namespace Filament\Laravel;
+namespace Filament;
 
-use Filament\Laravel\Forms\Form;
-use Filament\Laravel\Forms\State;
-use Filament\Laravel\Forms\Tree;
-use Filament\Laravel\Schema\Component;
+use Filament\Forms\Form;
+use Filament\Forms\State;
+use Filament\Forms\Tree;
+use Filament\Schema\Component;
 use Illuminate\Support\Str;
 
 class Page

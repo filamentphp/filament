@@ -9,8 +9,8 @@ A panel is a set of pages under one path, such as `/admin`, with a navigation th
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-func Panel() *filamentlaravel.Panel {
-	return filamentlaravel.NewPanel("admin")
+func Panel() *filament.Panel {
+	return filament.NewPanel("admin")
 }
 ```
 
@@ -24,8 +24,8 @@ import (
 
 laravel.Options{
 	Packages: []laravel.Package{
-		filamentlaravel.NewPanel("admin"),
-		filamentlaravel.NewPanel("app"),
+		filament.NewPanel("admin"),
+		filament.NewPanel("app"),
 	},
 }
 ```
@@ -39,10 +39,10 @@ You may set the panel's pages using the `Pages()` method:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewPanel("admin").
+filament.NewPanel("admin").
 	Pages(
-		filamentlaravel.NewPage("dashboard").Title("Dashboard"),
-		filamentlaravel.NewPage("settings").Title("Settings"),
+		filament.NewPage("dashboard").Title("Dashboard"),
+		filament.NewPage("settings").Title("Settings"),
 	)
 ```
 
@@ -55,7 +55,7 @@ A panel is served at its ID by default. You may serve it at another path using t
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewPanel("app").
+filament.NewPanel("app").
 	Path("/")
 ```
 
@@ -80,7 +80,7 @@ The name shown at the top of the panel is its ID by default. You may set another
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewPanel("admin").
+filament.NewPanel("admin").
 	BrandName("Acme Admin")
 ```
 
@@ -94,7 +94,7 @@ import (
 	"go.laravel.com/auth"
 )
 
-filamentlaravel.NewPanel("app").
+filament.NewPanel("app").
 	Middleware(auth.Authenticate{})
 ```
 

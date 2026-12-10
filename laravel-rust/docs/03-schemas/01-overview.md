@@ -7,8 +7,8 @@ title: Overview
 A schema is a list of components that make up a page's content, or the content of another component. Each component is sent to the browser as a node with a `type`, which selects the React component that renders it, that component's props, and the nodes of any components inside it:
 
 ```rust
-use filament_laravel::Page;
-use filament_laravel::schema::{Section, Text};
+use filament::Page;
+use filament::schema::{Section, Text};
 
 Page::new("dashboard").schema([Section::new("Welcome")
     .schema([Text::new("Choose a page from the navigation to get started.")])])
@@ -27,8 +27,8 @@ You may also build your own [custom components](custom-components).
 Every component converts into `Component`, which `schema()` methods accept. A list holding components of different types needs `.into()`, or `Component::from()`, on each:
 
 ```rust
-use filament_laravel::forms::{Select, TextInput};
-use filament_laravel::schema::{Component, Section};
+use filament::forms::{Select, TextInput};
+use filament::schema::{Component, Section};
 
 Section::new("General").schema([
     Component::from(TextInput::new("site_name")),
@@ -41,8 +41,8 @@ Section::new("General").schema([
 A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components#adding-methods) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:
 
 ```rust
-use filament_laravel::forms::{Form, TextInput};
-use filament_laravel::schema::Section;
+use filament::forms::{Form, TextInput};
+use filament::schema::Section;
 
 // The text input's absolute key is `settings.billing.city`.
 Form::new("settings").schema([Section::new("Billing")
@@ -62,8 +62,8 @@ Two components with the same absolute key couldn't be told apart, so the panel r
 A field's state path says where its value lives in its form's state. It's the field's name, after the state paths of the components around it, and starts again at each form:
 
 ```rust
-use filament_laravel::forms::{Form, TextInput};
-use filament_laravel::schema::Section;
+use filament::forms::{Form, TextInput};
+use filament::schema::Section;
 
 // The text input's state path is `address.city`.
 Form::new("settings").schema([Section::new("Address")
@@ -80,9 +80,9 @@ Keys and state paths are separate on purpose: a section can nest the state of it
 Two fields may share a state path when their keys differ, such as variants of a field shown one at a time:
 
 ```rust
-use filament_laravel::expression::state;
-use filament_laravel::forms::{Select, TextInput};
-use filament_laravel::schema::Component;
+use filament::expression::state;
+use filament::forms::{Select, TextInput};
+use filament::schema::Component;
 
 [
     Component::from(
@@ -107,7 +107,7 @@ Each field runs its own hook. A field whose state path holds another's, such as 
 You may hide a section, text or a custom component using the `hidden()` method:
 
 ```rust
-use filament_laravel::schema::Section;
+use filament::schema::Section;
 
 Section::new("Advanced")
     .hidden(true)
@@ -118,8 +118,8 @@ A hidden component and everything inside it don't render: their fields aren't va
 The `hidden()` method, and its opposite `visible()`, also take a closure, which works out the value each time the form renders, submits or runs a method, or an [expression](expressions), which the browser follows as the user types:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::schema::Section;
+use filament::Context;
+use filament::schema::Section;
 
 Section::new("Company")
     .visible(|context: Context| async move {
@@ -137,7 +137,7 @@ A custom component has the same methods, as the [custom components documentation
 You may disable every field inside a section, or a custom component, using the `disabled()` method, which also takes a closure or an [expression](expressions):
 
 ```rust
-use filament_laravel::schema::Section;
+use filament::schema::Section;
 
 Section::new("Billing")
     .disabled(true)
@@ -150,9 +150,9 @@ Its fields keep their values, and their writing methods, such as a repeater's `a
 The same `schema()` method accepts an array, a vector, or a closure that returns `Vec<Component>`. Use a closure to work out the components inside a section or custom component from the form's state, such as different fields for each type of account:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::forms::{Select, TextInput};
-use filament_laravel::schema::{Component, Section};
+use filament::Context;
+use filament::forms::{Select, TextInput};
+use filament::schema::{Component, Section};
 
 Section::new("Billing")
     .key("billing")

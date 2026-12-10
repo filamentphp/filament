@@ -13,7 +13,7 @@ The [`laravel-rust/demo`](https://github.com/filamentphp/filament/tree/5.x/larav
 Define the panel in `src/filament.rs`, and protect it with your app's `Authenticate` middleware, so only logged-in users can open it:
 
 ```rust
-use filament_laravel::Panel;
+use filament::Panel;
 use laravel::auth::Authenticate;
 
 pub fn panel() -> Panel {
@@ -58,8 +58,8 @@ An empty text input submits `null`, so `support_email`, which isn't required, is
 Create the page in `src/filament/pages/settings.rs`, with a [form](../forms/overview) that fills from `load()` and submits to `save()`:
 
 ```rust
-use filament_laravel::Page;
-use filament_laravel::forms::{Form, TextInput};
+use filament::Page;
+use filament::forms::{Form, TextInput};
 
 use crate::settings::{Settings, load, save};
 

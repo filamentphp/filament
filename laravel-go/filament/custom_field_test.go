@@ -1,4 +1,4 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"encoding/json"
@@ -6,37 +6,37 @@ import (
 	"math"
 	"testing"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 )
 
 // rating is a custom field built only from the package's public API, as an
 // app's or a third-party module's would be: it holds a number of stars.
 type rating struct {
-	filamentlaravel.FieldBase[*rating]
+	filament.FieldBase[*rating]
 
-	stars filamentlaravel.Prop[int]
+	stars filament.Prop[int]
 }
 
-var _ filamentlaravel.Field = (*rating)(nil)
+var _ filament.Field = (*rating)(nil)
 
 func newRating(name string) *rating {
-	field := &rating{stars: filamentlaravel.NewProp[int](5)}
-	field.FieldBase = filamentlaravel.NewFieldBase(field, "rating", name)
+	field := &rating{stars: filament.NewProp[int](5)}
+	field.FieldBase = filament.NewFieldBase(field, "rating", name)
 
 	return field
 }
 
-func (r *rating) Stars[V int | func(ctx *filamentlaravel.Context) (int, error) | filamentlaravel.Expression[int]](stars V) *rating {
-	r.stars = filamentlaravel.NewProp[int](stars)
+func (r *rating) Stars[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](stars V) *rating {
+	r.stars = filament.NewProp[int](stars)
 
 	return r
 }
 
-func (r *rating) Props(*filamentlaravel.Context, filamentlaravel.ResolvedField) (any, error) {
+func (r *rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
 	return map[string]any{"stars": r.stars}, nil
 }
 
-func (r *rating) BrowserState(_ *filamentlaravel.Context, value any) (any, error) {
+func (r *rating) BrowserState(_ *filament.Context, value any) (any, error) {
 	if number, ok := wholeNumber(value); ok {
 		return number, nil
 	}
@@ -44,7 +44,7 @@ func (r *rating) BrowserState(_ *filamentlaravel.Context, value any) (any, error
 	return value, nil
 }
 
-func (r *rating) ValidateState(ctx *filamentlaravel.Context, value any, field filamentlaravel.ResolvedField) (string, error) {
+func (r *rating) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
 	if value == nil {
 		return field.RequiredError(nil), nil
 	}
@@ -61,7 +61,7 @@ func (r *rating) ValidateState(ctx *filamentlaravel.Context, value any, field fi
 	return "", nil
 }
 
-func (r *rating) SubmittedState(_ *filamentlaravel.Context, value any) (any, error) {
+func (r *rating) SubmittedState(_ *filament.Context, value any) (any, error) {
 	number, _ := wholeNumber(value)
 
 	return number, nil
@@ -75,9 +75,9 @@ func (r *rating) Problems() []string {
 	return nil
 }
 
-func (r *rating) Methods() map[string]filamentlaravel.Method {
-	return map[string]filamentlaravel.Method{
-		"describe": filamentlaravel.NewMethod(func(ctx *filamentlaravel.Context, arguments struct {
+func (r *rating) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"describe": filament.NewMethod(func(ctx *filament.Context, arguments struct {
 			Value int `json:"value"`
 		},
 		) (map[string]string, error) {
@@ -105,27 +105,27 @@ func wholeNumber(value any) (int, bool) {
 	return 0, false
 }
 
-func ratingForm(submitted *map[string]any) *filamentlaravel.Form {
-	return recordingForm(submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewSelect("scale").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("5", "Five"), filamentlaravel.NewSelectOption("10", "Ten")}).Default("5").Live(true),
+func ratingForm(submitted *map[string]any) *filament.Form {
+	return recordingForm(submitted).Schema([]filament.Component{
+		filament.NewSelect("scale").Options([]filament.SelectOption{filament.NewSelectOption("5", "Five"), filament.NewSelectOption("10", "Ten")}).Default("5").Live(true),
 		newRating("score").
 			Required(true).
 			Label("Score").
 			LiveOnBlur().
-			Stars(func(ctx *filamentlaravel.Context) (int, error) {
+			Stars(func(ctx *filament.Context) (int, error) {
 				if ctx.String("scale") == "10" {
 					return 10, nil
 				}
 
 				return 5, nil
 			}).
-			AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+			AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.Set("summary", fmt.Sprintf("Rated %v", ctx.Get("score")))
 
 				return nil
 			}),
-		filamentlaravel.NewTextInput("summary"),
-		newRating("bonus").Hidden(func(ctx *filamentlaravel.Context) (bool, error) {
+		filament.NewTextInput("summary"),
+		newRating("bonus").Hidden(func(ctx *filament.Context) (bool, error) {
 			return ctx.String("scale") != "10", nil
 		}),
 	})
@@ -199,8 +199,8 @@ func TestACustomFieldRunsItsHookAndItsMethods(t *testing.T) {
 }
 
 func TestACustomFieldsProblemsStopTheApp(t *testing.T) {
-	err := startupError(filamentlaravel.NewPanel("admin").Pages(
-		filamentlaravel.NewPage("settings").Schema([]filamentlaravel.Component{filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{newRating("score").Stars(0)})}),
+	err := startupError(filament.NewPanel("admin").Pages(
+		filament.NewPage("settings").Schema([]filament.Component{filament.NewForm("settings").Schema([]filament.Component{newRating("score").Stars(0)})}),
 	))
 
 	want := wantStartupError(`panel "admin", page "settings", form "settings", field "score": it has Stars(0), which shows no stars`)
@@ -212,35 +212,35 @@ func TestACustomFieldsProblemsStopTheApp(t *testing.T) {
 // tasks is a custom field whose value is a list of tasks, each holding a
 // title and a done flag.
 type tasks struct {
-	filamentlaravel.FieldBase[*tasks]
+	filament.FieldBase[*tasks]
 }
 
-var _ filamentlaravel.Field = (*tasks)(nil)
+var _ filament.Field = (*tasks)(nil)
 
-func (t *tasks) Props(*filamentlaravel.Context, filamentlaravel.ResolvedField) (any, error) {
+func (t *tasks) Props(*filament.Context, filament.ResolvedField) (any, error) {
 	return map[string]any{}, nil
 }
 
-func (t *tasks) ItemSchema() []filamentlaravel.Component {
-	return []filamentlaravel.Component{filamentlaravel.NewTextInput("title"), filamentlaravel.NewTextInput("done")}
+func (t *tasks) ItemSchema() []filament.Component {
+	return []filament.Component{filament.NewTextInput("title"), filament.NewTextInput("done")}
 }
 
-func (t *tasks) ItemProps(ctx *filamentlaravel.Context) (map[string]any, error) {
+func (t *tasks) ItemProps(ctx *filament.Context) (map[string]any, error) {
 	return map[string]any{"done": ctx.String("done") == "yes"}, nil
 }
 
 func TestACustomFieldWithItemsSendsPropsForEachItemReadInsideIt(t *testing.T) {
 	field := &tasks{}
-	field.FieldBase = filamentlaravel.NewFieldBase(field, "tasks", "tasks")
+	field.FieldBase = filament.NewFieldBase(field, "tasks", "tasks")
 
-	client := newPage(t, filamentlaravel.NewForm("form").
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+	client := newPage(t, filament.NewForm("form").
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"tasks": []any{
 				map[string]any{"title": "Write", "done": "yes"},
 				map[string]any{"title": "Ship", "done": "no"},
 			}}, nil
 		}).
-		Schema([]filamentlaravel.Component{field}))
+		Schema([]filament.Component{field}))
 
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.schema.0.schema.0.props", map[string]any{"item": "0", "done": true}).

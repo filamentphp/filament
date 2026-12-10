@@ -2,9 +2,9 @@
 
 mod common;
 
-use filament_laravel::forms::{Form, Repeater, Select, SelectOption, TextInput};
-use filament_laravel::schema::{Component, CustomComponent, Section};
-use filament_laravel::{Context, Page, Panel};
+use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
+use filament::schema::{Component, CustomComponent, Section};
+use filament::{Context, Page, Panel};
 use serde::de::IgnoredAny;
 use serde_json::json;
 
@@ -16,7 +16,7 @@ async fn boot_error(panel: Panel) -> String {
         .await
         .expect_err("booting fails")
         .to_string()
-        .strip_prefix("booting `filament_laravel::panel::Panel` failed: ")
+        .strip_prefix("booting `filament::panel::Panel` failed: ")
         .expect("the error names the provider")
         .to_owned()
 }

@@ -1,4 +1,4 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"fmt"
@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
@@ -25,18 +25,18 @@ func TestPersistenceRejectsDuplicateRelationshipPathsRegardlessOfSchemaOrder(t *
 	for _, reversed := range []bool{false, true} {
 		t.Run(fmt.Sprint(reversed), func(t *testing.T) {
 			var selected int64
-			allow := func(*filamentlaravel.Context, filamentlaravel.Operation) error { return nil }
-			sections := []filamentlaravel.Component{
-				filamentlaravel.NewSection("First").Key("first").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").
-					RelationshipCondition(false).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("summary")}),
-				filamentlaravel.NewSection("Second").Key("second").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").
-					Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("summary")}),
+			allow := func(*filament.Context, filament.Operation) error { return nil }
+			sections := []filament.Component{
+				filament.NewSection("First").Key("first").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").
+					RelationshipCondition(false).Schema([]filament.Component{filament.NewTextInput("summary")}),
+				filament.NewSection("Second").Key("second").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").
+					Schema([]filament.Component{filament.NewTextInput("summary")}),
 			}
 			if reversed {
 				slices.Reverse(sections)
 			}
-			client := newPage(t, filamentlaravel.NewForm("form").Persistence(filamentlaravel.NewPersistence[persistedArticle]().
-				AuthorizeUsing(allow).RecordUsing(func(ctx *filamentlaravel.Context) (*persistedArticle, error) {
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
+				AuthorizeUsing(allow).RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 				record, err := model.Find[persistedArticle](ctx, selected)
 				return &record, err
 			})).Schema(sections))
@@ -63,24 +63,24 @@ func TestRelationshipConditionsFreezeValidatedStateAndAuthorizeRecursiveDeletion
 	creates := 0
 	transformed := false
 	denyDeletion := true
-	allow := func(*filamentlaravel.Context, filamentlaravel.Operation) error { return nil }
-	client := newPage(t, filamentlaravel.NewForm("form").Persistence(filamentlaravel.NewPersistence[conditionalArticle]().AuthorizeUsing(allow).
-		RecordUsing(func(ctx *filamentlaravel.Context) (*conditionalArticle, error) {
+	allow := func(*filament.Context, filament.Operation) error { return nil }
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[conditionalArticle]().AuthorizeUsing(allow).
+		RecordUsing(func(ctx *filament.Context) (*conditionalArticle, error) {
 			record, err := model.Find[conditionalArticle](ctx, selected)
 			return &record, err
-		})).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("mode").Default("off").Submitted(false),
-		filamentlaravel.NewTextInput("title").SubmitUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
+		})).Schema([]filament.Component{
+		filament.NewTextInput("mode").Default("off").Submitted(false),
+		filament.NewTextInput("title").SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 			transformed = true
 			return value, nil
 		}),
-		newPersistenceLayout().StatePath("note").Relationship[conditionalArticle]("Note", filamentlaravel.NewPersistence[persistedNote]().
-			AuthorizeUsing(func(_ *filamentlaravel.Context, operation filamentlaravel.Operation) error {
-				if operation == filamentlaravel.OperationCreate {
+		newPersistenceLayout().StatePath("note").Relationship[conditionalArticle]("Note", filament.NewPersistence[persistedNote]().
+			AuthorizeUsing(func(_ *filament.Context, operation filament.Operation) error {
+				if operation == filament.OperationCreate {
 					creates++
 				}
 				return nil
-			})).RelationshipCondition(func(ctx *filamentlaravel.Context) (bool, error) {
+			})).RelationshipCondition(func(ctx *filament.Context) (bool, error) {
 			checks++
 			if transformed {
 				t.Error("condition ran after a field submit transformation")
@@ -96,23 +96,23 @@ func TestRelationshipConditionsFreezeValidatedStateAndAuthorizeRecursiveDeletion
 				return false, web.Errorf(http.StatusForbidden, "Cannot evaluate this condition.")
 			}
 			return ctx.Get("mode") == "on", nil
-		}).Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("body").Required(true),
-			filamentlaravel.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote]("Annotation", filamentlaravel.NewPersistence[persistedAnnotation]().
-				AuthorizeUsing(func(_ *filamentlaravel.Context, operation filamentlaravel.Operation) error {
-					if operation == filamentlaravel.OperationDelete {
+		}).Schema([]filament.Component{
+			filament.NewTextInput("body").Required(true),
+			filament.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewPersistence[persistedAnnotation]().
+				AuthorizeUsing(func(_ *filament.Context, operation filament.Operation) error {
+					if operation == filament.OperationDelete {
 						deleteChecks++
 						if denyDeletion {
 							return web.Errorf(http.StatusForbidden, "Cannot delete this annotation.")
 						}
 					}
 					return nil
-				})).RelationshipCondition(func(ctx *filamentlaravel.Context) (bool, error) {
+				})).RelationshipCondition(func(ctx *filament.Context) (bool, error) {
 				if ctx.Get("../mode") != "on" {
 					return false, fmt.Errorf("descendant condition ran below a false parent condition")
 				}
 				return false, nil
-			}).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("content")}),
+			}).Schema([]filament.Component{filament.NewTextInput("content")}),
 		}),
 	}))
 	if checks != 0 {
@@ -174,42 +174,42 @@ func TestRelationshipConditionsFreezeValidatedStateAndAuthorizeRecursiveDeletion
 func TestRelationshipConditionsUseGenericPropsAndLeaveExcludedPathsUnchanged(t *testing.T) {
 	for _, test := range []struct {
 		name      string
-		configure func(*filamentlaravel.Section) *filamentlaravel.Section
+		configure func(*filament.Section) *filament.Section
 		summary   string
 	}{
-		{"default", func(section *filamentlaravel.Section) *filamentlaravel.Section { return section }, "Submitted"},
-		{"fixed false", func(section *filamentlaravel.Section) *filamentlaravel.Section {
+		{"default", func(section *filament.Section) *filament.Section { return section }, "Submitted"},
+		{"fixed false", func(section *filament.Section) *filament.Section {
 			return section.RelationshipCondition(false)
 		}, ""},
-		{"expression true", func(section *filamentlaravel.Section) *filamentlaravel.Section {
-			return section.RelationshipCondition(filamentlaravel.State("mode").Is("on"))
+		{"expression true", func(section *filament.Section) *filament.Section {
+			return section.RelationshipCondition(filament.State("mode").Is("on"))
 		}, "Submitted"},
-		{"expression false", func(section *filamentlaravel.Section) *filamentlaravel.Section {
-			return section.RelationshipCondition(filamentlaravel.State("mode").Is("off"))
+		{"expression false", func(section *filament.Section) *filament.Section {
+			return section.RelationshipCondition(filament.State("mode").Is("off"))
 		}, ""},
-		{"replacement", func(section *filamentlaravel.Section) *filamentlaravel.Section {
-			return section.RelationshipCondition(func(*filamentlaravel.Context) (bool, error) {
+		{"replacement", func(section *filament.Section) *filament.Section {
+			return section.RelationshipCondition(func(*filament.Context) (bool, error) {
 				t.Error("replaced callback ran")
 				return false, nil
 			}).RelationshipCondition(true)
 		}, "Submitted"},
-		{"hidden", func(section *filamentlaravel.Section) *filamentlaravel.Section {
+		{"hidden", func(section *filament.Section) *filament.Section {
 			return section.Hidden(true).RelationshipCondition(false)
 		}, "Original"},
-		{"disabled", func(section *filamentlaravel.Section) *filamentlaravel.Section {
+		{"disabled", func(section *filament.Section) *filament.Section {
 			return section.Disabled(true).RelationshipCondition(false)
 		}, "Original"},
-		{"unsubmitted", func(section *filamentlaravel.Section) *filamentlaravel.Section {
-			return section.RelationshipCondition(false).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("summary").Submitted(false)})
+		{"unsubmitted", func(section *filament.Section) *filament.Section {
+			return section.RelationshipCondition(false).Schema([]filament.Component{filament.NewTextInput("summary").Submitted(false)})
 		}, "Original"},
-		{"absent", func(section *filamentlaravel.Section) *filamentlaravel.Section {
-			return section.Schema([]filamentlaravel.Component{}).RelationshipCondition(func(*filamentlaravel.Context) (bool, error) {
+		{"absent", func(section *filament.Section) *filament.Section {
+			return section.Schema([]filament.Component{}).RelationshipCondition(func(*filament.Context) (bool, error) {
 				t.Error("absent relationship condition ran")
 				return false, nil
 			})
 		}, "Original"},
-		{"excluded callback", func(section *filamentlaravel.Section) *filamentlaravel.Section {
-			return section.Hidden(true).RelationshipCondition(func(*filamentlaravel.Context) (bool, error) {
+		{"excluded callback", func(section *filament.Section) *filament.Section {
+			return section.Hidden(true).RelationshipCondition(func(*filament.Context) (bool, error) {
 				t.Error("excluded relationship condition ran")
 				return false, nil
 			})
@@ -217,14 +217,14 @@ func TestRelationshipConditionsUseGenericPropsAndLeaveExcludedPathsUnchanged(t *
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var selected int64
-			allow := func(*filamentlaravel.Context, filamentlaravel.Operation) error { return nil }
-			section := test.configure(filamentlaravel.NewSection("Details").StatePath("details").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("summary")})).
-				Relationship[persistedArticle]("Details", filamentlaravel.NewPersistence[persistedDetails]().AuthorizeUsing(allow))
-			client := newPage(t, filamentlaravel.NewForm("form").Persistence(filamentlaravel.NewPersistence[persistedArticle]().AuthorizeUsing(allow).
-				RecordUsing(func(ctx *filamentlaravel.Context) (*persistedArticle, error) {
+			allow := func(*filament.Context, filament.Operation) error { return nil }
+			section := test.configure(filament.NewSection("Details").StatePath("details").Schema([]filament.Component{filament.NewTextInput("summary")})).
+				Relationship[persistedArticle]("Details", filament.NewPersistence[persistedDetails]().AuthorizeUsing(allow))
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().AuthorizeUsing(allow).
+				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 					record, err := model.Find[persistedArticle](ctx, selected)
 					return &record, err
-				})).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("mode").Submitted(false), section}))
+				})).Schema([]filament.Component{filament.NewTextInput("mode").Submitted(false), section}))
 			record := persistedArticle{Title: "Article", Owner: "Owner"}
 			if err := model.Create(client.Context(), &record); err != nil {
 				t.Fatal(err)
@@ -249,24 +249,24 @@ func TestRelationshipConditionsKeepRelatedScopesAndOriginalItemContainersAcrossT
 	var selected int64
 	checks := 0
 	transformed := false
-	allow := func(*filamentlaravel.Context, filamentlaravel.Operation) error { return nil }
-	client := newPage(t, filamentlaravel.NewForm("form").Persistence(filamentlaravel.NewPersistence[persistedArticle]().AuthorizeUsing(allow).
-		RecordUsing(func(ctx *filamentlaravel.Context) (*persistedArticle, error) {
+	allow := func(*filament.Context, filament.Operation) error { return nil }
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().AuthorizeUsing(allow).
+		RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 			record, err := model.Find[persistedArticle](ctx, selected)
 			return &record, err
-		})).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("mode").Submitted(false),
-		filamentlaravel.NewRepeater("notes").Relationship[persistedArticle]("Notes", filamentlaravel.NewPersistence[persistedNote]().AuthorizeUsing(allow)).
-			SubmitUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
+		})).Schema([]filament.Component{
+		filament.NewTextInput("mode").Submitted(false),
+		filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", filament.NewPersistence[persistedNote]().AuthorizeUsing(allow)).
+			SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 				transformed = true
 				items := value.([]any)
 				slices.Reverse(items)
 				return append([]any{map[string]any{"_record": nil, "body": "Extra", "annotation": map[string]any{"content": "Do not create"}}}, items...), nil
-			}).Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("driver").Default("drop").Submitted(false),
-			filamentlaravel.NewTextInput("body"),
-			newPersistenceLayout().StatePath("annotation").Relationship[persistedNote]("Annotation", filamentlaravel.NewPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
-				RelationshipCondition(func(ctx *filamentlaravel.Context) (bool, error) {
+			}).Schema([]filament.Component{
+			filament.NewTextInput("driver").Default("drop").Submitted(false),
+			filament.NewTextInput("body"),
+			newPersistenceLayout().StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
+				RelationshipCondition(func(ctx *filament.Context) (bool, error) {
 					checks++
 					record, err := ctx.Record[persistedAnnotation]()
 					if err != nil {
@@ -283,7 +283,7 @@ func TestRelationshipConditionsKeepRelatedScopesAndOriginalItemContainersAcrossT
 						t.Error("condition lost its root source state")
 					}
 					return ctx.Get("driver") == "keep", nil
-				}).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("content")}),
+				}).Schema([]filament.Component{filament.NewTextInput("content")}),
 		}),
 	}))
 	record := persistedArticle{Title: "Article", Owner: "Owner"}
@@ -318,11 +318,11 @@ func TestRelationshipConditionsReadServerOnlyHelpersBeforeCreatingTheirOwner(t *
 		t.Run(fmt.Sprintf("callback=%v", callback), func(t *testing.T) {
 			checks := 0
 			creates := 0
-			section := filamentlaravel.NewSection("Details").StatePath("details").
-				RelationshipCondition(filamentlaravel.State("mode").Is("on")).
-				Relationship[persistedArticle]("Details", filamentlaravel.NewPersistence[persistedDetails]().
-				AuthorizeUsing(func(ctx *filamentlaravel.Context, operation filamentlaravel.Operation) error {
-					if operation == filamentlaravel.OperationCreate {
+			section := filament.NewSection("Details").StatePath("details").
+				RelationshipCondition(filament.State("mode").Is("on")).
+				Relationship[persistedArticle]("Details", filament.NewPersistence[persistedDetails]().
+				AuthorizeUsing(func(ctx *filament.Context, operation filament.Operation) error {
+					if operation == filament.OperationCreate {
 						creates++
 						parent, err := ctx.ParentRecord[persistedArticle]()
 						if err != nil || parent == nil || parent.ID == 0 {
@@ -330,9 +330,9 @@ func TestRelationshipConditionsReadServerOnlyHelpersBeforeCreatingTheirOwner(t *
 						}
 					}
 					return nil
-				})).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("summary")})
+				})).Schema([]filament.Component{filament.NewTextInput("summary")})
 			if callback {
-				section.RelationshipCondition(func(ctx *filamentlaravel.Context) (bool, error) {
+				section.RelationshipCondition(func(ctx *filament.Context) (bool, error) {
 					checks++
 					parent, err := ctx.ParentRecord[persistedArticle]()
 					if err != nil || parent != nil {
@@ -341,11 +341,11 @@ func TestRelationshipConditionsReadServerOnlyHelpersBeforeCreatingTheirOwner(t *
 					return ctx.Get("mode") == "on", nil
 				})
 			}
-			client := newPage(t, filamentlaravel.NewForm("form").Persistence(filamentlaravel.NewPersistence[persistedArticle]().
-				AuthorizeUsing(func(*filamentlaravel.Context, filamentlaravel.Operation) error { return nil }).Value("owner", "Owner")).
-				Schema([]filamentlaravel.Component{
-					filamentlaravel.NewTextInput("title"),
-					filamentlaravel.NewTextInput("mode").Default("on").Hidden(true).Submitted(false),
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).Value("owner", "Owner")).
+				Schema([]filament.Component{
+					filament.NewTextInput("title"),
+					filament.NewTextInput("mode").Default("on").Hidden(true).Submitted(false),
 					section,
 				}))
 			assertSubmitted(t, submit(client, map[string]any{"title": "Created", "mode": "forged", "details.summary": "Owned"}))
@@ -381,26 +381,26 @@ type conditionalNote struct {
 func (conditionalNote) TableName() string { return "persisted_notes" }
 
 func TestTransformCreatedRowsExcludeUnsubmittedAttributesAndRelationshipCollections(t *testing.T) {
-	allow := func(*filamentlaravel.Context, filamentlaravel.Operation) error { return nil }
-	client := newPage(t, filamentlaravel.NewForm("form").Persistence(filamentlaravel.NewPersistence[conditionalCollectionArticle]().AuthorizeUsing(allow).Value("owner", "Owner")).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("title"),
-			filamentlaravel.NewRepeater("notes").Relationship[conditionalCollectionArticle]("Notes", filamentlaravel.NewPersistence[conditionalNote]().AuthorizeUsing(allow)).
-				SubmitUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
+	allow := func(*filament.Context, filament.Operation) error { return nil }
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[conditionalCollectionArticle]().AuthorizeUsing(allow).Value("owner", "Owner")).
+		Schema([]filament.Component{
+			filament.NewTextInput("title"),
+			filament.NewRepeater("notes").Relationship[conditionalCollectionArticle]("Notes", filament.NewPersistence[conditionalNote]().AuthorizeUsing(allow)).
+				SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 					return append(value.([]any), map[string]any{
 						"body": "Allowed", "driver": "Do not write",
 						"annotation":  map[string]any{"content": "Do not create"},
 						"annotations": []any{map[string]any{"content": "Do not create"}},
 					}), nil
-				}).Schema([]filamentlaravel.Component{
-				filamentlaravel.NewTextInput("body"),
-				filamentlaravel.NewTextInput("driver").Attribute("body").Submitted(false),
-				filamentlaravel.NewSection("Annotation").StatePath("annotation").Relationship[conditionalNote]("Annotation", filamentlaravel.NewPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
-					RelationshipCondition(func(*filamentlaravel.Context) (bool, error) {
+				}).Schema([]filament.Component{
+				filament.NewTextInput("body"),
+				filament.NewTextInput("driver").Attribute("body").Submitted(false),
+				filament.NewSection("Annotation").StatePath("annotation").Relationship[conditionalNote]("Annotation", filament.NewPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
+					RelationshipCondition(func(*filament.Context) (bool, error) {
 						return false, fmt.Errorf("excluded relationship condition ran")
-					}).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("content").Submitted(false)}),
-				filamentlaravel.NewRepeater("annotations").Relationship[conditionalNote]("Annotations", filamentlaravel.NewPersistence[persistedAnnotation]().AuthorizeUsing(allow)).Submitted(false).
-					Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("content")}),
+					}).Schema([]filament.Component{filament.NewTextInput("content").Submitted(false)}),
+				filament.NewRepeater("annotations").Relationship[conditionalNote]("Annotations", filament.NewPersistence[persistedAnnotation]().AuthorizeUsing(allow)).Submitted(false).
+					Schema([]filament.Component{filament.NewTextInput("content")}),
 			}),
 		}))
 	assertSubmitted(t, submit(client, map[string]any{"title": "Created", "notes": []string{}}))
@@ -410,40 +410,40 @@ func TestTransformCreatedRowsExcludeUnsubmittedAttributesAndRelationshipCollecti
 func TestTransformCreatedRowsRespectFieldAndLayoutParticipation(t *testing.T) {
 	for _, test := range []struct {
 		name      string
-		configure func(*filamentlaravel.TextInput, *filamentlaravel.Section)
+		configure func(*filament.TextInput, *filament.Section)
 		outer     bool
 		body      string
 	}{
-		{"hidden field", func(field *filamentlaravel.TextInput, _ *filamentlaravel.Section) { field.Hidden(true) }, false, ""},
-		{"disabled field", func(field *filamentlaravel.TextInput, _ *filamentlaravel.Section) { field.Disabled(true) }, false, ""},
-		{"hidden layout", func(_ *filamentlaravel.TextInput, layout *filamentlaravel.Section) { layout.Hidden(true) }, false, ""},
-		{"disabled layout", func(_ *filamentlaravel.TextInput, layout *filamentlaravel.Section) { layout.Disabled(true) }, false, ""},
-		{"hidden field opt-in", func(field *filamentlaravel.TextInput, _ *filamentlaravel.Section) {
+		{"hidden field", func(field *filament.TextInput, _ *filament.Section) { field.Hidden(true) }, false, ""},
+		{"disabled field", func(field *filament.TextInput, _ *filament.Section) { field.Disabled(true) }, false, ""},
+		{"hidden layout", func(_ *filament.TextInput, layout *filament.Section) { layout.Hidden(true) }, false, ""},
+		{"disabled layout", func(_ *filament.TextInput, layout *filament.Section) { layout.Disabled(true) }, false, ""},
+		{"hidden field opt-in", func(field *filament.TextInput, _ *filament.Section) {
 			field.Hidden(true).SubmittedWhenHidden(true)
 		}, false, "Injected"},
-		{"disabled field opt-in", func(field *filamentlaravel.TextInput, _ *filamentlaravel.Section) {
+		{"disabled field opt-in", func(field *filament.TextInput, _ *filament.Section) {
 			field.Disabled(true).SubmittedWhenDisabled(true)
 		}, false, "Injected"},
-		{"layout opt-in", func(field *filamentlaravel.TextInput, layout *filamentlaravel.Section) {
+		{"layout opt-in", func(field *filament.TextInput, layout *filament.Section) {
 			layout.Hidden(true).Disabled(true)
 			field.SubmittedWhenHidden(true).SubmittedWhenDisabled(true)
 		}, false, "Injected"},
-		{"outer opt-in does not cross rebuilt boundary", func(field *filamentlaravel.TextInput, _ *filamentlaravel.Section) { field.Hidden(true) }, true, ""},
+		{"outer opt-in does not cross rebuilt boundary", func(field *filament.TextInput, _ *filament.Section) { field.Hidden(true) }, true, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			allow := func(*filamentlaravel.Context, filamentlaravel.Operation) error { return nil }
-			field := filamentlaravel.NewTextInput("body")
-			layout := filamentlaravel.NewSection("Fields").Schema([]filamentlaravel.Component{field})
+			allow := func(*filament.Context, filament.Operation) error { return nil }
+			field := filament.NewTextInput("body")
+			layout := filament.NewSection("Fields").Schema([]filament.Component{field})
 			test.configure(field, layout)
-			notes := filamentlaravel.NewRepeater("notes").Relationship[conditionalCollectionArticle]("Notes", filamentlaravel.NewPersistence[conditionalNote]().AuthorizeUsing(allow)).
-				SubmitUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
+			notes := filament.NewRepeater("notes").Relationship[conditionalCollectionArticle]("Notes", filament.NewPersistence[conditionalNote]().AuthorizeUsing(allow)).
+				SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 					return append(value.([]any), map[string]any{"body": "Injected"}), nil
-				}).Schema([]filamentlaravel.Component{layout})
+				}).Schema([]filament.Component{layout})
 			if test.outer {
 				notes.Hidden(true).SubmittedWhenHidden(true)
 			}
-			client := newPage(t, filamentlaravel.NewForm("form").Persistence(filamentlaravel.NewPersistence[conditionalCollectionArticle]().AuthorizeUsing(allow).Value("owner", "Owner")).
-				Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("title"), notes}))
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[conditionalCollectionArticle]().AuthorizeUsing(allow).Value("owner", "Owner")).
+				Schema([]filament.Component{filament.NewTextInput("title"), notes}))
 			assertSubmitted(t, submit(client, map[string]any{"title": "Created", "notes": []string{}}))
 			client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseHas("persisted_notes", db.Values{"body": test.body})
 		})
@@ -453,47 +453,47 @@ func TestTransformCreatedRowsRespectFieldAndLayoutParticipation(t *testing.T) {
 func TestTransformCreatedRowsRespectNestedRelationshipCollectionParticipation(t *testing.T) {
 	for _, test := range []struct {
 		name      string
-		configure func(*filamentlaravel.Repeater, *filamentlaravel.Section)
+		configure func(*filament.Repeater, *filament.Section)
 		count     int
 	}{
-		{"hidden", func(repeater *filamentlaravel.Repeater, _ *filamentlaravel.Section) { repeater.Hidden(true) }, 0},
-		{"disabled", func(repeater *filamentlaravel.Repeater, _ *filamentlaravel.Section) { repeater.Disabled(true) }, 0},
-		{"hidden layout", func(_ *filamentlaravel.Repeater, layout *filamentlaravel.Section) { layout.Hidden(true) }, 0},
-		{"disabled layout", func(_ *filamentlaravel.Repeater, layout *filamentlaravel.Section) { layout.Disabled(true) }, 0},
-		{"hidden opt-in", func(repeater *filamentlaravel.Repeater, _ *filamentlaravel.Section) {
+		{"hidden", func(repeater *filament.Repeater, _ *filament.Section) { repeater.Hidden(true) }, 0},
+		{"disabled", func(repeater *filament.Repeater, _ *filament.Section) { repeater.Disabled(true) }, 0},
+		{"hidden layout", func(_ *filament.Repeater, layout *filament.Section) { layout.Hidden(true) }, 0},
+		{"disabled layout", func(_ *filament.Repeater, layout *filament.Section) { layout.Disabled(true) }, 0},
+		{"hidden opt-in", func(repeater *filament.Repeater, _ *filament.Section) {
 			repeater.Hidden(true).SubmittedWhenHidden(true)
 		}, 1},
-		{"disabled opt-in", func(repeater *filamentlaravel.Repeater, _ *filamentlaravel.Section) {
+		{"disabled opt-in", func(repeater *filament.Repeater, _ *filament.Section) {
 			repeater.Disabled(true).SubmittedWhenDisabled(true)
 		}, 1},
-		{"layout opt-ins inherited by descendants", func(repeater *filamentlaravel.Repeater, layout *filamentlaravel.Section) {
+		{"layout opt-ins inherited by descendants", func(repeater *filament.Repeater, layout *filament.Section) {
 			layout.Hidden(true).Disabled(true)
 			repeater.SubmittedWhenHidden(true).SubmittedWhenDisabled(true)
 		}, 1},
-		{"unsubmitted shared-path sibling first", func(repeater *filamentlaravel.Repeater, layout *filamentlaravel.Section) {
-			layout.Schema([]filamentlaravel.Component{
-				filamentlaravel.NewRepeater("annotations").Key("plain").Submitted(false).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("content")}), repeater,
+		{"unsubmitted shared-path sibling first", func(repeater *filament.Repeater, layout *filament.Section) {
+			layout.Schema([]filament.Component{
+				filament.NewRepeater("annotations").Key("plain").Submitted(false).Schema([]filament.Component{filament.NewTextInput("content")}), repeater,
 			})
 		}, 1},
-		{"unsubmitted shared-path sibling last", func(repeater *filamentlaravel.Repeater, layout *filamentlaravel.Section) {
-			layout.Schema([]filamentlaravel.Component{
-				repeater, filamentlaravel.NewRepeater("annotations").Key("plain").Submitted(false).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("content")}),
+		{"unsubmitted shared-path sibling last", func(repeater *filament.Repeater, layout *filament.Section) {
+			layout.Schema([]filament.Component{
+				repeater, filament.NewRepeater("annotations").Key("plain").Submitted(false).Schema([]filament.Component{filament.NewTextInput("content")}),
 			})
 		}, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			allow := func(*filamentlaravel.Context, filamentlaravel.Operation) error { return nil }
-			annotations := filamentlaravel.NewRepeater("annotations").Relationship[conditionalNote]("Annotations", filamentlaravel.NewPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
-				Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("content")})
-			layout := filamentlaravel.NewSection("Annotations").Schema([]filamentlaravel.Component{annotations})
+			allow := func(*filament.Context, filament.Operation) error { return nil }
+			annotations := filament.NewRepeater("annotations").Relationship[conditionalNote]("Annotations", filament.NewPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
+				Schema([]filament.Component{filament.NewTextInput("content")})
+			layout := filament.NewSection("Annotations").Schema([]filament.Component{annotations})
 			test.configure(annotations, layout)
-			client := newPage(t, filamentlaravel.NewForm("form").Persistence(filamentlaravel.NewPersistence[conditionalCollectionArticle]().AuthorizeUsing(allow).Value("owner", "Owner")).
-				Schema([]filamentlaravel.Component{
-					filamentlaravel.NewTextInput("title"),
-					filamentlaravel.NewRepeater("notes").Relationship[conditionalCollectionArticle]("Notes", filamentlaravel.NewPersistence[conditionalNote]().AuthorizeUsing(allow)).
-						SubmitUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[conditionalCollectionArticle]().AuthorizeUsing(allow).Value("owner", "Owner")).
+				Schema([]filament.Component{
+					filament.NewTextInput("title"),
+					filament.NewRepeater("notes").Relationship[conditionalCollectionArticle]("Notes", filament.NewPersistence[conditionalNote]().AuthorizeUsing(allow)).
+						SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 							return append(value.([]any), map[string]any{"body": "Created", "annotations": []any{map[string]any{"content": "Injected"}}}), nil
-						}).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("body"), layout}),
+						}).Schema([]filament.Component{filament.NewTextInput("body"), layout}),
 				}))
 			assertSubmitted(t, submit(client, map[string]any{"title": "Created", "notes": []string{}}))
 			client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseCount("persisted_annotations", test.count)

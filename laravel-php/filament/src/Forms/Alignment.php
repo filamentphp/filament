@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Laravel\Forms;
+namespace Filament\Forms;
 
 /** Where a repeater's add button sits under its items. */
 enum Alignment: string

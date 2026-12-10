@@ -1,7 +1,7 @@
 # Neo for Laravel PHP
 
 - This subtree is Neo, the experimental Inertia implementation alongside `../laravel-rust/`, `../laravel-go/`, and `../ui/`. Classic lives in `../packages/` and uses Livewire. Do not apply Classic's Livewire, Alpine, compatibility, or deprecation conventions to Neo.
-- `filament/` is the Composer package `filament/laravel`, namespace `Filament\Laravel`; `demo/` is its Laravel application with a symlinked Composer path dependency. These are development names, not published packages or compatibility guarantees. Keep its Composer installation separate from Classic.
+- `filament/` is the Composer package `filament/laravel`, namespace `Filament`; `demo/` is its Laravel application with a symlinked Composer path dependency. These are development names, not published packages or compatibility guarantees. Keep its Composer installation separate from Classic.
 - Run `.agents/toolchain laravel-php`, `.agents/demo prepare laravel-php`, and `bin/check laravel-php` from the repository root. `laravel-php/README.md` describes local development. `.agents/demo start laravel-php` starts only this demo; `.agents/demo start php` still means Classic.
 - Keep concepts and wire names consistent with Laravel Rust, Laravel Go, and `../ui/core/contract.ts`, using idiomatic PHP APIs. Neo is unreleased: change designs directly rather than adding compatibility layers. The shared contract and conformance fixtures describe implemented behavior, not a requirement to port it before it is requested.
 - Use the `designing-neo-apis`, `writing-neo-docs`, and `reviewing-neo-security` skills for their respective tasks. Check this subtree's source, tests, README and usage docs for supported capabilities before assuming parity.

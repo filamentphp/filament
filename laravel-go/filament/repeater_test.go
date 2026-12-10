@@ -1,4 +1,4 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"errors"
@@ -7,14 +7,14 @@ import (
 	"sync/atomic"
 	"testing"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 )
 
-func members() *filamentlaravel.Repeater {
-	return filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("name").Required(true),
+func members() *filament.Repeater {
+	return filament.NewRepeater("members").Schema([]filament.Component{
+		filament.NewTextInput("name").Required(true),
 		// Reads the discount beside the repeater from inside an item.
-		filamentlaravel.NewTextInput("role").Placeholder(func(ctx *filamentlaravel.Context) (string, error) {
+		filament.NewTextInput("role").Placeholder(func(ctx *filament.Context) (string, error) {
 			return ctx.String("name") + " at " + ctx.String("../../discount"), nil
 		}),
 	})
@@ -24,13 +24,13 @@ func TestARepeaterFillsFromAListAndNestsItsItemsKeysAndStatePaths(t *testing.T) 
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"discount": "10%", "members": []any{
 				map[string]any{"name": "Ada"},
 				map[string]any{"name": "Grace", "role": "Admiral"},
 			}}, nil
 		}).
-		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("discount"), members()}))
+		Schema([]filament.Component{filament.NewTextInput("discount"), members()}))
 
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.state", map[string]any{
@@ -80,7 +80,7 @@ func TestARepeaterFillsFromAListAndNestsItsItemsKeysAndStatePaths(t *testing.T) 
 func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{members()}))
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{members()}))
 	state := map[string]any{
 		"members":        []string{"a", "b"},
 		"members.a.name": "Ada",
@@ -169,18 +169,18 @@ func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
 func TestADisabledRepeaterCantChangeAndAHiddenOneCantBeCalled(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).FillUsing(func(*filamentlaravel.Context) (any, error) {
+	client := newRawInputPage(t, recordingForm(&submitted).FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"members": []any{map[string]any{"name": "Ada"}}}, nil
-	}).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewSelect("mode").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("open", "Open"), filamentlaravel.NewSelectOption("locked", "Locked"), filamentlaravel.NewSelectOption("gone", "Gone")}),
-		filamentlaravel.NewTextInput("next").AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+	}).Schema([]filament.Component{
+		filament.NewSelect("mode").Options([]filament.SelectOption{filament.NewSelectOption("open", "Open"), filament.NewSelectOption("locked", "Locked"), filament.NewSelectOption("gone", "Gone")}),
+		filament.NewTextInput("next").AfterStateUpdated(func(ctx *filament.Context) error {
 			ctx.Set("mode", ctx.String("next"))
 
 			return nil
 		}),
 		members().
-			Disabled(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("mode") == "locked", nil }).
-			Hidden(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("mode") == "gone", nil }),
+			Disabled(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "locked", nil }).
+			Hidden(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "gone", nil }),
 	}))
 	state := func(mode string) map[string]any {
 		return map[string]any{"mode": mode, "next": "", "members": []string{"0"}, "members.0.name": "Ada", "members.0.role": ""}
@@ -209,13 +209,13 @@ func TestADisabledRepeaterCantChangeAndAHiddenOneCantBeCalled(t *testing.T) {
 func TestProtectedDefaultsInLargeNewCollectionsUseABoundedSchemaEvaluationBudget(t *testing.T) {
 	var evaluations atomic.Uint64
 	var submitted map[string][]map[string]any
-	var repeaters []filamentlaravel.Component
+	var repeaters []filament.Component
 	state := map[string]any{}
 	for _, name := range []string{"first", "second"} {
-		repeaters = append(repeaters, filamentlaravel.NewRepeater(name).MaxItems(250).Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("a").Default("D").Disabled(true).SubmittedWhenDisabled(true).
-				FillUsing(func(_ *filamentlaravel.Context, value any) (any, error) { return "filled:" + value.(string), nil }),
-			filamentlaravel.NewTextInput("b"),
+		repeaters = append(repeaters, filament.NewRepeater(name).MaxItems(250).Schema([]filament.Component{
+			filament.NewTextInput("a").Default("D").Disabled(true).SubmittedWhenDisabled(true).
+				FillUsing(func(_ *filament.Context, value any) (any, error) { return "filled:" + value.(string), nil }),
+			filament.NewTextInput("b"),
 		}))
 		keys := make([]string, 240)
 		for index := range keys {
@@ -227,14 +227,14 @@ func TestProtectedDefaultsInLargeNewCollectionsUseABoundedSchemaEvaluationBudget
 		}
 		state[name] = keys
 	}
-	client := newPage(t, filamentlaravel.NewForm("form").
-		SubmitUsing(func(_ *filamentlaravel.Context, data map[string][]map[string]any) error {
+	client := newPage(t, filament.NewForm("form").
+		SubmitUsing(func(_ *filament.Context, data map[string][]map[string]any) error {
 			submitted = data
 
 			return nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewSection("Collections").Schema(func(*filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+		Schema([]filament.Component{
+			filament.NewSection("Collections").Schema(func(*filament.Context) ([]filament.Component, error) {
 				if evaluations.Add(1) > 100 {
 					return nil, errors.New("schema evaluation budget exhausted")
 				}
@@ -264,14 +264,14 @@ func TestARelativePathLeavesOneLevelPerParentEvenWithDotsInNames(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"team": map[string]any{"members": []any{map[string]any{"name": "Ada"}}}}, nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("discount"),
-			filamentlaravel.NewRepeater("team.members").Schema([]filamentlaravel.Component{
-				filamentlaravel.NewTextInput("name").
-					Placeholder(func(ctx *filamentlaravel.Context) (string, error) { return ctx.String("../../discount"), nil }).
+		Schema([]filament.Component{
+			filament.NewTextInput("discount"),
+			filament.NewRepeater("team.members").Schema([]filament.Component{
+				filament.NewTextInput("name").
+					Placeholder(func(ctx *filament.Context) (string, error) { return ctx.String("../../discount"), nil }).
 					Live(true).
 					RendersOnly([]string{"../../discount", "/discount"}),
 			}),
@@ -291,14 +291,14 @@ func TestARepeaterWithDotsInItsNameChecksDeletableInsideTheItemItRenders(t *test
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"lock": "yes", "team": map[string]any{"members": []any{map[string]any{"name": "Ada"}}}}, nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("lock"),
-			filamentlaravel.NewRepeater("team.members").
-				Deletable(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("../../lock") != "yes", nil }).
-				Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}),
+		Schema([]filament.Component{
+			filament.NewTextInput("lock"),
+			filament.NewRepeater("team.members").
+				Deletable(func(ctx *filament.Context) (bool, error) { return ctx.String("../../lock") != "yes", nil }).
+				Schema([]filament.Component{filament.NewTextInput("name")}),
 		}))
 	state := map[string]any{"lock": "yes", "team.members": []string{"0"}, "team.members.0.name": "Ada"}
 
@@ -309,9 +309,9 @@ func TestARepeaterWithDotsInItsNameChecksDeletableInsideTheItemItRenders(t *test
 func TestAHookCanSetARepeatersItemsAsAListOrAnObjectOfTheirValues(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewSelect("seed").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("list", "List"), filamentlaravel.NewSelectOption("object", "Object")}).
-			AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewSelect("seed").Options([]filament.SelectOption{filament.NewSelectOption("list", "List"), filament.NewSelectOption("object", "Object")}).
+			AfterStateUpdated(func(ctx *filament.Context) error {
 				if ctx.String("seed") == "list" {
 					ctx.Set("members", []any{map[string]any{"name": "Ada"}, map[string]any{"name": "Grace"}})
 				} else {
@@ -324,14 +324,14 @@ func TestAHookCanSetARepeatersItemsAsAListOrAnObjectOfTheirValues(t *testing.T) 
 			}),
 		// Reads the items before the walk reaches the repeater, so it sees them
 		// keyed.
-		filamentlaravel.NewSection("Summary").Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
-			if _, keyed := ctx.Get("members").(filamentlaravel.Items); keyed {
-				return []filamentlaravel.Component{filamentlaravel.NewTextInput("notice").Default("has members")}, nil
+		filament.NewSection("Summary").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if _, keyed := ctx.Get("members").(filament.Items); keyed {
+				return []filament.Component{filament.NewTextInput("notice").Default("has members")}, nil
 			}
 
 			return nil, nil
 		}),
-		filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name"), filamentlaravel.NewTextInput("role").Default("member")}),
+		filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name"), filament.NewTextInput("role").Default("member")}),
 	}))
 	state := map[string]any{"members": []string{"k3f9"}, "members.k3f9.name": "Old", "members.k3f9.role": ""}
 
@@ -360,7 +360,7 @@ func TestAHookCanSetARepeatersItemsAsAListOrAnObjectOfTheirValues(t *testing.T) 
 func TestARepeaterWithoutASchemaStillHoldsItems(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{filamentlaravel.NewRepeater("tags")}))
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{filament.NewRepeater("tags")}))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.tags", []any{})
 	assertSubmitted(t, submit(client, map[string]any{"tags": []string{"a"}}))
@@ -370,14 +370,14 @@ func TestARepeaterWithoutASchemaStillHoldsItems(t *testing.T) {
 func TestAHookThatSetsARepeatersItemKeysThenAnItemsValueKeepsTheOthers(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("seed").AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("seed").AfterStateUpdated(func(ctx *filament.Context) error {
 			ctx.Set("members", []any{"a", "b"})
 			ctx.Set("members.a.name", "Ada")
 
 			return nil
 		}),
-		filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}),
+		filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name")}),
 	}))
 
 	client.PostJSON(methodsURL, update("seed", map[string]any{"seed": "x", "members": []any{}})).
@@ -390,11 +390,11 @@ func TestARepeaterKeepsTheOrderOfTheItemKeysTheBrowserSends(t *testing.T) {
 
 	// A disabled field inside the items holds its initial value, which
 	// mustn't make the items' keys come back sorted.
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("seed"),
-		filamentlaravel.NewRepeater("rows").Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("name"),
-			filamentlaravel.NewTextInput("locked").Disabled(true).Default("L"),
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("seed"),
+		filament.NewRepeater("rows").Schema([]filament.Component{
+			filament.NewTextInput("name"),
+			filament.NewTextInput("locked").Disabled(true).Default("L"),
 		}),
 	}))
 
@@ -416,17 +416,17 @@ func TestARepeaterFilledWithKeysThatCantKeyItemsNumbersThem(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"members": map[string]any{
 				"0":    map[string]any{"name": "Ada"},
 				"a.b":  map[string]any{"name": "Grace"},
 				"../x": map[string]any{"name": "Linus"},
 			}, "tags": []any{"urgent", "billing"}}, nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}),
+		Schema([]filament.Component{
+			filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name")}),
 			// Items that aren't objects are empty.
-			filamentlaravel.NewRepeater("tags").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("label")}),
+			filament.NewRepeater("tags").Schema([]filament.Component{filament.NewTextInput("label")}),
 		}))
 
 	client.Get(editPage).AssertProp("page.schema.0.props.state", map[string]any{
@@ -444,8 +444,8 @@ func TestARepeaterMethodThatChangesNothingRunsNoHooks(t *testing.T) {
 	var submitted map[string]any
 
 	runs := 0
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		members().AfterStateUpdated(func(*filamentlaravel.Context) error {
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		members().AfterStateUpdated(func(*filament.Context) error {
 			runs++
 
 			return nil

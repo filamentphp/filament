@@ -19,17 +19,17 @@
     },
     "autoload": {
         "psr-4": {
-            "Filament\\Laravel\\": "src/"
+            "Filament\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "Filament\\Laravel\\Tests\\": "tests/"
+            "Filament\\Tests\\": "tests/"
         }
     },
     "extra": {
         "laravel": {
-            "providers": ["Filament\\Laravel\\FilamentServiceProvider"]
+            "providers": ["Filament\\FilamentServiceProvider"]
         }
     },
     "config": {

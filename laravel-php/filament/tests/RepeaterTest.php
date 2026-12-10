@@ -1,17 +1,17 @@
 <?php
 
-use Filament\Laravel\Context;
-use Filament\Laravel\Expression;
-use Filament\Laravel\Forms\Form;
-use Filament\Laravel\Forms\Get;
-use Filament\Laravel\Forms\Repeater;
-use Filament\Laravel\Forms\Set;
-use Filament\Laravel\Forms\TextInput;
-use Filament\Laravel\Page;
-use Filament\Laravel\Panel;
-use Filament\Laravel\Schema;
-use Filament\Laravel\Schema\Section;
-use Filament\Laravel\Schema\Text;
+use Filament\Context;
+use Filament\Expression;
+use Filament\Forms\Form;
+use Filament\Forms\Get;
+use Filament\Forms\Repeater;
+use Filament\Forms\Set;
+use Filament\Forms\TextInput;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Schema;
+use Filament\Schema\Section;
+use Filament\Schema\Text;
 
 it('fills transformed item sources and submits nested ordered data through field callbacks', function (): void {
     $submitted = null;

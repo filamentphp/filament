@@ -1,10 +1,10 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"fmt"
 	"net/http"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
@@ -21,51 +21,51 @@ type bindingUser struct {
 }
 
 type bindingProbe struct {
-	filamentlaravel.ComponentBase[*bindingProbe]
+	filament.ComponentBase[*bindingProbe]
 }
 
 func newBindingProbe() *bindingProbe {
 	probe := &bindingProbe{}
-	probe.ComponentBase = filamentlaravel.NewComponentBase(probe)
+	probe.ComponentBase = filament.NewComponentBase(probe)
 	return probe.Key("probe")
 }
 
-func (*bindingProbe) Node() filamentlaravel.Node {
-	return filamentlaravel.Node{Type: "text", Props: map[string]any{"content": "Probe"}}
+func (*bindingProbe) Node() filament.Node {
+	return filament.Node{Type: "text", Props: map[string]any{"content": "Probe"}}
 }
 
-func (*bindingProbe) Methods() map[string]filamentlaravel.Method {
-	return map[string]filamentlaravel.Method{
-		"inspect": filamentlaravel.NewMethod(func(ctx *filamentlaravel.Context, _ struct{}) (string, error) { return bindingDescription(ctx) }),
-		"readonly": filamentlaravel.NewMethod(func(ctx *filamentlaravel.Context, _ struct{}) (any, error) {
+func (*bindingProbe) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"inspect": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (string, error) { return bindingDescription(ctx) }),
+		"readonly": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 			return nil, ctx.Rebind(&bindingPost{ID: "read"})
 		}),
-		"wrong": filamentlaravel.NewMethod(func(ctx *filamentlaravel.Context, _ struct{}) (any, error) { return ctx.Record[bindingUser]() }),
-		"replace": filamentlaravel.NewWriteMethod(func(ctx *filamentlaravel.Context, _ struct{}) (string, error) {
+		"wrong": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) { return ctx.Record[bindingUser]() }),
+		"replace": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
 			if err := ctx.Rebind(&bindingPost{ID: "written", Title: "From a method"}); err != nil {
 				return "", err
 			}
 			return bindingDescription(ctx)
 		}),
-		"switch": filamentlaravel.NewWriteMethod(func(ctx *filamentlaravel.Context, _ struct{}) (any, error) {
+		"switch": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 			ctx.Set("headline", "second")
 			return nil, nil
 		}),
-		"change": filamentlaravel.NewWriteMethod(func(ctx *filamentlaravel.Context, _ struct{}) (string, error) {
+		"change": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
 			ctx.Set("headline", "changed")
 			if err := ctx.Rebind(&bindingPost{ID: "written", Title: "From a method"}); err != nil {
 				return "", err
 			}
 			return bindingDescription(ctx)
 		}),
-		"overflow": filamentlaravel.NewWriteMethod(func(ctx *filamentlaravel.Context, _ struct{}) (any, error) {
+		"overflow": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 			ctx.Set("rows", []any{"a", "b"})
 			return nil, ctx.Rebind(&bindingPost{ID: "rejected", Title: "Too many items"})
 		}),
 	}
 }
 
-func bindingDescription(ctx *filamentlaravel.Context) (string, error) {
+func bindingDescription(ctx *filament.Context) (string, error) {
 	if ctx.Model() == nil {
 		return "data-only", nil
 	}
@@ -80,12 +80,12 @@ func bindingDescription(ctx *filamentlaravel.Context) (string, error) {
 	return post.ID + ":" + post.Title, nil
 }
 
-func bindingSnapshot() *filamentlaravel.Text {
-	return filamentlaravel.NewText("").Content(bindingDescription)
+func bindingSnapshot() *filament.Text {
+	return filament.NewText("").Content(bindingDescription)
 }
 
-func bindingConformancePage() *filamentlaravel.Page {
-	existing := filamentlaravel.NewBinding[bindingPost]().RecordUsing(func(ctx *filamentlaravel.Context) (*bindingPost, error) {
+func bindingConformancePage() *filament.Page {
+	existing := filament.NewBinding[bindingPost]().RecordUsing(func(ctx *filament.Context) (*bindingPost, error) {
 		switch ctx.Request().Header.Get("X-Binding-Access") {
 		case "denied":
 			return nil, web.Errorf(http.StatusForbidden, "Not authorized.")
@@ -95,7 +95,7 @@ func bindingConformancePage() *filamentlaravel.Page {
 
 		return &bindingPost{ID: "0", Title: "Original", Secret: "not for the browser"}, nil
 	})
-	dependent := filamentlaravel.NewBinding[bindingPost]().RecordUsing(func(ctx *filamentlaravel.Context) (*bindingPost, error) {
+	dependent := filament.NewBinding[bindingPost]().RecordUsing(func(ctx *filament.Context) (*bindingPost, error) {
 		parent, err := ctx.Record[bindingPost]()
 		if err != nil {
 			return nil, err
@@ -104,8 +104,8 @@ func bindingConformancePage() *filamentlaravel.Page {
 		return &bindingPost{ID: "child-" + parent.ID, Title: parent.Title}, nil
 	})
 
-	form := filamentlaravel.NewForm("bound").Binding(existing).
-		FillUsing(func(ctx *filamentlaravel.Context) (any, error) {
+	form := filament.NewForm("bound").Binding(existing).
+		FillUsing(func(ctx *filament.Context) (any, error) {
 			post, err := ctx.Record[bindingPost]()
 			if err != nil {
 				return nil, err
@@ -113,34 +113,34 @@ func bindingConformancePage() *filamentlaravel.Page {
 
 			return map[string]any{"headline": post.Title, "body": post.Body, "locked": "server", "members": []any{map[string]any{}, map[string]any{}}}, nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("headline").Required(func(ctx *filamentlaravel.Context) (bool, error) {
+		Schema([]filament.Component{
+			filament.NewTextInput("headline").Required(func(ctx *filament.Context) (bool, error) {
 				post, err := ctx.Record[bindingPost]()
 
 				return post != nil, err
-			}).Live(true).AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+			}).Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
 				label, err := bindingDescription(ctx)
 				ctx.Set("seen", label)
 
 				return err
 			}),
-			filamentlaravel.NewTextInput("body").Default("fallback"),
-			filamentlaravel.NewTextInput("missing").Default(bindingDescription),
-			filamentlaravel.NewTextInput("locked").Disabled(true),
-			filamentlaravel.NewTextInput("seen"),
+			filament.NewTextInput("body").Default("fallback"),
+			filament.NewTextInput("missing").Default(bindingDescription),
+			filament.NewTextInput("locked").Disabled(true),
+			filament.NewTextInput("seen"),
 			bindingSnapshot(),
-			filamentlaravel.NewSection("Inherited").StatePath("meta").Schema([]filamentlaravel.Component{bindingSnapshot()}),
-			filamentlaravel.NewSection("New child").Binding(filamentlaravel.NewBinding[bindingPost]()).Schema([]filamentlaravel.Component{bindingSnapshot()}),
-			filamentlaravel.NewSection("Data").Binding(nil).Schema([]filamentlaravel.Component{bindingSnapshot()}),
-			filamentlaravel.NewSection("Child").Binding(dependent).Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+			filament.NewSection("Inherited").StatePath("meta").Schema([]filament.Component{bindingSnapshot()}),
+			filament.NewSection("New child").Binding(filament.NewBinding[bindingPost]()).Schema([]filament.Component{bindingSnapshot()}),
+			filament.NewSection("Data").Binding(nil).Schema([]filament.Component{bindingSnapshot()}),
+			filament.NewSection("Child").Binding(dependent).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 				label, err := bindingDescription(ctx)
 
-				return []filamentlaravel.Component{filamentlaravel.NewText(label)}, err
+				return []filament.Component{filament.NewText(label)}, err
 			}),
-			filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name").Default(bindingDescription)}),
-			filamentlaravel.NewForm("independent").Schema([]filamentlaravel.Component{bindingSnapshot()}),
+			filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name").Default(bindingDescription)}),
+			filament.NewForm("independent").Schema([]filament.Component{bindingSnapshot()}),
 		}).
-		SubmitUsing(func(ctx *filamentlaravel.Context, input map[string]any) error {
+		SubmitUsing(func(ctx *filament.Context, input map[string]any) error {
 			post, err := ctx.Record[bindingPost]()
 			if err != nil {
 				return err
@@ -161,8 +161,8 @@ func bindingConformancePage() *filamentlaravel.Page {
 			return nil
 		})
 
-	create := filamentlaravel.NewForm("create").Binding(filamentlaravel.NewBinding[bindingPost]()).
-		FillUsing(func(ctx *filamentlaravel.Context) (any, error) {
+	create := filament.NewForm("create").Binding(filament.NewBinding[bindingPost]()).
+		FillUsing(func(ctx *filament.Context) (any, error) {
 			post, err := ctx.Record[bindingPost]()
 			if err != nil || post == nil {
 				return nil, err
@@ -170,52 +170,52 @@ func bindingConformancePage() *filamentlaravel.Page {
 
 			return map[string]any{"headline": post.Title}, nil
 		}).
-		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("headline"), bindingSnapshot()}).
-		SubmitUsing(func(ctx *filamentlaravel.Context, input struct {
+		Schema([]filament.Component{filament.NewTextInput("headline"), bindingSnapshot()}).
+		SubmitUsing(func(ctx *filament.Context, input struct {
 			Headline *string `json:"headline"`
 		}) error {
 			return ctx.Rebind(&bindingPost{ID: "created", Title: *input.Headline})
 		})
 
-	selected := filamentlaravel.NewBinding[bindingPost]().RecordUsing(func(ctx *filamentlaravel.Context) (*bindingPost, error) {
+	selected := filament.NewBinding[bindingPost]().RecordUsing(func(ctx *filament.Context) (*bindingPost, error) {
 		return &bindingPost{ID: ctx.String("headline"), Title: "Selected"}, nil
 	})
-	methods := filamentlaravel.NewForm("methods").Binding(existing).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("headline"), newBindingProbe(), filamentlaravel.NewText("").Content(func(ctx *filamentlaravel.Context) (string, error) {
+	methods := filament.NewForm("methods").Binding(existing).Schema([]filament.Component{
+		filament.NewTextInput("headline"), newBindingProbe(), filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
 			label, err := bindingDescription(ctx)
 			return label + "|" + ctx.String("headline"), err
 		}),
-		filamentlaravel.NewSelect("lookup").SearchUsing(func(ctx *filamentlaravel.Context, _ string) ([]filamentlaravel.SelectOption, error) {
+		filament.NewSelect("lookup").SearchUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
 			label, err := bindingDescription(ctx)
-			return []filamentlaravel.SelectOption{{Value: "0", Label: label}}, err
-		}).OptionLabelUsing(func(ctx *filamentlaravel.Context, value string) (string, bool, error) {
+			return []filament.SelectOption{{Value: "0", Label: label}}, err
+		}).OptionLabelUsing(func(ctx *filament.Context, value string) (string, bool, error) {
 			label, err := bindingDescription(ctx)
 			return label, value == "0", err
 		}),
-		filamentlaravel.NewSection("Selected").Key("selected").Binding(selected).Schema([]filamentlaravel.Component{bindingSnapshot()}),
+		filament.NewSection("Selected").Key("selected").Binding(selected).Schema([]filament.Component{bindingSnapshot()}),
 	})
-	return filamentlaravel.NewPage("bindings").Schema([]filamentlaravel.Component{
-		form, create, filamentlaravel.NewForm("data").Schema([]filamentlaravel.Component{bindingSnapshot()}), methods,
-		filamentlaravel.NewForm("nested").MaxItems(1).Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("headline"),
-			filamentlaravel.NewSection("Parent").Key("parent").Binding(existing).Schema([]filamentlaravel.Component{
-				filamentlaravel.NewSection("Nested").Key("scope").Binding(existing).Schema([]filamentlaravel.Component{newBindingProbe(), bindingSnapshot()}),
+	return filament.NewPage("bindings").Schema([]filament.Component{
+		form, create, filament.NewForm("data").Schema([]filament.Component{bindingSnapshot()}), methods,
+		filament.NewForm("nested").MaxItems(1).Schema([]filament.Component{
+			filament.NewTextInput("headline"),
+			filament.NewSection("Parent").Key("parent").Binding(existing).Schema([]filament.Component{
+				filament.NewSection("Nested").Key("scope").Binding(existing).Schema([]filament.Component{newBindingProbe(), bindingSnapshot()}),
 			}),
-			filamentlaravel.NewRepeater("rows").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}),
+			filament.NewRepeater("rows").Schema([]filament.Component{filament.NewTextInput("name")}),
 		}),
 		bindingRoles(),
-		newBindingProbe().Binding(filamentlaravel.NewBinding[bindingPost]()),
+		newBindingProbe().Binding(filament.NewBinding[bindingPost]()),
 	})
 }
 
-func bindingRoles() *filamentlaravel.Form {
-	shared := filamentlaravel.NewBinding[bindingPost]()
-	return filamentlaravel.NewForm("roles").Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("headline"),
-		filamentlaravel.NewSection("Dynamic").Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
-			return []filamentlaravel.Component{
-				filamentlaravel.NewSection("Role").Key(ctx.String("headline")).Schema([]filamentlaravel.Component{
-					filamentlaravel.NewSection("Scope").Key("scope").Binding(shared).Schema([]filamentlaravel.Component{newBindingProbe(), bindingSnapshot()}),
+func bindingRoles() *filament.Form {
+	shared := filament.NewBinding[bindingPost]()
+	return filament.NewForm("roles").Schema([]filament.Component{
+		filament.NewTextInput("headline"),
+		filament.NewSection("Dynamic").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			return []filament.Component{
+				filament.NewSection("Role").Key(ctx.String("headline")).Schema([]filament.Component{
+					filament.NewSection("Scope").Key("scope").Binding(shared).Schema([]filament.Component{newBindingProbe(), bindingSnapshot()}),
 				}),
 			}, nil
 		}),

@@ -20,8 +20,8 @@ type Post struct {
 	Title string `json:"title"`
 }
 
-filamentlaravel.NewForm("post").
-	Binding(filamentlaravel.NewBinding[Post]())
+filament.NewForm("post").
+	Binding(filament.NewBinding[Post]())
 ```
 
 In callbacks, `ctx.Model()` returns the host model's `reflect.Type`, and `ctx.Record[Post]()` returns `(*Post, error)`. Model-only binding returns `nil`, even for a model whose key has a default value. Asking for a different model type is a developer error. The record retains its native key and database connection on the server; neither the model nor the record is serialized as form state. Treat a bound pointer as read-only; use a copy when preparing an update so a failed handler does not mutate other callbacks' record.
@@ -39,9 +39,9 @@ import (
 	"app/models"
 )
 
-func editForm(selected int64) *filamentlaravel.Form {
-	return filamentlaravel.NewForm("post").
-		Binding(filamentlaravel.NewBinding[models.Post]().RecordUsing(func(ctx *filamentlaravel.Context) (*models.Post, error) {
+func editForm(selected int64) *filament.Form {
+	return filament.NewForm("post").
+		Binding(filament.NewBinding[models.Post]().RecordUsing(func(ctx *filament.Context) (*models.Post, error) {
 			post, err := model.Query[models.Post]().
 				Where("user_id", "=", models.CurrentUser(ctx).ID).
 				Find(ctx, selected)
@@ -74,18 +74,18 @@ type Post struct {
 	Body  *string `json:"body"`
 }
 
-filamentlaravel.NewForm("post").
-	Binding(filamentlaravel.NewBinding[Post]()).
-	FillUsing(func(ctx *filamentlaravel.Context) (any, error) {
+filament.NewForm("post").
+	Binding(filament.NewBinding[Post]()).
+	FillUsing(func(ctx *filament.Context) (any, error) {
 		post, err := ctx.Record[Post]()
 		if err != nil || post == nil {
 			return nil, err
 		}
 		return map[string]any{"headline": post.Title, "body": post.Body}, nil
 	}).
-	Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("headline").Required(true),
-		filamentlaravel.NewTextInput("body"),
+	Schema([]filament.Component{
+		filament.NewTextInput("headline").Required(true),
+		filament.NewTextInput("body"),
 	})
 ```
 

@@ -12,8 +12,8 @@ For example, using your application's native `Post` model and authorization help
 
 ```rust
 use crate::models::{Post, authorize_post};
-use filament_laravel::forms::{Form, TextInput};
-use filament_laravel::persistence::Persistence;
+use filament::forms::{Form, TextInput};
+use filament::persistence::Persistence;
 
 Form::new("post")
     .persistence(Persistence::<Post>::new()
@@ -33,8 +33,8 @@ Use `record_using()` for an existing root. Scope the native lookup to records th
 
 ```rust
 use crate::models::{Post, User, authorize_post};
-use filament_laravel::Context;
-use filament_laravel::persistence::Persistence;
+use filament::Context;
+use filament::persistence::Persistence;
 use laravel::OrAbort;
 
 pub fn edit_post(selected: u64) -> Persistence<Post> {
@@ -70,7 +70,7 @@ For an intentional name override:
 
 ```rust
 use crate::models::Post;
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("headline")
     .attribute(Post::title)
@@ -81,8 +81,8 @@ Use `value()` for a server-controlled column without adding it to form state:
 
 ```rust
 use crate::models::{Post, User, authorize_post};
-use filament_laravel::Context;
-use filament_laravel::persistence::Persistence;
+use filament::Context;
+use filament::persistence::Persistence;
 use laravel::OrAbort;
 
 Persistence::<Post>::new()
@@ -102,9 +102,9 @@ Keep the native relationship descriptor and the layout's state path explicit. La
 
 ```rust
 use crate::models::{Comment, Post, PostMetadata, authorize_post};
-use filament_laravel::forms::{Form, Repeater, TextInput};
-use filament_laravel::persistence::Persistence;
-use filament_laravel::schema::{Component, Section};
+use filament::forms::{Form, Repeater, TextInput};
+use filament::persistence::Persistence;
+use filament::schema::{Component, Section};
 
 Form::new("post")
     .persistence(Persistence::<Post>::new()
@@ -131,8 +131,8 @@ For additional child checks, server values or a custom save, pass a typed `Relat
 
 ```rust
 use crate::models::{Comment, Post, authorize_comment};
-use filament_laravel::forms::{Repeater, TextInput};
-use filament_laravel::persistence::{Persistence, Relationship};
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::{Persistence, Relationship};
 
 Repeater::new("comments")
     .relationship(Relationship::new(Post::comments)
@@ -176,10 +176,10 @@ The setting also accepts a callback or an [expression](../schemas/expressions). 
 
 ```rust
 use crate::models::{Post, PostMetadata, authorize_post};
-use filament_laravel::expression::state;
-use filament_laravel::forms::{Form, TextInput};
-use filament_laravel::persistence::Persistence;
-use filament_laravel::schema::{Component, Section};
+use filament::expression::state;
+use filament::forms::{Form, TextInput};
+use filament::persistence::Persistence;
+use filament::schema::{Component, Section};
 
 Form::new("post")
     .persistence(Persistence::<Post>::new()

@@ -7,7 +7,7 @@ title: Text input
 The text input allows you to interact with a string:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("name")
 ```
@@ -29,7 +29,7 @@ struct Settings {
 You may set what the input holds using the `input_type()` method, with one of `InputType::Text` (the default), `Email`, `Password`, `Tel` or `Url`. It sets the HTML input type, so phones show a matching keyboard, and the `Email`, `Tel` and `Url` types also validate the value. The `email()`, `password()`, `tel()` and `url()` methods are shortcuts:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("support_email")
     .email()
@@ -40,8 +40,8 @@ Filament validates an email address and a URL with the same `email` and `url` ru
 The `input_type()` method also takes a closure or an [expression](../schemas/expressions), such as a type that another field chooses, which the browser follows as the user changes it:
 
 ```rust
-use filament_laravel::expression::{case, state, switch};
-use filament_laravel::forms::{InputType, TextInput};
+use filament::expression::{case, state, switch};
+use filament::forms::{InputType, TextInput};
 
 TextInput::new("contact")
     .input_type(switch(state("contact_by"), InputType::Text, [
@@ -55,7 +55,7 @@ TextInput::new("contact")
 You may hide what the user types, for a password, using the `password()` method:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("password")
     .password()
@@ -69,7 +69,7 @@ TextInput::new("password")
 You may add a button that reveals and hides what the user types, so they can check a long password, using the `revealable()` method:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("password")
     .password()
@@ -88,7 +88,7 @@ The `revealable()` method also takes a closure or an [expression](../schemas/exp
 You may set the value the input starts with when the form has none, using the `default()` method:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("site_name")
     .default("My site")
@@ -103,7 +103,7 @@ The `default()` method also takes a closure or an expression, which the server w
 You may set the text shown in the empty input using the `placeholder()` method:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("site_name")
     .placeholder("Acme Inc.")
@@ -112,8 +112,8 @@ TextInput::new("site_name")
 The `placeholder()` method also takes a closure or an [expression](../schemas/expressions). An empty text shows no placeholder:
 
 ```rust
-use filament_laravel::expression::{case, state, switch};
-use filament_laravel::forms::TextInput;
+use filament::expression::{case, state, switch};
+use filament::forms::TextInput;
 
 TextInput::new("city")
     .placeholder(switch(state("country"), "", [case("gb", "London"), case("fr", "Paris")]))
@@ -124,7 +124,7 @@ TextInput::new("city")
 You may place text before and after the input using the `prefix()` and `suffix()` methods:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("domain")
     .prefix("https://")
@@ -134,8 +134,8 @@ TextInput::new("domain")
 The `prefix()` and `suffix()` methods also take a closure or an [expression](../schemas/expressions), such as a unit that another field chooses. An empty text shows no affix:
 
 ```rust
-use filament_laravel::expression::{state, when};
-use filament_laravel::forms::TextInput;
+use filament::expression::{state, when};
+use filament::forms::TextInput;
 
 TextInput::new("weight")
     .suffix(when(state("unit").is("lb"), "lb", "kg"))
@@ -146,7 +146,7 @@ TextInput::new("weight")
 You may limit the value to a number of characters using the `max_length()` method. The input stops the user typing more, and Filament validates the length when the form submits:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("site_name")
     .max_length(255)
@@ -157,8 +157,8 @@ Filament counts characters, not bytes, so `"café"` is 4 characters long. Passin
 The `max_length()` method also takes a closure or an [expression](../schemas/expressions):
 
 ```rust
-use filament_laravel::expression::{state, when};
-use filament_laravel::forms::TextInput;
+use filament::expression::{state, when};
+use filament::forms::TextInput;
 
 TextInput::new("headline")
     .max_length(when(state("plan").is("pro"), 255_usize, 60))
@@ -171,7 +171,7 @@ A number in an expression needs the setting's type, such as `255_usize`, since R
 You may suggest values as the user types, such as manufacturers or recently used tags, using the `datalist()` method:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("manufacturer")
     .datalist(["BMW", "Ford", "Mercedes-Benz", "Toyota"])

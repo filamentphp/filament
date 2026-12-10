@@ -1,13 +1,13 @@
 <?php
 
-namespace Filament\Laravel;
+namespace Filament;
 
 use Closure;
-use Filament\Laravel\Forms\Field;
-use Filament\Laravel\Forms\Form;
-use Filament\Laravel\Forms\State;
-use Filament\Laravel\Forms\Tree;
-use Filament\Laravel\Schema\Component;
+use Filament\Forms\Field;
+use Filament\Forms\Form;
+use Filament\Forms\State;
+use Filament\Forms\Tree;
+use Filament\Schema\Component;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;

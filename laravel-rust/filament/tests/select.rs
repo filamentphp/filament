@@ -5,9 +5,9 @@ mod common;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use filament_laravel::Context;
-use filament_laravel::forms::{Form, Select, SelectOption, TextInput};
-use filament_laravel::schema::{Component, CustomComponent};
+use filament::Context;
+use filament::forms::{Form, Select, SelectOption, TextInput};
+use filament::schema::{Component, CustomComponent};
 use laravel::testing::prelude::*;
 
 use common::{METHODS, PAGE, Submission, Submitted};

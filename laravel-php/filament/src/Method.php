@@ -1,9 +1,9 @@
 <?php
 
-namespace Filament\Laravel;
+namespace Filament;
 
 use Closure;
-use Filament\Laravel\Schema\Component;
+use Filament\Schema\Component;
 
 class Method
 {

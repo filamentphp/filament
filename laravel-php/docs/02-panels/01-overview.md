@@ -7,8 +7,8 @@ title: Overview
 A panel groups pages under one path, with branding and navigation. Register your panels in the `boot()` method of an application service provider:
 
 ```php
-use Filament\Laravel\Page;
-use Filament\Laravel\Panel;
+use Filament\Page;
+use Filament\Panel;
 use Illuminate\Support\ServiceProvider;
 
 class FilamentServiceProvider extends ServiceProvider
@@ -35,7 +35,7 @@ A new panel uses `/{id}` as its path and its ID as its brand name, and starts wi
 Use `path()` to change the panel's path. Filament adds a leading slash and removes trailing slashes. A root panel is supported:
 
 ```php
-use Filament\Laravel\Panel;
+use Filament\Panel;
 
 Panel::make('app')
     ->path('/')
@@ -61,7 +61,7 @@ The previous `/methods` endpoint is not registered. Reload pages left open acros
 Panels have no access control of their own. Use `middleware()` to attach your application's middleware after Laravel's `web` middleware:
 
 ```php
-use Filament\Laravel\Panel;
+use Filament\Panel;
 
 Panel::make('admin')
     ->middleware(['auth', 'can:access-admin'])

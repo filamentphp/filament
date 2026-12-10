@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Laravel\Forms;
+namespace Filament\Forms;
 
 use Illuminate\Support\Str;
 use stdClass;

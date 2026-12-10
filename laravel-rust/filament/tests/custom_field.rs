@@ -6,9 +6,9 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use filament_laravel::forms::{BoxFuture, Field, FieldBase, Form, Prop, Props, ResolvedField, Select, TextInput};
-use filament_laravel::schema::{Component, Method};
-use filament_laravel::{Context, Page, Panel};
+use filament::forms::{BoxFuture, Field, FieldBase, Form, Prop, Props, ResolvedField, Select, TextInput};
+use filament::schema::{Component, Method};
+use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
@@ -22,7 +22,7 @@ struct Rating {
     stars: Prop<u64>,
 }
 
-filament_laravel::field_builders!(Rating);
+filament::field_builders!(Rating);
 
 impl Rating {
     fn new(name: &str) -> Self {
@@ -270,7 +270,7 @@ struct Echo {
     seen: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
 }
 
-filament_laravel::field_builders!(Echo);
+filament::field_builders!(Echo);
 
 impl Field for Echo {
     fn base(&self) -> &FieldBase {
@@ -324,7 +324,7 @@ struct Tasks {
     schema: Vec<Component>,
 }
 
-filament_laravel::field_builders!(Tasks);
+filament::field_builders!(Tasks);
 
 impl Field for Tasks {
     fn base(&self) -> &FieldBase {

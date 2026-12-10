@@ -9,11 +9,11 @@ Filament for Laravel Go lets you build admin panels for [Laravel Go](https://lar
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewPanel("admin").Pages(
-	filamentlaravel.NewPage("settings").
+filament.NewPanel("admin").Pages(
+	filament.NewPage("settings").
 		Title("Settings").
-		Schema([]filamentlaravel.Component{filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("site_name").Required(true),
+		Schema([]filament.Component{filament.NewForm("settings").Schema([]filament.Component{
+			filament.NewTextInput("site_name").Required(true),
 		})}),
 )
 ```

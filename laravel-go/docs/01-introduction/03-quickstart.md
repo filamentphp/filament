@@ -22,8 +22,8 @@ import (
 	"app/filament/pages"
 )
 
-func Panel() *filamentlaravel.Panel {
-	return filamentlaravel.NewPanel("admin").
+func Panel() *filament.Panel {
+	return filament.NewPanel("admin").
 		Middleware(auth.Authenticate{}).
 		Pages(pages.Settings())
 }
@@ -78,22 +78,22 @@ import (
 	"app/settings"
 )
 
-func Settings() *filamentlaravel.Page {
-	return filamentlaravel.NewPage("settings").
+func Settings() *filament.Page {
+	return filament.NewPage("settings").
 		Title("Settings").
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewForm("settings").
-				FillUsing(func(ctx *filamentlaravel.Context) (any, error) {
+		Schema([]filament.Component{
+			filament.NewForm("settings").
+				FillUsing(func(ctx *filament.Context) (any, error) {
 					return settings.Load(ctx)
 				}).
-				SubmitUsing(func(ctx *filamentlaravel.Context, submitted settings.Settings) error {
+				SubmitUsing(func(ctx *filament.Context, submitted settings.Settings) error {
 					return settings.Save(ctx, submitted)
 				}).
-				Schema([]filamentlaravel.Component{
-					filamentlaravel.NewTextInput("site_name").
+				Schema([]filament.Component{
+					filament.NewTextInput("site_name").
 						Required(true).
 						MaxLength(255),
-					filamentlaravel.NewTextInput("support_email").
+					filament.NewTextInput("support_email").
 						Email(),
 				}),
 		})

@@ -2,9 +2,9 @@
 
 mod common;
 
-use filament_laravel::forms::{Form, Select, TextInput};
-use filament_laravel::schema::{Component, Text};
-use filament_laravel::{Binding, Context, Page, Panel};
+use filament::forms::{Form, Select, TextInput};
+use filament::schema::{Component, Text};
+use filament::{Binding, Context, Page, Panel};
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::testing::prelude::*;
 

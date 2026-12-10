@@ -1,6 +1,6 @@
 mod pages;
 
-use filament_laravel::Panel;
+use filament::Panel;
 
 pub fn panel() -> Panel {
     Panel::new("admin")

@@ -24,7 +24,7 @@ Neo is the internal name for this experimental Inertia implementation family; Cl
 - Put each method of a builder chain on its own line after the constructor.
 - Introduce a setting in its fixed form, then say in one sentence that it also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state). Show one only when it teaches something.
 - Name the callback argument `context` in Rust and `ctx` in Go.
-- Go examples are top-level expressions or declarations (the checker wraps statements in `var _ = ...`). A Go type that implements an interface asserts it, such as `var _ filamentlaravel.Field = (*Rating)(nil)`.
+- Go examples are top-level expressions or declarations (the checker wraps statements in `var _ = ...`). A Go type that implements an interface asserts it, such as `var _ filament.Field = (*Rating)(nil)`.
 - UI examples use only the package's public entry points (`@filament-hq/ui/pages`, `/react`, `/theme.css`, `/components.css`), and custom fields keep `aria-invalid` and `aria-describedby` on the focusable input.
 
 ## Checking

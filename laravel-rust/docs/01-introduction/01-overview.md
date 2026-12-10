@@ -7,8 +7,8 @@ title: Overview
 Filament for Laravel Rust lets you build admin panels for [Laravel Rust](https://laravel.com/rust) applications. You describe each page in Rust, as a tree of components such as sections, forms and fields, and Filament renders it with React through [Inertia](https://inertiajs.com):
 
 ```rust
-use filament_laravel::forms::{Form, TextInput};
-use filament_laravel::{Page, Panel};
+use filament::forms::{Form, TextInput};
+use filament::{Page, Panel};
 
 Panel::new("admin").pages([Page::new("settings")
     .title("Settings")

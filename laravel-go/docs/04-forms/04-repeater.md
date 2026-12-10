@@ -9,9 +9,9 @@ The repeater holds a list of items that each have the same fields, which the use
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{
-	filamentlaravel.NewTextInput("name").Required(true),
-	filamentlaravel.NewSelect("role").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("admin", "Admin"), filamentlaravel.NewSelectOption("editor", "Editor")}),
+filament.NewRepeater("members").Schema([]filament.Component{
+	filament.NewTextInput("name").Required(true),
+	filament.NewSelect("role").Options([]filament.SelectOption{filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")}),
 })
 ```
 
@@ -37,7 +37,7 @@ The button that adds an item is labelled "Add to" and the repeater's label until
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewRepeater("members").
+filament.NewRepeater("members").
 	AddLabel("Add member")
 ```
 
@@ -50,12 +50,12 @@ The user adds, deletes, duplicates and reorders items until you prevent it using
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewRepeater("members").
+filament.NewRepeater("members").
 	Addable(false).
 	Deletable(false).
 	Duplicable(false).
 	Reorderable(false).
-	Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")})
+	Schema([]filament.Component{filament.NewTextInput("name")})
 ```
 
 Each method also takes a callback or an [expression](../schemas/expressions). `Addable()` and `Reorderable()` are worked out for the whole repeater, and `Deletable()` and `Duplicable()` for each item, inside it, so `ctx.Get()` reads the item's own fields:
@@ -63,13 +63,13 @@ Each method also takes a callback or an [expression](../schemas/expressions). `A
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewRepeater("members").
-	Deletable(func(ctx *filamentlaravel.Context) (bool, error) {
+filament.NewRepeater("members").
+	Deletable(func(ctx *filament.Context) (bool, error) {
 		return ctx.String("role") != "owner", nil
 	}).
-	Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("name"),
-		filamentlaravel.NewTextInput("role"),
+	Schema([]filament.Component{
+		filament.NewTextInput("name"),
+		filament.NewTextInput("role"),
 	})
 ```
 
@@ -82,7 +82,7 @@ The user adds items at the end of the list. You may also let them add an item be
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewRepeater("members").
+filament.NewRepeater("members").
 	AddBetween(true).
 	AddBetweenLabel("Add a member here")
 ```
@@ -96,8 +96,8 @@ The add button sits at the start of the line under the items until you move it u
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewRepeater("members").
-	AddAlignment(filamentlaravel.AlignmentCenter)
+filament.NewRepeater("members").
+	AddAlignment(filament.AlignmentCenter)
 ```
 
 It takes `AlignmentStart`, `AlignmentCenter` or `AlignmentEnd`, a callback, or an expression.
@@ -109,7 +109,7 @@ A repeater holds at most 100 items, `DefaultMaxItems`, until you set another lim
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewRepeater("members").
+filament.NewRepeater("members").
 	MaxItems(20)
 ```
 
@@ -120,7 +120,7 @@ Every item's components resolve for each request, so keep the limit as low as th
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewForm("settings").
+filament.NewForm("settings").
 	MaxItems(1000)
 ```
 
@@ -137,13 +137,13 @@ Callbacks and expressions inside an item read its fields with `ctx.Get()` or `ct
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("total").
-	Placeholder(func(ctx *filamentlaravel.Context) (string, error) {
+filament.NewTextInput("total").
+	Placeholder(func(ctx *filament.Context) (string, error) {
 		return ctx.String("quantity") + " less " + ctx.String("../../discount"), nil
 	})
 ```
 
-In `ctx.State`, a repeater's value is `filamentlaravel.Items`, which keeps the items in order, since Go maps have none. The submit handler receives it as a list.
+In `ctx.State`, a repeater's value is `filament.Items`, which keeps the items in order, since Go maps have none. The submit handler receives it as a list.
 
 ## Editing related records
 
@@ -155,9 +155,9 @@ import (
 	"app/models"
 )
 
-filamentlaravel.NewRepeater("notes").
+filament.NewRepeater("notes").
 	Relationship[models.Post, models.PostNote]("Notes").
-	Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("body").Required(true)})
+	Schema([]filament.Component{filament.NewTextInput("body").Required(true)})
 ```
 
 The component owns relationship configuration, including loading and writes in the form's transaction. The root form's explicit authorization allows its declared owned tree; ordinary relationships need no separate policy. Pass an optional child `Persistence` to add checks, server values or a custom save, never to bypass root denial. Filament does not discover policies automatically.
@@ -179,10 +179,10 @@ A [hook](live-updates#running-a-hook-when-a-field-changes) may set the repeater'
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("team").
-	Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("core", "Core team")}).
+filament.NewSelect("team").
+	Options([]filament.SelectOption{filament.NewSelectOption("core", "Core team")}).
 	Live(true).
-	AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+	AfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("members", []any{
 			map[string]any{"name": "Ada Lovelace"},
 			map[string]any{"name": "Alan Turing"},

@@ -1,17 +1,17 @@
 <?php
 
-use Filament\Laravel\Binding;
-use Filament\Laravel\Context;
-use Filament\Laravel\Expression;
-use Filament\Laravel\Forms\Form;
-use Filament\Laravel\Forms\Get;
-use Filament\Laravel\Forms\Repeater;
-use Filament\Laravel\Forms\TextInput;
-use Filament\Laravel\Operation;
-use Filament\Laravel\Page;
-use Filament\Laravel\Panel;
-use Filament\Laravel\Persistence;
-use Filament\Laravel\Schema\Section;
+use Filament\Binding;
+use Filament\Context;
+use Filament\Expression;
+use Filament\Forms\Form;
+use Filament\Forms\Get;
+use Filament\Forms\Repeater;
+use Filament\Forms\TextInput;
+use Filament\Operation;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Persistence;
+use Filament\Schema\Section;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;

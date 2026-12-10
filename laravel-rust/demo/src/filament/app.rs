@@ -1,6 +1,6 @@
 mod posts;
 
-use filament_laravel::{Page, Panel};
+use filament::{Page, Panel};
 use laravel::auth::Authenticate;
 
 pub fn panel() -> Panel {

@@ -9,11 +9,11 @@ The select allows the user to choose from a list of options:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("status").
-	Options([]filamentlaravel.SelectOption{
-		filamentlaravel.NewSelectOption("draft", "Draft"),
-		filamentlaravel.NewSelectOption("reviewing", "Reviewing"),
-		filamentlaravel.NewSelectOption("published", "Published"),
+filament.NewSelect("status").
+	Options([]filament.SelectOption{
+		filament.NewSelectOption("draft", "Draft"),
+		filament.NewSelectOption("reviewing", "Reviewing"),
+		filament.NewSelectOption("published", "Published"),
 	})
 ```
 
@@ -26,9 +26,9 @@ You may show an option without letting the user choose it by setting its `Disabl
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("status").
-	Options([]filamentlaravel.SelectOption{
-		filamentlaravel.NewSelectOption("draft", "Draft"),
+filament.NewSelect("status").
+	Options([]filament.SelectOption{
+		filament.NewSelectOption("draft", "Draft"),
 		{Value: "published", Label: "Published", Disabled: true},
 	})
 ```
@@ -40,16 +40,16 @@ The `Options()` method also takes a callback, which loads the options each time 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("city").
-	Options(func(ctx *filamentlaravel.Context) ([]filamentlaravel.SelectOption, error) {
+filament.NewSelect("city").
+	Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 		cities := map[string][]string{
 			"gb": {"Edinburgh", "London", "Manchester"},
 			"fr": {"Lyon", "Marseille", "Paris"},
 		}[ctx.String("country")]
 
-		options := make([]filamentlaravel.SelectOption, 0, len(cities))
+		options := make([]filament.SelectOption, 0, len(cities))
 		for _, city := range cities {
-			options = append(options, filamentlaravel.NewSelectOption(city, city))
+			options = append(options, filament.NewSelectOption(city, city))
 		}
 
 		return options, nil
@@ -66,10 +66,10 @@ When there are a few fixed lists to choose from, you may pass an [expression](..
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("city").
-	Options(filamentlaravel.Switch(filamentlaravel.State("country"), []filamentlaravel.SelectOption{},
-		filamentlaravel.Case("gb", []filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("london", "London")}),
-		filamentlaravel.Case("fr", []filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("paris", "Paris")}),
+filament.NewSelect("city").
+	Options(filament.Switch(filament.State("country"), []filament.SelectOption{},
+		filament.Case("gb", []filament.SelectOption{filament.NewSelectOption("london", "London")}),
+		filament.Case("fr", []filament.SelectOption{filament.NewSelectOption("paris", "Paris")}),
 	))
 ```
 
@@ -80,8 +80,8 @@ You may let the user filter the options by typing using the `Searchable()` metho
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("country").
-	Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("fr", "France"), filamentlaravel.NewSelectOption("gb", "United Kingdom")}).
+filament.NewSelect("country").
+	Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
 	Searchable(true)
 ```
 
@@ -96,14 +96,14 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 )
 
-var people = []filamentlaravel.SelectOption{
-	filamentlaravel.NewSelectOption("1", "Ada Lovelace"),
-	filamentlaravel.NewSelectOption("2", "Alan Turing"),
+var people = []filament.SelectOption{
+	filament.NewSelectOption("1", "Ada Lovelace"),
+	filament.NewSelectOption("2", "Alan Turing"),
 }
 
-filamentlaravel.NewSelect("owner").
-	SearchUsing(func(_ *filamentlaravel.Context, search string) ([]filamentlaravel.SelectOption, error) {
-		var matches []filamentlaravel.SelectOption
+filament.NewSelect("owner").
+	SearchUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
+		var matches []filament.SelectOption
 		for _, person := range people {
 			if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
 				matches = append(matches, person)
@@ -112,7 +112,7 @@ filamentlaravel.NewSelect("owner").
 
 		return matches, nil
 	}).
-	OptionLabelUsing(func(_ *filamentlaravel.Context, id string) (string, bool, error) {
+	OptionLabelUsing(func(_ *filament.Context, id string) (string, bool, error) {
 		for _, person := range people {
 			if person.Value == id {
 				return person.Label, true, nil
@@ -137,12 +137,12 @@ You may let the user choose several options using the `Multiple()` method. The v
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("tags").
+filament.NewSelect("tags").
 	Multiple(true).
-	Options([]filamentlaravel.SelectOption{
-		filamentlaravel.NewSelectOption("news", "News"),
-		filamentlaravel.NewSelectOption("guides", "Guides"),
-		filamentlaravel.NewSelectOption("releases", "Releases"),
+	Options([]filament.SelectOption{
+		filament.NewSelectOption("news", "News"),
+		filament.NewSelectOption("guides", "Guides"),
+		filament.NewSelectOption("releases", "Releases"),
 	})
 ```
 
@@ -157,8 +157,8 @@ You may set the value the select starts with when the form has none using the `D
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("status").
-	Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("draft", "Draft"), filamentlaravel.NewSelectOption("published", "Published")}).
+filament.NewSelect("status").
+	Options([]filament.SelectOption{filament.NewSelectOption("draft", "Draft"), filament.NewSelectOption("published", "Published")}).
 	Default("draft")
 ```
 
@@ -171,7 +171,7 @@ You may set the text shown when nothing is chosen using the `Placeholder()` meth
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("country").
+filament.NewSelect("country").
 	Placeholder("Select a country")
 ```
 
@@ -182,8 +182,8 @@ The user can clear a single select back to nothing chosen with the button beside
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("status").
-	Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("draft", "Draft"), filamentlaravel.NewSelectOption("published", "Published")}).
+filament.NewSelect("status").
+	Options([]filament.SelectOption{filament.NewSelectOption("draft", "Draft"), filament.NewSelectOption("published", "Published")}).
 	Clearable(false)
 ```
 
@@ -196,7 +196,7 @@ You may replace the select's messages, such as to translate them, using these me
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("status").
+filament.NewSelect("status").
 	NoOptionsMessage("No statuses yet.").
 	NoSearchResultsMessage("No matching statuses.").
 	SearchPrompt("Start typing a status.").
@@ -212,7 +212,7 @@ You may also replace the accessible labels of the search field, of the button th
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("status").
+filament.NewSelect("status").
 	Searchable(true).
 	SearchLabel("Find :label").
 	ClearLabel("Empty :label")
@@ -223,7 +223,7 @@ The search field's placeholder and label belong to a single select; a multiple s
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("tags").
+filament.NewSelect("tags").
 	Multiple(true).
 	RemoveOptionLabel("Drop :label")
 ```
@@ -235,7 +235,7 @@ A select that searches the server announces how many results it found. The `Sear
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSelect("owner").
+filament.NewSelect("owner").
 	SearchResultsMessage(map[string]string{"one": ":count wynik", "few": ":count wyniki", "other": ":count wyników"})
 ```
 

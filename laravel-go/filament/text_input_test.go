@@ -1,4 +1,4 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"strings"
@@ -6,13 +6,13 @@ import (
 
 	gocmp "github.com/google/go-cmp/cmp"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 )
 
 func TestATextInputSendsItsProps(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("siteName"),
-		filamentlaravel.NewTextInput("website").
+	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewTextInput("siteName"),
+		filament.NewTextInput("website").
 			Label("Website").
 			Placeholder("example.com").
 			HelperText("Your public site.").
@@ -22,7 +22,7 @@ func TestATextInputSendsItsProps(t *testing.T) {
 			Disabled(true).
 			MaxLength(100).
 			Datalist([]string{"example.com", "example.org"}),
-		filamentlaravel.NewTextInput("contact.email_address").Email().Placeholder("").MaxLength(0),
+		filament.NewTextInput("contact.email_address").Email().Placeholder("").MaxLength(0),
 	}))
 
 	client.Get(editPage).
@@ -46,10 +46,10 @@ func TestATextInputSendsItsProps(t *testing.T) {
 // submitText posts value as the field "Site name" of a form whose input is
 // configured by configure, and returns the field's error message, or "". The
 // app doesn't trim or convert the value first.
-func submitText(t *testing.T, configure func(input *filamentlaravel.TextInput) *filamentlaravel.TextInput, value any) string {
+func submitText(t *testing.T, configure func(input *filament.TextInput) *filament.TextInput, value any) string {
 	t.Helper()
 
-	client := newRawInputPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{configure(filamentlaravel.NewTextInput("site_name"))}))
+	client := newRawInputPage(t, filament.NewForm("form").Schema([]filament.Component{configure(filament.NewTextInput("site_name"))}))
 
 	body := map[string]any{}
 	if value != missing {
@@ -66,20 +66,20 @@ func submitText(t *testing.T, configure func(input *filamentlaravel.TextInput) *
 const missing = "<missing>"
 
 func TestATextInputValidatesItsValue(t *testing.T) {
-	required := func(input *filamentlaravel.TextInput) *filamentlaravel.TextInput { return input.Required(true) }
-	optional := func(input *filamentlaravel.TextInput) *filamentlaravel.TextInput { return input }
-	maxLength := func(input *filamentlaravel.TextInput) *filamentlaravel.TextInput { return input.MaxLength(3) }
-	email := func(input *filamentlaravel.TextInput) *filamentlaravel.TextInput { return input.Email() }
-	tel := func(input *filamentlaravel.TextInput) *filamentlaravel.TextInput { return input.Tel() }
-	url := func(input *filamentlaravel.TextInput) *filamentlaravel.TextInput { return input.URL() }
-	password := func(input *filamentlaravel.TextInput) *filamentlaravel.TextInput { return input.Password() }
-	label := func(input *filamentlaravel.TextInput) *filamentlaravel.TextInput {
+	required := func(input *filament.TextInput) *filament.TextInput { return input.Required(true) }
+	optional := func(input *filament.TextInput) *filament.TextInput { return input }
+	maxLength := func(input *filament.TextInput) *filament.TextInput { return input.MaxLength(3) }
+	email := func(input *filament.TextInput) *filament.TextInput { return input.Email() }
+	tel := func(input *filament.TextInput) *filament.TextInput { return input.Tel() }
+	url := func(input *filament.TextInput) *filament.TextInput { return input.URL() }
+	password := func(input *filament.TextInput) *filament.TextInput { return input.Password() }
+	label := func(input *filament.TextInput) *filament.TextInput {
 		return input.Label("URL slug").Required(true)
 	}
 
 	for _, test := range []struct {
 		name      string
-		configure func(input *filamentlaravel.TextInput) *filamentlaravel.TextInput
+		configure func(input *filament.TextInput) *filament.TextInput
 		value     any
 		want      string
 	}{
@@ -132,15 +132,15 @@ func TestATextInputValidatesItsValue(t *testing.T) {
 func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, filamentlaravel.NewForm("form").
-		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
+	client := newRawInputPage(t, filament.NewForm("form").
+		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 			state := values
 
 			submitted = state
 
 			return nil
 		}).
-		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name"), filamentlaravel.NewTextInput("email")}))
+		Schema([]filament.Component{filament.NewTextInput("name"), filament.NewTextInput("email")}))
 
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "email": ""}))
 
@@ -153,10 +153,10 @@ func TestATextInputFilledWithANumberOrABoolHoldsItAsTextAndSubmitsItUnchanged(t 
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"flag": true, "off": false, "count": 3}, nil
 		}).
-		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("flag"), filamentlaravel.NewTextInput("off"), filamentlaravel.NewTextInput("count")}))
+		Schema([]filament.Component{filament.NewTextInput("flag"), filament.NewTextInput("off"), filament.NewTextInput("count")}))
 
 	state := map[string]any{"flag": "true", "off": "false", "count": "3"}
 
@@ -169,18 +169,18 @@ func TestATextInputFilledWithANumberOrABoolHoldsItAsTextAndSubmitsItUnchanged(t 
 func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 	var submitted map[string]any
 
-	client := newPage(t, filamentlaravel.NewForm("form").
-		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"slug": "acme"}, nil }).
-		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
+	client := newPage(t, filament.NewForm("form").
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"slug": "acme"}, nil }).
+		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 			state := values
 
 			submitted = state
 
 			return nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("name"),
-			filamentlaravel.NewTextInput("slug").Disabled(true).Required(true).MaxLength(2),
+		Schema([]filament.Component{
+			filament.NewTextInput("name"),
+			filament.NewTextInput("slug").Disabled(true).Required(true).MaxLength(2),
 		}))
 
 	// The disabled field's rules don't run, so its forged value isn't
@@ -193,23 +193,23 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 }
 
 func TestATextInputsTypeAndDefaultCanComeFromCallbacks(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("method"),
-		filamentlaravel.NewTextInput("contact").
-			Default(func(ctx *filamentlaravel.Context) (string, error) {
+	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewTextInput("method"),
+		filament.NewTextInput("contact").
+			Default(func(ctx *filament.Context) (string, error) {
 				return "+1 " + ctx.String("method"), nil
 			}).
-			InputType(func(ctx *filamentlaravel.Context) (filamentlaravel.InputType, error) {
+			InputType(func(ctx *filament.Context) (filament.InputType, error) {
 				switch ctx.String("method") {
 				case "email":
-					return filamentlaravel.InputTypeEmail, nil
+					return filament.InputTypeEmail, nil
 				case "phone":
-					return filamentlaravel.InputTypeTel, nil
+					return filament.InputTypeTel, nil
 				default:
-					return filamentlaravel.InputTypeText, nil
+					return filament.InputTypeText, nil
 				}
 			}),
-		filamentlaravel.NewTextInput("secret").Password().Revealable(true),
+		filament.NewTextInput("secret").Password().Revealable(true),
 	}))
 
 	client.Get(editPage).

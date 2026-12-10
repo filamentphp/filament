@@ -1,12 +1,12 @@
 <?php
 
-use Filament\Laravel\Binding;
-use Filament\Laravel\Context;
-use Filament\Laravel\Forms\Form;
-use Filament\Laravel\Forms\TextInput;
-use Filament\Laravel\Page;
-use Filament\Laravel\Panel;
-use Filament\Laravel\Schema\Text;
+use Filament\Binding;
+use Filament\Context;
+use Filament\Forms\Form;
+use Filament\Forms\TextInput;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Schema\Text;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 

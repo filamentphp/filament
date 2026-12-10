@@ -1,4 +1,4 @@
-package filamentlaravel
+package filament
 
 // Section groups components under a heading. It embeds [ComponentBase] for
 // its key, state path, components, hook and whether it's hidden or disabled.

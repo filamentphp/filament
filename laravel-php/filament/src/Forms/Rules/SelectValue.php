@@ -1,10 +1,10 @@
 <?php
 
-namespace Filament\Laravel\Forms\Rules;
+namespace Filament\Forms\Rules;
 
 use Closure;
-use Filament\Laravel\Context;
-use Filament\Laravel\Forms\Select;
+use Filament\Context;
+use Filament\Forms\Select;
 use Illuminate\Contracts\Validation\ValidationRule;
 
 class SelectValue implements ValidationRule

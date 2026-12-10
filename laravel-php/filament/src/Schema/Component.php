@@ -1,14 +1,14 @@
 <?php
 
-namespace Filament\Laravel\Schema;
+namespace Filament\Schema;
 
 use Closure;
-use Filament\Laravel\Binding;
-use Filament\Laravel\Context;
-use Filament\Laravel\Expression;
-use Filament\Laravel\Forms\Field;
-use Filament\Laravel\Method;
-use Filament\Laravel\Persistence;
+use Filament\Binding;
+use Filament\Context;
+use Filament\Expression;
+use Filament\Forms\Field;
+use Filament\Method;
+use Filament\Persistence;
 use LogicException;
 
 abstract class Component

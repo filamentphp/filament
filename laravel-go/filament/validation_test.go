@@ -1,4 +1,4 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"context"
@@ -9,14 +9,14 @@ import (
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 )
 
 func TestRulesRunAfterBuiltInChecksWithTheFieldsAttribute(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("username").
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("username").
 			Required(true).
 			MaxLength(20).
 			Rules([]validation.Rule{rule.Message(rule.AlphaDash, "Use letters, numbers, dashes or underscores."), rule.Min(3)}).
@@ -47,19 +47,19 @@ func TestRulesRunAfterBuiltInChecksWithTheFieldsAttribute(t *testing.T) {
 func TestValidationMessagesReplaceBuiltInMessages(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("nickname").
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("nickname").
 			Required(true).
 			ValidationAttribute("handle").
 			ValidationMessages(map[string]string{"required": "We need your :attribute."}),
-		filamentlaravel.NewTextInput("contact").
+		filament.NewTextInput("contact").
 			Email().
-			MaxLength(func(*filamentlaravel.Context) (int, error) { return 12, nil }).
-			ValidationMessages(func(*filamentlaravel.Context) (map[string]string, error) {
+			MaxLength(func(*filament.Context) (int, error) { return 12, nil }).
+			ValidationMessages(func(*filament.Context) (map[string]string, error) {
 				return map[string]string{"email": "Check the :attribute.", "max_length": "Keep :attribute under :max."}, nil
 			}),
-		filamentlaravel.NewSelect("plan").
-			Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("free", "Free")}).
+		filament.NewSelect("plan").
+			Options([]filament.SelectOption{filament.NewSelectOption("free", "Free")}).
 			ValidationMessages(map[string]string{"in": "Pick a real :attribute."}),
 	}))
 
@@ -91,10 +91,10 @@ func TestAnEmptyValidationMessageKeepsTheConstraint(t *testing.T) {
 	} {
 		var submitted map[string]any
 
-		client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-			filamentlaravel.NewSelect("role").
+		client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+			filament.NewSelect("role").
 				Label(test.label).
-				Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("member", "Member")}).
+				Options([]filament.SelectOption{filament.NewSelectOption("member", "Member")}).
 				ValidationMessages(map[string]string{"in": test.message}),
 		}))
 
@@ -113,15 +113,15 @@ func TestAnEmptyValidationMessageKeepsTheConstraint(t *testing.T) {
 func TestExpressionValidationSettingsFollowTheState(t *testing.T) {
 	var submitted map[string]any
 
-	isCompany := filamentlaravel.State("type").Is("company")
+	isCompany := filament.State("type").Is("company")
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("type"),
-		filamentlaravel.NewTextInput("name").
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("type"),
+		filament.NewTextInput("name").
 			Required(true).
 			MaxLength(5).
-			ValidationAttribute(filamentlaravel.When(isCompany, "company name", "full name")).
-			ValidationMessages(filamentlaravel.When(isCompany,
+			ValidationAttribute(filament.When(isCompany, "company name", "full name")).
+			ValidationMessages(filament.When(isCompany,
 				map[string]string{"max_length": "Shorten the :attribute."},
 				map[string]string{},
 			)),
@@ -143,9 +143,9 @@ func TestExpressionValidationSettingsFollowTheState(t *testing.T) {
 func TestARulesCallbackWorksOutConditionalRules(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("plan"),
-		filamentlaravel.NewTextInput("seats").Rules(func(ctx *filamentlaravel.Context) ([]validation.Rule, error) {
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("plan"),
+		filament.NewTextInput("seats").Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
 			return []validation.Rule{rule.When(ctx.Get("plan") == "team", rule.Required)}, nil
 		}),
 	}))
@@ -168,11 +168,11 @@ func TestRulesInARepeaterItemReadTheItemsSiblings(t *testing.T) {
 		return nil
 	})
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("email"),
-		filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("email"),
-			filamentlaravel.NewTextInput("confirm_email").Rules([]validation.Rule{matching}),
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("email"),
+		filament.NewRepeater("members").Schema([]filament.Component{
+			filament.NewTextInput("email"),
+			filament.NewTextInput("confirm_email").Rules([]validation.Rule{matching}),
 		}),
 	}))
 
@@ -199,11 +199,11 @@ func TestRulesInARepeaterItemReadTheItemsSiblings(t *testing.T) {
 func TestRulesReadARepeaterItemByItsKey(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("email"),
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewRepeater("members").Schema([]filament.Component{
+			filament.NewTextInput("email"),
 		}),
-		filamentlaravel.NewTextInput("lead").Rules([]validation.Rule{
+		filament.NewTextInput("lead").Rules([]validation.Rule{
 			rule.Func(func(_ context.Context, field validation.Field) error {
 				if field.Value != field.Other("members.k1.email").Value {
 					return field.Fail("The lead must match the first member.")
@@ -231,9 +231,9 @@ func TestRulesReadARepeaterItemByItsKey(t *testing.T) {
 func TestRulesCheckAFieldWhoseNameHasDots(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("country"),
-		filamentlaravel.NewTextInput("address.city").Required(true).Rules([]validation.Rule{
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("country"),
+		filament.NewTextInput("address.city").Required(true).Rules([]validation.Rule{
 			rule.Min(3),
 			rule.Func(func(_ context.Context, field validation.Field) error {
 				// Other reads the container, the form here, as ctx.Get does.
@@ -262,8 +262,8 @@ func TestRulesCheckAFieldWhoseNameHasDots(t *testing.T) {
 func TestACustomRuleNamesTheFieldByItsLabel(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("code").
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("code").
 			Label("Code").
 			Email().
 			Rules([]validation.Rule{rule.Func(func(_ context.Context, field validation.Field) error {
@@ -286,8 +286,8 @@ func TestACustomRuleNamesTheFieldByItsLabel(t *testing.T) {
 func TestARuleErrorFailsTheRequest(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("code").Rules([]validation.Rule{rule.Func(func(context.Context, validation.Field) error {
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("code").Rules([]validation.Rule{rule.Func(func(context.Context, validation.Field) error {
 			return errors.New("the database is down")
 		})}),
 	}))
@@ -302,14 +302,14 @@ func TestARuleErrorFailsTheRequest(t *testing.T) {
 func TestValidatedFalseSkipsAFieldLeftOutOfTheSubmission(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("token").Submitted(false).Validated(false).Required(true).Rules([]validation.Rule{rule.Min(10)}),
-		filamentlaravel.NewTextInput("pin").Submitted(false).Rules([]validation.Rule{rule.Min(4)}),
-		filamentlaravel.NewRepeater("drafts").Submitted(false).Validated(false).Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("body").Required(true),
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("token").Submitted(false).Validated(false).Required(true).Rules([]validation.Rule{rule.Min(10)}),
+		filament.NewTextInput("pin").Submitted(false).Rules([]validation.Rule{rule.Min(4)}),
+		filament.NewRepeater("drafts").Submitted(false).Validated(false).Schema([]filament.Component{
+			filament.NewTextInput("body").Required(true),
 		}),
 		// Validated(false) doesn't affect a field that's submitted.
-		filamentlaravel.NewTextInput("name").Validated(false).Rules([]validation.Rule{rule.Min(3)}),
+		filament.NewTextInput("name").Validated(false).Rules([]validation.Rule{rule.Min(3)}),
 	}))
 
 	state := map[string]any{"token": "", "pin": "1234", "drafts": []string{"a"}, "drafts.a.body": "", "name": "Ada"}
@@ -337,11 +337,11 @@ func TestRulesSeeUnsubmittedAndProtectedValues(t *testing.T) {
 		})
 	}
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("password").Rules([]validation.Rule{sameAs("password_confirmation")}),
-		filamentlaravel.NewTextInput("password_confirmation").Submitted(false),
-		filamentlaravel.NewTextInput("owner").Default("ada").Disabled(true),
-		filamentlaravel.NewTextInput("claimed_owner").Rules([]validation.Rule{sameAs("owner")}),
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("password").Rules([]validation.Rule{sameAs("password_confirmation")}),
+		filament.NewTextInput("password_confirmation").Submitted(false),
+		filament.NewTextInput("owner").Default("ada").Disabled(true),
+		filament.NewTextInput("claimed_owner").Rules([]validation.Rule{sameAs("owner")}),
 	}))
 
 	state := map[string]any{"password": "secret", "password_confirmation": "secret", "owner": "ada", "claimed_owner": "ada"}
@@ -359,7 +359,7 @@ func TestRulesSeeUnsubmittedAndProtectedValues(t *testing.T) {
 func TestACustomFieldTakesRulesAndItsAttribute(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
 		newRating("score").
 			Required(true).
 			ValidationAttribute("review score").
@@ -389,14 +389,14 @@ func TestACustomFieldTakesRulesAndItsAttribute(t *testing.T) {
 func TestAUniqueRuleIgnoresTheBoundRecord(t *testing.T) {
 	var selected int64
 
-	client := newRawInputPage(t, filamentlaravel.NewForm("form").
-		Binding(filamentlaravel.NewBinding[persistedArticle]().RecordUsing(func(ctx *filamentlaravel.Context) (*persistedArticle, error) {
+	client := newRawInputPage(t, filament.NewForm("form").
+		Binding(filament.NewBinding[persistedArticle]().RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 			record, err := model.Find[persistedArticle](ctx, selected)
 			return &record, err
 		})).
-		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("title").Rules(func(ctx *filamentlaravel.Context) ([]validation.Rule, error) {
+		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
+		Schema([]filament.Component{
+			filament.NewTextInput("title").Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
 				record, err := ctx.Record[persistedArticle]()
 				if err != nil {
 					return nil, err

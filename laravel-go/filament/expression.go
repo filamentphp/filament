@@ -1,4 +1,4 @@
-package filamentlaravel
+package filament
 
 import (
 	"bytes"
@@ -183,8 +183,8 @@ func Case[T any](when any, then T) SwitchCase[T] { return SwitchCase[T]{when: wh
 // Switch returns the value of the first case whose value the subject equals,
 // or otherwise, such as an input type for each contact method:
 //
-//	filamentlaravel.Switch(filamentlaravel.State("method"), filamentlaravel.InputTypeEmail,
-//		filamentlaravel.Case("phone", filamentlaravel.InputTypeTel))
+//	filament.Switch(filament.State("method"), filament.InputTypeEmail,
+//		filament.Case("phone", filament.InputTypeTel))
 func Switch[T any](subject Operand, otherwise T, cases ...SwitchCase[T]) Expression[T] {
 	node := &expressionNode{op: "switch", args: []*expressionNode{subject.node, literal(otherwise)}}
 	for _, entry := range cases {

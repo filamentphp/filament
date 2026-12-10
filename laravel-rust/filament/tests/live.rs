@@ -7,10 +7,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use filament_laravel::Context;
-use filament_laravel::expression::{state, when};
-use filament_laravel::forms::{Form, InputType, Live, Prop, Props, Select, SelectOption, TextInput};
-use filament_laravel::schema::{Component, CustomComponent, Section, Text};
+use filament::Context;
+use filament::expression::{state, when};
+use filament::forms::{Form, InputType, Live, Prop, Props, Select, SelectOption, TextInput};
+use filament::schema::{Component, CustomComponent, Section, Text};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 

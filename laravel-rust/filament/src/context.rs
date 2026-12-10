@@ -19,8 +19,8 @@ use crate::tree::Memo;
 /// Read the logged-in user from the request to authorize or scope what the callback returns:
 ///
 /// ```no_run
-/// # use filament_laravel::Context;
-/// # use filament_laravel::forms::{Select, SelectOption};
+/// # use filament::Context;
+/// # use filament::forms::{Select, SelectOption};
 /// # use laravel::OrAbort;
 /// # fn example<User: laravel::auth::Authenticatable>() -> Select {
 /// Select::new("project").options(|context: Context| async move {
@@ -215,8 +215,8 @@ impl Context {
     /// repeaters and components with a `state_path()`, it reads the same as [`Context::state`].
     ///
     /// ```no_run
-    /// # use filament_laravel::Context;
-    /// # use filament_laravel::forms::TextInput;
+    /// # use filament::Context;
+    /// # use filament::forms::TextInput;
     /// // In a repeater item: the item's quantity, and the discount beside the repeater.
     /// TextInput::new("total").placeholder(|context: Context| async move {
     ///     let quantity = context.get_string("quantity").unwrap_or_default();
@@ -248,8 +248,8 @@ impl Context {
     /// the user edited, and not to authorize anything.
     ///
     /// ```no_run
-    /// # use filament_laravel::Context;
-    /// # use filament_laravel::forms::TextInput;
+    /// # use filament::Context;
+    /// # use filament::forms::TextInput;
     /// TextInput::new("title").after_state_updated(|context: Context| async move {
     ///     let slug = |title: Option<String>| title.unwrap_or_default().to_lowercase().replace(' ', "-");
     ///     let state = context.state();

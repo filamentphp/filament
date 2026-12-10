@@ -1,6 +1,6 @@
-use filament_laravel::forms::{Form, Repeater, TextInput};
-use filament_laravel::schema::{Component, Section};
-use filament_laravel::{Context, Page};
+use filament::forms::{Form, Repeater, TextInput};
+use filament::schema::{Component, Section};
+use filament::{Context, Page};
 use laravel::validation::InvalidInput;
 use serde_json::{Value, json};
 

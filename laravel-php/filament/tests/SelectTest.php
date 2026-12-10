@@ -1,15 +1,15 @@
 <?php
 
-use Filament\Laravel\Context;
-use Filament\Laravel\Expression;
-use Filament\Laravel\Forms\Form;
-use Filament\Laravel\Forms\Get;
-use Filament\Laravel\Forms\Select;
-use Filament\Laravel\Forms\SelectOption;
-use Filament\Laravel\Forms\TextInput;
-use Filament\Laravel\Page;
-use Filament\Laravel\Panel;
-use Filament\Laravel\Schema\Section;
+use Filament\Context;
+use Filament\Expression;
+use Filament\Forms\Form;
+use Filament\Forms\Get;
+use Filament\Forms\Select;
+use Filament\Forms\SelectOption;
+use Filament\Forms\TextInput;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Schema\Section;
 
 it('fills selects in browser representation and labels the first enabled option for each value', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([

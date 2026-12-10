@@ -1,5 +1,5 @@
 <?php
 
-use Filament\Laravel\Tests\TestCase;
+use Filament\Tests\TestCase;
 
 pest()->extend(TestCase::class)->in('.');

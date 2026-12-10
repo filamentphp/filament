@@ -7,8 +7,8 @@ title: Overview
 A schema is the list of components inside a page or another component. Laravel PHP currently provides `Section` and `Text`, and supports custom components through the same base class:
 
 ```php
-use Filament\Laravel\Schema\Section;
-use Filament\Laravel\Schema\Text;
+use Filament\Schema\Section;
+use Filament\Schema\Text;
 
 Section::make('Welcome')
     ->description('Everything you need to run the site.')
@@ -24,8 +24,8 @@ Sections accept `heading()` and nullable `description()` settings; an empty desc
 Content, headings, descriptions, visibility and child schemas may use callbacks. Request only the arguments you need, in any order. Filament injects the current `Context`, native Laravel `Request` and component by type or by the names `$context`, `$request` and `$component`. Other class dependencies resolve through Laravel's container:
 
 ```php
-use Filament\Laravel\Context;
-use Filament\Laravel\Schema\Text;
+use Filament\Context;
+use Filament\Schema\Text;
 
 Text::make(static fn (Context $context): string => $context->request->user()->name);
 ```
@@ -39,8 +39,8 @@ Protect this example's panel with authentication middleware. Callbacks run when 
 Use `key()` to give a component an identity. Keys nest, but components without a key add nothing to their children's keys:
 
 ```php
-use Filament\Laravel\Schema\Section;
-use Filament\Laravel\Schema\Text;
+use Filament\Schema\Section;
+use Filament\Schema\Text;
 
 Section::make('Settings')
     ->key('settings')
@@ -56,8 +56,8 @@ The text's absolute key is `settings.summary`. Duplicate absolute keys are rejec
 Use `hidden(true)` or `visible(false)` to hide a component, or pass a callback to either method. A component hidden this way keeps its place in the schema but sends no props or children. Its content and child-schema callbacks are not evaluated. [Expression-hidden](02-expressions.md) components still send their content so the browser can show them locally; never use expressions to withhold confidential data.
 
 ```php
-use Filament\Laravel\Context;
-use Filament\Laravel\Schema\Section;
+use Filament\Context;
+use Filament\Schema\Section;
 
 Section::make('Administration')
     ->visible(static fn (Context $context): bool => $context->request->user()->can('access-admin'));
@@ -70,9 +70,9 @@ Your application must still authorize any data it loads. A visibility setting is
 The same `schema()` method accepts an array or a callback that builds a component's children from the current request. The last call replaces the previous configuration, including when you switch between arrays and callbacks:
 
 ```php
-use Filament\Laravel\Context;
-use Filament\Laravel\Schema\Section;
-use Filament\Laravel\Schema\Text;
+use Filament\Context;
+use Filament\Schema\Section;
+use Filament\Schema\Text;
 
 Section::make('Account')
     ->schema(static fn (Context $context): array => [
@@ -87,8 +87,8 @@ Duplicate keys in a dynamic schema fail the request. Page and form schemas stay 
 Extend `Component`, return the frontend type from `getType()`, and return its props from `getProps()`. Filament owns the key, visibility and child schema for built-in and custom components alike:
 
 ```php
-use Filament\Laravel\Context;
-use Filament\Laravel\Schema\Component;
+use Filament\Context;
+use Filament\Schema\Component;
 
 class StatusCard extends Component
 {
@@ -113,8 +113,8 @@ Override `validate(): void` to reject invalid static configuration with a `Logic
 Register named methods with `methods()`. Reading methods get an isolated state copy and return only a result. A writing method runs pending field hooks first, sends its state changes back and renders the form again:
 
 ```php
-use Filament\Laravel\Context;
-use Filament\Laravel\Method;
+use Filament\Context;
+use Filament\Method;
 
 app(StatusCard::class)
     ->key('status')

@@ -4,15 +4,15 @@ namespace App\Filament;
 
 use App\Models\Project;
 use App\Models\ProjectBrief;
-use Filament\Laravel\Expression;
-use Filament\Laravel\Forms\Form;
-use Filament\Laravel\Forms\Repeater;
-use Filament\Laravel\Forms\TextInput;
-use Filament\Laravel\Operation;
-use Filament\Laravel\Page;
-use Filament\Laravel\Persistence;
-use Filament\Laravel\Schema\Section;
-use Filament\Laravel\Schema\Text;
+use Filament\Expression;
+use Filament\Forms\Form;
+use Filament\Forms\Repeater;
+use Filament\Forms\TextInput;
+use Filament\Operation;
+use Filament\Page;
+use Filament\Persistence;
+use Filament\Schema\Section;
+use Filament\Schema\Text;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 

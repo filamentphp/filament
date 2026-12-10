@@ -1,15 +1,15 @@
 <?php
 
-use Filament\Laravel\Binding;
-use Filament\Laravel\Context;
-use Filament\Laravel\Forms\Form;
-use Filament\Laravel\Forms\Repeater;
-use Filament\Laravel\Forms\TextInput;
-use Filament\Laravel\Method;
-use Filament\Laravel\Page;
-use Filament\Laravel\Panel;
-use Filament\Laravel\Schema\Section;
-use Filament\Laravel\Schema\Text;
+use Filament\Binding;
+use Filament\Context;
+use Filament\Forms\Form;
+use Filament\Forms\Repeater;
+use Filament\Forms\TextInput;
+use Filament\Method;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Schema\Section;
+use Filament\Schema\Text;
 use Illuminate\Validation\ValidationException;
 
 class BoundArticle

@@ -8,8 +8,8 @@
 use std::env;
 use std::sync::{Arc, Mutex};
 
-use filament_laravel::forms::{Form, SelectOption};
-use filament_laravel::{Context, Page, Panel};
+use filament::forms::{Form, SelectOption};
+use filament::{Context, Page, Panel};
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};

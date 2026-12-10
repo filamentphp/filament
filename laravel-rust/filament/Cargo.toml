@@ -12,7 +12,7 @@ categories = ["web-programming", "web-programming::http-server", "gui"]
 include = ["src/**", "Cargo.toml", "README.md", "LICENSE.md"]
 
 [lib]
-name = "filament_laravel"
+name = "filament"
 
 [features]
 database = ["laravel/database"]

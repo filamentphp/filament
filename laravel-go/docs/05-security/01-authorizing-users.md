@@ -47,8 +47,8 @@ type Post struct {
 	Slug   string `json:"slug"`
 }
 
-filamentlaravel.NewTextInput("slug").
-	Rules(func(ctx *filamentlaravel.Context) ([]validation.Rule, error) {
+filament.NewTextInput("slug").
+	Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
 		post, err := ctx.Record[Post]()
 		if err != nil {
 			return nil, err

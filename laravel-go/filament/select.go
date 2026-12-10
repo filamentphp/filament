@@ -1,4 +1,4 @@
-package filamentlaravel
+package filament
 
 import (
 	"context"
@@ -75,8 +75,8 @@ func NewSelect(name string) *Select {
 // ctx each time the form renders, or an [Expression] that the browser follows as
 // the user changes the form, such as a list for each country:
 //
-//	Options(filamentlaravel.Switch(filamentlaravel.State("country"), []filamentlaravel.SelectOption{},
-//		filamentlaravel.Case("uk", ukCities)))
+//	Options(filament.Switch(filament.State("country"), []filament.SelectOption{},
+//		filament.Case("uk", ukCities)))
 //
 // A submitted value must be one of them. A callback runs again only when a
 // [Select.Live] field changes, so make each field it reads live. Read the

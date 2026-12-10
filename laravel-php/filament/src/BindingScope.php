@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Laravel;
+namespace Filament;
 
 /** @internal */
 class BindingScope

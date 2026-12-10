@@ -1,10 +1,10 @@
 <?php
 
-namespace Filament\Laravel\Http;
+namespace Filament\Http;
 
 use Closure;
-use Filament\Laravel\Context;
-use Filament\Laravel\Panel;
+use Filament\Context;
+use Filament\Panel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;

@@ -1,11 +1,11 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use filament_laravel::expression::state;
-use filament_laravel::forms::{Form, Prop, Repeater, TextInput};
-use filament_laravel::persistence::{Operation, Persistence, Relationship};
-use filament_laravel::schema::{Component, CustomComponent, Section};
-use filament_laravel::{Context, Page, Panel};
+use filament::expression::state;
+use filament::forms::{Form, Prop, Repeater, TextInput};
+use filament::persistence::{Operation, Persistence, Relationship};
+use filament::schema::{Component, CustomComponent, Section};
+use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 

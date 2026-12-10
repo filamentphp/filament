@@ -5,9 +5,9 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament_laravel::forms::{Form, Select, TextInput};
-use filament_laravel::schema::Component;
-use filament_laravel::{Page, Panel};
+use filament::forms::{Form, Select, TextInput};
+use filament::schema::Component;
+use filament::{Page, Panel};
 use laravel::testing::prelude::*;
 use serde::Serialize;
 

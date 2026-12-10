@@ -18,13 +18,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use filament_laravel::expression::{all, any, case, state, switch, value, when};
-use filament_laravel::forms::{
+use filament::expression::{all, any, case, state, switch, value, when};
+use filament::forms::{
     Alignment, BoxFuture, Field, FieldBase, Form, InputType, Live, Props, Repeater, ResolvedField, Select,
     SelectOption, TextInput,
 };
-use filament_laravel::schema::{Component, CustomComponent, Section, Text};
-use filament_laravel::{Context, Page, Panel};
+use filament::schema::{Component, CustomComponent, Section, Text};
+use filament::{Context, Page, Panel};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
@@ -1473,7 +1473,7 @@ struct Bag {
     field: FieldBase,
 }
 
-filament_laravel::field_builders!(Bag);
+filament::field_builders!(Bag);
 
 impl Bag {
     fn new(name: &str) -> Self {
@@ -1503,7 +1503,7 @@ struct Stars {
     field: FieldBase,
 }
 
-filament_laravel::field_builders!(Stars);
+filament::field_builders!(Stars);
 
 impl Stars {
     fn new(name: &str) -> Self {
@@ -1573,7 +1573,7 @@ struct Checklist {
     schema: Vec<Component>,
 }
 
-filament_laravel::field_builders!(Checklist);
+filament::field_builders!(Checklist);
 
 impl Checklist {
     fn new(name: &str, schema: Vec<Component>) -> Self {

@@ -1,30 +1,30 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"net/http"
 	"strings"
 	"testing"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 )
 
 func TestFieldsCanHideWhatUsersTypeTransformTheirValueAndStayOutOfTheSubmission(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("password").
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("password").
 			Password().
-			SubmitUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
+			SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 				text, _ := value.(string)
 
 				return "hashed:" + text, nil
 			}).
 			// An empty password keeps the current one.
-			Submitted(func(ctx *filamentlaravel.Context) (bool, error) {
+			Submitted(func(ctx *filament.Context) (bool, error) {
 				return strings.TrimSpace(ctx.String("password")) != "", nil
 			}),
-		filamentlaravel.NewTextInput("confirmation").Password().Required(true).Submitted(false),
-		filamentlaravel.NewRepeater("drafts").Submitted(false).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("text")}),
+		filament.NewTextInput("confirmation").Password().Required(true).Submitted(false),
+		filament.NewRepeater("drafts").Submitted(false).Schema([]filament.Component{filament.NewTextInput("text")}),
 	}))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.type", "password")
@@ -45,15 +45,15 @@ func TestDisabledFieldsStartWithTheirDefaultAndADisabledRepeaterKeepsItsItems(t 
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"locked": []any{map[string]any{"name": "Ada"}}}, nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{
-				filamentlaravel.NewTextInput("name"),
-				filamentlaravel.NewTextInput("role").Default("member").Disabled(true),
+		Schema([]filament.Component{
+			filament.NewRepeater("members").Schema([]filament.Component{
+				filament.NewTextInput("name"),
+				filament.NewTextInput("role").Default("member").Disabled(true),
 			}),
-			filamentlaravel.NewRepeater("locked").Disabled(true).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}),
+			filament.NewRepeater("locked").Disabled(true).Schema([]filament.Component{filament.NewTextInput("name")}),
 		}))
 
 	// A new item's disabled field reaches the browser with its default.
@@ -86,7 +86,7 @@ func TestDisabledFieldsStartWithTheirDefaultAndADisabledRepeaterKeepsItsItems(t 
 func TestASubmissionLeavesOutWhatIsntSubmittedWhereverItIs(t *testing.T) {
 	for _, test := range []struct {
 		name   string
-		schema []filamentlaravel.Component
+		schema []filament.Component
 		state  map[string]any
 		want   map[string]any
 	}{
@@ -94,16 +94,16 @@ func TestASubmissionLeavesOutWhatIsntSubmittedWhereverItIs(t *testing.T) {
 			// Fields may share a state path, and the value is submitted when any
 			// of them submits it.
 			name:   "a shared state path that one field submits",
-			schema: []filamentlaravel.Component{filamentlaravel.NewTextInput("x").Submitted(false), filamentlaravel.NewTextInput("x").Key("copy")},
+			schema: []filament.Component{filament.NewTextInput("x").Submitted(false), filament.NewTextInput("x").Key("copy")},
 			state:  map[string]any{"x": "kept"},
 			want:   map[string]any{"x": "kept"},
 		},
 		{
 			name: "dotted names that aren't submitted",
-			schema: []filamentlaravel.Component{
-				filamentlaravel.NewTextInput("title"),
-				filamentlaravel.NewTextInput("config.max").Disabled(true),
-				filamentlaravel.NewTextInput("config.moderated").Submitted(false),
+			schema: []filament.Component{
+				filament.NewTextInput("title"),
+				filament.NewTextInput("config.max").Disabled(true),
+				filament.NewTextInput("config.moderated").Submitted(false),
 			},
 			state: map[string]any{"title": "Title", "config.max": "50", "config.moderated": "yes", "config": "forged"},
 			want:  map[string]any{"title": "Title"},
@@ -111,11 +111,11 @@ func TestASubmissionLeavesOutWhatIsntSubmittedWhereverItIs(t *testing.T) {
 		{
 			// A section's state path doesn't save an empty object.
 			name: "a section whose fields aren't submitted",
-			schema: []filamentlaravel.Component{
-				filamentlaravel.NewTextInput("title"),
-				filamentlaravel.NewSection("Config").StatePath("config").Schema([]filamentlaravel.Component{
-					filamentlaravel.NewTextInput("max").Disabled(true),
-					filamentlaravel.NewTextInput("moderated").Hidden(true),
+			schema: []filament.Component{
+				filament.NewTextInput("title"),
+				filament.NewSection("Config").StatePath("config").Schema([]filament.Component{
+					filament.NewTextInput("max").Disabled(true),
+					filament.NewTextInput("moderated").Hidden(true),
 				}),
 			},
 			state: map[string]any{"title": "Title", "config.max": "50", "config.moderated": "yes"},
@@ -125,14 +125,14 @@ func TestASubmissionLeavesOutWhatIsntSubmittedWhereverItIs(t *testing.T) {
 			// Inside an item, fields read relative to it and a field that
 			// isn't submitted or is hidden is left out.
 			name: "the fields of a repeater's items",
-			schema: []filamentlaravel.Component{
-				filamentlaravel.NewTextInput("title"),
-				filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{
-					filamentlaravel.NewTextInput("name").SubmitUsing(func(ctx *filamentlaravel.Context, value any) (any, error) {
+			schema: []filament.Component{
+				filament.NewTextInput("title"),
+				filament.NewRepeater("members").Schema([]filament.Component{
+					filament.NewTextInput("name").SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
 						return ctx.String("name") + " at " + ctx.String("../../title"), nil
 					}),
-					filamentlaravel.NewTextInput("secret").Submitted(false),
-					filamentlaravel.NewTextInput("gone").Hidden(true),
+					filament.NewTextInput("secret").Submitted(false),
+					filament.NewTextInput("gone").Hidden(true),
 				}),
 			},
 			state: map[string]any{"title": "Acme", "members": []string{"a"}, "members.a.name": "Ada", "members.a.secret": "s", "members.a.gone": "g"},
@@ -150,31 +150,31 @@ func TestASubmissionLeavesOutWhatIsntSubmittedWhereverItIs(t *testing.T) {
 }
 
 func TestAFieldHiddenByAFixedValueOrACallbackKeepsItsInitialValueForWhatReadsIt(t *testing.T) {
-	hiddenByCallback := func(*filamentlaravel.Context) (bool, error) { return true, nil }
+	hiddenByCallback := func(*filament.Context) (bool, error) { return true, nil }
 
 	for _, test := range []struct {
 		name     string
-		approved filamentlaravel.Component
+		approved filament.Component
 		want     map[string]any
 		seen     string
 	}{
-		{name: "hidden by a fixed value", approved: filamentlaravel.NewTextInput("approved").Hidden(true), want: map[string]any{}},
-		{name: "hidden by a callback", approved: filamentlaravel.NewTextInput("approved").Hidden(hiddenByCallback), want: map[string]any{}},
+		{name: "hidden by a fixed value", approved: filament.NewTextInput("approved").Hidden(true), want: map[string]any{}},
+		{name: "hidden by a callback", approved: filament.NewTextInput("approved").Hidden(hiddenByCallback), want: map[string]any{}},
 		{
 			name:     "inside a section hidden by a fixed value",
-			approved: filamentlaravel.NewSection("Review").Hidden(true).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("approved")}),
+			approved: filament.NewSection("Review").Hidden(true).Schema([]filament.Component{filament.NewTextInput("approved")}),
 			want:     map[string]any{},
 		},
 		{
 			name:     "inside a section hidden by a callback",
-			approved: filamentlaravel.NewSection("Review").Hidden(hiddenByCallback).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("approved")}),
+			approved: filament.NewSection("Review").Hidden(hiddenByCallback).Schema([]filament.Component{filament.NewTextInput("approved")}),
 			want:     map[string]any{},
 		},
 		{
 			// The browser may show a field an expression hides, so the user
 			// can change it.
 			name:     "hidden by an expression",
-			approved: filamentlaravel.NewTextInput("approved").Hidden(filamentlaravel.Value(true).IsTrue()),
+			approved: filament.NewTextInput("approved").Hidden(filament.Value(true).IsTrue()),
 			want:     map[string]any{"payout": "evil"},
 			seen:     "yes",
 		},
@@ -186,13 +186,13 @@ func TestAFieldHiddenByAFixedValueOrACallbackKeepsItsInitialValueForWhatReadsIt(
 			)
 
 			client := newRawInputPage(t, recordingForm(&submitted).
-				FillUsing(func(*filamentlaravel.Context) (any, error) {
+				FillUsing(func(*filament.Context) (any, error) {
 					return map[string]any{"approved": "", "payout": "safe"}, nil
 				}).
-				Schema([]filamentlaravel.Component{
+				Schema([]filament.Component{
 					test.approved,
-					filamentlaravel.NewTextInput("payout").Disabled(filamentlaravel.State("approved").IsBlank()),
-					filamentlaravel.NewTextInput("note").Submitted(false).AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+					filament.NewTextInput("payout").Disabled(filament.State("approved").IsBlank()),
+					filament.NewTextInput("note").Submitted(false).AfterStateUpdated(func(ctx *filament.Context) error {
 						seen = ctx.State.String("approved")
 
 						return nil
@@ -218,7 +218,7 @@ func TestTheBrowserGetsNoValueForAFieldHiddenByAFixedValueOrACallback(t *testing
 	var submitted map[string]any
 
 	client := newPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{
 				"name":     "Ada",
 				"note":     "fixed-secret",
@@ -229,22 +229,22 @@ func TestTheBrowserGetsNoValueForAFieldHiddenByAFixedValueOrACallback(t *testing
 				"audit":    map[string]any{"by": "section-secret"},
 			}, nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("name").AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+		Schema([]filament.Component{
+			filament.NewTextInput("name").AfterStateUpdated(func(ctx *filament.Context) error {
 				// A hook can't change a field the user can't, so the browser
 				// doesn't get this either.
 				ctx.Set("note", "hook-secret")
 
 				return nil
 			}),
-			filamentlaravel.NewTextInput("note").Hidden(true),
-			filamentlaravel.NewTextInput("cost").Hidden(func(*filamentlaravel.Context) (bool, error) { return true, nil }),
+			filament.NewTextInput("note").Hidden(true),
+			filament.NewTextInput("cost").Hidden(func(*filament.Context) (bool, error) { return true, nil }),
 			// The browser shows and hides a field an expression hides, and
 			// shows a disabled one, so it gets their values.
-			filamentlaravel.NewTextInput("shown").Hidden(filamentlaravel.State("name").Is("Grace")),
-			filamentlaravel.NewTextInput("locked").Disabled(true),
-			filamentlaravel.NewRepeater("internal").Hidden(true).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("text")}),
-			filamentlaravel.NewSection("Audit").StatePath("audit").Hidden(true).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("by")}),
+			filament.NewTextInput("shown").Hidden(filament.State("name").Is("Grace")),
+			filament.NewTextInput("locked").Disabled(true),
+			filament.NewRepeater("internal").Hidden(true).Schema([]filament.Component{filament.NewTextInput("text")}),
+			filament.NewSection("Audit").StatePath("audit").Hidden(true).Schema([]filament.Component{filament.NewTextInput("by")}),
 		}))
 
 	want := map[string]any{"name": "Ada", "shown": "expression-value", "locked": "disabled-value"}
@@ -270,14 +270,14 @@ func TestAnExpressionReadsAFieldHiddenByAFixedValueOrACallbackAsNil(t *testing.T
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"secret": "x"}, nil }).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("secret").Hidden(true),
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"secret": "x"}, nil }).
+		Schema([]filament.Component{
+			filament.NewTextInput("secret").Hidden(true),
 			// The browser has no secret, so it shows the code, and so does
 			// the server.
-			filamentlaravel.NewTextInput("code").Required(true).Hidden(filamentlaravel.State("secret").IsFilled()),
+			filament.NewTextInput("code").Required(true).Hidden(filament.State("secret").IsFilled()),
 			// Callbacks still read the secret.
-			filamentlaravel.NewTextInput("note").Placeholder(func(ctx *filamentlaravel.Context) (string, error) {
+			filament.NewTextInput("note").Placeholder(func(ctx *filament.Context) (string, error) {
 				return ctx.String("secret"), nil
 			}),
 		}))
@@ -294,12 +294,12 @@ func TestAFieldLockedByAValueThatThenResetsIsUnlocked(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"plan": "pro", "nickname": "old"}, nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("plan").Hidden(true),
-			filamentlaravel.NewTextInput("nickname").Disabled(func(ctx *filamentlaravel.Context) (bool, error) {
+		Schema([]filament.Component{
+			filament.NewTextInput("plan").Hidden(true),
+			filament.NewTextInput("nickname").Disabled(func(ctx *filament.Context) (bool, error) {
 				return ctx.String("plan") != "pro", nil
 			}),
 		}))
@@ -316,28 +316,28 @@ func TestHiddenOrDisabledFieldsThatOptInAreSubmitted(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"locked": "server", "kept": "server", "items": []any{map[string]any{"name": "Ada"}}}, nil
 		}).
-		Schema([]filamentlaravel.Component{
+		Schema([]filament.Component{
 			// A disabled field submits the server's value, whatever the browser
 			// sends.
-			filamentlaravel.NewTextInput("locked").Disabled(true).SubmittedWhenDisabled(true),
+			filament.NewTextInput("locked").Disabled(true).SubmittedWhenDisabled(true),
 			// A field hidden by an expression, which the browser may show,
 			// submits the browser's value, validated.
-			filamentlaravel.NewTextInput("secret").Required(true).Hidden(filamentlaravel.Value(true).IsTrue()).SubmittedWhenHidden(true),
+			filament.NewTextInput("secret").Required(true).Hidden(filament.Value(true).IsTrue()).SubmittedWhenHidden(true),
 			// One hidden by a fixed value or a callback, which the browser never
 			// shows, submits the server's value, whatever the browser sends.
-			filamentlaravel.NewTextInput("kept").Hidden(true).SubmittedWhenHidden(true),
-			filamentlaravel.NewTextInput("empty").Required(true).Hidden(func(*filamentlaravel.Context) (bool, error) { return true, nil }).SubmittedWhenHidden(true),
+			filament.NewTextInput("kept").Hidden(true).SubmittedWhenHidden(true),
+			filament.NewTextInput("empty").Required(true).Hidden(func(*filament.Context) (bool, error) { return true, nil }).SubmittedWhenHidden(true),
 			// One that's both needs both.
-			filamentlaravel.NewTextInput("both").Hidden(true).Disabled(true).SubmittedWhenHidden(true),
+			filament.NewTextInput("both").Hidden(true).Disabled(true).SubmittedWhenHidden(true),
 			// A field with items that opts in covers the fields inside it.
-			filamentlaravel.NewRepeater("items").Disabled(true).SubmittedWhenDisabled(true).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}),
-			filamentlaravel.NewRepeater("notes").
-				Hidden(filamentlaravel.Value(true).IsTrue()).
-				SubmittedWhenHidden(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("secret") != "skip", nil }).
-				Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("text")}),
+			filament.NewRepeater("items").Disabled(true).SubmittedWhenDisabled(true).Schema([]filament.Component{filament.NewTextInput("name")}),
+			filament.NewRepeater("notes").
+				Hidden(filament.Value(true).IsTrue()).
+				SubmittedWhenHidden(func(ctx *filament.Context) (bool, error) { return ctx.String("secret") != "skip", nil }).
+				Schema([]filament.Component{filament.NewTextInput("text")}),
 		}))
 
 	state := func(secret string) map[string]any {
@@ -374,17 +374,17 @@ func TestAnOptedInFieldFollowsItsRepeaterAndValidatesAValueAShownFieldShares(t *
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"code": "abc"}, nil
 		}).
-		Schema([]filamentlaravel.Component{
+		Schema([]filament.Component{
 			// A repeater that isn't submitted doesn't submit its items' fields,
 			// even ones that opt in, nor validate them.
-			filamentlaravel.NewRepeater("items").Hidden(true).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name").Required(true).SubmittedWhenHidden(true)}),
+			filament.NewRepeater("items").Hidden(true).Schema([]filament.Component{filament.NewTextInput("name").Required(true).SubmittedWhenHidden(true)}),
 			// The browser holds the value of a path a field that isn't disabled
 			// shares, so a disabled field that opts in validates it.
-			filamentlaravel.NewTextInput("code").Key("a").Hidden(filamentlaravel.Value(true).IsTrue()).MaxLength(3),
-			filamentlaravel.NewTextInput("code").Key("b").Hidden(true).Disabled(true).MaxLength(3).SubmittedWhenHidden(true).SubmittedWhenDisabled(true),
+			filament.NewTextInput("code").Key("a").Hidden(filament.Value(true).IsTrue()).MaxLength(3),
+			filament.NewTextInput("code").Key("b").Hidden(true).Disabled(true).MaxLength(3).SubmittedWhenHidden(true).SubmittedWhenDisabled(true),
 		}))
 
 	assertSubmitted(t, submit(client, map[string]any{"items": []any{"k1"}, "items.k1.name": "", "code": "xyz"}))
@@ -403,17 +403,17 @@ func TestASubmitHandlerWhoseTypeNeedsAValueTheFormDoesntSubmitFailsWithA500(t *t
 
 	var submitted []profile
 
-	client := newRawInputPage(t, filamentlaravel.NewForm("form").
-		SubmitUsing(func(_ *filamentlaravel.Context, values profile) error {
+	client := newRawInputPage(t, filament.NewForm("form").
+		SubmitUsing(func(_ *filament.Context, values profile) error {
 			submitted = append(submitted, values)
 
 			return nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("name").Required(true),
-			filamentlaravel.NewTextInput("nickname"),
-			filamentlaravel.NewTextInput("bio").Hidden(filamentlaravel.State("name").Is("Solo")),
-			filamentlaravel.NewTextInput("team").Hidden(filamentlaravel.State("name").Is("Solo")),
+		Schema([]filament.Component{
+			filament.NewTextInput("name").Required(true),
+			filament.NewTextInput("nickname"),
+			filament.NewTextInput("bio").Hidden(filament.State("name").Is("Solo")),
+			filament.NewTextInput("team").Hidden(filament.State("name").Is("Solo")),
 		}))
 
 	// A pointer takes null, and an omitempty field may be missing.
@@ -435,13 +435,13 @@ func TestASubmitHandlerWhoseTypeNeedsAValueTheFormDoesntSubmitFailsWithA500(t *t
 	}
 
 	// A pointer to the type needs the same values.
-	client = newRawInputPage(t, filamentlaravel.NewForm("form").
-		SubmitUsing(func(_ *filamentlaravel.Context, values *profile) error {
+	client = newRawInputPage(t, filament.NewForm("form").
+		SubmitUsing(func(_ *filament.Context, values *profile) error {
 			submitted = append(submitted, *values)
 
 			return nil
 		}).
-		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name"), filamentlaravel.NewTextInput("team")}))
+		Schema([]filament.Component{filament.NewTextInput("name"), filament.NewTextInput("team")}))
 
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "team": "Core"}))
 	submit(client, map[string]any{"name": "Dan", "team": ""}).AssertStatus(http.StatusInternalServerError)

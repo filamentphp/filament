@@ -7,8 +7,8 @@ title: Live updates
 Make a field live to rerender the form's server callbacks and run pending hooks when it changes:
 
 ```php
-use Filament\Laravel\Forms\Set;
-use Filament\Laravel\Forms\TextInput;
+use Filament\Forms\Set;
+use Filament\Forms\TextInput;
 use Illuminate\Support\Str;
 
 TextInput::make('title')
@@ -27,8 +27,8 @@ The sibling `slug` field must be in the same form. Changes from hooks return to 
 You may pass a `Live` instance to `live()`, or a callback returning one or `null`:
 
 ```php
-use Filament\Laravel\Forms\Live;
-use Filament\Laravel\Forms\TextInput;
+use Filament\Forms\Live;
+use Filament\Forms\TextInput;
 
 TextInput::make('title')
     ->live(new Live(onBlur: true, debounce: 750));

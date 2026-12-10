@@ -2,9 +2,9 @@
 
 mod common;
 
-use filament_laravel::Context;
-use filament_laravel::forms::{Form, InputType, TextInput};
-use filament_laravel::schema::Component;
+use filament::Context;
+use filament::forms::{Form, InputType, TextInput};
+use filament::schema::Component;
 use laravel::testing::prelude::*;
 
 use common::{METHODS, PAGE, Submission, Submitted};

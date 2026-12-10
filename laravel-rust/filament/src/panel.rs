@@ -44,7 +44,7 @@ const TOO_LARGE: &str = "The POST data is too large.";
 /// ```no_run
 /// # use laravel::Application;
 /// Application::configure().with_providers(|providers| {
-///     providers.add(filament_laravel::Panel::new("admin").pages([filament_laravel::Page::new("settings")]));
+///     providers.add(filament::Panel::new("admin").pages([filament::Page::new("settings")]));
 /// });
 /// ```
 ///

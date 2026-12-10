@@ -1,4 +1,4 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"fmt"
@@ -6,21 +6,21 @@ import (
 	"strings"
 	"testing"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 )
 
 func TestARepeaterHoldsAtMostItsMaxItemsAndTheBrowsersItemKeysAsAList(t *testing.T) {
 	var submitted map[string]any
 
 	hooks := 0
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("title").AfterStateUpdated(func(*filamentlaravel.Context) error {
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("title").AfterStateUpdated(func(*filament.Context) error {
 			hooks++
 
 			return nil
 		}),
-		filamentlaravel.NewRepeater("members").MaxItems(2).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}),
-		filamentlaravel.NewRepeater("notes").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("text")}),
+		filament.NewRepeater("members").MaxItems(2).Schema([]filament.Component{filament.NewTextInput("name")}),
+		filament.NewRepeater("notes").Schema([]filament.Component{filament.NewTextInput("text")}),
 	}))
 	state := func(keys any) map[string]any { return map[string]any{"title": "", "members": keys, "notes": []any{}} }
 
@@ -32,7 +32,7 @@ func TestARepeaterHoldsAtMostItsMaxItemsAndTheBrowsersItemKeysAsAList(t *testing
 			AssertInvalid("members")
 	}
 
-	keys := make([]string, filamentlaravel.DefaultMaxItems+1)
+	keys := make([]string, filament.DefaultMaxItems+1)
 	for index := range keys {
 		keys[index] = fmt.Sprintf("k%d", index)
 	}
@@ -70,9 +70,9 @@ func TestARepeaterHoldsAtMostItsMaxItemsAndTheBrowsersItemKeysAsAList(t *testing
 func TestARepeaterAtTheFormsMaxItemsAddsAndDuplicatesNothing(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).MaxItems(4).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewRepeater("a").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("x")}),
-		filamentlaravel.NewRepeater("b").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("x")}),
+	client := newRawInputPage(t, recordingForm(&submitted).MaxItems(4).Schema([]filament.Component{
+		filament.NewRepeater("a").Schema([]filament.Component{filament.NewTextInput("x")}),
+		filament.NewRepeater("b").Schema([]filament.Component{filament.NewTextInput("x")}),
 	}))
 
 	state := map[string]any{"a": []string{"a1", "a2"}, "a.a1.x": "", "a.a2.x": "", "b": []string{"b1", "b2"}, "b.b1.x": "", "b.b2.x": ""}
@@ -97,8 +97,8 @@ func TestAFieldsAndAFormsMaxItemsCallbacksDontReadTheFormsState(t *testing.T) {
 
 	// A limit read from the state the browser sent would let the user raise
 	// it.
-	limit := func(raised int) func(ctx *filamentlaravel.Context) (int, error) {
-		return func(ctx *filamentlaravel.Context) (int, error) {
+	limit := func(raised int) func(ctx *filament.Context) (int, error) {
+		return func(ctx *filament.Context) (int, error) {
 			if ctx.State.String("limit") != "" {
 				return raised, nil
 			}
@@ -107,10 +107,10 @@ func TestAFieldsAndAFormsMaxItemsCallbacksDontReadTheFormsState(t *testing.T) {
 		}
 	}
 
-	client := newRawInputPage(t, recordingForm(&submitted).MaxItems(limit(100)).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("limit"),
-		filamentlaravel.NewRepeater("members").MaxItems(limit(100)),
-		filamentlaravel.NewRepeater("notes"),
+	client := newRawInputPage(t, recordingForm(&submitted).MaxItems(limit(100)).Schema([]filament.Component{
+		filament.NewTextInput("limit"),
+		filament.NewRepeater("members").MaxItems(limit(100)),
+		filament.NewRepeater("notes"),
 	}))
 
 	state := func(members, notes []string) map[string]any {
@@ -134,7 +134,7 @@ func TestAFieldsAndAFormsMaxItemsCallbacksDontReadTheFormsState(t *testing.T) {
 func TestAMethodRequestWithMoreValuesThanTheFrameworkAllowsFailsWithA413(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("title")}))
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{filament.NewTextInput("title")}))
 
 	// Laravel Go counts each JSON object member and list element against its
 	// input limit, 1,000 by default, so a request's state can't make the form
@@ -150,7 +150,7 @@ func TestAMethodRequestWithMoreValuesThanTheFrameworkAllowsFailsWithA413(t *test
 func TestAMethodRequestsBodyAndNamesAreLimited(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("title")}))
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{filament.NewTextInput("title")}))
 
 	// The body holds a form's state, so it's limited to 512 KB, whatever the
 	// app allows other requests.
@@ -174,16 +174,16 @@ func TestARequestRunsTheHooksOfAtMostMaxHookedChangesFields(t *testing.T) {
 	var submitted map[string]any
 
 	hooks := 0
-	hook := func(*filamentlaravel.Context) error {
+	hook := func(*filament.Context) error {
 		hooks++
 
 		return nil
 	}
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewRepeater("members").MaxItems(200).Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("name").AfterStateUpdated(hook),
-			filamentlaravel.NewTextInput("role"),
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewRepeater("members").MaxItems(200).Schema([]filament.Component{
+			filament.NewTextInput("name").AfterStateUpdated(hook),
+			filament.NewTextInput("role"),
 		}),
 	}))
 
@@ -203,18 +203,18 @@ func TestARequestRunsTheHooksOfAtMostMaxHookedChangesFields(t *testing.T) {
 		return map[string]any{"component": "form", "method": "afterStateUpdated", "state": map[string]any{"members": keys}, "updated": updated}
 	}
 
-	client.PostJSON(methodsURL, request(filamentlaravel.MaxHookedChanges)).AssertOK()
+	client.PostJSON(methodsURL, request(filament.MaxHookedChanges)).AssertOK()
 
-	if hooks != filamentlaravel.MaxHookedChanges {
-		t.Fatalf("%d hooks ran, want %d", hooks, filamentlaravel.MaxHookedChanges)
+	if hooks != filament.MaxHookedChanges {
+		t.Fatalf("%d hooks ran, want %d", hooks, filament.MaxHookedChanges)
 	}
 
-	client.PostJSON(methodsURL, request(filamentlaravel.MaxHookedChanges+1)).
+	client.PostJSON(methodsURL, request(filament.MaxHookedChanges+1)).
 		AssertUnprocessable().
 		AssertJSONPath("errors.updated.0", "Too many fields changed at once.")
 
-	if hooks != filamentlaravel.MaxHookedChanges {
-		t.Fatalf("%d hooks ran before the request failed, want none", hooks-filamentlaravel.MaxHookedChanges)
+	if hooks != filament.MaxHookedChanges {
+		t.Fatalf("%d hooks ran before the request failed, want none", hooks-filament.MaxHookedChanges)
 	}
 }
 
@@ -223,14 +223,14 @@ func TestARequestFillsTheFormOnceHoweverManyTimesItNeedsTheInitialValues(t *test
 
 	fills := 0
 	client := newRawInputPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			fills++
 
 			return map[string]any{"locked": "kept"}, nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("title").Live(true).AfterStateUpdated(func(*filamentlaravel.Context) error { return nil }),
-			filamentlaravel.NewTextInput("locked").Disabled(true),
+		Schema([]filament.Component{
+			filament.NewTextInput("title").Live(true).AfterStateUpdated(func(*filament.Context) error { return nil }),
+			filament.NewTextInput("locked").Disabled(true),
 		}))
 
 	client.PostJSON(methodsURL, map[string]any{
@@ -250,15 +250,15 @@ func TestARequestRunsARepeatersCallbacksOnceEachTimeTheValuesChangeNotOnceForEac
 		var submitted map[string]any
 
 		runs := 0
-		client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("title").Live(true),
-			filamentlaravel.NewRepeater("members").
-				Disabled(func(*filamentlaravel.Context) (bool, error) {
+		client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+			filament.NewTextInput("title").Live(true),
+			filament.NewRepeater("members").
+				Disabled(func(*filament.Context) (bool, error) {
 					runs++
 
 					return false, nil
 				}).
-				Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name"), filamentlaravel.NewTextInput("role")}),
+				Schema([]filament.Component{filament.NewTextInput("name"), filament.NewTextInput("role")}),
 		}))
 
 		state := map[string]any{"title": "Hi"}
@@ -286,10 +286,10 @@ func TestARequestRunsARepeatersCallbacksOnceEachTimeTheValuesChangeNotOnceForEac
 func TestAFormsFieldsWithItemsHoldAtMostItsMaxItemsTogether(t *testing.T) {
 	var submitted map[string]any
 
-	nested := func() *filamentlaravel.Repeater {
-		return filamentlaravel.NewRepeater("outer").Schema([]filamentlaravel.Component{filamentlaravel.NewRepeater("inner").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("b")})})
+	nested := func() *filament.Repeater {
+		return filament.NewRepeater("outer").Schema([]filament.Component{filament.NewRepeater("inner").Schema([]filament.Component{filament.NewTextInput("b")})})
 	}
-	client := newRawInputPage(t, recordingForm(&submitted).MaxItems(12).Schema([]filamentlaravel.Component{nested()}))
+	client := newRawInputPage(t, recordingForm(&submitted).MaxItems(12).Schema([]filament.Component{nested()}))
 
 	// Each repeater holds few enough, and every item counts, the outer ones
 	// too, so 3 and 3 × 3 fit, but not 2 more.
@@ -306,18 +306,18 @@ func TestAFormsFieldsWithItemsHoldAtMostItsMaxItemsTogether(t *testing.T) {
 	// The items count across the passes that reset a disabled repeater to the
 	// server's items, which then get the browser's values for the fields that
 	// appear in them for the browser's values.
-	inner := filamentlaravel.NewSection("Tags").Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+	inner := filament.NewSection("Tags").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 		if ctx.String("/mode") != "tags" {
 			return nil, nil
 		}
 
-		return []filamentlaravel.Component{filamentlaravel.NewRepeater("inner")}, nil
+		return []filament.Component{filament.NewRepeater("inner")}, nil
 	})
 	client = newRawInputPage(t, recordingForm(&submitted).MaxItems(5).
-		FillUsing(func(*filamentlaravel.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"outer": []any{map[string]any{}}}, nil
 		}).
-		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("mode"), filamentlaravel.NewRepeater("notes"), filamentlaravel.NewRepeater("outer").Disabled(true).Schema([]filamentlaravel.Component{inner})}))
+		Schema([]filament.Component{filament.NewTextInput("mode"), filament.NewRepeater("notes"), filament.NewRepeater("outer").Disabled(true).Schema([]filament.Component{inner})}))
 
 	state = map[string]any{"mode": "tags", "notes": []string{"n1", "n2"}, "outer": []string{}, "outer.0.inner": []string{"a", "b"}}
 	client.PostJSON(methodsURL, update("notes", state)).AssertOK()
@@ -333,18 +333,18 @@ func TestTooManyItemsFromTheServerFailWithAnErrorNamingTheField(t *testing.T) {
 
 	// A fill with more items than the repeater holds is the app's mistake.
 	newRawInputPage(t, recordingForm(&submitted).
-		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"members": three}, nil }).
-		Schema([]filamentlaravel.Component{filamentlaravel.NewRepeater("members").MaxItems(2)})).
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"members": three}, nil }).
+		Schema([]filament.Component{filament.NewRepeater("members").MaxItems(2)})).
 		Get(editPage).AssertStatus(http.StatusInternalServerError)
 
 	// So is a hook that sets them.
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("seed").AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("seed").AfterStateUpdated(func(ctx *filament.Context) error {
 			ctx.Set("members", three)
 
 			return nil
 		}),
-		filamentlaravel.NewRepeater("members").MaxItems(2),
+		filament.NewRepeater("members").MaxItems(2),
 	}))
 
 	client.PostJSON(methodsURL, update("seed", map[string]any{"seed": "x", "members": []any{}})).

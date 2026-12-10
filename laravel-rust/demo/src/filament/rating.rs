@@ -1,8 +1,8 @@
 //! A custom field: a star rating. Its React component is `resources/js/filament/rating.tsx`,
 //! which `resources/js/app.tsx` registers under the type `rating`.
 
-use filament_laravel::Context;
-use filament_laravel::forms::{BoxFuture, Field, FieldBase, FieldName, Prop, Props, ResolvedField};
+use filament::Context;
+use filament::forms::{BoxFuture, Field, FieldBase, FieldName, Prop, Props, ResolvedField};
 use serde_json::Value;
 
 /// A field that holds a number of stars, from 1 to [`Rating::stars`].
@@ -12,7 +12,7 @@ pub struct Rating {
     stars: Prop<u64>,
 }
 
-filament_laravel::field_builders!(Rating);
+filament::field_builders!(Rating);
 
 impl Rating {
     /// Creates a rating for the form value `name`, out of 5 stars.
@@ -25,7 +25,7 @@ impl Rating {
     }
 
     /// Sets how many stars the user chooses from: a number, a closure that works it out from the
-    /// [`Context`] each time the form renders and validates, or an [`Expression`](filament_laravel::expression::Expression)
+    /// [`Context`] each time the form renders and validates, or an [`Expression`](filament::expression::Expression)
     /// that the browser follows as the user changes the form.
     #[must_use]
     pub fn stars(mut self, stars: impl Into<Prop<u64>>) -> Self {

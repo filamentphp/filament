@@ -10,21 +10,21 @@ A custom field works exactly as Filament's own do: it gets the same setters, suc
 import "github.com/filamentphp/filament-laravel-go"
 
 type Rating struct {
-	filamentlaravel.FieldBase[*Rating]
+	filament.FieldBase[*Rating]
 
-	stars filamentlaravel.Prop[int]
+	stars filament.Prop[int]
 }
 
-var _ filamentlaravel.Field = (*Rating)(nil)
+var _ filament.Field = (*Rating)(nil)
 
 func New(name string) *Rating {
-	field := &Rating{stars: filamentlaravel.NewProp[int](5)}
-	field.FieldBase = filamentlaravel.NewFieldBase(field, "rating", name)
+	field := &Rating{stars: filament.NewProp[int](5)}
+	field.FieldBase = filament.NewFieldBase(field, "rating", name)
 
 	return field
 }
 
-func (r *Rating) Props(*filamentlaravel.Context, filamentlaravel.ResolvedField) (any, error) {
+func (r *Rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
 	return map[string]any{"stars": r.stars}, nil
 }
 ```
@@ -32,7 +32,7 @@ func (r *Rating) Props(*filamentlaravel.Context, filamentlaravel.ResolvedField) 
 - The field embeds `FieldBase` with itself as its type parameter, so the setters it gets return the field and chain.
 - `NewFieldBase()` takes the field, the `type` of its React component, and the field's name.
 - `Props()` returns the props of the React component, besides those every field sends.
-- The `var _ filamentlaravel.Field` line makes the build fail when a method's signature is wrong. Without it, a method with the wrong signature hides `FieldBase`'s, so the type stops implementing `Field`, and Filament treats it as a plain component without saying so.
+- The `var _ filament.Field` line makes the build fail when a method's signature is wrong. Without it, a method with the wrong signature hides `FieldBase`'s, so the type stops implementing `Field`, and Filament treats it as a plain component without saying so.
 
 Then register the React half under the same `type`, binding it to its form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
 
@@ -40,11 +40,11 @@ Keep each custom field in its own file, named after its type. With several panel
 
 ## Adding settings
 
-Keep each setting in a `filamentlaravel.Prop`, so its setter takes a fixed value, a callback or an [expression](../schemas/expressions), as Filament's own setters do. `filamentlaravel.NewProp()` makes one from any of the three, and panics for anything else. The setter limits what it accepts with a type constraint:
+Keep each setting in a `filament.Prop`, so its setter takes a fixed value, a callback or an [expression](../schemas/expressions), as Filament's own setters do. `filament.NewProp()` makes one from any of the three, and panics for anything else. The setter limits what it accepts with a type constraint:
 
 ```go
-func (r *Rating) Stars[V int | func(ctx *filamentlaravel.Context) (int, error) | filamentlaravel.Expression[int]](stars V) *Rating {
-	r.stars = filamentlaravel.NewProp[int](stars)
+func (r *Rating) Stars[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](stars V) *Rating {
+	r.stars = filament.NewProp[int](stars)
 
 	return r
 }
@@ -60,25 +60,25 @@ import (
 )
 
 rating.New("satisfaction").
-	Stars(filamentlaravel.When(filamentlaravel.State("detailed").IsTrue(), 10, 5))
+	Stars(filament.When(filament.State("detailed").IsTrue(), 10, 5))
 ```
 
 Where you need the value yourself, such as to validate, `Resolve()` works it out from the `Context`.
 
 ### Converting a setting's value
 
-When the React component receives a converted value, wrap the setting with `filamentlaravel.MapProp()`. For example, `filamentlaravel.MapProp(r.note, textOrNil)` sends an empty text as `nil`. The browser receives an expression's result without the conversion, so keep to conversions the React component makes itself.
+When the React component receives a converted value, wrap the setting with `filament.MapProp()`. For example, `filament.MapProp(r.note, textOrNil)` sends an empty text as `nil`. The browser receives an expression's result without the conversion, so keep to conversions the React component makes itself.
 
-For a fallback, use `filamentlaravel.OrIfBlank(setting, "No note")`, which applies it in the browser too.
+For a fallback, use `filament.OrIfBlank(setting, "No note")`, which applies it in the browser too.
 
-When `Props()` already worked out a value from a setting, such as options it loaded, send it with `filamentlaravel.ResolvedProp(value, setting)`. The browser then still follows the setting's expression.
+When `Props()` already worked out a value from a setting, such as options it loaded, send it with `filament.ResolvedProp(value, setting)`. The browser then still follows the setting's expression.
 
 ## Validating the value
 
 You may validate the field's value by implementing `ValidateState()`, which returns the message to show under the field, or `""` when the value is valid. By default, a required field needs a value that isn't blank. Overriding it replaces that check, so call `field.RequiredError()` yourself:
 
 ```go
-func (r *Rating) ValidateState(ctx *filamentlaravel.Context, value any, field filamentlaravel.ResolvedField) (string, error) {
+func (r *Rating) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
 	if value == nil {
 		return field.RequiredError(nil), nil
 	}

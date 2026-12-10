@@ -9,9 +9,9 @@ Fields can react to each other as the user edits them: a select's options can fo
 A setting given an [expression](../schemas/expressions) follows the form's state in the browser as the user types, without a request, so the fields it reads don't need to be live. Live updates are for what only the server can work out: closures, which may read the request, the database or the time, components from `schema()`, and [hooks](#running-a-hook-when-a-field-changes). A closure reads the form's state each time the form renders, so all a field needs to do is make the form render again when it changes. The `live()` method does that:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::forms::{Select, SelectOption};
-use filament_laravel::schema::Component;
+use filament::Context;
+use filament::forms::{Select, SelectOption};
+use filament::schema::Component;
 
 [
     Component::from(
@@ -38,7 +38,7 @@ A field passed `true` to the `live()` method sends its change to the server at o
 You may send the change when the user leaves the field instead, using the `live_on_blur()` method:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("title")
     .live_on_blur()
@@ -49,7 +49,7 @@ Or wait for another pause in typing, which also delays a chosen value, using the
 ```rust
 use std::time::Duration;
 
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 TextInput::new("title")
     .live_debounce(Duration::from_millis(750))
@@ -60,7 +60,7 @@ The two shortcuts combine. The `live()` method also takes `false`, for a field t
 ```rust
 use std::time::Duration;
 
-use filament_laravel::forms::{Live, TextInput};
+use filament::forms::{Live, TextInput};
 
 TextInput::new("title")
     .live(Live::default().on_blur().debounce(Duration::from_millis(750)))
@@ -73,7 +73,7 @@ You may also decide whether a field is live, and how, each time the form renders
 You may run a hook on the server after the user changes a field using the `after_state_updated()` method, such as to clear the city when the country changes. It reads and sets values through the [`Context`](overview#field-callbacks):
 
 ```rust
-use filament_laravel::forms::Select;
+use filament::forms::Select;
 use serde_json::Value;
 
 Select::new("country")
@@ -96,7 +96,7 @@ One request runs the hooks of at most 100 changed fields, `MAX_HOOKED_CHANGES`, 
 You may read the field's value before the change, the value the server last saw, with `context.old()`, such as to keep a slug the user edited:
 
 ```rust
-use filament_laravel::forms::TextInput;
+use filament::forms::TextInput;
 
 fn slug(title: &str) -> String {
     title.to_lowercase().replace(' ', "-")
@@ -125,8 +125,8 @@ Like the state, it comes from the browser, so use it to compare values, not to a
 You may run a hook after any field inside a [section](../schemas/sections), or a [custom component](../schemas/custom-components#holding-other-components), changes using its `after_state_updated()` method:
 
 ```rust
-use filament_laravel::forms::TextInput;
-use filament_laravel::schema::{Component, Section};
+use filament::forms::TextInput;
+use filament::schema::{Component, Section};
 
 Section::new("Address")
     .after_state_updated(|context| async move {
@@ -146,9 +146,9 @@ It runs once in a request, however many fields inside it changed, after their ow
 A live change renders the whole form again by default. When only some components read the field's value, you may render only those using the `renders_only()` method, passing their keys:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::forms::{Select, TextInput};
-use filament_laravel::schema::Component;
+use filament::Context;
+use filament::forms::{Select, TextInput};
+use filament::schema::Component;
 
 [
     Component::from(

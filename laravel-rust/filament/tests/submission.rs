@@ -5,10 +5,10 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament_laravel::Context;
-use filament_laravel::expression::{state, value};
-use filament_laravel::forms::{Repeater, TextInput};
-use filament_laravel::schema::{Component, Section};
+use filament::Context;
+use filament::expression::{state, value};
+use filament::forms::{Repeater, TextInput};
+use filament::schema::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 

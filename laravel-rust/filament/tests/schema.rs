@@ -2,10 +2,10 @@
 
 mod common;
 
-use filament_laravel::expression::{state, when};
-use filament_laravel::forms::{Form, Prop, Props, Repeater, Select, TextInput};
-use filament_laravel::schema::{Component, CustomComponent, Section, Text};
-use filament_laravel::{Context, Page, Panel};
+use filament::expression::{state, when};
+use filament::forms::{Form, Prop, Props, Repeater, Select, TextInput};
+use filament::schema::{Component, CustomComponent, Section, Text};
+use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 use serde_json::Map;
@@ -160,7 +160,7 @@ struct Callout {
     tone: Prop<String>,
 }
 
-filament_laravel::component_builders!(Callout);
+filament::component_builders!(Callout);
 
 impl Callout {
     fn new() -> Self {

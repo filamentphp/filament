@@ -524,7 +524,7 @@
             "dist": {
                 "type": "path",
                 "url": "../filament",
-                "reference": "54168707c76a1201cadf0681943ee27ae8748d81"
+                "reference": "7b8f88ece235b9c227f07433a3d6b117e4cfb492"
             },
             "require": {
                 "illuminate/database": "^13.0",
@@ -544,18 +544,18 @@
             "extra": {
                 "laravel": {
                     "providers": [
-                        "Filament\\Laravel\\FilamentServiceProvider"
+                        "Filament\\FilamentServiceProvider"
                     ]
                 }
             },
             "autoload": {
                 "psr-4": {
-                    "Filament\\Laravel\\": "src/"
+                    "Filament\\": "src/"
                 }
             },
             "autoload-dev": {
                 "psr-4": {
-                    "Filament\\Laravel\\Tests\\": "tests/"
+                    "Filament\\Tests\\": "tests/"
                 }
             },
             "scripts": {

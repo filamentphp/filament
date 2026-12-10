@@ -11,7 +11,7 @@ skipped, since the scratch module doesn't have them, as are fences tagged other
 than plain ```go.
 
 Every block also gets the imports `encoding/json`, `fmt`, `math` and
-`filamentlaravel`, so a block that leaves one of them out still builds.
+`filament`, so a block that leaves one of them out still builds.
 
 Usage: python3 check-go-examples.py [docs files...]   (default: every page)
 """
@@ -35,7 +35,7 @@ defaults = {
     '"encoding/json"': "var _ = json.Marshal",
     '"fmt"': "var _ = fmt.Sprintf",
     '"math"': "var _ = math.Trunc",
-    '"github.com/filamentphp/filament-laravel-go"': "var _ filamentlaravel.Node",
+    '"github.com/filamentphp/filament-laravel-go"': "var _ filament.Node",
 }
 
 # Each run gets its own module, so concurrent runs can't mix.

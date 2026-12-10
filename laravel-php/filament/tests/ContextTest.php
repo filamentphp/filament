@@ -1,11 +1,11 @@
 <?php
 
-use Filament\Laravel\Context;
-use Filament\Laravel\Forms\Get;
-use Filament\Laravel\Forms\Set;
-use Filament\Laravel\Forms\State;
-use Filament\Laravel\Forms\TextInput;
-use Filament\Laravel\Schema\Component;
+use Filament\Context;
+use Filament\Forms\Get;
+use Filament\Forms\Set;
+use Filament\Forms\State;
+use Filament\Forms\TextInput;
+use Filament\Schema\Component;
 use Illuminate\Container\Attributes\Config;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Contracts\Container\BindingResolutionException;

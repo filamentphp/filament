@@ -1,6 +1,6 @@
-use filament_laravel::forms::{Form, Repeater, Select, SelectOption, TextInput};
-use filament_laravel::schema::{Component, CustomComponent, Section, Text};
-use filament_laravel::{Binding, Context, Page};
+use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
+use filament::schema::{Component, CustomComponent, Section, Text};
+use filament::{Binding, Context, Page};
 use laravel::model::model;
 use laravel::validation::InvalidInput;
 use serde_json::{Value, json};

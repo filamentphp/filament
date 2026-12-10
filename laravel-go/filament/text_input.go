@@ -1,4 +1,4 @@
-package filamentlaravel
+package filament
 
 import (
 	"slices"
@@ -74,8 +74,8 @@ func NewTextInput(name string) *TextInput {
 // form, such as an email address or a phone number that another field
 // chooses:
 //
-//	InputType(filamentlaravel.Switch(filamentlaravel.State("contact_by"), filamentlaravel.InputTypeEmail,
-//		filamentlaravel.Case("phone", filamentlaravel.InputTypeTel)))
+//	InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail,
+//		filament.Case("phone", filament.InputTypeTel)))
 func (t *TextInput) InputType[V InputType | func(ctx *Context) (InputType, error) | Expression[InputType]](inputType V) *TextInput {
 	t.inputType = NewProp[InputType](inputType)
 

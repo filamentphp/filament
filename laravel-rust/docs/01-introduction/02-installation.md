@@ -16,7 +16,7 @@ Filament for Laravel Rust needs:
 
 ## Installing the crate
 
-Add the `filament-laravel` crate to your app. It's imported as `filament_laravel`:
+Add the `filament-laravel` crate to your app. It's imported as `filament`:
 
 ```toml
 [dependencies]
@@ -118,14 +118,14 @@ Filament's components follow the `dark` class on `<html>`. To follow the user's 
 Keep your Filament code in `src/filament/`, with one definition per file. With one panel, define it in `src/filament.rs`, with its pages in `src/filament/pages/`:
 
 ```rust
-use filament_laravel::Panel;
+use filament::Panel;
 
 pub fn panel() -> Panel {
     Panel::new("admin")
 }
 ```
 
-Refer to your app's module as `crate::filament`; the dependency is imported as `filament_laravel`. With several panels, give each its own module, such as `src/filament/admin.rs`, with its pages in `src/filament/admin/pages/`, and keep code that the panels share, such as custom components, directly in `src/filament/`.
+Refer to your app's module as `crate::filament`; the dependency is imported as `filament`. With several panels, give each its own module, such as `src/filament/admin.rs`, with its pages in `src/filament/admin/pages/`, and keep code that the panels share, such as custom components, directly in `src/filament/`.
 
 Register each panel as a service provider in `src/app.rs`:
 

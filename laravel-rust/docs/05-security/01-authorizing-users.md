@@ -40,8 +40,8 @@ Database rules in a field's [`rules()`](../forms/overview#adding-validation-rule
 
 ```rust
 use crate::models::Post;
-use filament_laravel::Context;
-use filament_laravel::forms::TextInput;
+use filament::Context;
+use filament::forms::TextInput;
 use laravel::validation::{DatabaseRules, Rule};
 
 TextInput::new("slug")

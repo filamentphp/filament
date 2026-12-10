@@ -1,8 +1,8 @@
 <?php
 
-namespace Filament\Laravel;
+namespace Filament;
 
-use Filament\Laravel\Forms\State;
+use Filament\Forms\State;
 use InvalidArgumentException;
 use stdClass;
 

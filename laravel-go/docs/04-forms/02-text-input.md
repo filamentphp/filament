@@ -9,7 +9,7 @@ The text input allows you to interact with a string:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("name")
+filament.NewTextInput("name")
 ```
 
 An empty text input submits `null`, not an empty string, so the value you save is `nil` when the user leaves it blank:
@@ -23,12 +23,12 @@ type settings struct {
 
 ## Setting the input type
 
-You may set what the input holds using the `InputType()` method, with one of `filamentlaravel.InputTypeText` (the default), `InputTypeEmail`, `InputTypePassword`, `InputTypeTel` or `InputTypeURL`. It sets the HTML input type, so phones show a matching keyboard, and the email, phone and URL types also validate the value. The `Email()`, `Password()`, `Tel()` and `URL()` methods are shortcuts:
+You may set what the input holds using the `InputType()` method, with one of `filament.InputTypeText` (the default), `InputTypeEmail`, `InputTypePassword`, `InputTypeTel` or `InputTypeURL`. It sets the HTML input type, so phones show a matching keyboard, and the email, phone and URL types also validate the value. The `Email()`, `Password()`, `Tel()` and `URL()` methods are shortcuts:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("support_email").
+filament.NewTextInput("support_email").
 	Email()
 ```
 
@@ -39,10 +39,10 @@ The `InputType()` method also takes a callback, which works out the type each ti
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("contact").
-	InputType(filamentlaravel.Switch(filamentlaravel.State("contact_method"), filamentlaravel.InputTypeText,
-		filamentlaravel.Case("email", filamentlaravel.InputTypeEmail),
-		filamentlaravel.Case("phone", filamentlaravel.InputTypeTel),
+filament.NewTextInput("contact").
+	InputType(filament.Switch(filament.State("contact_method"), filament.InputTypeText,
+		filament.Case("email", filament.InputTypeEmail),
+		filament.Case("phone", filament.InputTypeTel),
 	))
 ```
 
@@ -53,7 +53,7 @@ You may hide what the user types, for a password, using the `Password()` method:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("password").
+filament.NewTextInput("password").
 	Password()
 ```
 
@@ -67,7 +67,7 @@ You may add a button that reveals and hides what the user types, so they can che
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("password").
+filament.NewTextInput("password").
 	Password().
 	Revealable(true)
 ```
@@ -86,7 +86,7 @@ You may set the value the input starts with when the form has none, using the `D
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("site_name").
+filament.NewTextInput("site_name").
 	Default("My site")
 ```
 
@@ -101,7 +101,7 @@ You may set the text shown in the empty input using the `Placeholder()` method:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("site_name").
+filament.NewTextInput("site_name").
 	Placeholder("Acme Inc.")
 ```
 
@@ -110,10 +110,10 @@ The `Placeholder()` method also takes a callback or an [expression](../schemas/e
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("city").
-	Placeholder(filamentlaravel.Switch(filamentlaravel.State("country"), "",
-		filamentlaravel.Case("gb", "London"),
-		filamentlaravel.Case("fr", "Paris"),
+filament.NewTextInput("city").
+	Placeholder(filament.Switch(filament.State("country"), "",
+		filament.Case("gb", "London"),
+		filament.Case("fr", "Paris"),
 	))
 ```
 
@@ -124,7 +124,7 @@ You may place text before and after the input using the `Prefix()` and `Suffix()
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("domain").
+filament.NewTextInput("domain").
 	Prefix("https://").
 	Suffix(".com")
 ```
@@ -134,8 +134,8 @@ The `Prefix()` and `Suffix()` methods also take a callback or an [expression](..
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("weight").
-	Suffix(filamentlaravel.When(filamentlaravel.State("unit").Is("lb"), "lb", "kg"))
+filament.NewTextInput("weight").
+	Suffix(filament.When(filament.State("unit").Is("lb"), "lb", "kg"))
 ```
 
 ## Limiting the length of the text
@@ -145,7 +145,7 @@ You may limit the value to a number of characters using the `MaxLength()` method
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("site_name").
+filament.NewTextInput("site_name").
 	MaxLength(255)
 ```
 
@@ -156,8 +156,8 @@ The `MaxLength()` method also takes a callback, which works out the limit each t
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("headline").
-	MaxLength(filamentlaravel.When(filamentlaravel.State("plan").Is("pro"), 255, 60))
+filament.NewTextInput("headline").
+	MaxLength(filament.When(filament.State("plan").Is("pro"), 255, 60))
 ```
 
 ## Suggesting values with a datalist
@@ -167,7 +167,7 @@ You may suggest values as the user types, such as manufacturers or recently used
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("manufacturer").
+filament.NewTextInput("manufacturer").
 	Datalist([]string{"BMW", "Ford", "Mercedes-Benz", "Toyota"})
 ```
 

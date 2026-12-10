@@ -1,11 +1,11 @@
 <?php
 
-use Filament\Laravel\Context;
-use Filament\Laravel\Page;
-use Filament\Laravel\Panel;
-use Filament\Laravel\Schema\Component;
-use Filament\Laravel\Schema\Section;
-use Filament\Laravel\Schema\Text;
+use Filament\Context;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Schema\Component;
+use Filament\Schema\Section;
+use Filament\Schema\Text;
 use Illuminate\Http\Request;
 
 it('renders nested components through the public extension API with absolute keys', function (): void {

@@ -1,12 +1,12 @@
 <?php
 
-namespace Filament\Laravel\Forms;
+namespace Filament\Forms;
 
 use Closure;
-use Filament\Laravel\Context;
-use Filament\Laravel\Expression;
-use Filament\Laravel\Persistence;
-use Filament\Laravel\Schema\Component;
+use Filament\Context;
+use Filament\Expression;
+use Filament\Persistence;
+use Filament\Schema\Component;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;

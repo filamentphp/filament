@@ -1,6 +1,6 @@
 # Filament Neo demo for Laravel Go
 
-A Laravel Go application whose only routes are its Neo panels, with an Inertia + React + TypeScript frontend. It exists to exercise `github.com/filamentphp/filament-laravel-go` (package `filamentlaravel`) end to end; keep app code that isn't a panel out of it.
+A Laravel Go application whose only routes are its Neo panels, with an Inertia + React + TypeScript frontend. It exists to exercise `github.com/filamentphp/filament-laravel-go` (package `filament`) end to end; keep app code that isn't a panel out of it.
 
 ## Project Layout
 

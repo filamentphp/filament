@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/cache"
 
 	"app/filament/rating"
@@ -58,19 +58,19 @@ func loadSettings(ctx context.Context) (siteSettings, error) {
 	return siteSettings{SiteName: "Filament Demo", Tags: []string{}}, nil
 }
 
-var countries = []filamentlaravel.SelectOption{
-	filamentlaravel.NewSelectOption("fr", "France"),
-	filamentlaravel.NewSelectOption("gb", "United Kingdom"),
-	filamentlaravel.NewSelectOption("us", "United States"),
+var countries = []filament.SelectOption{
+	filament.NewSelectOption("fr", "France"),
+	filament.NewSelectOption("gb", "United Kingdom"),
+	filament.NewSelectOption("us", "United States"),
 }
 
-var people = []filamentlaravel.SelectOption{
-	filamentlaravel.NewSelectOption("1", "Ada Lovelace"),
-	filamentlaravel.NewSelectOption("2", "Alan Turing"),
-	filamentlaravel.NewSelectOption("3", "Grace Hopper"),
-	filamentlaravel.NewSelectOption("4", "Katherine Johnson"),
-	filamentlaravel.NewSelectOption("5", "Linus Torvalds"),
-	filamentlaravel.NewSelectOption("6", "Margaret Hamilton"),
+var people = []filament.SelectOption{
+	filament.NewSelectOption("1", "Ada Lovelace"),
+	filament.NewSelectOption("2", "Alan Turing"),
+	filament.NewSelectOption("3", "Grace Hopper"),
+	filament.NewSelectOption("4", "Katherine Johnson"),
+	filament.NewSelectOption("5", "Linus Torvalds"),
+	filament.NewSelectOption("6", "Margaret Hamilton"),
 }
 
 var citiesByCountry = map[string][]string{
@@ -79,30 +79,30 @@ var citiesByCountry = map[string][]string{
 	"us": {"Chicago", "New York", "San Francisco"},
 }
 
-func cities(country string) []filamentlaravel.SelectOption {
+func cities(country string) []filament.SelectOption {
 	names := citiesByCountry[country]
 
-	options := make([]filamentlaravel.SelectOption, 0, len(names))
+	options := make([]filament.SelectOption, 0, len(names))
 	for _, name := range names {
-		options = append(options, filamentlaravel.NewSelectOption(name, name))
+		options = append(options, filament.NewSelectOption(name, name))
 	}
 
 	return options
 }
 
-func Settings() *filamentlaravel.Page {
-	return filamentlaravel.NewPage("settings").Title("Settings").Schema([]filamentlaravel.Component{
-		filamentlaravel.NewForm("settings").
-			FillUsing(func(ctx *filamentlaravel.Context) (any, error) {
+func Settings() *filament.Page {
+	return filament.NewPage("settings").Title("Settings").Schema([]filament.Component{
+		filament.NewForm("settings").
+			FillUsing(func(ctx *filament.Context) (any, error) {
 				return loadSettings(ctx)
 			}).
-			SubmitUsing(func(ctx *filamentlaravel.Context, submitted siteSettings) error {
+			SubmitUsing(func(ctx *filament.Context, submitted siteSettings) error {
 				return cache.Put(ctx, settingsKey, submitted, settingsLifetime)
 			}).
-			Schema([]filamentlaravel.Component{
-				filamentlaravel.NewSection("General").Schema([]filamentlaravel.Component{
-					filamentlaravel.NewTextInput("site_name").Label("Site name").Required(true).MaxLength(255),
-					filamentlaravel.NewTextInput("support_email").
+			Schema([]filament.Component{
+				filament.NewSection("General").Schema([]filament.Component{
+					filament.NewTextInput("site_name").Label("Site name").Required(true).MaxLength(255),
+					filament.NewTextInput("support_email").
 						Label("Support email").
 						Email().
 						HelperText("Customers reply to this address."),
@@ -112,47 +112,47 @@ func Settings() *filamentlaravel.Page {
 				}),
 				// The browser follows these conditions as the user types, without a
 				// request, and the server applies the same rules when it validates.
-				filamentlaravel.NewSection("Contact").Schema([]filamentlaravel.Component{
-					filamentlaravel.NewSelect("contact_by").
+				filament.NewSection("Contact").Schema([]filament.Component{
+					filament.NewSelect("contact_by").
 						Label("Contact by").
-						Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("email", "Email"), filamentlaravel.NewSelectOption("phone", "Phone")}).
+						Options([]filament.SelectOption{filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")}).
 						Default("email"),
-					filamentlaravel.NewTextInput("contact").
-						Label(filamentlaravel.When(filamentlaravel.State("contact_by").Is("phone"), "Phone number", "Email address")).
-						InputType(filamentlaravel.Switch(filamentlaravel.State("contact_by"), filamentlaravel.InputTypeEmail, filamentlaravel.Case("phone", filamentlaravel.InputTypeTel))).
-						Required(filamentlaravel.State("contact_by").IsFilled()),
-					filamentlaravel.NewTextInput("agency").Label("Agency").HelperText("Fill in to add its contact."),
-					filamentlaravel.NewSection("Agency").
-						Visible(filamentlaravel.State("agency").IsFilled()).
-						Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("agency_contact").Label("Agency contact").Required(true)}),
+					filament.NewTextInput("contact").
+						Label(filament.When(filament.State("contact_by").Is("phone"), "Phone number", "Email address")).
+						InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail, filament.Case("phone", filament.InputTypeTel))).
+						Required(filament.State("contact_by").IsFilled()),
+					filament.NewTextInput("agency").Label("Agency").HelperText("Fill in to add its contact."),
+					filament.NewSection("Agency").
+						Visible(filament.State("agency").IsFilled()).
+						Schema([]filament.Component{filament.NewTextInput("agency_contact").Label("Agency contact").Required(true)}),
 				}),
-				filamentlaravel.NewSection("Location").Schema([]filamentlaravel.Component{
-					filamentlaravel.NewSelect("country").
+				filament.NewSection("Location").Schema([]filament.Component{
+					filament.NewSelect("country").
 						Label("Country").
 						Placeholder("Select a country").
 						Options(countries).
 						Searchable(true).
 						Required(true).
 						Live(true).
-						AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+						AfterStateUpdated(func(ctx *filament.Context) error {
 							ctx.State.Set("city", nil)
 
 							return nil
 						}),
-					filamentlaravel.NewSelect("city").
+					filament.NewSelect("city").
 						Label("City").
 						Placeholder("Select a city").
-						Options(func(ctx *filamentlaravel.Context) ([]filamentlaravel.SelectOption, error) {
+						Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 							return cities(ctx.State.String("country")), nil
 						}).
 						HelperText("The cities change with the country."),
 				}),
-				filamentlaravel.NewSection("Ownership").Schema([]filamentlaravel.Component{
-					filamentlaravel.NewSelect("owner").
+				filament.NewSection("Ownership").Schema([]filament.Component{
+					filament.NewSelect("owner").
 						Label("Owner").
 						Placeholder("Search for a person").
-						SearchUsing(func(_ *filamentlaravel.Context, search string) ([]filamentlaravel.SelectOption, error) {
-							var matches []filamentlaravel.SelectOption
+						SearchUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
+							var matches []filament.SelectOption
 							for _, person := range people {
 								if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
 									matches = append(matches, person)
@@ -161,7 +161,7 @@ func Settings() *filamentlaravel.Page {
 
 							return matches, nil
 						}).
-						OptionLabelUsing(func(_ *filamentlaravel.Context, id string) (string, bool, error) {
+						OptionLabelUsing(func(_ *filament.Context, id string) (string, bool, error) {
 							for _, person := range people {
 								if person.Value == id {
 									return person.Label, true, nil
@@ -170,36 +170,36 @@ func Settings() *filamentlaravel.Page {
 
 							return "", false, nil
 						}),
-					filamentlaravel.NewSelect("tags").
+					filament.NewSelect("tags").
 						Label("Tags").
 						Multiple(true).
 						Placeholder("Select tags").
-						Options([]filamentlaravel.SelectOption{
-							filamentlaravel.NewSelectOption("news", "News"),
-							filamentlaravel.NewSelectOption("guides", "Guides"),
-							filamentlaravel.NewSelectOption("releases", "Releases"),
+						Options([]filament.SelectOption{
+							filament.NewSelectOption("news", "News"),
+							filament.NewSelectOption("guides", "Guides"),
+							filament.NewSelectOption("releases", "Releases"),
 						}),
 				}),
-				filamentlaravel.NewSection("Team").Schema([]filamentlaravel.Component{
-					filamentlaravel.NewRepeater("members").
+				filament.NewSection("Team").Schema([]filament.Component{
+					filament.NewRepeater("members").
 						Label("Members").
 						AddLabel("Add member").
-						Schema([]filamentlaravel.Component{
-							filamentlaravel.NewTextInput("name").Label("Name").Required(true),
-							filamentlaravel.NewSelect("role").
+						Schema([]filament.Component{
+							filament.NewTextInput("name").Label("Name").Required(true),
+							filament.NewSelect("role").
 								Label("Role").
 								Placeholder("Select a role").
-								Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("admin", "Admin"), filamentlaravel.NewSelectOption("editor", "Editor")}),
+								Options([]filament.SelectOption{filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")}),
 							// A repeater inside each member's item.
-							filamentlaravel.NewRepeater("links").
+							filament.NewRepeater("links").
 								Label("Links").
 								AddLabel("Add link").
-								Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("url").Label("URL").URL().Required(true)}),
+								Schema([]filament.Component{filament.NewTextInput("url").Label("URL").URL().Required(true)}),
 						}),
 				}),
-				filamentlaravel.NewSection("Billing").
+				filament.NewSection("Billing").
 					Key("billing").
-					Description(func(ctx *filamentlaravel.Context) (string, error) {
+					Description(func(ctx *filament.Context) (string, error) {
 						switch ctx.String("billing_type") {
 						case "company":
 							return "Billing a company.", nil
@@ -212,20 +212,20 @@ func Settings() *filamentlaravel.Page {
 					Schema(billingFields),
 				// The secret isn't one of the settings, so it's never filled back
 				// into the form or saved.
-				filamentlaravel.NewSection("Mail server").Schema([]filamentlaravel.Component{
-					filamentlaravel.NewSelect("mail_authentication").
+				filament.NewSection("Mail server").Schema([]filament.Component{
+					filament.NewSelect("mail_authentication").
 						Label("Authentication").
-						Options([]filamentlaravel.SelectOption{
-							filamentlaravel.NewSelectOption("password", "Password"),
-							filamentlaravel.NewSelectOption("token", "API token"),
-							filamentlaravel.NewSelectOption("none", "None"),
+						Options([]filament.SelectOption{
+							filament.NewSelectOption("password", "Password"),
+							filament.NewSelectOption("token", "API token"),
+							filament.NewSelectOption("none", "None"),
 						}).
 						Default("password"),
-					filamentlaravel.NewTextInput("mail_secret").
+					filament.NewTextInput("mail_secret").
 						Label("Secret").
-						InputType(filamentlaravel.When(filamentlaravel.State("mail_authentication").Is("token"), filamentlaravel.InputTypeText, filamentlaravel.InputTypePassword)).
+						InputType(filament.When(filament.State("mail_authentication").Is("token"), filament.InputTypeText, filament.InputTypePassword)).
 						Revealable(true).
-						Disabled(filamentlaravel.State("mail_authentication").Is("none")),
+						Disabled(filament.State("mail_authentication").Is("none")),
 				}),
 			}),
 	})
@@ -233,22 +233,22 @@ func Settings() *filamentlaravel.Page {
 
 // billingFields returns the billing fields for the billing type the user
 // chose.
-func billingFields(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
-	fields := []filamentlaravel.Component{
-		filamentlaravel.NewSelect("billing_type").
+func billingFields(ctx *filament.Context) ([]filament.Component, error) {
+	fields := []filament.Component{
+		filament.NewSelect("billing_type").
 			Label("Billing type").
 			Placeholder("Select a billing type").
-			Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("person", "Person"), filamentlaravel.NewSelectOption("company", "Company")}).
+			Options([]filament.SelectOption{filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")}).
 			Live(true),
 	}
 
 	switch ctx.String("billing_type") {
 	case "person":
-		fields = append(fields, filamentlaravel.NewTextInput("billing_name").Label("Full name").Required(true))
+		fields = append(fields, filament.NewTextInput("billing_name").Label("Full name").Required(true))
 	case "company":
 		fields = append(fields,
-			filamentlaravel.NewTextInput("company_name").Label("Company name").Required(true),
-			filamentlaravel.NewTextInput("vat_number").Label("VAT number"),
+			filament.NewTextInput("company_name").Label("Company name").Required(true),
+			filament.NewTextInput("vat_number").Label("VAT number"),
 		)
 	}
 

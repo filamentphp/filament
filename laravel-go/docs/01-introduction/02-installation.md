@@ -16,7 +16,7 @@ Filament for Laravel Go needs:
 
 ## Installing the module
 
-Add the `github.com/filamentphp/filament-laravel-go` module to your app. Its package is `filamentlaravel`:
+Add the `github.com/filamentphp/filament-laravel-go` module to your app. Its package is `filament`:
 
 ```bash
 go get github.com/filamentphp/filament-laravel-go
@@ -121,8 +121,8 @@ package filament
 
 import "github.com/filamentphp/filament-laravel-go"
 
-func Panel() *filamentlaravel.Panel {
-	return filamentlaravel.NewPanel("admin")
+func Panel() *filament.Panel {
+	return filament.NewPanel("admin")
 }
 ```
 
@@ -144,7 +144,7 @@ laravel.Options{
 }
 ```
 
-The example imports your app's `filament` package as `apppanel`; the dependency's package is `filamentlaravel`.
+The example imports your app's `filament` package as `apppanel`; the dependency's package is `filament`.
 
 Visit `/admin` to see the panel's dashboard. To add your own pages, visit the [pages documentation](../panels/pages).
 

@@ -7,9 +7,9 @@ use std::future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament_laravel::Context;
-use filament_laravel::forms::{BoxFuture, Field, FieldBase, Form, Props, Repeater, ResolvedField, Select, TextInput};
-use filament_laravel::schema::Component;
+use filament::Context;
+use filament::forms::{BoxFuture, Field, FieldBase, Form, Props, Repeater, ResolvedField, Select, TextInput};
+use filament::schema::Component;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, Rule, RuleError, ValidationRule};
 use serde_json::Value;
@@ -248,7 +248,7 @@ async fn an_empty_validation_message_keeps_the_default() {
 #[derive(Clone, Debug)]
 struct Rating(FieldBase);
 
-filament_laravel::field_builders!(Rating);
+filament::field_builders!(Rating);
 
 impl Field for Rating {
     fn base(&self) -> &FieldBase {
@@ -312,7 +312,7 @@ async fn a_custom_field_gets_rules_and_the_validation_attribute() {
 #[derive(Clone, Debug)]
 struct Counted(FieldBase, Arc<AtomicUsize>);
 
-filament_laravel::field_builders!(Counted);
+filament::field_builders!(Counted);
 
 impl Field for Counted {
     fn base(&self) -> &FieldBase {
@@ -368,8 +368,8 @@ async fn a_rule_that_needs_the_request_fails_the_submission() {
 
 #[cfg(feature = "database")]
 mod database {
-    use filament_laravel::forms::{Form, TextInput};
-    use filament_laravel::{Binding, Context, Page, Panel};
+    use filament::forms::{Form, TextInput};
+    use filament::{Binding, Context, Page, Panel};
     use laravel::db;
     use laravel::model::model;
     use laravel::testing::prelude::*;

@@ -1,10 +1,10 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"errors"
 	"testing"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 )
 
 func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
@@ -17,16 +17,16 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 
 	var submitted map[string]any
 
-	client := newPage(t, filamentlaravel.NewForm("form").
-		FillUsing(func(*filamentlaravel.Context) (any, error) { return project{Owner: 9007199254740993}, nil }).
-		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
+	client := newPage(t, filament.NewForm("form").
+		FillUsing(func(*filament.Context) (any, error) { return project{Owner: 9007199254740993}, nil }).
+		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 			state := values
 
 			submitted = state
 
 			return nil
 		}).
-		Schema([]filamentlaravel.Component{filamentlaravel.NewSelect("owner").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption(owner, "Ada Lovelace")})}))
+		Schema([]filament.Component{filament.NewSelect("owner").Options([]filament.SelectOption{filament.NewSelectOption(owner, "Ada Lovelace")})}))
 
 	response := client.Get(editPage).
 		AssertOK().
@@ -40,12 +40,12 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 	}
 }
 
-func fillForm(fill func(*filamentlaravel.Context) (any, error)) *filamentlaravel.Form {
-	return filamentlaravel.NewForm("form").FillUsing(fill).Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("name").Default("Untitled"),
-		filamentlaravel.NewTextInput("code"),
-		filamentlaravel.NewSelect("status").Default("draft").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("draft", "Draft")}),
-		filamentlaravel.NewSelect("tags").Multiple(true),
+func fillForm(fill func(*filament.Context) (any, error)) *filament.Form {
+	return filament.NewForm("form").FillUsing(fill).Schema([]filament.Component{
+		filament.NewTextInput("name").Default("Untitled"),
+		filament.NewTextInput("code"),
+		filament.NewSelect("status").Default("draft").Options([]filament.SelectOption{filament.NewSelectOption("draft", "Draft")}),
+		filament.NewSelect("tags").Multiple(true),
 	})
 }
 
@@ -55,16 +55,16 @@ func TestFieldsWithoutAFilledValueUseTheirDefaults(t *testing.T) {
 	newPage(t, fillForm(nil)).
 		Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", defaults)
 
-	newPage(t, fillForm(func(*filamentlaravel.Context) (any, error) { return map[string]any{"other": "x"}, nil })).
+	newPage(t, fillForm(func(*filament.Context) (any, error) { return map[string]any{"other": "x"}, nil })).
 		Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", defaults)
 
 	// A nil fill, such as a missing record, fills nothing.
-	newPage(t, fillForm(func(*filamentlaravel.Context) (any, error) { return nil, nil })).
+	newPage(t, fillForm(func(*filament.Context) (any, error) { return nil, nil })).
 		Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", defaults)
 }
 
 func TestAFilledNullStaysNullExceptForAMultipleSelect(t *testing.T) {
-	client := newPage(t, fillForm(func(*filamentlaravel.Context) (any, error) {
+	client := newPage(t, fillForm(func(*filament.Context) (any, error) {
 		return map[string]any{"name": nil, "status": nil, "tags": nil}, nil
 	}))
 
@@ -79,12 +79,12 @@ func TestAFilledNullStaysNullExceptForAMultipleSelect(t *testing.T) {
 func TestAFillThatIsntAnObjectFailsThePage(t *testing.T) {
 	for name, value := range map[string]any{"list": []string{"a"}, "text": "a", "number": 1} {
 		t.Run(name, func(t *testing.T) {
-			newPage(t, fillForm(func(*filamentlaravel.Context) (any, error) { return value, nil })).
+			newPage(t, fillForm(func(*filament.Context) (any, error) { return value, nil })).
 				Get(editPage).AssertInternalServerError()
 		})
 	}
 
-	newPage(t, fillForm(func(*filamentlaravel.Context) (any, error) { return nil, errors.New("the database is down") })).
+	newPage(t, fillForm(func(*filament.Context) (any, error) { return nil, errors.New("the database is down") })).
 		Get(editPage).AssertInternalServerError()
 }
 
@@ -96,7 +96,7 @@ func TestFilledValuesBecomeTheTypesTheFrontendSends(t *testing.T) {
 		Tags   []any   `json:"tags"`
 	}
 
-	newPage(t, fillForm(func(*filamentlaravel.Context) (any, error) {
+	newPage(t, fillForm(func(*filament.Context) (any, error) {
 		return record{Name: 42, Code: true, Status: 1.5, Tags: []any{7, true, "news", nil}}, nil
 	})).
 		Get(editPage).

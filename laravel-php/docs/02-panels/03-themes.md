@@ -23,7 +23,7 @@ Keep `@inertia` in the body and your application's `createPageResolver()` setup.
 Use `viteTheme()` to select a CSS file that Vite builds:
 
 ```php
-use Filament\Laravel\Panel;
+use Filament\Panel;
 
 Panel::make('admin')
     ->viteTheme('resources/css/filament/admin/theme.css')

@@ -14,19 +14,19 @@ type settings struct {
 	SupportEmail *string `json:"support_email"`
 }
 
-func Settings() *filamentlaravel.Page {
-	return filamentlaravel.NewPage("settings").Schema([]filamentlaravel.Component{
-		filamentlaravel.NewForm("settings").
-			FillUsing(func(ctx *filamentlaravel.Context) (any, error) {
+func Settings() *filament.Page {
+	return filament.NewPage("settings").Schema([]filament.Component{
+		filament.NewForm("settings").
+			FillUsing(func(ctx *filament.Context) (any, error) {
 				return settings{SiteName: "Acme Inc."}, nil
 			}).
-			SubmitUsing(func(ctx *filamentlaravel.Context, submitted settings) error {
+			SubmitUsing(func(ctx *filament.Context, submitted settings) error {
 				// Save `submitted`...
 				return nil
 			}).
-			Schema([]filamentlaravel.Component{
-				filamentlaravel.NewTextInput("site_name").Required(true),
-				filamentlaravel.NewTextInput("support_email").Email(),
+			Schema([]filament.Component{
+				filament.NewTextInput("site_name").Required(true),
+				filament.NewTextInput("support_email").Email(),
 			}),
 	})
 }
@@ -53,8 +53,8 @@ You may load the form's initial values each time the page renders, such as a rec
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewForm("settings").
-	FillUsing(func(ctx *filamentlaravel.Context) (any, error) {
+filament.NewForm("settings").
+	FillUsing(func(ctx *filament.Context) (any, error) {
 		return map[string]any{"site_name": "Acme Inc."}, nil
 	})
 ```
@@ -74,8 +74,8 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 )
 
-filamentlaravel.NewTextInput("slug").
-	FillUsing(func(ctx *filamentlaravel.Context, value any) (any, error) {
+filament.NewTextInput("slug").
+	FillUsing(func(ctx *filament.Context, value any) (any, error) {
 		text, _ := value.(string)
 
 		return strings.ToLower(strings.TrimSpace(text)), nil
@@ -88,7 +88,7 @@ Fields fill in schema order. A callback reading a sibling sees its transformed v
 
 ## Submitting a form
 
-You may handle a valid submission using the `SubmitUsing()` method. The handler receives the `*filamentlaravel.Context` and the values of the form's enabled, visible fields, nested by state path and decoded into a type, such as a struct with a `json` tag for each field. `ctx.State` holds the same values undecoded:
+You may handle a valid submission using the `SubmitUsing()` method. The handler receives the `*filament.Context` and the values of the form's enabled, visible fields, nested by state path and decoded into a type, such as a struct with a `json` tag for each field. `ctx.State` holds the same values undecoded:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -98,8 +98,8 @@ type settings struct {
 	SupportEmail *string `json:"support_email"`
 }
 
-filamentlaravel.NewForm("settings").
-	SubmitUsing(func(ctx *filamentlaravel.Context, submitted settings) error {
+filament.NewForm("settings").
+	SubmitUsing(func(ctx *filament.Context, submitted settings) error {
 		// Save `submitted`...
 		return nil
 	})
@@ -123,8 +123,8 @@ import (
 	"go.laravel.com/web"
 )
 
-filamentlaravel.NewForm("settings").
-	SubmitUsing(func(ctx *filamentlaravel.Context, submitted settings) error {
+filament.NewForm("settings").
+	SubmitUsing(func(ctx *filament.Context, submitted settings) error {
 		if submitted.SiteName == "admin" {
 			var invalid validation.Errors
 			invalid.Add("site_name", "This name is reserved.")
@@ -143,7 +143,7 @@ You may set the label of the submit button using the `SubmitLabel()` method:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewForm("settings").
+filament.NewForm("settings").
 	SubmitLabel("Save settings")
 ```
 
@@ -156,7 +156,7 @@ A field's label comes from its name until you set one, so `support_email` is lab
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("name").
+filament.NewTextInput("name").
 	Label("Full name")
 ```
 
@@ -165,8 +165,8 @@ Like every setting of a field, the `Label()` method also takes a callback, which
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("name").
-	Label(filamentlaravel.When(filamentlaravel.State("type").Is("company"), "Company name", "Full name"))
+filament.NewTextInput("name").
+	Label(filament.When(filament.State("type").Is("company"), "Company name", "Full name"))
 ```
 
 ## Adding helper text
@@ -176,7 +176,7 @@ You may set the text shown under a field using the `HelperText()` method, which 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("support_email").
+filament.NewTextInput("support_email").
 	HelperText("Customers reply to this address.")
 ```
 
@@ -191,7 +191,7 @@ You may require a value using the `Required()` method, which also takes a callba
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("site_name").
+filament.NewTextInput("site_name").
 	Required(true)
 ```
 
@@ -208,7 +208,7 @@ import (
 	"go.laravel.com/validation/rule"
 )
 
-filamentlaravel.NewTextInput("username").
+filament.NewTextInput("username").
 	Required(true).
 	MaxLength(20).
 	Rules([]validation.Rule{
@@ -229,10 +229,10 @@ import (
 	"go.laravel.com/validation/rule"
 )
 
-filamentlaravel.NewRepeater("members").
-	Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("email"),
-		filamentlaravel.NewTextInput("confirm_email").
+filament.NewRepeater("members").
+	Schema([]filament.Component{
+		filament.NewTextInput("email"),
+		filament.NewTextInput("confirm_email").
 			Rules([]validation.Rule{
 				rule.Func(func(ctx context.Context, field validation.Field) error {
 					if field.Value != field.Other("email").Value {
@@ -258,8 +258,8 @@ import (
 	"go.laravel.com/validation/rule"
 )
 
-filamentlaravel.NewTextInput("seats").
-	Rules(func(ctx *filamentlaravel.Context) ([]validation.Rule, error) {
+filament.NewTextInput("seats").
+	Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
 		return []validation.Rule{rule.When(ctx.Get("plan") == "team", rule.Required)}, nil
 	})
 ```
@@ -273,7 +273,7 @@ Validation messages name a field by its label, lowercased, such as "The site nam
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("username").
+filament.NewTextInput("username").
 	Required(true).
 	ValidationAttribute("login name")
 ```
@@ -287,7 +287,7 @@ You may replace the messages of a field's built-in checks using the `ValidationM
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("nickname").
+filament.NewTextInput("nickname").
 	Required(true).
 	ValidationMessages(map[string]string{"required": "We need your :attribute."})
 ```
@@ -307,7 +307,7 @@ import (
 	"go.laravel.com/validation/rule"
 )
 
-filamentlaravel.NewTextInput("token").
+filament.NewTextInput("token").
 	Submitted(false).
 	Validated(false).
 	Rules([]validation.Rule{rule.Min(10)})
@@ -322,7 +322,7 @@ You may stop the user changing a field's value using the `Disabled()` method, wh
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("site_name").
+filament.NewTextInput("site_name").
 	Disabled(true)
 ```
 
@@ -333,7 +333,7 @@ You may submit a disabled field anyway using the `SubmittedWhenDisabled()` metho
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("slug").
+filament.NewTextInput("slug").
 	Disabled(true).
 	SubmittedWhenDisabled(true)
 ```
@@ -349,8 +349,8 @@ You may hide a field using the `Hidden()` method, or show it using its opposite,
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("company_name").
-	Visible(filamentlaravel.State("type").Is("company"))
+filament.NewTextInput("company_name").
+	Visible(filament.State("type").Is("company"))
 ```
 
 A hidden field isn't validated or submitted, its hook doesn't run, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a callback.
@@ -360,8 +360,8 @@ You may submit a hidden field anyway using the `SubmittedWhenHidden()` method, w
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("company_name").
-	Visible(filamentlaravel.State("type").Is("company")).
+filament.NewTextInput("company_name").
+	Visible(filament.State("type").Is("company")).
 	SubmittedWhenHidden(true)
 ```
 
@@ -378,9 +378,9 @@ You may transform a field's value before the submit handler receives it using th
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("password").
+filament.NewTextInput("password").
 	Password().
-	SubmitUsing(func(ctx *filamentlaravel.Context, value any) (any, error) {
+	SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
 		// Hash `value`...
 		return value, nil
 	})
@@ -393,7 +393,7 @@ You may leave a field out of the values the submit handler receives by passing `
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("password_confirmation").
+filament.NewTextInput("password_confirmation").
 	Password().
 	Submitted(false)
 ```
@@ -403,14 +403,14 @@ The `Submitted()` method also takes a callback or an [expression](../schemas/exp
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewTextInput("password").
+filament.NewTextInput("password").
 	Password().
-	Submitted(filamentlaravel.State("password").IsFilled())
+	Submitted(filament.State("password").IsFilled())
 ```
 
 ## Field callbacks
 
-Every callback, whether it works out a [setting](../schemas/expressions) or is a callback such as `FillUsing()` or a hook, receives one `*filamentlaravel.Context`, followed only by its own input, such as a search or a method's arguments:
+Every callback, whether it works out a [setting](../schemas/expressions) or is a callback such as `FillUsing()` or a hook, receives one `*filament.Context`, followed only by its own input, such as a search or a method's arguments:
 
 - It is the request's `context.Context`, as a handler's `*web.Request` is, so pass it to the database, the cache and auth.
 - `ctx.Request()` exposes the HTTP request, and `ctx.Model()` and `ctx.Record[Post]()` expose the nearest [model binding](model-binding) separately from unvalidated state.

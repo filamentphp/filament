@@ -1,8 +1,8 @@
 <?php
 
-namespace Filament\Laravel\Tests;
+namespace Filament\Tests;
 
-use Filament\Laravel\FilamentServiceProvider;
+use Filament\FilamentServiceProvider;
 use Inertia\Inertia;
 use Inertia\ServiceProvider;
 use Orchestra\Testbench\TestCase as OrchestraTestCase;

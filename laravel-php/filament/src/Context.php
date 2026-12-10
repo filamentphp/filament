@@ -1,14 +1,14 @@
 <?php
 
-namespace Filament\Laravel;
+namespace Filament;
 
 use ArrayObject;
 use Closure;
-use Filament\Laravel\Forms\Field;
-use Filament\Laravel\Forms\Get;
-use Filament\Laravel\Forms\Set;
-use Filament\Laravel\Forms\State;
-use Filament\Laravel\Schema\Component;
+use Filament\Forms\Field;
+use Filament\Forms\Get;
+use Filament\Forms\Set;
+use Filament\Forms\State;
+use Filament\Schema\Component;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
 use Illuminate\Http\Request;

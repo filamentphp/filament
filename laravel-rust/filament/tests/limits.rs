@@ -2,9 +2,9 @@
 
 mod common;
 
-use filament_laravel::Context;
-use filament_laravel::forms::{DEFAULT_MAX_ITEMS, Repeater, TextInput};
-use filament_laravel::schema::{Component, Section};
+use filament::Context;
+use filament::forms::{DEFAULT_MAX_ITEMS, Repeater, TextInput};
+use filament::schema::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 

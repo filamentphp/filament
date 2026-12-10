@@ -1,4 +1,4 @@
-package filamentlaravel
+package filament
 
 import (
 	"fmt"

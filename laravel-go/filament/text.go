@@ -1,4 +1,4 @@
-package filamentlaravel
+package filament
 
 // Text shows a paragraph of text. It embeds [ComponentBase] for its key and
 // whether it's hidden or disabled.

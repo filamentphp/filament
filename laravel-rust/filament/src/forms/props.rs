@@ -9,8 +9,8 @@ use crate::Context;
 /// [`Expression`](crate::expression::Expression) the browser follows as the user changes the form.
 ///
 /// ```no_run
-/// # use filament_laravel::Context;
-/// # use filament_laravel::forms::{Prop, Props};
+/// # use filament::Context;
+/// # use filament::forms::{Prop, Props};
 /// # async fn example(stars: &Prop<u8>, context: &Context) -> laravel::Result<Props> {
 /// Props::new().insert("half", false).prop("stars", stars, context).await
 /// # }

@@ -7,7 +7,7 @@ title: Themes
 A panel's pages load a theme instead of your app's CSS. By default, that's Filament's own. You may load your own theme using the `vite_theme()` method, passing the path of a CSS file that Vite builds:
 
 ```rust
-use filament_laravel::Panel;
+use filament::Panel;
 
 Panel::new("admin")
     .vite_theme("resources/css/filament/admin/theme.css")

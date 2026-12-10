@@ -1,10 +1,10 @@
 <?php
 
-namespace Filament\Laravel\Forms\Concerns;
+namespace Filament\Forms\Concerns;
 
 use Closure;
-use Filament\Laravel\Context;
-use Filament\Laravel\Forms\State;
+use Filament\Context;
+use Filament\Forms\State;
 use LogicException;
 
 trait HasItemLimit

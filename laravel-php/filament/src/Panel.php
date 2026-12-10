@@ -1,9 +1,9 @@
 <?php
 
-namespace Filament\Laravel;
+namespace Filament;
 
-use Filament\Laravel\Http\MethodController;
-use Filament\Laravel\Http\PageController;
+use Filament\Http\MethodController;
+use Filament\Http\PageController;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;

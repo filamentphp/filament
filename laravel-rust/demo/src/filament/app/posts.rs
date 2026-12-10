@@ -1,7 +1,7 @@
-use filament_laravel::forms::{Form, Repeater, TextInput};
-use filament_laravel::persistence::Persistence;
-use filament_laravel::schema::{Component, Section, Text};
-use filament_laravel::{Context, Page};
+use filament::forms::{Form, Repeater, TextInput};
+use filament::persistence::Persistence;
+use filament::schema::{Component, Section, Text};
+use filament::{Context, Page};
 use laravel::OrAbort;
 use laravel::auth::Authorizable;
 

@@ -7,7 +7,7 @@ title: Select
 The select allows the user to choose from a list of options:
 
 ```rust
-use filament_laravel::forms::Select;
+use filament::forms::Select;
 
 Select::new("status")
     .options([("draft", "Draft"), ("reviewing", "Reviewing"), ("published", "Published")])
@@ -16,7 +16,7 @@ Select::new("status")
 Each option is a value the form submits and a label the user sees. You may pass them as tuples, or as `SelectOption`s:
 
 ```rust
-use filament_laravel::forms::{Select, SelectOption};
+use filament::forms::{Select, SelectOption};
 
 Select::new("status").options([
     SelectOption::new("draft", "Draft"),
@@ -31,7 +31,7 @@ A submitted value must be one of the enabled options. An empty select submits `n
 You may show an option without letting the user choose it using its `disabled()` method. The form rejects it too:
 
 ```rust
-use filament_laravel::forms::{Select, SelectOption};
+use filament::forms::{Select, SelectOption};
 
 Select::new("status").options([
     SelectOption::new("draft", "Draft"),
@@ -44,8 +44,8 @@ Select::new("status").options([
 The `options()` method also takes a closure, which loads the options each time the form renders, such as the cities of the chosen country:
 
 ```rust
-use filament_laravel::Context;
-use filament_laravel::forms::{Select, SelectOption};
+use filament::Context;
+use filament::forms::{Select, SelectOption};
 
 Select::new("city").options(|context: Context| async move {
     let cities: &[&str] = match context.get_string("country").as_deref() {
@@ -66,8 +66,8 @@ Make each field it reads [`live()`](live-updates), so the options follow it as t
 When there are a few fixed lists to choose from, you may pass an [expression](../schemas/expressions) instead, which the browser follows as the user types, without the field it reads being live. The page holds every list the expression can return:
 
 ```rust
-use filament_laravel::expression::{case, state, switch};
-use filament_laravel::forms::{Select, SelectOption};
+use filament::expression::{case, state, switch};
+use filament::forms::{Select, SelectOption};
 
 Select::new("city")
     .options(switch(state("country"), Vec::new(), [
@@ -81,7 +81,7 @@ Select::new("city")
 You may let the user filter the options by typing using the `searchable()` method:
 
 ```rust
-use filament_laravel::forms::Select;
+use filament::forms::Select;
 
 Select::new("country")
     .options([("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")])
@@ -93,7 +93,7 @@ Select::new("country")
 When there are too many options to send with the page, such as the records of a large table, you may search the server as the user types using the `search_using()` method. You must also use `option_label_using()`, which finds the label of a chosen value, such as the saved one:
 
 ```rust
-use filament_laravel::forms::{Select, SelectOption};
+use filament::forms::{Select, SelectOption};
 
 const PEOPLE: [(&str, &str); 2] = [("1", "Ada Lovelace"), ("2", "Alan Turing")];
 
@@ -124,7 +124,7 @@ A multiple select that searches the server accepts at most 100 values, the most 
 You may let the user choose several options using the `multiple()` method. The value becomes a list:
 
 ```rust
-use filament_laravel::forms::Select;
+use filament::forms::Select;
 
 Select::new("tags")
     .multiple(true)
@@ -140,7 +140,7 @@ The `multiple()` and `searchable()` methods also take a closure, such as to deci
 You may set the value the select starts with when the form has none using the `default()` method. A multiple select can't have one:
 
 ```rust
-use filament_laravel::forms::Select;
+use filament::forms::Select;
 
 Select::new("status")
     .options([("draft", "Draft"), ("published", "Published")])
@@ -154,7 +154,7 @@ The `default()` method also takes a closure or an expression, which the server w
 You may set the text shown when nothing is chosen using the `placeholder()` method, which also takes a closure or an [expression](../schemas/expressions):
 
 ```rust
-use filament_laravel::forms::Select;
+use filament::forms::Select;
 
 Select::new("country")
     .placeholder("Select a country")
@@ -165,7 +165,7 @@ Select::new("country")
 The user can clear a single select back to nothing chosen with the button beside its value. You may remove the button using the `clearable()` method:
 
 ```rust
-use filament_laravel::forms::Select;
+use filament::forms::Select;
 
 Select::new("status")
     .options([("draft", "Draft"), ("published", "Published")])
@@ -179,7 +179,7 @@ Clearing is separate from [`required()`](overview#validating-fields): a required
 You may replace the select's messages, such as to translate them, using these methods:
 
 ```rust
-use filament_laravel::forms::Select;
+use filament::forms::Select;
 
 Select::new("status")
     .no_options_message("No statuses yet.")
@@ -195,7 +195,7 @@ Select::new("status")
 You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `remove_option_label()`:
 
 ```rust
-use filament_laravel::forms::Select;
+use filament::forms::Select;
 
 Select::new("status")
     .searchable(true)
@@ -206,7 +206,7 @@ Select::new("status")
 The search field's placeholder and label belong to a single select; a multiple select searches in its own input, where the user types beside the chosen options:
 
 ```rust
-use filament_laravel::forms::Select;
+use filament::forms::Select;
 
 Select::new("tags")
     .multiple(true)
@@ -218,7 +218,7 @@ Select::new("tags")
 A select that searches the server announces how many results it found. The `search_results_message()` method takes a form for each plural category the language uses (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the number. The browser picks the form for the page's language, then `other`, which every message needs:
 
 ```rust
-use filament_laravel::forms::Select;
+use filament::forms::Select;
 
 Select::new("owner")
     .search_results_message([("one", ":count wynik"), ("few", ":count wyniki"), ("other", ":count wyników")])

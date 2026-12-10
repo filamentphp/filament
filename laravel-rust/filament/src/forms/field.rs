@@ -45,23 +45,23 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 /// fields implement it, and so does a custom field:
 ///
 /// ```no_run
-/// # use filament_laravel::Context;
-/// # use filament_laravel::forms::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField};
+/// # use filament::Context;
+/// # use filament::forms::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField};
 /// #[derive(Clone, Debug)]
 /// pub struct Rating {
 ///     field: FieldBase,
 ///     stars: Prop<u8>,
 /// }
 ///
-/// filament_laravel::field_builders!(Rating);
+/// filament::field_builders!(Rating);
 ///
 /// impl Rating {
-///     pub fn new(name: impl Into<filament_laravel::forms::FieldName>) -> Self {
+///     pub fn new(name: impl Into<filament::forms::FieldName>) -> Self {
 ///         Self { field: FieldBase::new("rating", name), stars: Prop::fixed(5) }
 ///     }
 ///
 ///     /// Sets how many stars the user chooses from: a number, a closure, or an
-///     /// [`Expression`](filament_laravel::expression::Expression) that the browser follows.
+///     /// [`Expression`](filament::expression::Expression) that the browser follows.
 ///     pub fn stars(mut self, stars: impl Into<Prop<u8>>) -> Self {
 ///         self.stars = stars.into();
 ///         self

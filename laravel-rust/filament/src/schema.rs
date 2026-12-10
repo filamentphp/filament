@@ -30,23 +30,23 @@ pub use text::Text;
 /// [`Text`](crate::schema::Text) use it, and so do custom components:
 ///
 /// ```no_run
-/// # use filament_laravel::Context;
-/// # use filament_laravel::forms::{Prop, Props};
-/// # use filament_laravel::schema::{Component, CustomComponent};
+/// # use filament::Context;
+/// # use filament::forms::{Prop, Props};
+/// # use filament::schema::{Component, CustomComponent};
 /// #[derive(Clone, Debug)]
 /// pub struct Callout {
 ///     component: CustomComponent,
 ///     tone: Prop<String>,
 /// }
 ///
-/// filament_laravel::component_builders!(Callout);
+/// filament::component_builders!(Callout);
 ///
 /// impl Callout {
 ///     pub fn new() -> Self {
 ///         Self { component: CustomComponent::new("callout", ()), tone: Prop::fixed("info".to_owned()) }
 ///     }
 ///
-///     /// Sets the tone: text, a closure, or an [`Expression`](filament_laravel::expression::Expression) that the browser
+///     /// Sets the tone: text, a closure, or an [`Expression`](filament::expression::Expression) that the browser
 ///     /// follows.
 ///     pub fn tone(mut self, tone: impl Into<Prop<String>>) -> Self {
 ///         self.tone = tone.into();
@@ -199,8 +199,8 @@ impl CustomComponent {
     /// [`Expression`](crate::expression::Expression), as [`Section`] does:
     ///
     /// ```no_run
-    /// # use filament_laravel::Context;
-    /// # use filament_laravel::schema::CustomComponent;
+    /// # use filament::Context;
+    /// # use filament::schema::CustomComponent;
     /// # use serde_json::json;
     /// CustomComponent::new("greeting", |context: Context| async move {
     ///     Ok(json!({ "path": context.request().path() }))
@@ -335,8 +335,8 @@ impl CustomComponent {
     /// [`Context::request`] before querying with them:
     ///
     /// ```no_run
-    /// # use filament_laravel::Context;
-    /// # use filament_laravel::schema::CustomComponent;
+    /// # use filament::Context;
+    /// # use filament::schema::CustomComponent;
     /// # use serde_json::json;
     /// #[derive(serde::Deserialize)]
     /// struct Preview {

@@ -9,7 +9,7 @@ A panel's pages load a theme instead of your app's CSS. By default, that's Filam
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewPanel("admin").
+filament.NewPanel("admin").
 	ViteTheme("resources/css/filament/admin/theme.css")
 ```
 

@@ -1,10 +1,10 @@
 <?php
 
-namespace Filament\Laravel;
+namespace Filament;
 
-use Filament\Laravel\Forms\Field;
-use Filament\Laravel\Forms\Tree;
-use Filament\Laravel\Schema\Component;
+use Filament\Forms\Field;
+use Filament\Forms\Tree;
+use Filament\Schema\Component;
 use LogicException;
 
 class Schema

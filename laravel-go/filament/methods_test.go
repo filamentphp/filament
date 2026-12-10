@@ -1,4 +1,4 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"fmt"
@@ -16,7 +16,7 @@ import (
 
 	gocmp "github.com/google/go-cmp/cmp"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 )
 
 // citiesPage returns a client for a page whose form has a select of cities
@@ -24,16 +24,16 @@ import (
 func citiesPage(t *testing.T) *laraveltest.Client {
 	t.Helper()
 
-	return newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("country").Live(true),
-		filamentlaravel.NewSelect("city").Options(func(ctx *filamentlaravel.Context) ([]filamentlaravel.SelectOption, error) {
+	return newPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewTextInput("country").Live(true),
+		filament.NewSelect("city").Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 			state := ctx.State
 
 			if state.Get("country") == nil {
 				return nil, nil
 			}
 
-			return []filamentlaravel.SelectOption{filamentlaravel.NewSelectOption(state.String("country")+"-city", "City")}, nil
+			return []filament.SelectOption{filament.NewSelectOption(state.String("country")+"-city", "City")}, nil
 		}),
 	}))
 }
@@ -41,23 +41,23 @@ func citiesPage(t *testing.T) *laraveltest.Client {
 // greeter is a custom component whose greet method greets the form's name
 // field.
 type greeter struct {
-	filamentlaravel.ComponentBase[*greeter]
+	filament.ComponentBase[*greeter]
 }
 
 func newGreeter(key string) *greeter {
 	component := &greeter{}
-	component.ComponentBase = filamentlaravel.NewComponentBase(component)
+	component.ComponentBase = filament.NewComponentBase(component)
 
 	return component.Key(key)
 }
 
-func (*greeter) Node() filamentlaravel.Node {
-	return filamentlaravel.Node{Type: "greeter", Props: map[string]any{}}
+func (*greeter) Node() filament.Node {
+	return filament.Node{Type: "greeter", Props: map[string]any{}}
 }
 
-func (*greeter) Methods() map[string]filamentlaravel.Method {
-	return map[string]filamentlaravel.Method{
-		"greet": filamentlaravel.NewMethod(func(ctx *filamentlaravel.Context, arguments struct {
+func (*greeter) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"greet": filament.NewMethod(func(ctx *filament.Context, arguments struct {
 			Greeting string `json:"greeting"`
 		},
 		) (map[string]string, error) {
@@ -115,9 +115,9 @@ func TestAMethodNeedsAComponentAtItsAbsoluteKeyThatHasIt(t *testing.T) {
 func TestACustomComponentsMethodGetsItsArgumentsAndItsFormsState(t *testing.T) {
 	client := newPage(t,
 		newGreeter("greeter"),
-		filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("name"),
-			filamentlaravel.NewSection("Inside").Schema([]filamentlaravel.Component{newGreeter("greeter")}),
+		filament.NewForm("form").Schema([]filament.Component{
+			filament.NewTextInput("name"),
+			filament.NewSection("Inside").Schema([]filament.Component{newGreeter("greeter")}),
 		}),
 	)
 
@@ -183,7 +183,7 @@ func TestFormRoutesNeedAJSONBody(t *testing.T) {
 }
 
 func TestASubmissionWithoutStateUsesTheDefaults(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name").Required(true)}))
+	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{filament.NewTextInput("name").Required(true)}))
 
 	for _, state := range []any{nil, map[string]any{}, map[string]any{"other": "x"}} {
 		errors := assertErrors(t, client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": state}), "name")
@@ -193,9 +193,9 @@ func TestASubmissionWithoutStateUsesTheDefaults(t *testing.T) {
 
 func TestASubmitErrorReachesTheResponse(t *testing.T) {
 	failWith := func(err error) *laraveltest.Client {
-		return newPage(t, filamentlaravel.NewForm("form").
-			SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return err }).
-			Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}))
+		return newPage(t, filament.NewForm("form").
+			SubmitUsing(func(*filament.Context, map[string]any) error { return err }).
+			Schema([]filament.Component{filament.NewTextInput("name")}))
 	}
 
 	submit(failWith(web.Errorf(http.StatusConflict, "The post changed.")), map[string]any{"name": "Dan"}).
@@ -222,16 +222,16 @@ func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 
 	var submitted profile
 
-	client := newPage(t, filamentlaravel.NewForm("form").
-		SubmitUsing(func(_ *filamentlaravel.Context, values profile) error {
+	client := newPage(t, filament.NewForm("form").
+		SubmitUsing(func(_ *filament.Context, values profile) error {
 			submitted = values
 
 			return nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("name"),
-			filamentlaravel.NewTextInput("email"),
-			filamentlaravel.NewSection("Address").StatePath("address").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("city")}),
+		Schema([]filament.Component{
+			filament.NewTextInput("name"),
+			filament.NewTextInput("email"),
+			filament.NewSection("Address").StatePath("address").Schema([]filament.Component{filament.NewTextInput("city")}),
 		}))
 
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "email": "", "address.city": "York"}))
@@ -242,9 +242,9 @@ func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 	}
 
 	// A type that doesn't fit the form is the app's bug, not the user's input.
-	misfit := newPage(t, filamentlaravel.NewForm("form").
-		SubmitUsing(func(*filamentlaravel.Context, struct{ Name int }) error { return nil }).
-		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}))
+	misfit := newPage(t, filament.NewForm("form").
+		SubmitUsing(func(*filament.Context, struct{ Name int }) error { return nil }).
+		Schema([]filament.Component{filament.NewTextInput("name")}))
 
 	submit(misfit, map[string]any{"name": "Dan"}).AssertStatus(http.StatusInternalServerError)
 }
@@ -255,11 +255,11 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 		hooks     []string
 	)
 
-	plan := func(want string) func(ctx *filamentlaravel.Context) (bool, error) {
-		return func(ctx *filamentlaravel.Context) (bool, error) { return ctx.State.String("plan") == want, nil }
+	plan := func(want string) func(ctx *filament.Context) (bool, error) {
+		return func(ctx *filament.Context) (bool, error) { return ctx.State.String("plan") == want, nil }
 	}
-	hook := func(name string) func(ctx *filamentlaravel.Context) error {
-		return func(ctx *filamentlaravel.Context) error {
+	hook := func(name string) func(ctx *filament.Context) error {
+		return func(ctx *filament.Context) error {
 			hooks = append(hooks, name)
 			ctx.State.Set("note", name)
 
@@ -267,21 +267,21 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 		}
 	}
 
-	client := newPage(t, filamentlaravel.NewForm("form").
-		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"price": "0"}, nil }).
-		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
+	client := newPage(t, filament.NewForm("form").
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"price": "0"}, nil }).
+		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 			submitted = values
 
 			return nil
 		}).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewSelect("plan").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("free", "Free"), filamentlaravel.NewSelectOption("paid", "Paid")}),
+		Schema([]filament.Component{
+			filament.NewSelect("plan").Options([]filament.SelectOption{filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")}),
 			// The free plan shows its price, which the user can't change.
-			filamentlaravel.NewTextInput("price").Key("free_price").Disabled(true).Visible(plan("free")).
+			filament.NewTextInput("price").Key("free_price").Disabled(true).Visible(plan("free")).
 				AfterStateUpdated(hook("free")).RendersOnlyItself(true),
-			filamentlaravel.NewTextInput("price").Key("paid_price").Required(true).Visible(plan("paid")).
+			filament.NewTextInput("price").Key("paid_price").Required(true).Visible(plan("paid")).
 				AfterStateUpdated(hook("paid")).RendersOnlyItself(true),
-			filamentlaravel.NewTextInput("note"),
+			filament.NewTextInput("note"),
 		}))
 
 	// On the paid plan, the price the user typed is kept, and only the shown
@@ -316,8 +316,8 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.T) {
 	var hooks []string
 
-	hook := func(name string, plan string) func(ctx *filamentlaravel.Context) error {
-		return func(ctx *filamentlaravel.Context) error {
+	hook := func(name string, plan string) func(ctx *filament.Context) error {
+		return func(ctx *filament.Context) error {
 			hooks = append(hooks, name)
 
 			if plan != "" {
@@ -328,13 +328,13 @@ func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.
 		}
 	}
 
-	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("plan"),
-		filamentlaravel.NewTextInput("price").Key("first").
-			Disabled(func(*filamentlaravel.Context) (bool, error) { return false, nil }).
+	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewTextInput("plan"),
+		filament.NewTextInput("price").Key("first").
+			Disabled(func(*filament.Context) (bool, error) { return false, nil }).
 			AfterStateUpdated(hook("first", "free")),
-		filamentlaravel.NewTextInput("price").Key("second").
-			Visible(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.State.String("plan") == "paid", nil }).
+		filament.NewTextInput("price").Key("second").
+			Visible(func(ctx *filament.Context) (bool, error) { return ctx.State.String("plan") == "paid", nil }).
 			AfterStateUpdated(hook("second", "")),
 	}))
 
@@ -351,10 +351,10 @@ func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.
 }
 
 func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").
-		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"locked": "kept"}, nil }).
-		Schema([]filamentlaravel.Component{
-			filamentlaravel.NewTextInput("title").AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+	client := newPage(t, filament.NewForm("form").
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"locked": "kept"}, nil }).
+		Schema([]filament.Component{
+			filament.NewTextInput("title").AfterStateUpdated(func(ctx *filament.Context) error {
 				title := ctx.State.String("title")
 
 				ctx.State.Set("title", title)
@@ -370,9 +370,9 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 
 				return nil
 			}),
-			filamentlaravel.NewTextInput("slug"),
-			filamentlaravel.NewSelect("owner_id").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("5", "Five")}),
-			filamentlaravel.NewTextInput("locked").Disabled(true).AfterStateUpdated(func(*filamentlaravel.Context) error {
+			filament.NewTextInput("slug"),
+			filament.NewSelect("owner_id").Options([]filament.SelectOption{filament.NewSelectOption("5", "Five")}),
+			filament.NewTextInput("locked").Disabled(true).AfterStateUpdated(func(*filament.Context) error {
 				t.Error("the hook of a disabled field ran")
 
 				return nil
@@ -412,37 +412,37 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead(t *testing.T) {
 	var titleRuns atomic.Int32
 
-	panics := func(*filamentlaravel.Context) error {
+	panics := func(*filament.Context) error {
 		t.Error("the hook of a disabled or hidden field ran")
 
 		return nil
 	}
 
-	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("title").AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewTextInput("title").AfterStateUpdated(func(ctx *filament.Context) error {
 			titleRuns.Add(1)
 			ctx.State.Set("slug", strings.ToLower(ctx.State.String("title")))
 
 			return nil
 		}),
 		// Sees the slug the title's hook set before it.
-		filamentlaravel.NewTextInput("slug").AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+		filament.NewTextInput("slug").AfterStateUpdated(func(ctx *filament.Context) error {
 			ctx.State.Set("path", "/"+ctx.State.String("slug"))
 
 			return nil
 		}),
-		filamentlaravel.NewTextInput("path"),
-		filamentlaravel.NewTextInput("locked").Disabled(true).AfterStateUpdated(panics),
-		filamentlaravel.NewTextInput("secret").Hidden(true).AfterStateUpdated(panics),
-		filamentlaravel.NewSelect("owner").
-			SearchUsing(func(ctx *filamentlaravel.Context, _ string) ([]filamentlaravel.SelectOption, error) {
+		filament.NewTextInput("path"),
+		filament.NewTextInput("locked").Disabled(true).AfterStateUpdated(panics),
+		filament.NewTextInput("secret").Hidden(true).AfterStateUpdated(panics),
+		filament.NewSelect("owner").
+			SearchUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
 				path := ctx.State.String("path")
 				// Dropped: a method only reads.
 				ctx.State.Set("title", "changed")
 
-				return []filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("1", path)}, nil
+				return []filament.SelectOption{filament.NewSelectOption("1", path)}, nil
 			}).
-			OptionLabelUsing(func(*filamentlaravel.Context, string) (string, bool, error) { return "", false, nil }),
+			OptionLabelUsing(func(*filament.Context, string) (string, bool, error) { return "", false, nil }),
 	}))
 
 	assertTitleRuns := func(want int32) {
@@ -493,27 +493,27 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t *testing.T) {
 	var submitted map[string]any
 
-	client := newPage(t, filamentlaravel.NewForm("form").
-		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
+	client := newPage(t, filament.NewForm("form").
+		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 			submitted = values
 
 			return nil
 		}).
-		Schema([]filamentlaravel.Component{
+		Schema([]filament.Component{
 			// A key nests keys, and a state path nests state, each on its own.
-			filamentlaravel.NewSection("Billing").Key("billing").StatePath("address").Schema([]filamentlaravel.Component{
-				filamentlaravel.NewTextInput("city").Required(true).AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+			filament.NewSection("Billing").Key("billing").StatePath("address").Schema([]filament.Component{
+				filament.NewTextInput("city").Required(true).AfterStateUpdated(func(ctx *filament.Context) error {
 					city := ctx.State.String("address.city")
 					ctx.State.Set("address.postcode", city[:1]+"1")
 
 					return nil
 				}),
 			}),
-			filamentlaravel.NewSection("Contact").StatePath("contact").Schema([]filamentlaravel.Component{
-				filamentlaravel.NewTextInput("email").Required(true),
-				filamentlaravel.NewTextInput("address.postcode").Key("postcode"),
+			filament.NewSection("Contact").StatePath("contact").Schema([]filament.Component{
+				filament.NewTextInput("email").Required(true),
+				filament.NewTextInput("address.postcode").Key("postcode"),
 			}),
-			filamentlaravel.NewTextInput("address.postcode"),
+			filament.NewTextInput("address.postcode"),
 		}))
 
 	client.Get(editPage).
@@ -581,12 +581,12 @@ func submitWith(client *laraveltest.Client, state map[string]any, updated ...str
 // shaped is a custom component whose echo method takes arguments with an
 // embedded struct, an optional field and a field of any value.
 type shaped struct {
-	filamentlaravel.ComponentBase[*shaped]
+	filament.ComponentBase[*shaped]
 }
 
 func newShaped() *shaped {
 	component := &shaped{}
-	component.ComponentBase = filamentlaravel.NewComponentBase(component)
+	component.ComponentBase = filament.NewComponentBase(component)
 
 	return component.Key("shaped")
 }
@@ -595,13 +595,13 @@ type shapedBase struct {
 	Item string `json:"item"`
 }
 
-func (*shaped) Node() filamentlaravel.Node {
-	return filamentlaravel.Node{Type: "shaped", Props: map[string]any{}}
+func (*shaped) Node() filament.Node {
+	return filament.Node{Type: "shaped", Props: map[string]any{}}
 }
 
-func (*shaped) Methods() map[string]filamentlaravel.Method {
-	return map[string]filamentlaravel.Method{
-		"echo": filamentlaravel.NewMethod(func(_ *filamentlaravel.Context, arguments struct {
+func (*shaped) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"echo": filament.NewMethod(func(_ *filament.Context, arguments struct {
 			shapedBase
 			Note  *string `json:"note"`
 			Value any     `json:"value"`
@@ -609,7 +609,7 @@ func (*shaped) Methods() map[string]filamentlaravel.Method {
 		) (string, error) {
 			return fmt.Sprint(arguments.Item, arguments.Value), nil
 		}),
-		"nest": filamentlaravel.NewMethod(func(_ *filamentlaravel.Context, arguments struct {
+		"nest": filament.NewMethod(func(_ *filament.Context, arguments struct {
 			Base  shapedBase   `json:"base"`
 			Items []shapedBase `json:"items"`
 			When  time.Time    `json:"when"`

@@ -1,8 +1,8 @@
 <?php
 
-namespace Filament\Laravel\Http;
+namespace Filament\Http;
 
-use Filament\Laravel\Panel;
+use Filament\Panel;
 use Illuminate\Http\Request;
 use Inertia\Response;
 

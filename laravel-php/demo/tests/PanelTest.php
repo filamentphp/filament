@@ -1,7 +1,7 @@
 <?php
 
-use Filament\Laravel\Page;
-use Filament\Laravel\Panel;
+use Filament\Page;
+use Filament\Panel;
 use Illuminate\Support\Facades\Vite;
 
 it('renders the shared panel page and only loads its selected theme', function (): void {

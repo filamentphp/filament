@@ -76,8 +76,8 @@ impl TextInput {
     /// an email address or a phone number that another field chooses:
     ///
     /// ```no_run
-    /// # use filament_laravel::expression::{case, state, switch};
-    /// # use filament_laravel::forms::{InputType, TextInput};
+    /// # use filament::expression::{case, state, switch};
+    /// # use filament::forms::{InputType, TextInput};
     /// TextInput::new("contact").input_type(switch(state("contact_by"), InputType::Email, [case("phone", InputType::Tel)]));
     /// ```
     #[must_use]

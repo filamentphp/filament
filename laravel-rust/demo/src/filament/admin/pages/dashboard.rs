@@ -1,5 +1,5 @@
-use filament_laravel::Page;
-use filament_laravel::schema::{Section, Text};
+use filament::Page;
+use filament::schema::{Section, Text};
 
 pub fn page() -> Page {
     Page::new("dashboard")

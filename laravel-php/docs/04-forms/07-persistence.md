@@ -8,10 +8,10 @@ Use `Form::persistence()` to load and save Eloquent attributes inferred from you
 
 ```php
 use App\Models\Post;
-use Filament\Laravel\Forms\Form;
-use Filament\Laravel\Forms\TextInput;
-use Filament\Laravel\Operation;
-use Filament\Laravel\Persistence;
+use Filament\Forms\Form;
+use Filament\Forms\TextInput;
+use Filament\Operation;
+use Filament\Persistence;
 use Illuminate\Support\Facades\Gate;
 
 Form::make('post')
@@ -40,7 +40,7 @@ Use `recordUsing()` to resolve an existing root through a scoped Eloquent query.
 
 ```php
 use App\Models\Post;
-use Filament\Laravel\Persistence;
+use Filament\Persistence;
 use Illuminate\Http\Request;
 
 Persistence::make(Post::class)
@@ -70,8 +70,8 @@ A relationship collection's submit callback may also add rows. Existing rows ret
 Set `relationship()` on a Repeater for an owned has-many relationship, or on a layout for an owned has-one relationship. Filament infers the related model and uses Eloquent to load and save it. A Repeater infers the relationship name from its field name; pass a name when they differ. For a `Post` with an owned `comments()` relationship:
 
 ```php
-use Filament\Laravel\Forms\Repeater;
-use Filament\Laravel\Forms\TextInput;
+use Filament\Forms\Repeater;
+use Filament\Forms\TextInput;
 
 Repeater::make('comments')
     ->relationship()
@@ -90,9 +90,9 @@ Pass a `Persistence` object as the second argument when a relationship needs ext
 
 ```php
 use App\Models\Comment;
-use Filament\Laravel\Forms\Repeater;
-use Filament\Laravel\Operation;
-use Filament\Laravel\Persistence;
+use Filament\Forms\Repeater;
+use Filament\Operation;
+use Filament\Persistence;
 use Illuminate\Support\Facades\Gate;
 
 Repeater::make('comments')
@@ -113,9 +113,9 @@ Child configuration cannot supply `recordUsing()` or `afterSave()`: the owning r
 Use `relationshipCondition()` to control whether that singular record should exist when the layout's data is submitted. It defaults to `true`, which creates or updates the record. A false result skips creation or deletes an existing owned record through its normal delete authorization. For example, you can make metadata optional:
 
 ```php
-use Filament\Laravel\Expression;
-use Filament\Laravel\Forms\TextInput;
-use Filament\Laravel\Schema\Section;
+use Filament\Expression;
+use Filament\Forms\TextInput;
+use Filament\Schema\Section;
 
 Section::make('Metadata')
     ->relationship('metadata')

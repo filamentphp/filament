@@ -1,4 +1,4 @@
-package filamentlaravel_test
+package filament_test
 
 import (
 	"cmp"
@@ -20,7 +20,7 @@ import (
 	"go.laravel.com/middleware"
 	"go.laravel.com/webtest"
 
-	filamentlaravel "github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go"
 )
 
 // rootView shows the view data that panel pages pass to the root view, as an
@@ -32,7 +32,7 @@ const rootView = `<!DOCTYPE html>
 </html>`
 
 // newClient returns a test client for an app with these panels installed.
-func newClient(t testing.TB, panels ...*filamentlaravel.Panel) *laraveltest.Client {
+func newClient(t testing.TB, panels ...*filament.Panel) *laraveltest.Client {
 	t.Helper()
 
 	return newApp(t, false, panels...)
@@ -43,7 +43,7 @@ func newClient(t testing.TB, panels ...*filamentlaravel.Panel) *laraveltest.Clie
 // ones to null, so tests see Filament's own handling of text. Each test gets a
 // fresh copy of the database DATABASE_URL names, or an in-memory SQLite
 // database when it's unset.
-func newApp(t testing.TB, rawInput bool, panels ...*filamentlaravel.Panel) *laraveltest.Client {
+func newApp(t testing.TB, rawInput bool, panels ...*filament.Panel) *laraveltest.Client {
 	t.Helper()
 
 	packages := make([]laravel.Package, 0, len(panels))
@@ -73,18 +73,18 @@ func newApp(t testing.TB, rawInput bool, panels ...*filamentlaravel.Panel) *lara
 
 // newPage returns a client for an app with one "admin" panel whose only
 // page, /admin/edit, holds these components.
-func newPage(t testing.TB, components ...filamentlaravel.Component) *laraveltest.Client {
+func newPage(t testing.TB, components ...filament.Component) *laraveltest.Client {
 	t.Helper()
 
-	return newClient(t, filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("edit").Schema(components)))
+	return newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema(components)))
 }
 
 // newRawInputPage works like newPage, for an app without the middleware that
 // trims strings and converts empty ones to null.
-func newRawInputPage(t testing.TB, components ...filamentlaravel.Component) *laraveltest.Client {
+func newRawInputPage(t testing.TB, components ...filament.Component) *laraveltest.Client {
 	t.Helper()
 
-	return newApp(t, true, filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("edit").Schema(components)))
+	return newApp(t, true, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema(components)))
 }
 
 const (
@@ -184,8 +184,8 @@ func call(component, method string, arguments, state map[string]any) map[string]
 
 // recordingForm returns the form "form", which keeps each valid submission's
 // values in submitted, as ctx.State holds them, without decoding them.
-func recordingForm(submitted *map[string]any) *filamentlaravel.Form {
-	return filamentlaravel.NewForm("form").SubmitUsing(func(ctx *filamentlaravel.Context, _ map[string]any) error {
+func recordingForm(submitted *map[string]any) *filament.Form {
+	return filament.NewForm("form").SubmitUsing(func(ctx *filament.Context, _ map[string]any) error {
 		*submitted = ctx.State.All()
 
 		return nil
