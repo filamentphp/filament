@@ -666,7 +666,7 @@
                 },
                 "aside": {
                     "type": "boolean",
-                    "description": "Places the header beside the content on wide screens. Defaults to false."
+                    "description": "Places the header beside the content when the section is at least `64rem` wide. Defaults to false."
                 }
             },
             "required": [

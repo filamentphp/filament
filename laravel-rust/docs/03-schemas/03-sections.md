@@ -57,7 +57,7 @@ A description can appear without a heading. When both are empty or whitespace, t
 
 ## Placing the heading beside the content
 
-Use `aside(true)` for a settings section with its heading and description beside the content card on wide screens. On narrow screens they appear above the card, in the same reading order:
+Use `aside(true)` for a settings section with its heading and description beside the content card when the section's available width is at least `64rem` (1024px at the default root font size). Below that width they appear above the card, in the same reading order. This uses a container query, so a section inside a narrow column stays stacked even on a wide screen:
 
 ```rust
 use filament::forms::TextInput;

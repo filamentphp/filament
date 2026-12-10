@@ -64,8 +64,8 @@ func (s *Section) HeadingLevel[V HeadingLevel | func(ctx *Context) (HeadingLevel
 	return s
 }
 
-// Aside places the header beside the content on wide screens and above it on
-// narrow screens: a flag, a callback or an expression. Defaults to false.
+// Aside places the header beside the content when the section is at least 64rem
+// wide, and above it otherwise: a flag, a callback or an expression. Defaults to false.
 func (s *Section) Aside[V bool | func(ctx *Context) (bool, error) | Expression[bool]](aside V) *Section {
 	s.aside = NewProp[bool](aside)
 

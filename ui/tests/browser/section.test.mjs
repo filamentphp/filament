@@ -134,7 +134,7 @@ test('`Section` expressions preserve child values and focus through aside, heade
     assert.deepEqual(errors, [])
 })
 
-test('`Section` aside presentation stacks at narrow widths and follows RTL without changing reading order', async (context) => {
+test('`Section` aside presentation follows its own width and RTL without changing reading order', async (context) => {
     const page = await renderSections(context)
     const section = page.getByRole('region', {
         name: 'Notifications',
@@ -149,6 +149,49 @@ test('`Section` aside presentation stacks at narrow widths and follows RTL witho
     await page.locator('html').evaluate((element) => (element.dir = 'rtl'))
     assert.ok((await heading.boundingBox()).x > (await control.boundingBox()).x)
 
+    await control.fill('edited@example.com')
+    for (const direction of ['ltr', 'rtl']) {
+        await page.locator('html').evaluate((element, direction) => {
+            element.dir = direction
+        }, direction)
+        for (const width of [480, 1023, 1024]) {
+            await page.getByTestId('aside-width').evaluate((element, width) => {
+                element.style.width = `${width}px`
+            }, width)
+            await expect
+                .poll(async () => {
+                    const headerBox = await section
+                        .locator('header')
+                        .boundingBox()
+                    const contentBox = await section
+                        .locator('.fi-section-content')
+                        .boundingBox()
+
+                    return width < 1024
+                        ? contentBox.y >= headerBox.y + headerBox.height
+                        : direction === 'ltr'
+                          ? contentBox.x >= headerBox.x + headerBox.width
+                          : headerBox.x >= contentBox.x + contentBox.width
+                })
+                .toBe(true)
+            await expect(control).toHaveValue('edited@example.com')
+            await expect(control).toBeFocused()
+        }
+    }
+
+    const nestedSection = page.getByRole('region', {
+        name: 'Nested details',
+        exact: true,
+    })
+    const nestedHeaderBox = await nestedSection.locator('header').boundingBox()
+    const nestedContentBox = await nestedSection
+        .locator('.fi-section-content')
+        .boundingBox()
+    assert.ok(nestedContentBox.y >= nestedHeaderBox.y + nestedHeaderBox.height)
+
+    await page.getByTestId('aside-width').evaluate((element) => {
+        element.style.width = ''
+    })
     await page.setViewportSize({ width: 390, height: 844 })
     for (const direction of ['ltr', 'rtl']) {
         await page.locator('html').evaluate((element, direction) => {

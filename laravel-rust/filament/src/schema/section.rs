@@ -81,8 +81,8 @@ impl Section {
         self
     }
 
-    /// Places the header beside the content on wide screens, and above it on narrow
-    /// screens: a flag, a closure or an expression. Defaults to false.
+    /// Places the header beside the content when the section is at least 64rem
+    /// wide, and above it otherwise: a flag, a closure or an expression. Defaults to false.
     #[must_use]
     pub fn aside(mut self, aside: impl Into<Prop<bool>>) -> Self {
         self.aside = aside.into();

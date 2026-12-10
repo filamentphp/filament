@@ -50,7 +50,7 @@ The heading level changes semantics, not typography. Choose it for the surroundi
 
 An empty or whitespace heading renders no heading element. The header disappears when both heading and description are blank; the card and child schema remain. A visible heading labels its section, and a visible description describes it, using unique renderer-owned IDs.
 
-With `aside`, header content appears before the content card in DOM order, beside it on wide screens and above it on narrow screens. Without header content, it remains a headerless card. Presentation changes retain the same child components and field state. Child column layout is independent of aside presentation.
+With `aside`, header content appears before the content card in DOM order. A container query places it beside the card when the section's available width is at least `64rem` (1024px at the default root font size), and above it below that width. A narrow section stays stacked even in a wide viewport. Without header content, it remains a headerless card. Presentation changes retain the same child components and field state. Child column layout is independent of aside presentation.
 
 ### Keys and state paths
 

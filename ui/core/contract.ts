@@ -194,7 +194,7 @@ export interface SectionProps {
     description: string | null
     /** The semantic heading element, independent of its appearance. Defaults to `h2`. */
     headingLevel?: HeadingLevel
-    /** Places the header beside the content on wide screens. Defaults to false. */
+    /** Places the header beside the content when the section is at least `64rem` wide. Defaults to false. */
     aside?: boolean
 }
 

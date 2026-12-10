@@ -106,22 +106,25 @@ createRoot(document.getElementById('root')!).render(
                         <TextInput label="Delivery notes" />
                     </Section>
                 </div>
-                <Section
-                    heading="Notifications"
-                    description="Choose which workspace updates arrive in your inbox, including important billing and security notices."
-                    aside
-                >
-                    <TextInput
-                        label="Notification email"
-                        defaultValue="team@example.com"
-                    />
-                </Section>
+                <div data-testid="aside-width">
+                    <Section
+                        heading="Notifications"
+                        description="Choose which workspace updates arrive in your inbox, including important billing and security notices."
+                        aside
+                    >
+                        <TextInput
+                            label="Notification email"
+                            defaultValue="team@example.com"
+                        />
+                    </Section>
+                </div>
                 <Schema schema={schema} />
-                <Section heading="Nested settings" description={null}>
+                <Section heading="Nested settings" description={null} aside>
                     <Section
                         heading="Nested details"
                         headingLevel="h3"
                         description={null}
+                        aside
                     >
                         <TextInput
                             label="Nested reference"

@@ -37,7 +37,7 @@ Section::make('Billing')
 
 The `headingLevel()` setting also takes a callback returning a `HeadingLevel` or an [expression](02-expressions.md). Sections do not infer heading levels from nesting. Unsupported expression results raise a configuration error on the server.
 
-Use `aside()` or `aside(true)` to place the heading and description beside the content card on wide screens. They stack above the card on narrow screens, preserving reading order:
+Use `aside()` or `aside(true)` to place the heading and description beside the content card when the section's available width is at least `64rem` (1024px at the default root font size). Below that width they stack above the card, preserving reading order. This uses a container query, so a section inside a narrow column stays stacked even on a wide screen:
 
 ```php
 use Filament\Forms\Components\TextInput;
