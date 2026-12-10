@@ -373,6 +373,19 @@ When a field that isn't disabled shares its [state path](../schemas/overview#sta
 
 Keep protection callbacks consistent when a protected value resets to its server value. For example, disabling a status field only when its own value is `approved` can alternate between accepting that value and resetting it. Incoming browser state whose protected values do not settle within 32 passes fails with a `422` error on `state`. A cycle introduced by a hook or writing method remains a server error. Avoid these cycles by reading an independent controlling field or authorized server state instead.
 
+## Focusing a field when the form loads
+
+You may move focus to a field when its form first renders, such as the first field of a form the user came to fill in, using the `Autofocus()` method, which every field has and which also takes a callback or an [expression](../schemas/expressions):
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewTextInput("site_name").
+	Autofocus(true)
+```
+
+Only the first field on the page that asks takes focus, and only when nothing else has it, so a later render never moves the user's focus. Moving focus on load can disorient screen reader users, so use it on pages whose main purpose is the form.
+
 ## Hiding a field
 
 You may hide a field using the `Hidden()` method, or show it using its opposite, the `Visible()` method:

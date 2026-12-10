@@ -24,6 +24,10 @@ const (
 	InputTypeEmail InputType = "email"
 	// InputTypePassword is a password, which hides what the user types.
 	InputTypePassword InputType = "password"
+	// InputTypeSearch is a search term: any text, as InputTypeText holds,
+	// which browsers may show with a button that clears it and phones with a
+	// search key.
+	InputTypeSearch InputType = "search"
 	// InputTypeTel is a phone number, which validates as one, with the phone
 	// keyboard on phones.
 	InputTypeTel InputType = "tel"
@@ -43,7 +47,7 @@ const (
 // constant here, which the browser can't show.
 func (t InputType) known() InputType {
 	switch t {
-	case InputTypeEmail, InputTypePassword, InputTypeTel, InputTypeURL, InputTypeNumeric, InputTypeInteger:
+	case InputTypeEmail, InputTypePassword, InputTypeSearch, InputTypeTel, InputTypeURL, InputTypeNumeric, InputTypeInteger:
 		return t
 	default:
 		return InputTypeText
@@ -55,6 +59,65 @@ func (t InputType) isNumber() bool {
 	return t == InputTypeNumeric || t == InputTypeInteger
 }
 
+// Autocapitalize is how a phone's keyboard capitalizes what the user types
+// in a [TextInput], as the HTML autocapitalize attribute says. It changes only
+// the keyboard: the user can still type any case, and the value isn't
+// converted. "" leaves it to the browser.
+type Autocapitalize string
+
+const (
+	// AutocapitalizeNone capitalizes no letter, such as for usernames and
+	// codes.
+	AutocapitalizeNone Autocapitalize = "none"
+	// AutocapitalizeSentences capitalizes the first letter of each sentence.
+	AutocapitalizeSentences Autocapitalize = "sentences"
+	// AutocapitalizeWords capitalizes the first letter of each word, such as
+	// for names.
+	AutocapitalizeWords Autocapitalize = "words"
+	// AutocapitalizeCharacters capitalizes every letter, such as for
+	// references and postcodes.
+	AutocapitalizeCharacters Autocapitalize = "characters"
+)
+
+// InputMode is which keyboard a phone shows for a [TextInput], as the HTML
+// inputmode attribute says. It changes only the keyboard, never what the
+// input accepts, so pair [InputModeNumeric] with validation when the value
+// must be a number. "" leaves it to the input type.
+type InputMode string
+
+const (
+	// InputModeNone shows no keyboard, for an input with its own way to enter
+	// values.
+	InputModeNone InputMode = "none"
+	// InputModeText shows the usual keyboard for the user's language.
+	InputModeText InputMode = "text"
+	// InputModeDecimal shows digits and a decimal separator.
+	InputModeDecimal InputMode = "decimal"
+	// InputModeNumeric shows digits only, such as for a PIN or a one-time
+	// code.
+	InputModeNumeric InputMode = "numeric"
+	// InputModeTel shows a phone keypad.
+	InputModeTel InputMode = "tel"
+	// InputModeSearch shows a keyboard with a search key.
+	InputModeSearch InputMode = "search"
+	// InputModeEmail shows a keyboard with `@` and `.`.
+	InputModeEmail InputMode = "email"
+	// InputModeURL shows a keyboard with `/` and `.`.
+	InputModeURL InputMode = "url"
+)
+
+// knownOrNull returns value, or nil when it isn't one of known, such as "",
+// as the browser receives a setting left to it.
+func knownOrNull[T ~string](known ...T) func(T) any {
+	return func(value T) any {
+		if !slices.Contains(known, value) {
+			return nil
+		}
+
+		return value
+	}
+}
+
 // telCheck accepts a phone number: an optional `+`, an optional bracketed
 // area code, then digits, spaces, `-`, `.` and `/`.
 var telCheck = rule.Regex(`^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$`)
@@ -63,17 +126,21 @@ var telCheck = rule.Regex(`^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$`)
 type TextInput struct {
 	FieldBase[*TextInput]
 
-	inputType   Prop[InputType]
-	value       Prop[string]
-	placeholder Prop[string]
-	prefix      Prop[string]
-	suffix      Prop[string]
-	maxLength   Prop[int]
-	datalist    Prop[[]string]
-	revealable  Prop[bool]
-	minValue    Prop[*float64]
-	maxValue    Prop[*float64]
-	step        Prop[float64]
+	inputType      Prop[InputType]
+	value          Prop[string]
+	placeholder    Prop[string]
+	prefix         Prop[string]
+	suffix         Prop[string]
+	maxLength      Prop[int]
+	datalist       Prop[[]string]
+	revealable     Prop[bool]
+	minValue       Prop[*float64]
+	maxValue       Prop[*float64]
+	step           Prop[float64]
+	readOnly       Prop[bool]
+	autocomplete   Prop[string]
+	autocapitalize Prop[Autocapitalize]
+	inputMode      Prop[InputMode]
 }
 
 // NewTextInput returns a text input for the form value name. Until
@@ -228,6 +295,48 @@ func (t *TextInput) MaxLength[V int | func(ctx *Context) (int, error) | Expressi
 	return t
 }
 
+// ReadOnly sets whether the user can focus and select the value but not
+// change it: a bool, a callback, or an [Expression] the browser follows.
+//
+// Unlike Disabled, a read-only input still validates and submits the value
+// the browser sends, which the user can change outside the page. It isn't
+// authorization: use Disabled with a callback that checks the request when
+// the value must stay as the server holds it.
+func (t *TextInput) ReadOnly[V bool | func(ctx *Context) (bool, error) | Expression[bool]](readOnly V) *TextInput {
+	t.readOnly = NewProp[bool](readOnly)
+
+	return t
+}
+
+// Autocomplete tells browsers and password managers what to fill in, with
+// the HTML autocomplete token, such as "email", "one-time-code" or
+// "new-password", or "off" to ask them not to suggest values, and takes what
+// Placeholder takes. An empty text leaves it to the browser. Password
+// managers may ignore "off".
+func (t *TextInput) Autocomplete[V string | func(ctx *Context) (string, error) | Expression[string]](autocomplete V) *TextInput {
+	t.autocomplete = NewProp[string](autocomplete)
+
+	return t
+}
+
+// Autocapitalize sets how a phone's keyboard capitalizes what the user
+// types, as [Autocapitalize] describes: an Autocapitalize, "" to leave it to
+// the browser, a callback, or an [Expression] the browser follows.
+func (t *TextInput) Autocapitalize[V Autocapitalize | func(ctx *Context) (Autocapitalize, error) | Expression[Autocapitalize]](autocapitalize V) *TextInput {
+	t.autocapitalize = NewProp[Autocapitalize](autocapitalize)
+
+	return t
+}
+
+// InputMode sets which keyboard a phone shows, as [InputMode] describes: an
+// InputMode, "" to leave it to the input type, a callback, or an [Expression]
+// the browser follows. It doesn't change what the input accepts.
+func (t *TextInput) InputMode[V InputMode | func(ctx *Context) (InputMode, error) | Expression[InputMode]](inputMode V) *TextInput {
+	t.inputMode = NewProp[InputMode](inputMode)
+
+	return t
+}
+
 // Datalist suggests values as the user types, such as
 // []string{"BMW", "Ford", "Toyota"}: a list, a callback that works it out
 // from ctx each time the form renders, or an [Expression] the browser follows. The
@@ -353,20 +462,29 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 }
 
 // Props returns the input's type, placeholder, prefix, suffix, maximum
-// length, datalist and whether it's revealable, which the form resolves for
+// length, browser input settings, datalist and whether it's revealable, which the form resolves for
 // its state.
 func (t *TextInput) Props(*Context, ResolvedField) (any, error) {
 	return map[string]any{
-		"type":        MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
-		"placeholder": MapProp(t.placeholder, textOrNull),
-		"prefix":      MapProp(t.prefix, textOrNull),
-		"suffix":      MapProp(t.suffix, textOrNull),
-		"maxLength":   MapProp(t.maxLength, positiveOrNull),
-		"datalist":    MapProp(t.datalist, listOrEmpty),
-		"revealable":  t.revealable,
-		"minValue":    t.minValue,
-		"maxValue":    t.maxValue,
-		"step":        MapProp(t.step, func(step float64) any { return stepOrOne(step) }),
+		"type":         MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
+		"placeholder":  MapProp(t.placeholder, textOrNull),
+		"prefix":       MapProp(t.prefix, textOrNull),
+		"suffix":       MapProp(t.suffix, textOrNull),
+		"maxLength":    MapProp(t.maxLength, positiveOrNull),
+		"datalist":     MapProp(t.datalist, listOrEmpty),
+		"revealable":   t.revealable,
+		"minValue":     t.minValue,
+		"maxValue":     t.maxValue,
+		"step":         MapProp(t.step, func(step float64) any { return stepOrOne(step) }),
+		"readOnly":     t.readOnly,
+		"autocomplete": MapProp(t.autocomplete, textOrNull),
+		"autocapitalize": MapProp(t.autocapitalize, knownOrNull(
+			AutocapitalizeNone, AutocapitalizeSentences, AutocapitalizeWords, AutocapitalizeCharacters,
+		)),
+		"inputMode": MapProp(t.inputMode, knownOrNull(
+			InputModeNone, InputModeText, InputModeDecimal, InputModeNumeric,
+			InputModeTel, InputModeSearch, InputModeEmail, InputModeURL,
+		)),
 	}, nil
 }
 
