@@ -3,6 +3,7 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
+use laravel::validation::Rule;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -192,6 +193,18 @@ impl<C: Into<Component>> From<Vec<C>> for Prop<Vec<Component>> {
 impl<C: Into<Component>, const N: usize> From<[C; N]> for Prop<Vec<Component>> {
     fn from(components: [C; N]) -> Self {
         Self::fixed(components.into_iter().map(Into::into).collect())
+    }
+}
+
+impl<R: Into<Rule>> From<Vec<R>> for Prop<Vec<Rule>> {
+    fn from(rules: Vec<R>) -> Self {
+        Self::fixed(rules.into_iter().map(Into::into).collect())
+    }
+}
+
+impl<R: Into<Rule>, const N: usize> From<[R; N]> for Prop<Vec<Rule>> {
+    fn from(rules: [R; N]) -> Self {
+        Self::fixed(rules.into_iter().map(Into::into).collect())
     }
 }
 

@@ -197,6 +197,124 @@ filamentlaravel.NewTextInput("site_name").
 
 Each field also validates its own value, such as a text input's `MaxLength()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
 
+### Adding validation rules
+
+You may add Laravel Go validation rules, from `go.laravel.com/validation/rule`, to a field using the `Rules()` method. They run on the server when the form submits, after the field's built-in checks pass:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+)
+
+filamentlaravel.NewTextInput("username").
+	Required(true).
+	MaxLength(20).
+	Rules([]validation.Rule{
+		rule.Message(rule.AlphaDash, "Use letters, numbers, dashes or underscores."),
+	})
+```
+
+Validation stops at a field's first failing check, and each field shows one message. Rules skip a blank value unless they're presence rules such as `rule.Required`. A rule that returns an error other than a `*validation.Failure`, such as a failed query, fails the request. Calling `Rules()` again replaces the previous rules; the built-in checks remain.
+
+Rules check the field's value after its built-in conversion, such as an empty text input's `nil`, and before its `SubmitUsing()` callback. They check it within its container, the repeater item or the component with a [state path](../schemas/overview#state-paths) around it, or the form, so `field.Other()` reads a sibling by its name, as `ctx.Get()` does:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+)
+
+filamentlaravel.NewRepeater("members").
+	Schema([]filamentlaravel.Component{
+		filamentlaravel.NewTextInput("email"),
+		filamentlaravel.NewTextInput("confirm_email").
+			Rules([]validation.Rule{
+				rule.Func(func(ctx context.Context, field validation.Field) error {
+					if field.Value != field.Other("email").Value {
+						return field.Fail("The emails must match.")
+					}
+
+					return nil
+				}),
+			}),
+	})
+```
+
+The container holds every field's value, including fields that aren't [submitted](#leaving-a-field-out-of-the-submission), and the server's value of each disabled field, or field hidden by a fixed value or a callback. A repeater's value is an object of its items' values keyed by item key, as the browser sends them, so `field.Other("members.k1.email")` reads the value that `ctx.Get("members.k1.email")` does. `field.Other()` can't leave the container; read values outside it in a `Rules()` callback instead.
+
+Rules that point at another field of a Go struct, such as `rule.Same(&form.Email)`, can't be used, since the form has no struct; compare with `field.Other()` in a `rule.Func` instead. Rules don't support wildcard paths, Laravel's exclusion rules or translated messages. Use [`Submitted()`](#leaving-a-field-out-of-the-submission) and [`Validated()`](#skipping-validation-of-a-field-that-isnt-submitted) instead of exclusion rules.
+
+The `Rules()` method also takes a callback, which works out the rules each time the form submits. Use it for conditional rules, such as Laravel's `required_if`, with `rule.When()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+)
+
+filamentlaravel.NewTextInput("seats").
+	Rules(func(ctx *filamentlaravel.Context) ([]validation.Rule, error) {
+		return []validation.Rule{rule.When(ctx.Get("plan") == "team", rule.Required)}, nil
+	})
+```
+
+The callback reads the form's state as the browser sent it. Read records and IDs that rules depend on from the request or the [bound record](model-binding), never from the form's state, as [authorizing users](../security/authorizing-users#validating-with-the-database) explains.
+
+### Changing how messages name a field
+
+Validation messages name a field by its label, lowercased, such as "The site name field is required.". You may name it otherwise using the `ValidationAttribute()` method, which changes the built-in checks' messages and those of its rules, but not the label shown. It also takes a callback or an [expression](../schemas/expressions), which the server evaluates against the submitted state when it validates:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewTextInput("username").
+	Required(true).
+	ValidationAttribute("login name")
+```
+
+An empty username now shows "The login name field is required.".
+
+### Changing built-in validation messages
+
+You may replace the messages of a field's built-in checks using the `ValidationMessages()` method, which also takes a callback or an [expression](../schemas/expressions), evaluated on the server as `ValidationAttribute()`'s is. Each `:attribute` becomes the field's name in messages:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewTextInput("nickname").
+	Required(true).
+	ValidationMessages(map[string]string{"required": "We need your :attribute."})
+```
+
+The keys are the checks, named after the Laravel rule each mirrors: `required`; a text input's `string`, `max_length`, `email`, `url` and `tel`; a select's `in` and `max_items`; and `list` for a repeater whose value isn't a list. `max_length` and `max_items` replace `:max` with the limit. A [custom field](custom-fields#validating-the-value) names its own. An empty message, or one of only whitespace, keeps the built-in message, so the check still fails. Calling `ValidationMessages()` again replaces the previous messages.
+
+Rules carry their own messages, such as `rule.Message(rule.AlphaDash, "...")` or a rule's `.Message()` method, so `ValidationMessages()` doesn't change them.
+
+### Skipping validation of a field that isn't submitted
+
+A field that isn't [submitted](#leaving-a-field-out-of-the-submission) still validates, such as a password confirmation. You may skip all its validation, built-in checks and rules alike, by passing `false` to the `Validated()` method:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+)
+
+filamentlaravel.NewTextInput("token").
+	Submitted(false).
+	Validated(false).
+	Rules([]validation.Rule{rule.Min(10)})
+```
+
+It also takes a callback or an [expression](../schemas/expressions), and applies to the fields inside a [repeater](repeater) too. A submitted field always validates, and a hidden or disabled field that isn't submitted never does.
+
 ## Disabling a field
 
 You may stop the user changing a field's value using the `Disabled()` method, which also takes a callback or an [expression](../schemas/expressions):

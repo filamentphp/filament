@@ -362,7 +362,7 @@ it('uses native rule objects, cross-field rules, custom messages and exclusions 
                 Section::make('Contact')->statePath('contact')->schema([
                     TextInput::make('email')->email(),
                     TextInput::make('confirmation')
-                        ->rules(['required_if:plan,team', 'same:contact.email'])
+                        ->rules(static fn (Get $get): array => [...($get('../plan') === 'team' ? ['required'] : []), 'same:email'])
                         ->validationMessages(static fn (Request $request): array => ['same' => 'Use the same email address.']),
                 ]),
                 TextInput::make('unneeded')->required()->rules([Rule::excludeIf(true)])

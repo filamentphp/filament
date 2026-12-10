@@ -1,0 +1,416 @@
+//! Application rules from `rules()`, and `validation_attribute()`, `validation_messages()` and
+//! `validated()`, which change how a field validates and what its messages say.
+
+mod common;
+
+use std::future;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use filament_laravel::forms::{BoxFuture, Field, FieldBase, Form, Props, Repeater, ResolvedField, Select, TextInput};
+use filament_laravel::schema::Component;
+use filament_laravel::Context;
+use laravel::testing::prelude::*;
+use laravel::validation::{Field as RuleField, Rule, RuleError, ValidationRule};
+use serde_json::Value;
+
+use common::{METHODS, Submission, Submitted};
+
+/// The validation messages of a submission of `form` with `state`, by state path, or `null`
+/// once it submitted.
+async fn errors(form: Form, state: Value) -> Value {
+    common::form_app(form)
+        .post(METHODS)
+        .json(common::submit(state))
+        .await
+        .assert_ok()
+        .json()["errors"]
+        .clone()
+}
+
+fn username() -> TextInput {
+    TextInput::new("username")
+        .required(true)
+        .max_length(20)
+        .rules([Rule::alpha_dash().message("Use letters, numbers, dashes or underscores.")])
+        .validation_attribute("login name")
+}
+
+#[laravel::test]
+async fn a_rule_runs_after_the_built_in_validation_passes() {
+    let form = || Submitted::default().form().schema([username()]);
+
+    assert_eq!(
+        errors(form(), json!({ "username": "a b!" })).await,
+        json!({ "username": "Use letters, numbers, dashes or underscores." })
+    );
+    // The built-in limit fails first, so the rule doesn't run, and its message names the attribute.
+    assert_eq!(
+        errors(form(), json!({ "username": "far too long for a login name" })).await,
+        json!({ "username": "The login name field must not be greater than 20 characters." })
+    );
+    assert_eq!(
+        errors(form(), json!({ "username": "" })).await,
+        json!({ "username": "The login name field is required." })
+    );
+
+    let submitted = Submitted::default();
+    common::form_app(submitted.form().schema([username()]))
+        .post(METHODS)
+        .json(common::submit(json!({ "username": "taylor-otwell" })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "username": "taylor-otwell" })));
+}
+
+#[laravel::test]
+async fn validation_messages_replace_built_in_messages_without_changing_the_label() {
+    let form = || {
+        Submitted::default().form().schema([
+            Component::from(
+                TextInput::new("nickname")
+                    .required(true)
+                    .max_length(3)
+                    .validation_attribute("handle")
+                    .validation_messages([
+                        ("required", "We need your :attribute."),
+                        ("max_length", "Keep your :attribute to :max characters."),
+                    ]),
+            ),
+            Select::new("country")
+                .options([("fr", "France")])
+                .validation_attribute("home country")
+                .into(),
+            TextInput::new("website")
+                .url()
+                .validation_messages([("url", "Link to a website.")])
+                .into(),
+        ])
+    };
+
+    assert_eq!(
+        errors(form(), json!({ "nickname": "", "country": "xx", "website": "nope" })).await,
+        json!({
+            "nickname": "We need your handle.",
+            "country": "The selected home country is invalid.",
+            "website": "Link to a website.",
+        })
+    );
+    assert_eq!(
+        errors(form(), json!({ "nickname": "Taylor" })).await["nickname"],
+        "Keep your handle to 3 characters."
+    );
+
+    let page = common::form_app(form()).get(common::PAGE).await;
+    assert!(page.text().contains(r#""label":"Nickname""#), "the label changed: {}", page.text());
+}
+
+#[laravel::test]
+async fn a_rules_callback_reads_the_forms_state() {
+    let form = || {
+        Submitted::default().form().schema([
+            TextInput::new("plan"),
+            TextInput::new("seats").rules(|context: Context| async move {
+                Ok(if context.get_string("plan").as_deref() == Some("team") {
+                    vec![Rule::required()]
+                } else {
+                    Vec::new()
+                })
+            }),
+        ])
+    };
+
+    assert_eq!(
+        errors(form(), json!({ "plan": "team", "seats": "" })).await,
+        json!({ "seats": "The seats field is required." })
+    );
+    assert_eq!(errors(form(), json!({ "plan": "solo", "seats": "" })).await, Value::Null);
+}
+
+#[laravel::test]
+async fn a_rule_inside_a_repeater_item_reads_the_items_siblings() {
+    let form = || {
+        Submitted::default().form().schema([
+            Component::from(TextInput::new("email")),
+            Repeater::new("members")
+                .schema([
+                    TextInput::new("email"),
+                    TextInput::new("confirm_email").rules([Rule::same("email").message("The emails must match.")]),
+                ])
+                .into(),
+        ])
+    };
+
+    // The root's email differs from both items', so a rule reading the root would fail both.
+    assert_eq!(
+        errors(
+            form(),
+            json!({
+                "email": "root@example.com",
+                "members": ["k1", "k2"],
+                "members.k1.email": "a@example.com", "members.k1.confirm_email": "a@example.com",
+                "members.k2.email": "b@example.com", "members.k2.confirm_email": "root@example.com",
+            }),
+        )
+        .await,
+        json!({ "members.k2.confirm_email": "The emails must match." })
+    );
+}
+
+/// Rejects the value `admin`.
+struct NotAdmin;
+
+impl ValidationRule for NotAdmin {
+    fn validate(&self, field: &RuleField<'_>) -> impl Future<Output = Result<(), RuleError>> + Send {
+        future::ready(match field.value.and_then(|value| value.as_str()) {
+            Some("admin") => Err(field.reject(":attribute can't be admin.")),
+            _ => Ok(()),
+        })
+    }
+}
+
+#[laravel::test]
+async fn a_custom_rule_names_the_field_by_its_validation_label() {
+    let form = || {
+        Submitted::default().form().schema([Repeater::new("members").schema([TextInput::new("code")
+            .label("Code")
+            .rules([Rule::custom(NotAdmin)])])])
+    };
+
+    assert_eq!(
+        errors(form(), json!({ "members": ["k1"], "members.k1.code": "admin" })).await,
+        json!({ "members.k1.code": "code can't be admin." })
+    );
+}
+
+#[laravel::test]
+async fn validated_false_skips_validation_of_a_field_left_out_of_the_submission() {
+    let form = || {
+        Submitted::default().form().schema([
+            TextInput::new("token")
+                .submitted(false)
+                .validated(false)
+                .required(true)
+                .rules([Rule::min_length(10)]),
+            TextInput::new("pin").submitted(false).rules([Rule::min_length(4)]),
+            TextInput::new("name").validated(false).required(true),
+        ])
+    };
+
+    assert_eq!(
+        errors(form(), json!({ "token": "", "pin": "12", "name": "" })).await,
+        json!({
+            "pin": "The pin field must be at least 4 characters.",
+            "name": "The name field is required.",
+        })
+    );
+}
+
+#[laravel::test]
+async fn an_empty_validation_message_keeps_the_default() {
+    for (label, message, expected) in [
+        ("Role", "", "The selected role is invalid."),
+        ("Role", "  ", "The selected role is invalid."),
+        ("", ":attribute", "The selected  is invalid."),
+        ("", " :attribute ", "The selected  is invalid."),
+    ] {
+        let submitted = Submitted::default();
+        let app = common::form_app(
+            submitted.form().schema([Select::new("role")
+                .label(label)
+                .options([("member", "Member")])
+                .validation_messages([("in", message)])]),
+        );
+
+        app.post(METHODS)
+            .json(common::submit(json!({ "role": "admin" })))
+            .await
+            .assert_ok()
+            .assert_json_path("errors", json!({ "role": expected }));
+        assert_eq!(submitted.get(), None);
+
+        app.post(METHODS)
+            .json(common::submit(json!({ "role": "member" })))
+            .await
+            .assert_submitted();
+        assert_eq!(submitted.get(), Some(json!({ "role": "member" })));
+    }
+}
+
+/// A custom field that validates through `ResolvedField`'s message lookup.
+#[derive(Clone, Debug)]
+struct Rating(FieldBase);
+
+filament_laravel::field_builders!(Rating);
+
+impl Field for Rating {
+    fn base(&self) -> &FieldBase {
+        &self.0
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.0
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+
+    fn validate_state<'a>(
+        &'a self,
+        _: &'a Context,
+        value: &'a Value,
+        field: &'a ResolvedField,
+    ) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            if value.is_null() {
+                return Ok(field.required_error(value));
+            }
+
+            Ok((!value.is_u64()).then(|| field.validation_message("integer", "The :attribute field must be a number.")))
+        })
+    }
+}
+
+#[laravel::test]
+async fn a_custom_field_gets_rules_and_the_validation_attribute() {
+    let form = || {
+        Submitted::default().form().schema([Rating(FieldBase::new("rating", "rating"))
+            .required(true)
+            .validation_attribute("score")
+            .validation_messages([("integer", "Rate the :attribute with a number.")])
+            .rules([Rule::max_value(5)])])
+    };
+
+    assert_eq!(
+        errors(form(), json!({ "rating": null })).await,
+        json!({ "rating": "The score field is required." })
+    );
+    assert_eq!(
+        errors(form(), json!({ "rating": "five" })).await,
+        json!({ "rating": "Rate the score with a number." })
+    );
+    assert_eq!(
+        errors(form(), json!({ "rating": 9 })).await,
+        json!({ "rating": "The score field must not be greater than 5." })
+    );
+}
+
+/// A custom field that counts its `submitted_state()` conversions, which trim the value.
+#[derive(Clone, Debug)]
+struct Counted(FieldBase, Arc<AtomicUsize>);
+
+filament_laravel::field_builders!(Counted);
+
+impl Field for Counted {
+    fn base(&self) -> &FieldBase {
+        &self.0
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.0
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+
+    fn submitted_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        self.1.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move { Ok(Value::from(value.as_str().unwrap_or_default().trim())) })
+    }
+}
+
+#[laravel::test]
+async fn rules_and_the_submit_handler_share_one_submitted_state_conversion() {
+    let conversions = Arc::new(AtomicUsize::new(0));
+    let submitted = Submitted::default();
+    let app = common::form_app(submitted.form().schema([
+        Counted(FieldBase::new("code", "code"), Arc::clone(&conversions)).rules([Rule::max_length(3)])
+    ]));
+
+    // The rule reads the trimmed value.
+    app.post(METHODS)
+        .json(common::submit(json!({ "code": " abc " })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "code": "abc" })));
+    assert_eq!(conversions.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn a_rule_that_needs_the_request_fails_the_submission() {
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema([TextInput::new("password").rules([Rule::current_password()])]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "password": "secret" })))
+        .await
+        .assert_status(500);
+}
+
+#[cfg(feature = "database")]
+mod database {
+    use filament_laravel::forms::{Form, TextInput};
+    use filament_laravel::{Binding, Context, Page, Panel};
+    use laravel::db;
+    use laravel::model::model;
+    use laravel::testing::prelude::*;
+    use laravel::validation::{DatabaseRules, Rule};
+
+    use super::common::{self, METHODS, Submission};
+
+    db::migrations!(fn migrations = "tests/fixtures/persistence");
+
+    #[model(table = "persisted_articles")]
+    struct Article {
+        id: u64,
+        title: String,
+        owner: String,
+    }
+
+    #[laravel::test]
+    async fn a_unique_rule_ignores_the_bound_record_from_the_server() {
+        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([Form::new(
+            "settings",
+        )
+        .binding(
+            Binding::model::<Article>()
+                .record_using(|_| async { Article::query().filter(Article::title.eq("Edited")).first_or_fail().await }),
+        )
+        .schema([TextInput::new("title").rules(|context: Context| async move {
+            let id = context.record::<Article>()?.map(|article| article.id);
+            Ok(vec![Rule::unique(Article::title).ignore(id).into()])
+        })])
+        .submit_using(|_, _: serde_json::Value| async { Ok(()) })])])])
+        .with_migrations(migrations())
+        .create();
+
+        app.scope(async || {
+            for title in ["Edited", "Taken"] {
+                Article::query()
+                    .create()
+                    .title(title)
+                    .owner("server")
+                    .await
+                    .expect("article");
+            }
+
+            app.post(METHODS)
+                .json(common::submit(json!({ "title": "Edited" })))
+                .await
+                .assert_submitted();
+            let body = app
+                .post(METHODS)
+                .json(common::submit(json!({ "title": "Taken" })))
+                .await
+                .assert_ok()
+                .json();
+            assert_eq!(body["errors"], json!({ "title": "The title has already been taken." }));
+        })
+        .await;
+    }
+}

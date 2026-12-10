@@ -86,6 +86,84 @@ it('validates descendants of unsubmitted collections but skips descendants of om
     expect($submitted)->toBe([]);
 });
 
+it('resolves rule field names relative to nested items and sections, including exclusions', function (): void {
+    $submitted = null;
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->submitUsing(function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        })->schema([
+            TextInput::make('email'),
+            TextInput::make('role'),
+            Repeater::make('teams')->schema([
+                Repeater::make('members')->schema([
+                    TextInput::make('email'),
+                    TextInput::make('confirm_email')->rules(['same:email']),
+                    TextInput::make('role'),
+                    TextInput::make('badge')->required()->rules(['exclude_unless:role,staff']),
+                    Section::make('Contact')->key('contact')->statePath('contact')->schema([
+                        TextInput::make('email'),
+                        TextInput::make('confirm_email')->rules(['same:email']),
+                    ]),
+                ]),
+            ]),
+        ]),
+    ])])->register();
+
+    $state = [
+        'email' => 'root@example.com', 'role' => 'staff', 'teams' => ['t'], 'teams.t.members' => ['m'], 'teams.t.members.m.role' => 'guest',
+        'teams.t.members.m.email' => 'ada@example.com', 'teams.t.members.m.confirm_email' => 'root@example.com',
+        'teams.t.members.m.contact.email' => 'home@example.com', 'teams.t.members.m.contact.confirm_email' => 'ada@example.com',
+    ];
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertOk()
+        ->assertJsonPath('errors', [
+            'teams.t.members.m.confirm_email' => 'The confirm email field must match email.',
+            'teams.t.members.m.contact.confirm_email' => 'The confirm email field must match email.',
+        ]);
+
+    $state['teams.t.members.m.confirm_email'] = 'ada@example.com';
+    $state['teams.t.members.m.contact.confirm_email'] = 'home@example.com';
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertOk()
+        ->assertJsonMissingPath('errors');
+    expect($submitted['teams'][0]['members'][0])->toBe([
+        'email' => 'ada@example.com', 'confirm_email' => 'ada@example.com', 'role' => 'guest',
+        'contact' => ['email' => 'home@example.com', 'confirm_email' => 'home@example.com'],
+    ]);
+});
+
+it('skips validation of unsubmitted fields and their items through a `validated()` closure', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            TextInput::make('mode'),
+            Repeater::make('drafts')->submitted(false)
+                ->validated(static fn (Get $get): bool => $get('mode') !== 'draft')
+                ->schema([TextInput::make('title')->required()]),
+            TextInput::make('name')->required()->validated(false),
+        ]),
+    ])])->register();
+
+    $request = ['component' => 'form', 'method' => 'submit'];
+    $this->postJson('/admin/settings', [...$request, 'state' => ['mode' => 'publish', 'drafts' => ['a'], 'drafts.a.title' => '']])->assertOk()
+        ->assertJsonPath('errors', ['drafts.a.title' => 'The title field is required.', 'name' => 'The name field is required.']);
+    $this->postJson('/admin/settings', [...$request, 'state' => ['mode' => 'draft', 'drafts' => ['a'], 'drafts.a.title' => '']])->assertOk()
+        ->assertJsonPath('errors', ['name' => 'The name field is required.']);
+});
+
+it('skips validation of fields inside unsubmitted collections through their own `validated()`', function (): void {
+    $submitted = null;
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->submitUsing(function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        })->schema([
+            TextInput::make('title'),
+            Repeater::make('members')->submitted(false)->schema([TextInput::make('name')->required()->validated(false)]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Team', 'members' => ['a'], 'members.a.name' => '']])
+        ->assertOk()->assertJsonMissingPath('errors');
+    expect($submitted)->toBe(['title' => 'Team']);
+});
+
 it('filters browser keys and foreign paths and retains explicit nulls without applying fill callbacks to edits', function (): void {
     $submitted = null;
     Panel::make('admin')->pages([Page::make('settings')->schema([

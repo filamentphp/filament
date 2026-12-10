@@ -6,7 +6,7 @@ title: Authorizing users
 
 A panel's [middleware](../panels/overview#protecting-a-panel) decides who may open the panel, and every request its components make. It doesn't decide what each user may see or change inside it. Your callbacks do that, from the request.
 
-Filament validates each field's value against its own settings, such as a required field or a select's options. Beyond that, everything the browser sends is unvalidated input:
+Filament validates each field's value against its own settings, such as a required field or a select's options, and the [rules](../forms/overview#adding-validation-rules) you add. Beyond that, everything the browser sends is unvalidated input:
 
 - The form's state, which every callback reads, and the values your submit handler receives.
 - A method's arguments, and a select's search.
@@ -29,6 +29,38 @@ Hiding or disabling a field protects its value only when the decision comes from
 ## Checking the submission
 
 The submit handler receives values the user chose. Check that the user may change each record and value before you save it, as you would in any controller. Return a `*web.InputError` for values the user may not choose, so their messages show under the fields.
+
+## Validating with the database
+
+Database rules such as `rule.Unique()` and `rule.Exists()` check a table, not whether the user may read or change its records. Scope them to the records the user may access with `.Where()`, and take the IDs they ignore from the server, such as the [bound record](../forms/model-binding), never from the form's state, which the user can change:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+)
+
+type Post struct {
+	ID     int64  `json:"id"`
+	TeamID int64  `json:"team_id"`
+	Slug   string `json:"slug"`
+}
+
+filamentlaravel.NewTextInput("slug").
+	Rules(func(ctx *filamentlaravel.Context) ([]validation.Rule, error) {
+		post, err := ctx.Record[Post]()
+		if err != nil {
+			return nil, err
+		}
+
+		return []validation.Rule{
+			rule.Unique("posts", "slug").Where("team_id", post.TeamID).Ignore(post.ID),
+		}, nil
+	})
+```
+
+The rules run against the request's database connection. Two requests can pass a uniqueness check at once, so back the column with a unique index too.
 
 ## Checking methods
 

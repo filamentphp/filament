@@ -1,8 +1,8 @@
 package filamentlaravel
 
 import (
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.laravel.com/validation"
@@ -188,11 +188,9 @@ func (t *TextInput) SubmittedState(_ *Context, value any) (any, error) {
 // ValidateState checks the value is text within MaxLength, and an email
 // address, phone number or URL for those input types.
 func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
-	label := field.ValidationLabel()
-
 	text, ok := value.(string)
 	if !ok && value != nil {
-		return fmt.Sprintf("The %s field must be a string.", label), nil
+		return field.ValidationMessage("string", "The :attribute field must be a string."), nil
 	}
 
 	if strings.TrimSpace(text) == "" {
@@ -205,7 +203,9 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 	}
 
 	if maxLength > 0 && len([]rune(text)) > maxLength {
-		return fmt.Sprintf("The %s field must not be greater than %d characters.", label, maxLength), nil
+		message := field.ValidationMessage("max_length", "The :attribute field must not be greater than :max characters.")
+
+		return strings.ReplaceAll(message, ":max", strconv.Itoa(maxLength)), nil
 	}
 
 	inputType, err := t.inputType.resolve(ctx, ctx.State)
@@ -231,7 +231,7 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 	}
 
 	if check.Validate(ctx, validation.Field{Value: text}) != nil {
-		return fmt.Sprintf("The %s field %s.", label, message), nil
+		return field.ValidationMessage(string(inputType), "The :attribute field "+message+"."), nil
 	}
 
 	return "", nil

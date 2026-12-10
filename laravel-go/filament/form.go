@@ -239,14 +239,25 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	invalid := map[string]string{}
 	persisted := map[int]bool{}
 
-	var leftOut, skipped, repeaters, pending []int
+	// validating holds the values rules see: each field's after its
+	// SubmittedState, as the submit handler would receive it, including
+	// fields that aren't submitted, and the protected value of each hidden or
+	// disabled one.
+	validating := copyState(state)
+	converted := map[int]any{}
+
+	type ruled struct {
+		index    int
+		here     *Context
+		resolved ResolvedField
+	}
+
+	var checks []ruled
+
+	var leftOut, unvalidated, skipped, repeaters, pending []int
 	submitField := func(index int, here *Context) error {
 		entry := &resolved.entries[index]
-		converted, err := entry.field.toSubmitted(here, state, state.Get(entry.path))
-		if err != nil {
-			return err
-		}
-		submittedValue, err := entry.field.applySubmitUsing(newContext(here, state), converted)
+		submittedValue, err := entry.field.applySubmitUsing(newContext(here, state), converted[index])
 		if err != nil {
 			return err
 		}
@@ -284,6 +295,8 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 			return nil, err
 		}
 
+		value := state.Get(entry.path)
+
 		if fieldResolved.disabled || fieldResolved.hidden {
 			anyway, err := resolved.submittedAnyway(ctx, index, state, fieldResolved)
 			if err != nil {
@@ -299,8 +312,6 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 			}
 		}
 
-		value := state.Get(entry.path)
-
 		// A disabled path, or one hidden by a fixed value or a callback,
 		// holds the value the server has for it, which the user can't
 		// change, so there's nothing to validate. One a field that the user
@@ -312,7 +323,35 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 			}
 		}
 
-		if !fromServer {
+		// The fields inside a repeater that isn't submitted aren't either.
+		withinLeftOut := inside(index, leftOut)
+
+		submitted := false
+		if !withinLeftOut {
+			if submitted, err = field.submitted.resolve(here, state); err != nil {
+				return nil, err
+			}
+		}
+
+		// A field left out of the submission may opt out of validation, and
+		// so do the fields inside a repeater that does.
+		optedOut := inside(index, unvalidated)
+		if !submitted && !optedOut {
+			validated, err := field.validated.resolve(here, state)
+			if err != nil {
+				return nil, err
+			}
+
+			optedOut = !validated
+		}
+
+		validate := !fromServer && !optedOut
+
+		if validate {
+			if err := field.resolveValidation(here, state, &fieldResolved); err != nil {
+				return nil, err
+			}
+
 			message, err := field.validate(here, value, state, fieldResolved)
 			if err != nil {
 				return nil, err
@@ -323,20 +362,26 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 
 				continue
 			}
+
+			checks = append(checks, ruled{index: index, here: here, resolved: fieldResolved})
 		}
 
-		// The fields inside a repeater that isn't submitted aren't either.
-		if inside(index, leftOut) {
-			continue
-		}
+		if entry.itemSchema() == nil && !optedOut {
+			if converted[index], err = field.toSubmitted(here, state, value); err != nil {
+				return nil, err
+			}
 
-		submitted, err := field.submitted.resolve(here, state)
-		if err != nil {
-			return nil, err
+			validating.Set(entry.path, converted[index])
 		}
 
 		if !submitted {
-			leftOut = append(leftOut, index)
+			if !withinLeftOut {
+				leftOut = append(leftOut, index)
+			}
+
+			if optedOut && entry.itemSchema() != nil {
+				unvalidated = append(unvalidated, index)
+			}
 
 			continue
 		}
@@ -349,12 +394,26 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 			continue
 		}
 
-		if f.persistence != nil {
-			pending = append(pending, index)
-		} else if err := submitField(index, here); err != nil {
+		pending = append(pending, index)
+		persisted[index] = true
+	}
+
+	// Rules run once every field's value is in place, so they can read the
+	// fields after them. A path keeps its first message.
+	for _, check := range checks {
+		entry := &resolved.entries[check.index]
+		if _, failed := invalid[entry.path]; failed {
+			continue
+		}
+
+		message, err := entry.field.checkRules(check.here, state, validating, entry.container, check.resolved)
+		if err != nil {
 			return nil, err
 		}
-		persisted[index] = true
+
+		if message != "" {
+			invalid[entry.path] = message
+		}
 	}
 
 	if len(invalid) > 0 {

@@ -3,6 +3,7 @@ package filamentlaravel_test
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 	"go.laravel.com/webtest"
 
@@ -592,6 +594,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 			}}, nil
 		})}),
 		conformanceRegressionsPage(),
+		filamentlaravel.NewPage("validation").Schema([]filamentlaravel.Component{conformanceValidation()}),
 	)
 }
 
@@ -634,8 +637,8 @@ func conformanceRegressionsPage() *filamentlaravel.Page {
 				name = "value"
 			}
 			schema = append(schema, filamentlaravel.NewRepeater("groups").Key(owner).Submitted(owner == "kept").Schema([]filamentlaravel.Component{
-				filamentlaravel.NewTextInput(name),
-				filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput(name)}),
+				filamentlaravel.NewTextInput(name).Rules([]validation.Rule{rule.Min(3)}),
+				filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput(name).Rules([]validation.Rule{rule.Min(3)})}),
 			}))
 		}
 		return recordingConformanceForm(key, schema...)
@@ -705,6 +708,69 @@ type conformanceAddresses struct {
 			Role *string `json:"role"`
 		} `json:"meta"`
 	} `json:"members"`
+}
+
+// conformanceValidation returns the form keyed validation, on its own page,
+// /admin/validation, whose fields have application rules, attributes and
+// messages alongside their built-in checks. It's on its own page since cases
+// match the main page's whole schema.
+func conformanceValidation() *filamentlaravel.Form {
+	return recordingConformanceForm("validation",
+		filamentlaravel.NewTextInput("username").
+			Required(true).
+			MaxLength(20).
+			Rules([]validation.Rule{rule.Message(rule.AlphaDash, "Use letters, numbers, dashes or underscores.")}).
+			ValidationAttribute("login name"),
+		filamentlaravel.NewTextInput("nickname").
+			Required(true).
+			ValidationAttribute("handle").
+			ValidationMessages(map[string]string{"required": "We need your :attribute."}),
+		filamentlaravel.NewTextInput("plan"),
+		filamentlaravel.NewTextInput("seats").Rules(func(ctx *filamentlaravel.Context) ([]validation.Rule, error) {
+			if ctx.Get("plan") == "team" {
+				return []validation.Rule{rule.Required}, nil
+			}
+
+			return nil, nil
+		}),
+		filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{
+			filamentlaravel.NewTextInput("email"),
+			filamentlaravel.NewTextInput("confirm_email").Rules([]validation.Rule{
+				rule.Func(func(_ context.Context, field validation.Field) error {
+					if field.Value != field.Other("email").Value {
+						return field.Fail("The emails must match.")
+					}
+
+					return nil
+				}),
+			}),
+		}),
+		filamentlaravel.NewTextInput("code").
+			Label("Code").
+			Rules([]validation.Rule{rule.Func(func(_ context.Context, field validation.Field) error {
+				if field.Value == "admin" {
+					return field.Fail(":attribute can't be admin.")
+				}
+
+				return nil
+			})}),
+		filamentlaravel.NewTextInput("token").
+			Submitted(false).
+			Validated(false).
+			Rules([]validation.Rule{rule.Min(10)}),
+		filamentlaravel.NewTextInput("pin").
+			Submitted(false).
+			Rules([]validation.Rule{rule.Min(4)}),
+		filamentlaravel.NewTextInput("lead").Rules([]validation.Rule{
+			rule.Func(func(_ context.Context, field validation.Field) error {
+				if field.Value != field.Other("members.k1.email").Value {
+					return field.Fail("The lead must match the first member.")
+				}
+
+				return nil
+			}),
+		}),
+	)
 }
 
 // textInputsConformancePage is the page for the text-input cases, whose

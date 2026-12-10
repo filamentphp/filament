@@ -10,8 +10,10 @@
 /// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
 /// what they set in its [`FieldBase`]: `key()`, `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
-/// `after_state_updated()`, `live()`, the partial renders and `max_items()`. Value settings take a fixed value,
-/// a closure or an [`Expression`](crate::expression::Expression), except `max_items()`, which takes a [`Limit`].
+/// `after_state_updated()`, `live()`, the partial renders, `max_items()`, `validated()`, `rules()`,
+/// `validation_attribute()` and `validation_messages()`. Value settings take a fixed value,
+/// a closure or an [`Expression`](crate::expression::Expression), except `max_items()`, which takes a [`Limit`],
+/// and `rules()`, which takes rules or a closure, since rules run only on the server.
 /// Lifecycle callbacks take closures.
 /// They're inherent methods, so apps call them without importing a trait. Filament's own fields
 /// use it, and so do custom ones.
@@ -99,6 +101,61 @@ macro_rules! field_builders {
             #[must_use]
             pub fn submitted(mut self, submitted: impl Into<$crate::forms::Prop<bool>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).submitted = submitted.into();
+                self
+            }
+
+            /// Sets whether the field validates while [`submitted()`](Self::submitted) leaves it
+            /// out of the submission: a `bool`, `true` until it's set, a closure or an
+            /// [`Expression`]($crate::expression::Expression). With `false`, such a field skips
+            /// its built-in validation and its [`rules()`](Self::rules), and so do the fields
+            /// inside its items. A submitted field always validates, and a hidden or disabled
+            /// field that doesn't opt in to submitting never does.
+            #[must_use]
+            pub fn validated(mut self, validated: impl Into<$crate::forms::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).validated = validated.into();
+                self
+            }
+
+            /// Sets the Laravel validation rules the field's value must also pass, after its
+            /// built-in validation, such as `[Rule::alpha_dash()]`: a list of rules, or a
+            /// closure that works them out from the [`Context`]($crate::Context) when the form
+            /// validates, such as rules that depend on another field. They run only on the
+            /// server, against the object holding the field, so a rule naming another field,
+            /// such as `Rule::same("email")`, reads it as [`Context::get`]($crate::Context::get)
+            /// does. The field's message is its first failure, and blank or `null` values skip
+            /// all but implicit rules, such as `Rule::required()`. Calling it again replaces
+            /// the rules.
+            #[must_use]
+            pub fn rules(
+                mut self,
+                rules: impl Into<$crate::forms::Prop<Vec<$crate::__private::laravel::validation::Rule>>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).rules = rules.into();
+                self
+            }
+
+            /// Sets how validation messages name the field, instead of its label, without
+            /// changing the label it shows, as [`label()`](Self::label) takes it. It names the
+            /// field in the messages of its built-in validation and of its
+            /// [`rules()`](Self::rules). Blank text uses the label.
+            #[must_use]
+            pub fn validation_attribute(mut self, attribute: impl Into<$crate::forms::Prop<String>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).validation_attribute = attribute.into();
+                self
+            }
+
+            /// Replaces the messages of the field's built-in validation, keyed by the
+            /// constraint that fails, such as `required`, `max_length` or `in`, as
+            /// [`ResolvedField::validation_message`]($crate::forms::ResolvedField::validation_message)
+            /// looks them up: pairs or a map, or a closure that works them out from the
+            /// [`Context`]($crate::Context). `:attribute` in a message names the field. The
+            /// messages of [`rules()`](Self::rules) come from each rule's own `message()`.
+            #[must_use]
+            pub fn validation_messages(
+                mut self,
+                messages: impl Into<$crate::forms::Prop<std::collections::BTreeMap<String, String>>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).validation_messages = messages.into();
                 self
             }
 

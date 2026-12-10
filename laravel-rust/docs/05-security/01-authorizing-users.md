@@ -30,6 +30,28 @@ Hiding or disabling a field protects its value only when the decision comes from
 
 The submit handler receives values the user chose. Check that the user may change each record and value before you save it, as you would in any controller. Return an `InvalidInput` for values the user may not choose, so their messages show under the fields.
 
+## Validating with the database
+
+Database rules in a field's [`rules()`](../forms/overview#adding-validation-rules), such as `Rule::unique()` and `Rule::exists()`, query with values from the browser. They need Laravel Rust's `database` feature. Validation doesn't authorize anything, so:
+
+- Scope each rule to the rows the user may access with `.filter()`, such as `col("team_id").eq(team_id)`, with the team read from the request or the bound record, never from the form's state.
+- Take the ID a `unique` rule ignores from the server, such as the [bound record](../forms/model-binding) in a `rules()` closure. Never read it from the form's state, where the user could set any ID.
+- Rules that read the request, such as `ignore_user()`, `ignore_route()`, route filters and `Rule::current_password()`, don't work in `rules()`, which validates without a request. They fail the request with a `500`. Use `.ignore(id)` with an ID read on the server instead.
+
+```rust
+use crate::models::Post;
+use filament_laravel::Context;
+use filament_laravel::forms::TextInput;
+use laravel::validation::{DatabaseRules, Rule};
+
+TextInput::new("slug")
+    .rules(|context: Context| async move {
+        let id = context.record::<Post>()?.map(|post| post.id);
+
+        Ok(vec![Rule::unique(Post::slug).ignore(id).into()])
+    })
+```
+
 ## Checking methods
 
 A method's arguments and the form's state come from the browser. Authorize the user from the request before you query with them, in [custom components' methods](../schemas/custom-components#adding-methods), in a select's [search](../forms/select#searching-the-server), and in its option labels, which validate the chosen values.
