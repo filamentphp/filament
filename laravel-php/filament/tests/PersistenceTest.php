@@ -491,6 +491,24 @@ it('uses defaults for transform-created items instead of borrowing an existing r
     expect(PersistedComment::find(999))->toBeNull()->and(PersistedReply::count())->toBe(0);
 });
 
+it('resolves transform-created item schemas with their own key and submitted index', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'Original']);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship('comments')
+            ->submitUsing(static fn (array $value): array => [...$value, ['second' => 'Created']])
+            ->schema(static function (Context $context): array {
+                expect($context->getItemKey())->not->toBeNull();
+
+                return [TextInput::make($context->getItemIndex() === 1 ? 'second' : 'first')->attribute('body')];
+            }),
+    ]));
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'comments' => ['kept'], 'comments.kept._record' => $comment->id, 'comments.kept.first' => 'Updated',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Updated', 'Created']);
+});
+
 it('preserves field participation when a relationship transform supplies values', function (string $restriction, bool $optIn): void {
     $post = PersistedPost::create(['title' => 'Post']);
     $comment = $post->comments()->create(['body' => 'Original']);
@@ -801,11 +819,12 @@ it('reconstructs omitted rows from transformed attributes and defaults before au
         TextInput::make('title'),
         Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema(static function (Context $context) use ($native, $replies): array {
             expect($context->getSubjectType())->toBe(PersistedComment::class);
+            expect($context->getItemKey())->not->toBeNull();
 
             return [
                 TextInput::make('body'),
                 TextInput::make('kind')->attribute($native ? 'body' : null)->default('THREADED')->fillUsing(static fn (string $value): string => strtolower($value))->submitted(false),
-                ...($context->getString('kind') === 'threaded' ? [
+                ...($context->getItemIndex() === 1 && $context->getString('kind') === 'threaded' ? [
                     Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
                 ] : []),
             ];

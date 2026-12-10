@@ -421,8 +421,12 @@ class ModelPersistence
             $newKeys = [];
             $newPosition = 0;
             $byRecord = [];
+            $sourcePositions = [];
 
-            foreach ($sources as $sourceKey => $childSource) {
+            foreach (array_keys($sources) as $sourceIndex => $sourceKey) {
+                $sourcePositions[$sourceKey] = $sourceIndex;
+                $childSource = $sources[$sourceKey];
+
                 if (! is_array($childSource)) {
                     continue;
                 }
@@ -453,8 +457,13 @@ class ModelPersistence
                     }
                 }
                 $sourceKey = $selector === null ? ($newKeys[$newPosition++] ?? null) : ($byRecord[(string) $selector] ?? null);
-                $childPath = State::relative($source->getContainer(), $path . '.' . ($sourceKey ?? '_created_' . $index));
-                $childSource = $source->at(clone $source->state, $childPath);
+                $itemKey = $sourceKey ?? '_created_' . $index;
+
+                while ($sourceKey === null && array_key_exists($itemKey, $sources)) {
+                    $itemKey .= '_';
+                }
+                $childPath = State::relative($source->getContainer(), $path . '.' . $itemKey);
+                $childSource = $source->at(clone $source->state, $childPath)->withItem((string) $itemKey, $sourcePositions[$sourceKey] ?? $index);
 
                 if ($sourceKey === null) {
                     $childSource->state->set($childPath, $item);
@@ -463,10 +472,16 @@ class ModelPersistence
                 $retained[$mapping->recordKey($child)] = true;
             }
 
-            foreach ($this->relationship($saved, $configuration)->get() as $existing) {
+            foreach ($this->relationship($saved, $configuration)->get() as $index => $existing) {
                 if (! isset($retained[$mapping->recordKey($existing)])) {
-                    $sourceKey = $byRecord[$mapping->recordKey($existing)] ?? '_removed_' . $mapping->recordKey($existing);
-                    $childSource = $source->at($source->state, State::relative($source->getContainer(), $path . '.' . $sourceKey));
+                    $sourceKey = $byRecord[$mapping->recordKey($existing)] ?? null;
+                    $itemKey = $sourceKey ?? '_removed_' . $mapping->recordKey($existing);
+
+                    while ($sourceKey === null && array_key_exists($itemKey, $sources)) {
+                        $itemKey .= '_';
+                    }
+                    $childSource = $source->at($source->state, State::relative($source->getContainer(), $path . '.' . $itemKey))
+                        ->withItem((string) $itemKey, $sourcePositions[$sourceKey] ?? $index);
                     $mapping->remove($context, $existing, $connection, $childSource);
                 }
             }
@@ -497,9 +512,13 @@ class ModelPersistence
         }
 
         foreach ($mapping['relationships'] as $path => $configuration) {
-            foreach ($this->relationship($record, $configuration)->get() as $child) {
+            foreach ($this->relationship($record, $configuration)->get() as $index => $child) {
                 $childPath = $path . ($configuration['many'] ? '._removed_' . $configuration['mapping']->recordKey($child) : '');
                 $here = $context->at($context->state, State::relative($context->getContainer(), $childPath));
+
+                if ($configuration['many']) {
+                    $here = $here->withItem('_removed_' . $configuration['mapping']->recordKey($child), $index);
+                }
                 $configuration['mapping']->remove($context, $child, $connection, $here);
             }
         }
