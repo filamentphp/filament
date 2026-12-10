@@ -23,7 +23,9 @@ Neo is the internal name for this experimental Inertia implementation family; Cl
 - Use the API as it exists today, with realistic admin-panel names (`site_name`, a country and its cities).
 - Put each method of a builder chain on its own line after the constructor.
 - Order independent builder calls by lifecycle, such as fill → schema → submit. Keep equivalent examples parallel across PHP, Rust and Go, while preserving behavior-sensitive sequencing.
-- Introduce a setting in its fixed form, then say in one sentence that it also takes a callback or expression where supported, linking to that implementation's expressions page. Show one only when it teaches something.
+- Introduce a setting in its fixed form where supported. Beside methods that accept contextual callbacks, use a reusable component such as `<DynamicSetting language="php" methods="label() helperText()" expressions="browser" />`, with `language` set to `php`, `rust` or `go` and space-separated method names in that language's spelling. Show a callback or expression example only when it teaches something.
+- Set `expressions="browser"` when the browser follows the expression, `"server"` when only the server evaluates it, or `"none"` when expressions are unsupported. The component always describes contextual callbacks: verify each method's actual inputs before using it, preserving PHP utility injection versus typed Rust/Go context. Describe fixed-only or expression-only inputs directly.
+- Keep method-specific restrictions beside the method. Keep expression guides focused on capabilities, evaluation boundaries and examples, without inventories of supported settings. Shared explanatory copy belongs in the site's renderer component, not generated comment blocks or repeated prose.
 - PHP callbacks request only the native injections they use; name a `Context` argument `$context`. Name the callback argument `context` in Rust and `ctx` in Go.
 - Go examples are top-level expressions or declarations (the checker wraps statements in `var _ = ...`). A Go type that implements an interface asserts it, such as `var _ filament.Field = (*Rating)(nil)`.
 - UI examples use only the package's public entry points (`@filament-hq/ui/pages`, `/react`, `/theme.css`, `/components.css`), and custom fields keep `aria-invalid` and `aria-describedby` on the focusable input.
@@ -36,5 +38,7 @@ python3 .agents/skills/writing-neo-docs/scripts/check-go-examples.py [pages...]
 ```
 
 These scripts compile Rust and Go blocks and list the ones they skip, such as blocks using the app's own modules; check those by hand. Keep examples at the top level of a page, not inside a note or list, where the checker can't read them. There is no equivalent PHP documentation example checker: lint complete snippets, check names against `laravel-php/filament/src/`, and exercise changed usage through the package's Pest/Testbench harness or the demo. Use PHP's separate Composer installation, not Classic's root tests. Nothing compiles `ui/docs`; check names against `ui/core/contract.ts` and `ui/react/index.ts`.
+
+For documentation component syntax or link changes, check HTML rendering and Markdown export through `filamentphp/site`'s shared compiler, including language-specific copy, page-relative links and anchors.
 
 Compiling proves names and types only; PHP lint proves syntax only. Check each behavioural claim, such as a status code or when a hook runs, against the code and its tests. `bin/check laravel-php`, `bin/check laravel-rust`, `bin/check laravel-go` and `bin/check ui` run the owning checks; backend docs are not compiled by CI.
