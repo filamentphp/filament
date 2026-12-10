@@ -22,6 +22,7 @@ Neo is the internal name for this experimental Inertia implementation family; Cl
 
 - Use the API as it exists today, with realistic admin-panel names (`site_name`, a country and its cities).
 - Put each method of a builder chain on its own line after the constructor.
+- Order independent builder calls by lifecycle, such as fill → schema → submit. Keep equivalent examples parallel across PHP, Rust and Go, while preserving behavior-sensitive sequencing.
 - Introduce a setting in its fixed form, then say in one sentence that it also takes a callback or expression where supported, linking to that implementation's expressions page. Show one only when it teaches something.
 - PHP callbacks request only the native injections they use; name a `Context` argument `$context`. Name the callback argument `context` in Rust and `ctx` in Go.
 - Go examples are top-level expressions or declarations (the checker wraps statements in `var _ = ...`). A Go type that implements an interface asserts it, such as `var _ filament.Field = (*Rating)(nil)`.
