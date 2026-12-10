@@ -11,7 +11,15 @@
     $isCollapsible = $this->isCollapsible();
     $type = $this->getType();
     $maxHeight = $this->getMaxHeight();
+    $options = $this->getOptions();
     $hasMaxHeight = filled($maxHeight) && $maxHeight !== '100%';
+    $chartAttributes = (new FilamentComponentAttributeBag)
+        ->color(ChartWidgetComponent::class, $color)
+        ->class([
+            'fi-wi-chart-frame',
+            'fi-wi-chart-canvas-ctn',
+            'fi-wi-chart-frame-no-aspect-ratio' => $hasMaxHeight,
+        ]);
     $isEmpty = $this->isEmpty();
     $chartAssistiveContent = $isEmpty ? null : $this->getChartAssistiveContent();
     $hasChartAssistiveContent = is_string($chartAssistiveContent)
@@ -125,25 +133,19 @@
                     aria-label="{{ $chartAccessibleLabel }}"
                 @endif
             >
+                {{-- Data updates in place; configuration changes must reinitialize the ignored chart. --}}
                 <div
                     x-load
                     x-load-src="{{ FilamentAsset::getAlpineComponentSrc('chart', 'filament/widgets') }}"
+                    wire:key="{{ $this->getId() }}.chart.{{ md5(serialize([$type, $maxHeight, $options, $chartAttributes->getAttributes()])) }}"
                     wire:ignore
                     data-chart-type="{{ $type }}"
                     x-data="chart({
                                 cachedData: @js($this->getCachedData()),
-                                options: @js($this->getOptions()),
+                                options: @js($options),
                                 type: @js($type),
                             })"
-                    {{
-                        (new FilamentComponentAttributeBag)
-                            ->color(ChartWidgetComponent::class, $color)
-                            ->class([
-                                'fi-wi-chart-frame',
-                                'fi-wi-chart-canvas-ctn',
-                                'fi-wi-chart-frame-no-aspect-ratio' => $hasMaxHeight,
-                            ])
-                    }}
+                    {{ $chartAttributes }}
                 >
                     <canvas
                         x-ref="canvas"

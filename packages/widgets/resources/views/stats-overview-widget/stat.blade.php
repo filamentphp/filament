@@ -2,8 +2,12 @@
     use Filament\Support\Enums\IconPosition;
     use Filament\Support\Facades\FilamentAsset;
     use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
+    use Filament\Widgets\View\Components\StatsOverviewWidgetComponent\StatComponent\ChartComponent;
     use Filament\Widgets\View\Components\StatsOverviewWidgetComponent\StatComponent\DescriptionComponent;
+    use Filament\Widgets\View\Components\StatsOverviewWidgetComponent\StatComponent\StatsOverviewWidgetStatChartComponent;
 
+    $chartColor = $getChartColor() ?? 'gray';
+    $chartComponentClass = app()->bound(ChartComponent::class) ? ChartComponent::class : StatsOverviewWidgetStatChartComponent::class;
     $descriptionColor = $getDescriptionColor() ?? 'gray';
     $descriptionIcon = $getDescriptionIcon();
     $descriptionIconPosition = $getDescriptionIconPosition();
@@ -61,18 +65,25 @@
     </div>
 
     @if ($chart = $getChart())
+        @php
+            $chartAttributes = (new FilamentComponentAttributeBag)
+                ->color($chartComponentClass, $chartColor)
+                ->class(['fi-wi-stats-overview-stat-chart']);
+        @endphp
+
         {{-- An empty function to initialize the Alpine component with until it's loaded with `x-load`. --}}
         <div x-data="{ statsOverviewStatChart() {} }">
             <div
                 x-load
                 x-load-src="{{ FilamentAsset::getAlpineComponentSrc('stats-overview/stat/chart', 'filament/widgets') }}"
+                wire:key="{{ $this->getId() }}.{{ $getKey() }}.chart.{{ md5(serialize($chartAttributes->getAttributes())) }}"
                 wire:ignore
                 x-data="statsOverviewStatChart({
                             key: @js($getKey(false)),
                             labels: @js(array_keys($chart)),
                             values: @js(array_values($chart)),
                         })"
-                {{ $getChartAttributeBag() }}
+                {{ $chartAttributes }}
             >
                 {{-- The label and value are already exposed as text, so the trend sparkline is decorative. --}}
                 <canvas x-ref="canvas" aria-hidden="true"></canvas>
