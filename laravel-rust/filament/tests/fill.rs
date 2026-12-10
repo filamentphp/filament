@@ -177,7 +177,10 @@ async fn a_protected_default_reads_editable_defaults_from_restored_values_not_fo
                 Repeater::new("items")
                     .schema([
                         Component::from(TextInput::new("label").default(|context: Context| async move {
-                            Ok(format!("label-{}", context.get_string("../../plan").unwrap_or_default()))
+                            Ok(format!(
+                                "label-{}",
+                                context.get_string("../../plan").unwrap_or_default()
+                            ))
                         })),
                         TextInput::new("code")
                             .disabled(true)
@@ -203,7 +206,10 @@ async fn a_protected_default_reads_editable_defaults_from_restored_values_not_fo
     let response = app.post(METHODS).json(common::update("trigger", &forged)).await;
     assert_eq!(response.assert_ok().json()["state"]["seen"], "code-label-real");
     app.post(METHODS).json(common::submit(forged)).await.assert_submitted();
-    assert_eq!(submitted.get().expect("submitted")["items"][0]["code"], "code-label-real");
+    assert_eq!(
+        submitted.get().expect("submitted")["items"][0]["code"],
+        "code-label-real"
+    );
 }
 
 #[laravel::test]

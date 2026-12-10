@@ -9,9 +9,7 @@
                     "component": "form",
                     "method": "afterStateUpdated",
                     "state": {
-                        "items": [
-                            "n1"
-                        ],
+                        "items": ["n1"],
                         "items.n1.kind": "forged",
                         "plan": "forged"
                     }
@@ -37,9 +35,7 @@
                     "component": "form",
                     "method": "submit",
                     "state": {
-                        "items": [
-                            "n1"
-                        ],
+                        "items": ["n1"],
                         "items.n1.kind": "forged",
                         "plan": "forged"
                     }
@@ -74,14 +70,10 @@
                 "json": {
                     "component": "hooks",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "category"
-                    ],
+                    "updated": ["category"],
                     "state": {
                         "category": "typed",
-                        "items": [
-                            "n1"
-                        ]
+                        "items": ["n1"]
                     }
                 }
             },
@@ -165,16 +157,12 @@
                 "json": {
                     "component": "settled-sibling",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "trigger"
-                    ],
+                    "updated": ["trigger"],
                     "state": {
                         "a": "forged",
                         "b": "forged",
                         "trigger": "go",
-                        "items": [
-                            "n1"
-                        ]
+                        "items": ["n1"]
                     }
                 }
             },
@@ -196,16 +184,12 @@
                 "json": {
                     "component": "settled-sibling",
                     "method": "submit",
-                    "updated": [
-                        "trigger"
-                    ],
+                    "updated": ["trigger"],
                     "state": {
                         "a": "forged",
                         "b": "forged",
                         "trigger": "go",
-                        "items": [
-                            "n1"
-                        ]
+                        "items": ["n1"]
                     }
                 }
             },
@@ -240,16 +224,12 @@
                 "json": {
                     "component": "settled-alone",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "trigger"
-                    ],
+                    "updated": ["trigger"],
                     "state": {
                         "a": "forged",
                         "b": "forged",
                         "trigger": "go",
-                        "items": [
-                            "n1"
-                        ]
+                        "items": ["n1"]
                     }
                 }
             },
@@ -271,16 +251,12 @@
                 "json": {
                     "component": "settled-alone",
                     "method": "submit",
-                    "updated": [
-                        "trigger"
-                    ],
+                    "updated": ["trigger"],
                     "state": {
                         "a": "forged",
                         "b": "forged",
                         "trigger": "go",
-                        "items": [
-                            "n1"
-                        ]
+                        "items": ["n1"]
                     }
                 }
             },
@@ -315,16 +291,12 @@
                 "json": {
                     "component": "settled-helper",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "trigger"
-                    ],
+                    "updated": ["trigger"],
                     "state": {
                         "a": "forged",
                         "b": "forged",
                         "trigger": "go",
-                        "items": [
-                            "n1"
-                        ]
+                        "items": ["n1"]
                     }
                 }
             },
@@ -346,16 +318,12 @@
                 "json": {
                     "component": "settled-helper",
                     "method": "submit",
-                    "updated": [
-                        "trigger"
-                    ],
+                    "updated": ["trigger"],
                     "state": {
                         "a": "forged",
                         "b": "forged",
                         "trigger": "go",
-                        "items": [
-                            "n1"
-                        ]
+                        "items": ["n1"]
                     }
                 }
             },
@@ -391,15 +359,11 @@
                 "json": {
                     "component": "settled-label",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "trigger"
-                    ],
+                    "updated": ["trigger"],
                     "state": {
                         "plan": "forged",
                         "trigger": "go",
-                        "items": [
-                            "n1"
-                        ]
+                        "items": ["n1"]
                     }
                 }
             },
@@ -421,15 +385,11 @@
                 "json": {
                     "component": "settled-label",
                     "method": "submit",
-                    "updated": [
-                        "trigger"
-                    ],
+                    "updated": ["trigger"],
                     "state": {
                         "plan": "forged",
                         "trigger": "go",
-                        "items": [
-                            "n1"
-                        ]
+                        "items": ["n1"]
                     }
                 }
             },

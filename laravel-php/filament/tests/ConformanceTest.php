@@ -217,15 +217,15 @@ class ConformanceFixture
                 TextInput::make('summary')->default(static fn (Context $context): string => 'summary-' . $context->getString('plan')),
                 TextInput::make('badge')->default(static fn (Context $context): string => 'badge-' . $context->getString('tier')),
             ]), static::settledDefaultsForm('settled-sibling', hiddenSibling: true), static::settledDefaultsForm('settled-alone', hiddenSibling: false), static::settledDefaultsForm('settled-helper', hiddenSibling: false, viaHelper: true),
-            static::recordingForm('settled-label', [
-                TextInput::make('plan')->hidden()->submittedWhenHidden(),
-                Repeater::make('items')->schema([
-                    TextInput::make('label')->default(static fn (Context $context): string => 'label-' . $context->getString('../../plan')),
-                    TextInput::make('code')->disabled()->submittedWhenDisabled()->default(static fn (Context $context): string => 'code-' . $context->getString('label')),
-                ]),
-                TextInput::make('trigger')->afterStateUpdated(static fn (Context $context) => $context->set('seen', $context->getString('items.n1.code'))),
-                TextInput::make('seen'),
-            ])->fillUsing(static fn (): array => ['plan' => 'real'])]),
+                static::recordingForm('settled-label', [
+                    TextInput::make('plan')->hidden()->submittedWhenHidden(),
+                    Repeater::make('items')->schema([
+                        TextInput::make('label')->default(static fn (Context $context): string => 'label-' . $context->getString('../../plan')),
+                        TextInput::make('code')->disabled()->submittedWhenDisabled()->default(static fn (Context $context): string => 'code-' . $context->getString('label')),
+                    ]),
+                    TextInput::make('trigger')->afterStateUpdated(static fn (Context $context) => $context->set('seen', $context->getString('items.n1.code'))),
+                    TextInput::make('seen'),
+                ])->fillUsing(static fn (): array => ['plan' => 'real'])]),
             Page::make('expression-basics')->schema([static::recordingForm('form', [
                 TextInput::make('mode'),
                 TextInput::make('secret')->default('server-only')->hidden(),

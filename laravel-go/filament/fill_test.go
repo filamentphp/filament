@@ -72,28 +72,28 @@ func TestProtectedItemDefaultsReadTheSettledProtectedValuesBeforeHooks(t *testin
 				FillUsing(func(*filament.Context) (any, error) {
 					return map[string]any{"gate": "ready", "plan": "server"}, nil
 				}).Schema([]filament.Component{
-					filament.NewTextInput("gate").Hidden(true).SubmittedWhenHidden(true),
-					filament.NewTextInput("plan").SubmittedWhenDisabled(true).Disabled(func(ctx *filament.Context) (bool, error) {
-						return ctx.String("gate") == "ready", nil
+				filament.NewTextInput("gate").Hidden(true).SubmittedWhenHidden(true),
+				filament.NewTextInput("plan").SubmittedWhenDisabled(true).Disabled(func(ctx *filament.Context) (bool, error) {
+					return ctx.String("gate") == "ready", nil
+				}),
+				filament.NewTextInput("helper").Default(func(ctx *filament.Context) (string, error) {
+					return ctx.String("plan"), nil
+				}),
+				filament.NewRepeater("items").Schema([]filament.Component{
+					filament.NewTextInput("code").Disabled(true).SubmittedWhenDisabled(true).
+						Default(func(ctx *filament.Context) (string, error) {
+							return "from-" + ctx.String("../../helper"), nil
+						}).FillUsing(func(_ *filament.Context, value any) (any, error) {
+						return value.(string) + "-filled", nil
 					}),
-					filament.NewTextInput("helper").Default(func(ctx *filament.Context) (string, error) {
-						return ctx.String("plan"), nil
-					}),
-					filament.NewRepeater("items").Schema([]filament.Component{
-						filament.NewTextInput("code").Disabled(true).SubmittedWhenDisabled(true).
-							Default(func(ctx *filament.Context) (string, error) {
-								return "from-" + ctx.String("../../helper"), nil
-							}).FillUsing(func(_ *filament.Context, value any) (any, error) {
-								return value.(string) + "-filled", nil
-							}),
-					}),
-					filament.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
-						ctx.Set("seen", ctx.String("items.n1.code"))
+				}),
+				filament.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
+					ctx.Set("seen", ctx.String("items.n1.code"))
 
-						return nil
-					}),
-					filament.NewTextInput("seen"),
-				}))
+					return nil
+				}),
+				filament.NewTextInput("seen"),
+			}))
 
 			response := client.PostJSON(methodsURL, map[string]any{
 				"component": "form",

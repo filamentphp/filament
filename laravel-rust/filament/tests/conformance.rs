@@ -247,7 +247,10 @@ fn fixture() -> Panel {
                         Repeater::new("items")
                             .schema([
                                 Component::from(TextInput::new("label").default(|context: Context| async move {
-                                    Ok(format!("label-{}", context.get_string("../../plan").unwrap_or_default()))
+                                    Ok(format!(
+                                        "label-{}",
+                                        context.get_string("../../plan").unwrap_or_default()
+                                    ))
                                 })),
                                 TextInput::new("code")
                                     .disabled(true)
@@ -1006,14 +1009,14 @@ fn settled_defaults(key: &str, hidden_sibling: bool, via_helper: bool) -> Form {
     }
     schema.extend::<[Component; 3]>([
         Repeater::new("items").schema(items).into(),
-            TextInput::new("trigger")
-                .after_state_updated(|context: Context| async move {
-                    let seen = context.get_string("items.n1.x").unwrap_or_default();
-                    context.set("seen", seen);
-                    Ok(())
-                })
-                .into(),
-            TextInput::new("seen").into(),
+        TextInput::new("trigger")
+            .after_state_updated(|context: Context| async move {
+                let seen = context.get_string("items.n1.x").unwrap_or_default();
+                context.set("seen", seen);
+                Ok(())
+            })
+            .into(),
+        TextInput::new("seen").into(),
     ]);
 
     recording(key, schema).fill_using(|_| async { Ok(json!({ "a": "real", "b": "server" })) })
