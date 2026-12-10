@@ -31,6 +31,8 @@ filament.NewForm("post").
 
 Use `RecordUsing()` for an existing root. Scope the native lookup to records the current user may access:
 
+<DynamicSetting language="go" methods="RecordUsing() AuthorizeUsing()" expressions="none" />
+
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
@@ -82,7 +84,9 @@ filament.NewPersistence[models.Post]().
 	})
 ```
 
-`Value()` also accepts a fixed value. Server values run after mapped input, so they override browser input for the same column. Choose values appropriate for both creation and updates; the callback runs for each native write.
+<DynamicSetting language="go" methods="Value()" expressions="none" />
+
+`Value()` also accepts a fixed value. Unlike Laravel PHP and Laravel Rust, it does not evaluate expressions. Server values run after mapped input, so they override browser input for the same column. Choose values appropriate for both creation and updates; the callback runs for each native write.
 
 ## Saving owned relationships
 
@@ -169,7 +173,9 @@ filament.NewSection("Metadata").
 	Schema([]filament.Component{filament.NewTextInput("summary")})
 ```
 
-The setting also accepts a callback or an expression, such as `RelationshipCondition(filament.State("metadata_mode").Is("enabled"))`. The last call replaces the previous setting, and you may configure it before or after `Relationship()`. Custom layouts embedding `ComponentBase` have the same API; relationship collections do not have this setting.
+<DynamicSetting language="go" methods="RelationshipCondition()" expressions="server" />
+
+For example, use `RelationshipCondition(filament.State("metadata_mode").Is("enabled"))`. The last call replaces the previous setting, and you may configure it before or after `Relationship()`. Custom layouts embedding `ComponentBase` have the same API; relationship collections do not have this setting.
 
 Filament evaluates the condition only for submitted singular relationship data, after validation and against the full source state, before submitted fields are projected or transformed. You can read helpers using `Submitted(false)`. Conditions inside relationship collections retain their original browser-key container and authorized related-model scope: `Record()` supplies the related record or `nil`, and `ParentRecord()` supplies its owner. `Get()` reads relative to the layout's containing state path, as other layout settings do. A condition error stops the submission without writing data.
 
@@ -186,11 +192,15 @@ An absent or excluded relationship path stays unchanged, even when the condition
 
 Filament rebinds the saved root and refills the form after a successful submission. `AfterSave()` runs after the transaction commits, with that root in `ctx.Record[models.Post]()`. Use it to store a server-session continuation or arrange an edit-route continuation, so a later request resolves the newly created record rather than creating again. Rebinding is request-local; it does not select a record for the next request.
 
+<DynamicSetting language="go" methods="AfterSave()" expressions="none" />
+
 Inside an enclosing transaction, `AfterSave()` waits for the outermost commit; rolling back discards it. An error in the hook cannot roll back committed data and follows native Laravel after-commit error handling: transaction helpers report it through the application's error reporter rather than failing the committed submission. Do not use it for database work that must be atomic with the mapped writes.
 
 ## Replacing the native write
 
 Use `Persistence.Save()` for a custom write of one mapped model. Its callback receives `*filament.Context` and a decoded input type, and must return the saved native model pointer and an error. Authorization, the surrounding transaction and mapped related writes still run. For a related create, preserve the owning native relationship; Filament checks that the returned record belongs to it.
+
+<DynamicSetting language="go" methods="Save()" expressions="none" />
 
 The custom callback receives submitted state, not an attribute-filtered write set. It replaces native attribute and server-`Value()` assignment, so explicitly allow-list input and apply server-controlled values yourself. Pass `ctx` to native database calls to retain the transaction; external side effects are not rolled back.
 

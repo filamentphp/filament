@@ -41,7 +41,9 @@ Select::new("status").options([
 
 ## Working out the options from the form's state
 
-The `options()` method also takes a closure, which loads the options each time the form renders, such as the cities of the chosen country:
+<DynamicSetting language="rust" methods="options()" expressions="browser" />
+
+Use a closure to load options each time the form renders, such as the cities of the chosen country:
 
 ```rust
 use filament::Context;
@@ -114,6 +116,8 @@ Select::new("owner")
 
 `option_label_using()` returning `None` means the value is invalid, so this callback is the select's validation: it must only accept the values that `search_using()` can return to this user. Without it, the panel reports the select when the app starts.
 
+<DynamicSetting language="rust" methods="search_using() option_label_using()" expressions="none" />
+
 A multiple select that searches the server accepts at most 100 values, the most it labels when it renders, since each label may query the database.
 
 > [!WARNING]
@@ -133,7 +137,7 @@ Select::new("tags")
 
 A multiple select that is filled with `null` holds no options, and submits an empty list.
 
-The `multiple()` and `searchable()` methods also take a closure, such as to decide from the user's permissions, or an [expression](../schemas/expressions).
+<DynamicSetting language="rust" methods="multiple() searchable()" expressions="browser" />
 
 ## Setting the default value
 
@@ -147,11 +151,15 @@ Select::new("status")
     .default("draft")
 ```
 
-The `default()` method also takes a closure or an expression, which the server works out when the field needs a value.
+<DynamicSetting language="rust" methods="default()" expressions="server" />
+
+Multiple selects start empty and ignore default closures and expressions. Fill the form to supply initial multiple values.
 
 ## Setting a placeholder
 
-You may set the text shown when nothing is chosen using the `placeholder()` method, which also takes a closure or an [expression](../schemas/expressions):
+You may set the text shown when nothing is chosen using the `placeholder()` method:
+
+<DynamicSetting language="rust" methods="placeholder()" expressions="browser" />
 
 ```rust
 use filament::forms::Select;
@@ -172,7 +180,9 @@ Select::new("status")
     .clearable(false)
 ```
 
-Clearing is separate from [`required()`](overview#validating-fields): a required select that the user clears fails validation when the form submits. A multiple select ignores `clearable()`, since each chosen option has its own remove button. The `clearable()` method also takes a closure or an [expression](../schemas/expressions).
+Clearing is separate from [`required()`](overview#validating-fields): a required select that the user clears fails validation when the form submits. A multiple select ignores `clearable()`, since each chosen option has its own remove button.
+
+<DynamicSetting language="rust" methods="clearable()" expressions="browser" />
 
 ## Customizing the messages
 
@@ -191,6 +201,8 @@ Select::new("status")
 ```
 
 `no_options_message()` shows when the select has no options, and `no_search_results_message()` when none match the search. The search prompt, searching and failed messages belong to a select that [searches the server](#searching-the-server).
+
+<DynamicSetting language="rust" methods="no_options_message() no_search_results_message() search_prompt() searching_message() search_failed_message() search_placeholder()" expressions="browser" />
 
 You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `remove_option_label()`:
 
@@ -213,6 +225,8 @@ Select::new("tags")
     .remove_option_label("Drop :label")
 ```
 
+<DynamicSetting language="rust" methods="search_label() clear_label() remove_option_label()" expressions="browser" />
+
 ### Counting search results
 
 A select that searches the server announces how many results it found. The `search_results_message()` method takes a form for each plural category the language uses (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the number. The browser picks the form for the page's language, then `other`, which every message needs:
@@ -226,4 +240,6 @@ Select::new("owner")
 
 The panel rejects a fixed map with an unknown category, or a nonempty map without `other`, when the app starts. Maps returned by closures or expressions should also include `other`; if neither the chosen category nor `other` is available, the browser uses the English fallback.
 
-Each message and label also takes a closure, such as one that translates it for the user's locale, or an [expression](../schemas/expressions). An empty text, or an empty map, keeps the English one.
+<DynamicSetting language="rust" methods="search_results_message()" expressions="browser" />
+
+An empty text, or an empty map, keeps the English one.

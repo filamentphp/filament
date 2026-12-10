@@ -23,7 +23,9 @@ filament.NewSection("Billing").
 	Description("Invoices are sent to this address.")
 ```
 
-You may change the heading using the `Heading()` method. The `Heading()` and `Description()` methods also take a callback or an [expression](expressions).
+You may change the heading using the `Heading()` method.
+
+<DynamicSetting language="go" methods="Heading() Description()" expressions="browser" />
 
 ## Giving a section a key
 
@@ -50,7 +52,7 @@ filament.NewSection("Address").
 
 ## Hiding, disabling and working out the components
 
-Sections have `Hidden()`, `Visible()`, `Disabled()` and `Schema()`, which the [schemas documentation](overview#hiding-components) explains. `Hidden()`, `Visible()` and `Disabled()` take a fixed value, a callback or an [expression](expressions).
+Sections have `Hidden()`, `Visible()`, `Disabled()` and `Schema()`, which the [schemas documentation](overview#hiding-components) explains, including their callback and expression support.
 
 ## Running a hook when a field inside changes
 

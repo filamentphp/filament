@@ -66,9 +66,13 @@ TextInput::new("title")
     .live(Live::default().on_blur().debounce(Duration::from_millis(750)))
 ```
 
-You may also decide whether a field is live, and how, each time the form renders, by passing the `live()` method a closure. It returns `Some(Live::default())` as `live(true)` does, or `None` for a field that isn't live. `live()` doesn't take an expression.
+<DynamicSetting language="rust" methods="live()" expressions="none" />
+
+The closure returns `Some(Live::default())` as `live(true)` does, or `None` for a field that isn't live. The blur and debounce shortcuts take fixed configuration only.
 
 ## Running a hook when a field changes
+
+<DynamicSetting language="rust" methods="after_state_updated()" expressions="none" />
 
 You may run a hook on the server after the user changes a field using the `after_state_updated()` method, such as to clear the city when the country changes. It reads and sets values through the [`Context`](overview#field-callbacks):
 
@@ -168,4 +172,6 @@ Keys are relative to the components around the field, as its own key is, such as
 
 When only the field's own settings read its value, you may render only the field by passing `true` to the `renders_only_itself()` method. It combines with `renders_only()`.
 
-The `renders_only()` and `renders_only_itself()` methods also take a closure or an [expression](../schemas/expressions), which the server works out after the hooks run each time the field changes. An expression's values need the setting's type, such as `vec!["slug".to_owned()]`, a `Vec<String>`. The startup check can't check the keys a closure or an expression returns, so a key that isn't a component in the form renders the whole form.
+<DynamicSetting language="rust" methods="renders_only() renders_only_itself()" expressions="server" />
+
+The server evaluates these settings after the hooks run each time the field changes. An expression's values need the setting's type, such as `vec!["slug".to_owned()]`, a `Vec<String>`. The startup check can't check the keys a closure or an expression returns, so a key that isn't a component in the form renders the whole form.

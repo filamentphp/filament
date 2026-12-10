@@ -30,6 +30,8 @@ In callbacks, `ctx.Model()` returns the host model's `reflect.Type`, and `ctx.Re
 
 Add `RecordUsing()` to resolve an existing record. Perform a scoped lookup and explicitly authorize the intended action before returning it. For example, using your application's models:
 
+<DynamicSetting language="go" methods="RecordUsing()" expressions="none" />
+
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"

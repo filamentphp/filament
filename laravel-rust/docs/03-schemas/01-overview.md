@@ -17,10 +17,12 @@ Page::new("dashboard").schema([Section::new("Welcome")
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
-- Text shows a paragraph, with `Text::new("...")`. Its `content()` method also takes a closure or an [expression](expressions), and it has the `key()`, `hidden()` and `visible()` methods a section has.
+- Text shows a paragraph, with `Text::new("...")`. Change it with `content()`. It has the `key()`, `hidden()` and `visible()` methods a section has.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
 You may also build your own [custom components](custom-components).
+
+<DynamicSetting language="rust" methods="content()" expressions="browser" />
 
 ## Mixing component types
 
@@ -75,6 +77,8 @@ The form's values, the values your submit handler receives, the values your call
 
 Keys and state paths are separate on purpose: a section can nest the state of its fields without changing their keys, or have a key without nesting their state.
 
+Keys and state paths are fixed configuration, not closures or expressions.
+
 ### Sharing a state path between fields
 
 Two fields may share a state path when their keys differ, such as variants of a field shown one at a time:
@@ -115,7 +119,9 @@ Section::new("Advanced")
 
 A hidden component and everything inside it don't render: their fields aren't validated or submitted, and their methods can't be called. It keeps its place, so it shows there again when it stops being hidden.
 
-The `hidden()` method, and its opposite `visible()`, also take a closure, which works out the value each time the form renders, submits or runs a method, or an [expression](expressions), which the browser follows as the user types:
+<DynamicSetting language="rust" methods="hidden() visible()" expressions="browser" />
+
+For example, choose visibility from the current account type:
 
 ```rust
 use filament::Context;
@@ -134,7 +140,7 @@ A custom component has the same methods, as the [custom components documentation
 
 ## Disabling components
 
-You may disable every field inside a section, or a custom component, using the `disabled()` method, which also takes a closure or an [expression](expressions):
+You may disable every field inside a section, or a custom component, using the `disabled()` method:
 
 ```rust
 use filament::schema::Section;
@@ -144,6 +150,10 @@ Section::new("Billing")
 ```
 
 Its fields keep their values, and their writing methods, such as a repeater's `add`, fail with a `403`.
+
+<DynamicSetting language="rust" methods="disabled()" expressions="browser" />
+
+A form nested inside an expression-disabled section does not follow that outer expression in the browser. The server still refuses its submission. Put the expression on fields inside the form, or use a closure on the outer section.
 
 ## Working out components from the form's state
 
@@ -174,5 +184,9 @@ Section::new("Billing")
 Make the fields it reads [`live()`](../forms/live-updates) to show the change at once.
 
 The last `schema()` call replaces the previous configuration, including when you switch between fixed components and closures. Page, form and repeater schemas accept fixed components only; use a section inside them for request-dependent children.
+
+<DynamicSetting language="rust" methods="schema()" expressions="none" />
+
+This support applies to sections and custom components, not page, form or repeater schemas.
 
 A field that appears starts with its default, and one that disappears leaves the form's state, validation and submission. The components it returns can't be checked when the app starts, so two with the same key fail the request instead.

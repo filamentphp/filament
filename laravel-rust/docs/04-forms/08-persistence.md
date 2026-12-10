@@ -31,6 +31,8 @@ Form::new("post")
 
 Use `record_using()` for an existing root. Scope the native lookup to records the current user may access:
 
+<DynamicSetting language="rust" methods="record_using() authorize_using()" expressions="none" />
+
 ```rust
 use crate::models::{Post, User, authorize_post};
 use filament::Context;
@@ -92,7 +94,9 @@ Persistence::<Post>::new()
     })
 ```
 
-`value()` also accepts a fixed value or an [expression](../schemas/expressions), evaluated only on the server. An expression that reads form state does not make that input trusted. Server values run after mapped input, so they override browser input for the same column. Choose values appropriate for both creation and updates; the callback runs for each native write.
+<DynamicSetting language="rust" methods="value()" expressions="server" />
+
+An expression that reads form state does not make that input trusted. Server values run after mapped input, so they override browser input for the same column. Choose values appropriate for both creation and updates; the callback runs for each native write.
 
 ## Saving owned relationships
 
@@ -172,7 +176,9 @@ Keep the correspondence of original new items when transforming a collection who
 
 Singular relationship layouts save submitted data by default. Set `relationship_condition(false)` to skip creating a missing owned record, or to delete an existing one through its normal `Delete` authorization and recursive owned-descendant deletion. The condition is separate from `relationship()` and does not configure collections.
 
-The setting also accepts a callback or an [expression](../schemas/expressions). For example, a helper excluded from writes can decide whether to keep metadata:
+<DynamicSetting language="rust" methods="relationship_condition()" expressions="server" />
+
+For example, a helper excluded from writes can decide whether to keep metadata:
 
 ```rust
 use crate::models::{Post, PostMetadata, authorize_post};
@@ -212,11 +218,15 @@ Expressions retain their normal readable-field boundary, even though this settin
 
 Filament rebinds the saved root and refills the form after a successful submission. `after_save()` runs after the transaction commits, with that root in `context.record::<Post>()?`. Use it to store a server-session continuation or arrange an edit-route continuation, so a later request resolves the newly created record rather than creating again. Rebinding is request-local; it does not select a record for the next request.
 
+<DynamicSetting language="rust" methods="after_save()" expressions="none" />
+
 Inside an enclosing transaction, `after_save()` waits for the outermost commit; rolling back discards it. An error in the hook cannot roll back committed data and follows native Laravel after-commit error handling. Do not use it for database work that must be atomic with the mapped writes.
 
 ## Replacing the native write
 
 Use `Persistence::save()` for a custom write of one mapped model. Its callback receives `Context` and a deserialized input type, and must return the saved native model. Authorization, the surrounding transaction and mapped related writes still run. For a related create, preserve the owning native relationship; Filament checks that the returned record belongs to it.
+
+<DynamicSetting language="rust" methods="save()" expressions="none" />
 
 The custom callback receives submitted state, not an attribute-filtered write set. It replaces native attribute and server-`value()` assignment, so explicitly allow-list input and apply server-controlled values yourself. Keep database work on the transaction's native connection; external side effects are not rolled back.
 

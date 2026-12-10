@@ -38,6 +38,8 @@ Persistence replaces the form's `binding()`, `fillUsing()` and `submitUsing()` c
 
 Use `recordUsing()` to resolve an existing root through a scoped Eloquent query. For example, in an authenticated application with a `posts` relationship:
 
+<DynamicSetting language="php" methods="recordUsing() authorizeUsing()" expressions="none" />
+
 ```php
 use App\Models\Post;
 use Filament\Persistence;
@@ -57,7 +59,9 @@ Fields infer their Eloquent attribute from their name. Set `TextInput::make('hea
 
 Use `submitted(false)` to load a field without writing it, including helper fields that have no model attribute. The field still validates. Hidden and disabled submission rules continue to apply. Missing submitted paths leave existing attributes unchanged. A primary-key field must use `submitted(false)`; an attempted primary-key write is rejected at submission. Eloquent casts, mutators and model events apply normally.
 
-Use `value('user_id', $callback)` for a server-owned attribute that need not appear in form state. It accepts a fixed value, callback or expression and runs after mapped assignments, overriding input for the same attribute. An expression reading editable state does not make that state trusted.
+Use `value('user_id', $callback)` for a server-owned attribute that need not appear in form state. It runs after mapped assignments, overriding input for the same attribute. An expression reading editable state does not make that state trusted.
+
+<DynamicSetting language="php" methods="value()" expressions="server" />
 
 Field fills, defaults, validation, hidden/disabled protection and submission transformations run before persistence. Filament never mass-assigns the form's array to a model.
 
@@ -123,7 +127,9 @@ Section::make('Metadata')
     ->schema([TextInput::make('summary')]);
 ```
 
-The setting accepts a boolean, a callback with the usual contextual injections, or an expression. It runs only when the singular path reaches persistence and reads the full, untransformed source state retained from validation. Like other layout settings, state paths are relative to the layout's containing scope. Relationship components must have distinct state paths within each persistence scope, even when they have different component keys. A condition callback sees the related record and its owning record **before** that owner is written; `$parentRecord` is `null` when creating a new root, so type it as nullable. Related write authorization still receives the saved parent.
+<DynamicSetting language="php" methods="relationshipCondition()" expressions="server" />
+
+It runs only when the singular path reaches persistence and reads the full, untransformed source state retained from validation. Like other layout settings, state paths are relative to the layout's containing scope. Relationship components must have distinct state paths within each persistence scope, even when they have different component keys. A condition callback sees the related record and its owning record **before** that owner is written; `$parentRecord` is `null` when creating a new root, so type it as nullable. Related write authorization still receives the saved parent.
 
 The condition does not prevent loading, change visibility, bypass validation or grant permission. Make child validation conditional too when empty data should delete the record. If hidden, disabled or excluded child fields leave no submitted relationship path, the relationship stays unchanged and the condition does not run. This setting is not provided on collection Repeaters. Expressions follow the normal [state-path rules](../03-schemas/02-expressions.md#building-expressions): server-hidden drivers read as `null`. Use a callback to read a server-only helper instead.
 
@@ -148,11 +154,15 @@ Additional rows introduced by a trusted collection transform rebuild only their 
 
 Filament rebinds the saved root and refills the form after success. `afterSave()` runs with that root after the outermost native commit. A surrounding rollback discards the callback. Use it for a server-session continuation so the next request resolves a new record instead of creating another. Rebinding alone is request-local.
 
+<DynamicSetting language="php" methods="afterSave()" expressions="none" />
+
 An exception from `afterSave()` cannot undo committed data and follows native Laravel after-commit handling. Put work that must roll back with the mapped writes inside the transaction instead.
 
 ## Replacing the native write
 
 Use `saveUsing()` to replace one mapping's native attribute write. Its callback receives `$data` and the usual contextual arguments, and must return the saved Eloquent model of the mapped class. Authorization, the transaction and child writes still run. A related result must belong to its owning relationship.
+
+<DynamicSetting language="php" methods="saveUsing()" expressions="none" />
 
 The callback receives submitted data, not an attribute-filtered array. It replaces both mapped assignment and `value()` assignment, so apply your own explicit allow-list and server-owned values. Keep database work on the mapped connection; external effects cannot be rolled back.
 

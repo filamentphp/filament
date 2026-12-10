@@ -18,10 +18,12 @@ filament.NewPage("dashboard").Schema([]filament.Component{
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
-- Text shows a paragraph, with `NewText("...")`. Its `Content()` method also takes a callback or an [expression](expressions), and it has the `Key()`, `Hidden()` and `Visible()` methods a section has.
+- Text shows a paragraph, with `NewText("...")`. Change it with `Content()`. It has the `Key()`, `Hidden()` and `Visible()` methods a section has.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
 You may also build your own [custom components](custom-components). Every component implements the `Component` interface, which `Schema()` methods accept.
+
+<DynamicSetting language="go" methods="Content()" expressions="browser" />
 
 ## Keys
 
@@ -46,6 +48,8 @@ filament.NewForm("settings").Schema([]filament.Component{
 Two components with the same absolute key couldn't be told apart, so the panel reports them when the app starts.
 
 ## State paths
+
+Keys and state paths are fixed configuration, not callbacks or expressions.
 
 A field's state path says where its value lives in its form's state. It's the field's name, after the state paths of the components around it, and starts again at each form:
 
@@ -101,7 +105,9 @@ filament.NewSection("Advanced").
 
 A hidden component and everything inside it don't render: their fields aren't validated or submitted, and their methods can't be called. It keeps its place, so it shows there again when it stops being hidden.
 
-The `Hidden()` method, and its opposite `Visible()`, also take a callback, which works out the value each time the form renders, submits or runs a method, or an [expression](expressions), which the browser follows as the user types:
+<DynamicSetting language="go" methods="Hidden() Visible()" expressions="browser" />
+
+For example, choose visibility from the current account type:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -119,7 +125,7 @@ A custom component has the same methods by embedding [`ComponentBase`](custom-co
 
 ## Disabling components
 
-You may disable every field inside a section, or a custom component, using the `Disabled()` method, which also takes a callback or an [expression](expressions):
+You may disable every field inside a section, or a custom component, using the `Disabled()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -129,6 +135,10 @@ filament.NewSection("Billing").
 ```
 
 Its fields keep their values, and their writing methods, such as a repeater's `add`, fail with a `403`.
+
+<DynamicSetting language="go" methods="Disabled()" expressions="browser" />
+
+A form nested inside an expression-disabled section does not follow that outer expression in the browser. The server still refuses its submission. Put the expression on fields inside the form, or use a callback on the outer section.
 
 ## Working out components from the form's state
 
@@ -160,5 +170,9 @@ filament.NewSection("Billing").
 Make the fields it reads [`Live()`](../forms/live-updates) to show the change at once.
 
 The last `Schema()` call replaces the previous configuration, including when you switch between slices and callbacks. Page, form and repeater schemas accept fixed component slices only; use a section inside them for request-dependent children.
+
+<DynamicSetting language="go" methods="Schema()" expressions="none" />
+
+This support applies to sections and custom components, not page, form or repeater schemas.
 
 A field that appears starts with its default, and one that disappears leaves the form's state, validation and submission. The components it returns can't be checked when the app starts, so two with the same key fail the request instead.

@@ -4,13 +4,13 @@ title: Expressions
 
 ## Introduction
 
-Each setting's method takes one of three forms:
+Each configuration method documents which of these forms it accepts:
 
 - A fixed value, such as `label("Full name")` or `required(true)`.
-- A closure, `|context: Context| async move { Ok(value) }`, which the server runs each time the form renders, validates and submits. It reads the request and the form's state through the [`Context`](../forms/overview#field-callbacks). The setter accepts several forms, so the closure's argument needs its type, `Context`.
-- An expression, a `filament::expression::Expression`, built from the form's state, which both the server and the browser evaluate.
+- A closure, `|context: Context| async move { Ok(value) }`, which the server runs when it needs the setting. It reads the request and the form's state through the [`Context`](../forms/overview#field-callbacks). A setter accepting several forms needs the closure's argument type, `Context`; it does not inject separate utility arguments as PHP does.
+- An expression, a `filament::expression::Expression`, built from the form's state. The server evaluates it when needed; settings that send the rule to the browser also update without a request.
 
-The browser follows an expression as the user types, without a request. The server applies the same rule each time it renders, validates and submits, so the two agree. Here the contact field's label, input type and requirement follow the "Contact by" select, and the "Agency" section shows once the agency is filled in:
+Here the contact field's label, input type and requirement follow the "Contact by" select in the browser, and the "Agency" section shows once the agency is filled in. The server applies the same rules when it needs these settings:
 
 ```rust
 use filament::expression::{case, state, switch, when};
@@ -44,7 +44,7 @@ None of these fields needs to be [live](../forms/live-updates). The browser upda
 Use an expression when the setting depends only on the form's values. Use a closure when it needs anything else, such as the request, the user's permissions, the database or the time. Make the fields a closure reads [`live()`](../forms/live-updates), so the form renders again when they change.
 
 > [!WARNING]
-> Everything written into an expression reaches the browser: every `when()` branch, every `switch()` case and every `value()` operand. Never put secrets, or values only some users may see, in one. A component that an expression hides is still sent to the browser too, and the form's state an expression reads comes from the browser, so never protect a value with an expression, as [authorizing users](../security/authorizing-users) explains.
+> When a setting sends an expression to the browser, every `when()` branch, every `switch()` case and every `value()` operand reaches it. Never put secrets, or values only some users may see, in browser expressions. A component that an expression hides is still sent to the browser too, and the form's state an expression reads comes from the browser, so never protect a value with an expression, as [authorizing users](../security/authorizing-users) explains.
 
 ## Building expressions
 
@@ -100,16 +100,10 @@ TextInput::new("contact")
 
 ## Where expressions are followed
 
-The browser follows expressions on the settings a component sends it, as the user types:
+The browser follows an expression only when the component sends the rule with its props, using `Props::prop()`, as the [custom component guide](custom-components#following-expressions) explains. A server closure sends its resolved result, not executable Rust. Fields read by a closure need [live updates](../forms/live-updates) when their changes should trigger a new server result.
 
-- A field's label, helper text, and whether it's required, disabled or hidden.
-- A section's heading and description, and whether it's hidden or disabled.
-- A text's content.
-- A [text input](../forms/text-input)'s type, placeholder, prefix, suffix and maximum length.
-- A [select](../forms/select)'s options, placeholder, and whether it's searchable or multiple.
-- A [repeater](../forms/repeater)'s add button label.
-- The props a [custom field](../forms/custom-fields#adding-settings) or [custom component](custom-components#following-expressions) sends with `Props::prop()`.
+Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the expression's declared-field state view: server-hidden fields read as `null`. Use a closure when you need protected values or server services.
 
-Other settings evaluate an expression on the server only, each time it needs them, from the state it has: a field's default value, whether a field is submitted, also while it's hidden or disabled, a form's submit button label, a singular layout's [`relationship_condition()`](../forms/persistence#conditioning-singular-relationship-writes), and the keys a field [renders again](../forms/live-updates#rendering-only-some-components-again), including whether it renders only itself. Server-only evaluation does not make server-hidden driver fields readable to an expression; use a callback when a setting needs those values.
+The support note beside each method states whether expressions update in the browser, run only on the server, or are unsupported. It also links to the typed callback context. Fixed values, closures and expressions share a setter where supported; the last call replaces the previous setting.
 
 A [form](../forms/overview) inside a section that an expression disables doesn't follow that expression in the browser, since its fields only read its own values. The server still disables it and refuses its submit, so the user sees the change once the page renders again. Disable it with a closure, or put the expression on the inner form's fields.

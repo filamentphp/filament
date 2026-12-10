@@ -35,7 +35,9 @@ filament.NewSelect("status").
 
 ## Working out the options from the form's state
 
-The `Options()` method also takes a callback, which loads the options each time the form renders, such as the cities of the chosen country:
+<DynamicSetting language="go" methods="Options()" expressions="browser" />
+
+Use a callback to load options each time the form renders, such as the cities of the chosen country:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -125,6 +127,8 @@ filament.NewSelect("owner").
 
 `OptionLabelUsing()` returning `false` means the value is invalid, so this callback is the select's validation: it must only accept the values that `SearchUsing()` can return to this user. Without it, the panel reports the select when the app starts.
 
+<DynamicSetting language="go" methods="SearchUsing() OptionLabelUsing()" expressions="none" />
+
 A multiple select that searches the server accepts at most 100 values, the most it labels when it renders, since each label may query the database.
 
 > [!WARNING]
@@ -148,7 +152,7 @@ filament.NewSelect("tags").
 
 A multiple select that is filled with `nil` holds no options, and submits an empty list.
 
-The `Multiple()` and `Searchable()` methods also take a callback, which works out the value each time the form renders, such as from the user's permissions, or an [expression](../schemas/expressions).
+<DynamicSetting language="go" methods="Multiple() Searchable()" expressions="browser" />
 
 ## Setting the default value
 
@@ -162,11 +166,15 @@ filament.NewSelect("status").
 	Default("draft")
 ```
 
-The `Default()` method also takes a callback, which works out the value when the field needs one, or an [expression](../schemas/expressions), which the server evaluates then.
+<DynamicSetting language="go" methods="Default()" expressions="server" />
+
+Multiple selects start empty and ignore default callbacks and expressions. Fill the form to supply initial multiple values.
 
 ## Setting a placeholder
 
-You may set the text shown when nothing is chosen using the `Placeholder()` method, which also takes a callback or an [expression](../schemas/expressions):
+You may set the text shown when nothing is chosen using the `Placeholder()` method:
+
+<DynamicSetting language="go" methods="Placeholder()" expressions="browser" />
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -187,7 +195,9 @@ filament.NewSelect("status").
 	Clearable(false)
 ```
 
-Clearing is separate from [`Required()`](overview#validating-fields): a required select that the user clears fails validation when the form submits. A multiple select ignores `Clearable()`, since each chosen option has its own remove button. The `Clearable()` method also takes a callback or an [expression](../schemas/expressions).
+Clearing is separate from [`Required()`](overview#validating-fields): a required select that the user clears fails validation when the form submits. A multiple select ignores `Clearable()`, since each chosen option has its own remove button.
+
+<DynamicSetting language="go" methods="Clearable()" expressions="browser" />
 
 ## Customizing the messages
 
@@ -206,6 +216,8 @@ filament.NewSelect("status").
 ```
 
 `NoOptionsMessage()` shows when the select has no options, and `NoSearchResultsMessage()` when none match the search. The search prompt, searching and failed messages belong to a select that [searches the server](#searching-the-server).
+
+<DynamicSetting language="go" methods="NoOptionsMessage() NoSearchResultsMessage() SearchPrompt() SearchingMessage() SearchFailedMessage() SearchPlaceholder()" expressions="browser" />
 
 You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `RemoveOptionLabel()`:
 
@@ -228,6 +240,8 @@ filament.NewSelect("tags").
 	RemoveOptionLabel("Drop :label")
 ```
 
+<DynamicSetting language="go" methods="SearchLabel() ClearLabel() RemoveOptionLabel()" expressions="browser" />
+
 ### Counting search results
 
 A select that searches the server announces how many results it found. The `SearchResultsMessage()` method takes a form for each plural category the language uses (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the number. The browser picks the form for the page's language, then `other`, which every message needs:
@@ -241,4 +255,6 @@ filament.NewSelect("owner").
 
 The panel rejects a fixed map with an unknown category, or a nonempty map without `other`, when the app starts. Maps returned by callbacks or expressions should also include `other`; if neither the chosen category nor `other` is available, the browser uses the English fallback.
 
-Each message and label also takes a callback, such as one that translates it for the user's locale, or an [expression](../schemas/expressions). An empty text, or an empty map, keeps the English one.
+<DynamicSetting language="go" methods="SearchResultsMessage()" expressions="browser" />
+
+An empty text, or an empty map, keeps the English one.

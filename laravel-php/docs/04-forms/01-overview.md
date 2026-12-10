@@ -40,13 +40,21 @@ Laravel PHP provides `TextInput`, [Select](03-select.md), nested [Repeater](04-r
 
 `fillUsing()` returns an array, nested by state path, or `null`. Its callback may request a `Context`, the native Laravel `Request`, or other [injected arguments](#field-callbacks). It runs when the form initially renders, when protected values are needed and after a successful submission. Each request reloads the authorized values rather than trusting a browser copy.
 
+<DynamicSetting language="php" methods="fillUsing()" expressions="none" />
+
 Fields missing from the fill use `default()`. An explicit `null` replaces the default and stays `null`. Text inputs convert filled numbers and booleans to text. A field newly added by a dynamic section uses its default too.
 
 ## Submitting a form
 
 `submitUsing()` makes the form's validated array available as `$data`, nested by state path. You may request it alongside contextual arguments in any order. Filament does not hydrate an object or model automatically. Map the data to your application's types explicitly when you need them.
 
-The form runs pending hooks, validates fields and calls your handler. An empty text input submits `null`. Unknown browser state paths are excluded. After success, the form reloads from `fillUsing()`; without a fill, it returns to its defaults. Use `submitLabel('Save settings')` to change the button's label, or pass a callback that reads the initial state.
+<DynamicSetting language="php" methods="submitUsing()" expressions="none" />
+
+The form runs pending hooks, validates fields and calls your handler. An empty text input submits `null`. Unknown browser state paths are excluded. After success, the form reloads from `fillUsing()`; without a fill, it returns to its defaults. Use `submitLabel('Save settings')` to change the button's label.
+
+<DynamicSetting language="php" methods="submitLabel()" expressions="server" />
+
+The submit label reads the form's initial state when the page renders.
 
 Throw Laravel's `ValidationException` from the handler to return field errors without reloading the form:
 
@@ -69,7 +77,9 @@ Other exceptions retain Laravel's normal handling, such as `abort(409)` for a co
 
 ## Configuring fields
 
-`label()` replaces the label inferred from the field's name. `helperText()` adds text below the field. `required()` adds native Laravel required validation. These setters take a fixed value, a callback with [injected arguments](#field-callbacks), or an [expression](../03-schemas/02-expressions.md); the last call replaces the previous setting. Boolean setters default to `true`, and accept `false` to undo them.
+`label()` replaces the label inferred from the field's name. `helperText()` adds text below the field. `required()` adds native Laravel required validation. The last call replaces the previous setting. Boolean setters default to `true`, and accept `false` to undo them.
+
+<DynamicSetting language="php" methods="label() helperText() required()" expressions="browser" />
 
 ## Nesting state paths
 
@@ -90,7 +100,11 @@ TextInput::make('role')
     ->validationAttribute('team role');
 ```
 
-`validationMessages()` accepts an array keyed by Laravel rule name and `validationAttribute()` overrides the attribute name in validation messages without changing the visible label. Both also accept callbacks. Passing `null` to `validationAttribute()` restores the inferred attribute. Calling `rules()` or `validationMessages()` again replaces the previous custom configuration; built-in constraints remain.
+`validationMessages()` accepts an array keyed by Laravel rule name and `validationAttribute()` overrides the attribute name in validation messages without changing the visible label. Passing `null` to `validationAttribute()` restores the inferred attribute. Calling `rules()` or `validationMessages()` again replaces the previous custom configuration; built-in constraints remain.
+
+<DynamicSetting language="php" methods="rules() validationMessages() validationAttribute()" expressions="none" />
+
+These methods accept their fixed array or string forms too. Laravel Rust and Laravel Go also support expressions for validation attributes and messages.
 
 Cross-field rules such as `same:email` and `required_if:plan,team` name other fields relative to the field's container, as `Get` does: the [repeater](04-repeater.md) item the field is in, a section with a `statePath()`, or otherwise the form. Inside a repeater item, `same:email` compares with that item's `email`, not a form-level `email`:
 
@@ -128,13 +142,19 @@ TextInput::make('token')
     ->rules(['min:10']);
 ```
 
-`validated()` also accepts a callback or an [expression](../03-schemas/02-expressions.md), which the server evaluates. It has no effect on a field that is submitted, which always validates. Hidden and disabled fields that don't opt in to submitting never validate, so they don't need it. A repeater that skips validation skips the fields inside its items too.
+<DynamicSetting language="php" methods="validated()" expressions="server" />
+
+It has no effect on a field that is submitted, which always validates. Hidden and disabled fields that don't opt in to submitting never validate, so they don't need it. A repeater that skips validation skips the fields inside its items too.
 
 ## Disabling and hiding fields
 
-`disabled()` prevents edits and `hidden()` removes a field's props and value from the browser when given a fixed boolean or a callback. The same settings on a section apply to its children. Both also accept [expressions](../03-schemas/02-expressions.md), and `visible()` is the opposite of `hidden()`.
+`disabled()` prevents edits and `hidden()` removes a field's props and value from the browser when given a fixed boolean or a callback. The same settings on a section apply to its children. `visible()` is the opposite of `hidden()`.
+
+<DynamicSetting language="php" methods="disabled() hidden() visible()" expressions="browser" />
 
 Server-hidden and disabled fields keep their server-filled value, or default, rather than forged browser input. Expression-hidden fields retain browser values and still send their props and content. Hidden and disabled fields' hooks do not run, and they are not validated or submitted by default. Opt into submitting them with `submittedWhenHidden()` or `submittedWhenDisabled()`; a field that is both needs both. Opted-in expression-hidden values validate, while server-protected values do not. If an editable field shares a protected field's state path, that path instead holds browser input and is validated.
+
+<DynamicSetting language="php" methods="submittedWhenHidden() submittedWhenDisabled()" expressions="server" />
 
 Callbacks can depend on browser state, so these settings do not replace request-based authorization. A user can choose any branch a state-dependent setting allows.
 
@@ -152,7 +172,9 @@ TextInput::make('support_email')
     ->fillUsing(static fn (?string $value): string => strtolower(trim($value ?? '')));
 ```
 
-The callback can request the same contextual arguments as other field callbacks. It receives the raw loaded value or default as `$value`, including an explicit `null`. It does not run on browser edits, hook-written values or a hook's old value. A newly introduced field uses it when its default fills in. Keep it free of side effects: protected values and successful submissions can reload the form. Calling it again replaces the previous callback.
+<DynamicSetting language="php" methods="fillUsing()" expressions="none" />
+
+The callback receives the raw loaded value or default as `$value`, including an explicit `null`. It does not run on browser edits, hook-written values or a hook's old value. A newly introduced field uses it when its default fills in. Keep it free of side effects: protected values and successful submissions can reload the form. Calling it again replaces the previous callback.
 
 Fields fill in schema order. A callback reading a sibling sees its transformed value if that sibling has already filled, otherwise its raw loaded value or no value if it has no loaded value. Place dependencies earlier in the schema, or normalize shared source data in the form's `fillUsing()`.
 
@@ -171,7 +193,11 @@ TextInput::make('password')
     ->submitUsing(static fn (Context $context, mixed $value): string => Hash::make($value));
 ```
 
-`submitted()` also accepts a callback. Field submission callbacks return the transformed value; they do not save independently or run for omitted fields. The form's `submitUsing()` receives the resulting `$data` array and handles the operation. Calling either callback setter again replaces its previous callback.
+<DynamicSetting language="php" methods="submitted()" expressions="server" />
+
+<DynamicSetting language="php" methods="submitUsing()" expressions="none" />
+
+Field submission callbacks return the transformed value; they do not save independently or run for omitted fields. The form's `submitUsing()` receives the resulting `$data` array and handles the operation. Calling either callback setter again replaces its previous callback.
 
 ## Field callbacks
 

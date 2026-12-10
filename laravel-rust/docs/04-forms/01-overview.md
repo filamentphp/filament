@@ -67,6 +67,8 @@ Form::new("settings")
 
 Fields without a value there use their default. A `null` in the fill, such as an `Option` that's `None`, counts as a value and replaces the default. To use the default, leave the key out, such as with `#[serde(skip_serializing_if = "Option::is_none")]`.
 
+<DynamicSetting language="rust" methods="fill_using()" expressions="none" />
+
 Each field converts its filled value to the type its React component sends back, so a select's integer ID becomes text. Returning a value that isn't an object or `null` fails the request with a `500`.
 
 ### Changing a field's filled value
@@ -85,9 +87,13 @@ TextInput::new("slug")
 
 The callback also runs for defaults introduced later, such as fields in a new repeater item. It doesn't run on browser-submitted values, values written by hooks or old values. A repeater's callback receives its whole loaded list or object before item keys are assigned; its child fields fill from the transformed items. Each callback gets an isolated copy of the form's state, so return the transformed value instead of setting it through the context. Calling `fill_using()` again replaces the previous callback.
 
+<DynamicSetting language="rust" methods="fill_using()" expressions="none" />
+
 Fields fill in schema order. A callback reading a sibling sees its transformed value if that sibling has already filled, otherwise its raw loaded value or no value if it has no loaded value. Place dependencies earlier in the schema, or normalize shared source data in the form's `fill_using()`.
 
 ## Submitting a form
+
+<DynamicSetting language="rust" methods="submit_using()" expressions="none" />
 
 You may handle a valid submission using the `submit_using()` method. The handler receives the [`Context`](#field-callbacks) and the values of the form's enabled, visible fields, nested by state path and decoded into a type:
 
@@ -150,7 +156,9 @@ Form::new("settings")
     .submit_label("Save settings")
 ```
 
-The `submit_label()` method also takes a closure, which works out the label from the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. An expression is evaluated on the server only, as [where expressions are followed](../schemas/expressions#where-expressions-are-followed) explains.
+<DynamicSetting language="rust" methods="submit_label()" expressions="server" />
+
+The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record.
 
 ## Setting a field's label
 
@@ -163,7 +171,9 @@ TextInput::new("name")
     .label("Full name")
 ```
 
-Like every setting of a field, the `label()` method also takes a closure, which works out the label each time the form renders, or an [expression](../schemas/expressions), which the browser follows as the user types:
+<DynamicSetting language="rust" methods="label()" expressions="browser" />
+
+For example, change the label by account type:
 
 ```rust
 use filament::expression::{state, when};
@@ -175,7 +185,9 @@ TextInput::new("name")
 
 ## Adding helper text
 
-You may set the text shown under a field using the `helper_text()` method, which also takes a closure or an [expression](../schemas/expressions). An empty text shows none:
+You may set the text shown under a field using the `helper_text()` method. An empty text shows none:
+
+<DynamicSetting language="rust" methods="helper_text()" expressions="browser" />
 
 ```rust
 use filament::forms::TextInput;
@@ -190,7 +202,9 @@ Fields that hold one value, such as the [text input](text-input#setting-the-defa
 
 ## Validating fields
 
-You may require a value using the `required()` method, which also takes a closure or an [expression](../schemas/expressions). A blank value fails:
+You may require a value using the `required()` method. A blank value fails:
+
+<DynamicSetting language="rust" methods="required()" expressions="browser" />
 
 ```rust
 use filament::forms::TextInput;
@@ -234,7 +248,7 @@ TextInput::new("seats")
     })
 ```
 
-Rules run only on the server, so `rules()` takes no expression.
+<DynamicSetting language="rust" methods="rules()" expressions="none" />
 
 A rule that names another field, such as `Rule::same("email")` or `Rule::required_if("plan", "team")`, or a custom rule that calls `field.get()`, reads it relative to the object holding the field, as `context.get()` does. Inside a [repeater](repeater) item, `Rule::same("email")` reads the item's `email`, not the form's. Rules can't reach a field outside that object, such as with `../`. Read it in a `rules()` closure instead.
 
@@ -252,7 +266,9 @@ Laravel Rust validates without a request here, so some rules aren't supported:
 
 ### Changing how messages name a field
 
-You may change how validation messages name the field, without changing its label, using the `validation_attribute()` method. It names the field in its built-in messages and its rules' messages. It also takes a closure or an [expression](../schemas/expressions):
+You may change how validation messages name the field, without changing its label, using the `validation_attribute()` method. It names the field in its built-in messages and its rules' messages:
+
+<DynamicSetting language="rust" methods="validation_attribute()" expressions="server" />
 
 ```rust
 use filament::forms::TextInput;
@@ -280,7 +296,9 @@ TextInput::new("nickname")
     ])
 ```
 
-The method also takes a map or a closure. Filament's built-in constraints use these keys:
+<DynamicSetting language="rust" methods="validation_messages()" expressions="server" />
+
+Filament's built-in constraints use these keys:
 
 - `required`: a required field is blank.
 - `string`: a text input's value isn't text.
@@ -294,7 +312,9 @@ An empty or blank message keeps the default one. These messages don't apply to `
 
 ### Skipping validation of a field that isn't submitted
 
-A field with `submitted(false)` still validates. You may skip all its validation, built-in and `rules()`, by passing `false` to the `validated()` method, which also takes a closure or an [expression](../schemas/expressions):
+A field with `submitted(false)` still validates. You may skip all its validation, built-in and `rules()`, by passing `false` to the `validated()` method:
+
+<DynamicSetting language="rust" methods="validated()" expressions="server" />
 
 ```rust
 use filament::forms::TextInput;
@@ -310,7 +330,9 @@ A field that is submitted always validates, whatever `validated()` says. A hidde
 
 ## Disabling a field
 
-You may stop the user changing a field's value using the `disabled()` method, which also takes a closure or an [expression](../schemas/expressions):
+You may stop the user changing a field's value using the `disabled()` method:
+
+<DynamicSetting language="rust" methods="disabled()" expressions="browser" />
 
 ```rust
 use filament::forms::TextInput;
@@ -321,7 +343,9 @@ TextInput::new("site_name")
 
 A disabled field keeps its initial value, or its default when the fill has none. It isn't submitted, its hook doesn't run, and a method can't change it.
 
-You may submit a disabled field anyway using the `submitted_when_disabled()` method, which also takes a closure or an expression. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
+You may submit a disabled field anyway using the `submitted_when_disabled()` method. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
+
+<DynamicSetting language="rust" methods="submitted_when_disabled()" expressions="server" />
 
 ```rust
 use filament::forms::TextInput;
@@ -337,7 +361,9 @@ Keep protection callbacks consistent when a protected value resets to its server
 
 ## Hiding a field
 
-You may hide a field using the `hidden()` method, or show it using its opposite, the `visible()` method. Both take a fixed value, a closure or an [expression](../schemas/expressions):
+You may hide a field using the `hidden()` method, or show it using its opposite, the `visible()` method:
+
+<DynamicSetting language="rust" methods="hidden() visible()" expressions="browser" />
 
 ```rust
 use filament::expression::state;
@@ -349,7 +375,9 @@ TextInput::new("company_name")
 
 A hidden field isn't validated or submitted, its hook doesn't run, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a closure.
 
-You may submit a hidden field anyway using the `submitted_when_hidden()` method, which also takes a closure or an expression:
+You may submit a hidden field anyway using the `submitted_when_hidden()` method:
+
+<DynamicSetting language="rust" methods="submitted_when_hidden()" expressions="server" />
 
 ```rust
 use filament::expression::state;
@@ -367,6 +395,8 @@ An expression reads a field hidden by a fixed value or a closure as `null`, in t
 A field that is both hidden and disabled needs both methods. A [repeater](repeater) that opts in submits the fields inside its items too.
 
 ## Changing a field's submitted value
+
+<DynamicSetting language="rust" methods="submit_using()" expressions="none" />
 
 You may transform a field's value before the submit handler receives it using the `submit_using()` method, such as to hash a password. It runs only when the form saves, after validation and the field's built-in submitted-value conversion. Calling it again replaces the previous callback:
 
@@ -393,7 +423,9 @@ TextInput::new("password_confirmation")
     .submitted(false)
 ```
 
-The `submitted()` method also takes a closure or an [expression](../schemas/expressions), such as to keep an empty password from replacing the current one:
+<DynamicSetting language="rust" methods="submitted()" expressions="server" />
+
+For example, keep an empty password from replacing the current one:
 
 ```rust
 use filament::expression::state;

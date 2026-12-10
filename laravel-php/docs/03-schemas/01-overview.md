@@ -19,6 +19,8 @@ Section::make('Welcome')
 
 Sections accept `heading()` and nullable `description()` settings; an empty description is sent as `null`. Text accepts `content()`. Content is plain text and is escaped by React, not rendered as HTML.
 
+<DynamicSetting language="php" methods="heading() description() content()" expressions="browser" />
+
 Schema components live in `Filament\Schema\Components`; form components and their field base class live in `Filament\Forms\Components`. Non-component helpers keep their own namespaces, such as `Filament\Forms\Get`, `Filament\Forms\State` and `Filament\Forms\SelectOption`.
 
 ## Resolving settings from the request
@@ -53,6 +55,8 @@ Section::make('Settings')
 
 The text's absolute key is `settings.summary`. Duplicate absolute keys are rejected. Keys identify components; they do not select application records or establish relationships.
 
+Keys and state paths are fixed configuration, not callbacks or expressions.
+
 ## Hiding components
 
 Use `hidden(true)` or `visible(false)` to hide a component, or pass a callback to either method. A component hidden this way keeps its place in the schema but sends no props or children. Its content and child-schema callbacks are not evaluated. [Expression-hidden](02-expressions.md) components still send their content so the browser can show them locally; never use expressions to withhold confidential data.
@@ -66,6 +70,16 @@ Section::make('Administration')
 ```
 
 Your application must still authorize any data it loads. A visibility setting is not a general authorization policy.
+
+<DynamicSetting language="php" methods="hidden() visible()" expressions="browser" />
+
+## Disabling components
+
+Use `disabled(true)` on a section or custom component to disable the fields inside it. The fields keep their server values, and writing methods reject changes.
+
+<DynamicSetting language="php" methods="disabled()" expressions="browser" />
+
+A form nested inside an expression-disabled section does not follow that outer expression in the browser. The server still refuses its submission. Put the expression on fields inside the form, or use a callback on the outer section.
 
 ## Resolving child schemas
 
@@ -83,6 +97,10 @@ Section::make('Account')
 ```
 
 Duplicate keys in a dynamic schema fail the request. Page and form schemas stay fixed; put request-dependent children in sections or custom components. Callbacks should only read data; use form [hooks](../04-forms/05-live-updates.md) to change state and a [submit handler](../04-forms/01-overview.md#submitting-a-form) for side effects.
+
+<DynamicSetting language="php" methods="schema()" expressions="none" />
+
+This support applies to sections and custom components. Page, form and repeater schemas accept fixed arrays only.
 
 ## Building custom components
 

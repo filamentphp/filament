@@ -47,7 +47,7 @@ Repeater::new("members")
     .add_label("Add member")
 ```
 
-The `add_label()` method also takes a closure, such as to work out the label from how many items there are, or an [expression](../schemas/expressions).
+<DynamicSetting language="rust" methods="add_label()" expressions="browser" />
 
 ## Preventing changes to the items
 
@@ -65,7 +65,9 @@ Repeater::new("members")
     .schema([Component::from(TextInput::new("name"))])
 ```
 
-Each method also takes a closure or an [expression](../schemas/expressions). `addable()` and `reorderable()` are worked out for the whole repeater, and `deletable()` and `duplicable()` for each item, inside it, so `context.get()` reads the item's own fields:
+<DynamicSetting language="rust" methods="addable() deletable() duplicable() reorderable()" expressions="browser" />
+
+`addable()` and `reorderable()` are worked out for the whole repeater, and `deletable()` and `duplicable()` for each item, inside it, so `context.get()` reads the item's own fields:
 
 ```rust
 use filament::Context;
@@ -96,7 +98,9 @@ Repeater::new("members")
     .add_between_label("Add a member here")
 ```
 
-The new item gets its fields' defaults, and the repeater's `after_state_updated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `add_between_label()` method. Both methods also take a closure or an expression. Adding between items needs `addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
+The new item gets its fields' defaults, and the repeater's `after_state_updated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `add_between_label()` method. Adding between items needs `addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
+
+<DynamicSetting language="rust" methods="add_between() add_between_label()" expressions="browser" />
 
 ## Aligning the add button
 
@@ -109,7 +113,9 @@ Repeater::new("members")
     .add_alignment(Alignment::Center)
 ```
 
-It takes `Alignment::Start`, `Alignment::Center` or `Alignment::End`, a closure, or an expression.
+It takes `Alignment::Start`, `Alignment::Center` or `Alignment::End`.
+
+<DynamicSetting language="rust" methods="add_alignment()" expressions="browser" />
 
 ## Limiting the number of items
 
@@ -122,7 +128,9 @@ Repeater::new("members")
     .max_items(20)
 ```
 
-The `max_items()` method also takes a closure, which works out the limit from the request each time it's needed. It doesn't take an expression, and its closure doesn't receive the form's state, since a limit read from the browser's state would let the user raise it.
+<DynamicSetting language="rust" methods="max_items()" expressions="none" />
+
+Its closure works out the limit from the request each time it's needed, without the form's state, since a limit read from the browser's state would let the user raise it.
 
 Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DEFAULT_FORM_MAX_ITEMS`, so nested repeaters can't multiply. You may change that limit using the form's `max_items()` method:
 

@@ -41,7 +41,7 @@ filament.NewRepeater("members").
 	AddLabel("Add member")
 ```
 
-The `AddLabel()` method also takes a callback, which works out the label each time the form renders, such as from how many items there are, or an [expression](../schemas/expressions).
+<DynamicSetting language="go" methods="AddLabel()" expressions="browser" />
 
 ## Preventing changes to the items
 
@@ -58,7 +58,9 @@ filament.NewRepeater("members").
 	Schema([]filament.Component{filament.NewTextInput("name")})
 ```
 
-Each method also takes a callback or an [expression](../schemas/expressions). `Addable()` and `Reorderable()` are worked out for the whole repeater, and `Deletable()` and `Duplicable()` for each item, inside it, so `ctx.Get()` reads the item's own fields:
+<DynamicSetting language="go" methods="Addable() Deletable() Duplicable() Reorderable()" expressions="browser" />
+
+`Addable()` and `Reorderable()` are worked out for the whole repeater, and `Deletable()` and `Duplicable()` for each item, inside it, so `ctx.Get()` reads the item's own fields:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -87,7 +89,9 @@ filament.NewRepeater("members").
 	AddBetweenLabel("Add a member here")
 ```
 
-The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenLabel()` method. Both methods also take a callback or an expression. Adding between items needs `Addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
+The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenLabel()` method. Adding between items needs `Addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
+
+<DynamicSetting language="go" methods="AddBetween() AddBetweenLabel()" expressions="browser" />
 
 ## Aligning the add button
 
@@ -100,7 +104,9 @@ filament.NewRepeater("members").
 	AddAlignment(filament.AlignmentCenter)
 ```
 
-It takes `AlignmentStart`, `AlignmentCenter` or `AlignmentEnd`, a callback, or an expression.
+It takes `AlignmentStart`, `AlignmentCenter` or `AlignmentEnd`.
+
+<DynamicSetting language="go" methods="AddAlignment()" expressions="browser" />
 
 ## Limiting the number of items
 
@@ -113,7 +119,9 @@ filament.NewRepeater("members").
 	MaxItems(20)
 ```
 
-The `MaxItems()` method also takes a callback, which works out the limit from the request each time it's needed. It doesn't take an expression, and its callback doesn't receive the form's state, since a limit read from the browser's state would let the user raise it.
+<DynamicSetting language="go" methods="MaxItems()" expressions="none" />
+
+Its callback works out the limit from the request each time it's needed, without the form's state, since a limit read from the browser's state would let the user raise it.
 
 Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DefaultFormMaxItems`, so nested repeaters can't multiply. You may change that limit using the form's `MaxItems()` method:
 

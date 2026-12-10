@@ -35,7 +35,11 @@ CustomComponent::new("greeting", |context: Context| async move {
 
 The callback may return `Props`, or any value that serializes to a JSON object, such as a struct. A value that serializes to anything else, such as a list, fails the request.
 
-You may replace either form using `props()`, which also accepts a fixed value or a callback. The last call replaces the previous props configuration.
+You may replace either form using `props()`. The last call replaces the previous props configuration, whether it was a fixed value or a callback.
+
+<DynamicSetting language="rust" methods="props()" expressions="none" />
+
+To follow expressions on individual props, return `Props` as shown below rather than passing an expression for the whole props object.
 
 ### Following expressions
 
@@ -71,9 +75,13 @@ CustomComponent::new("card", ())
 
 Fields inside it render, validate and submit as part of the form around it. Custom components also have `key()` and `state_path()`, which the [schemas documentation](overview) explains, and `after_state_updated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes.
 
+<DynamicSetting language="rust" methods="schema()" expressions="none" />
+
 ## Hiding and disabling a custom component
 
-You may hide a custom component using the `hidden()` method, or its opposite `visible()`, and disable the fields inside it using the `disabled()` method. They work as a [section's](overview#hiding-components) do, taking a fixed value, a closure or an [expression](expressions):
+You may hide a custom component using the `hidden()` method, or its opposite `visible()`, and disable the fields inside it using the `disabled()` method. They work as a [section's](overview#hiding-components) do:
+
+<DynamicSetting language="rust" methods="hidden() visible() disabled()" expressions="browser" />
 
 ```rust
 use filament::expression::state;

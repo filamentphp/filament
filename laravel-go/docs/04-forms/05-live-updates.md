@@ -70,9 +70,13 @@ filament.NewTextInput("title").
 	Live(filament.Live{OnBlur: true, Debounce: 750 * time.Millisecond})
 ```
 
-You may also decide whether a field is live, and how, each time the form renders, by passing the `Live()` method a callback. It returns a `*filament.Live`, or `nil` for a field that isn't live. `Live()` doesn't take an expression.
+<DynamicSetting language="go" methods="Live()" expressions="none" />
+
+The callback returns a `*filament.Live`, or `nil` for a field that isn't live. The blur and debounce shortcuts take fixed configuration only.
 
 ## Running a hook when a field changes
+
+<DynamicSetting language="go" methods="AfterStateUpdated()" expressions="none" />
 
 You may run a hook on the server after the user changes a field using the `AfterStateUpdated()` method, such as to clear the city when the country changes. It reads and sets values through the [`Context`](overview#field-callbacks):
 
@@ -172,4 +176,6 @@ Keys are relative to the components around the field, as its own key is, such as
 
 When only the field's own settings read its value, you may render only the field by passing `true` to the `RendersOnlyItself()` method. It combines with `RendersOnly()`.
 
-The `RendersOnly()` and `RendersOnlyItself()` methods also take a callback or an [expression](../schemas/expressions), which the server works out after the hooks run each time the field changes. The startup check can't check the keys a callback or an expression returns, so a key that isn't a component in the form renders the whole form.
+<DynamicSetting language="go" methods="RendersOnly() RendersOnlyItself()" expressions="server" />
+
+The server evaluates these settings after the hooks run each time the field changes. The startup check can't check the keys a callback or an expression returns, so a key that isn't a component in the form renders the whole form.

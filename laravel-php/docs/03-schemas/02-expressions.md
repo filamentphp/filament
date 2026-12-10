@@ -4,7 +4,7 @@ title: Expressions
 
 ## Introduction
 
-Settings can take a fixed value, a PHP callback, or an `Expression`. The browser follows an expression as the user types, without a request. The server evaluates the same rule when it renders, validates and submits:
+Settings document which inputs they accept beside each configuration method: fixed values, PHP callbacks with injected utilities, expressions, or a combination of these. An `Expression` describes a rule over form state. For settings that send the rule to the browser, the browser follows it as the user types, without a request. The server evaluates the same rule when needed:
 
 ```php
 use Filament\Expression;
@@ -25,7 +25,7 @@ Section::make('Support')
 Neither field needs `live()`. The phone field appears when the email is blank, and the server validates it only while it is visible. Use an expression for settings that depend only on form values. Use a callback with [injected arguments](../04-forms/01-overview.md#field-callbacks) when a setting needs the request, permissions, database or time; make controlling fields [live](../04-forms/05-live-updates.md) when their changes need a server render.
 
 > [!WARNING]
-> Every expression operand and branch reaches the browser, including unselected `when()` branches and `switch()` cases. Expression-hidden components, their props, children and values reach the browser too. Never put secrets in expressions or use browser-controlled state for authorization. Use request-based callbacks to withhold content and authorize every operation in your application.
+> When a setting sends an expression to the browser, every operand and branch reaches it, including unselected `when()` branches and `switch()` cases. Expression-hidden components, their props, children and values reach the browser too. Never put secrets in browser expressions or use browser-controlled state for authorization. Use request-based callbacks to withhold content and authorize every operation in your application.
 
 ## Building expressions
 
@@ -81,9 +81,11 @@ TextInput::make('contact')
 
 ## Where expressions are followed
 
-The browser follows expressions on field labels, helper text, requirements, disabling and hiding; section headings, descriptions and hiding; text content; and text input types, placeholders, prefixes, suffixes, maximum lengths and reveal buttons. A section's disabling expression also applies to its fields. Fixed values, callbacks and expressions share the same setter, and the last call replaces the previous setting.
+An expression updates in the browser only when the component sends the rule with its props. A server callback sends its resolved result, not executable PHP. Fields read by a callback need [live updates](../04-forms/05-live-updates.md) when their changes should trigger a new server result.
 
-Other settings evaluate expressions on the server only: defaults, `submitted()`, `validated()`, `submittedWhenHidden()`, `submittedWhenDisabled()`, a singular layout's [relationship condition](../04-forms/07-persistence.md#saving-owned-relationships), a form's submit label, `rendersOnly()` and `rendersOnlyItself()`. `live()` configures synchronization and does not accept an expression. Native Laravel validation configuration such as `rules()` still accepts its documented array or callback forms, not an expression. Keys and state paths stay fixed; schemas take arrays or server callbacks, never expressions.
+Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the expression's declared-field state view: server-hidden fields read as `null`. Use a callback when you need protected values or server services.
+
+The support note beside each method states whether expressions update in the browser, run only on the server, or are unsupported. It also links to callback injection. Fixed values, callbacks and expressions share a setter where supported; the last call replaces the previous setting.
 
 A form inside a section that an expression disables does not follow that expression in the browser: its fields read only their own form's values. The server still disables the form and refuses submission. Use a callback for the outer setting, or put the expression on fields inside the form.
 

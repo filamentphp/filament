@@ -40,7 +40,7 @@ Keep each custom field in its own file, named after its type. With several panel
 
 ## Adding settings
 
-Keep each setting in a `filament.Prop`, so its setter takes a fixed value, a callback or an [expression](../schemas/expressions), as Filament's own setters do. `filament.NewProp()` makes one from any of the three, and panics for anything else. The setter limits what it accepts with a type constraint:
+Keep each setting in a `filament.Prop`. `filament.NewProp()` accepts a fixed value, callback or expression, and panics for anything else. The setter limits what it accepts with a type constraint:
 
 ```go
 func (r *Rating) Stars[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](stars V) *Rating {
@@ -49,6 +49,8 @@ func (r *Rating) Stars[V int | func(ctx *filament.Context) (int, error) | filame
 	return r
 }
 ```
+
+<DynamicSetting language="go" methods="Stars()" expressions="browser" />
 
 Put the `Prop` itself in the map that `Props()` returns, as in the [introduction](#introduction). The form works out its value for the form's state. When the setting is an expression, it also sends the browser the expression, so the prop follows it as the user types:
 
@@ -148,7 +150,9 @@ func (r *Rating) Problems() []string {
 
 ## Holding a list of items
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `ItemSchema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultMaxItems` items. You may change that using the `MaxItems()` method every field has, such as in its constructor. It takes a number or a callback, not an expression, and its callback doesn't receive the form's state, so the user can't raise the limit.
+A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `ItemSchema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultMaxItems` items. You may change that using the `MaxItems()` method every field has, such as in its constructor. It accepts a fixed number too. Its callback doesn't receive the form's state, so the user can't raise the limit.
+
+<DynamicSetting language="go" methods="MaxItems()" expressions="none" />
 
 Each item renders as a `repeater-item` node. To send props with each, such as whether the user may delete it, return them from `ItemProps()`, which works them out inside the item, so `ctx.Get()` reads its fields. Settings among them follow their expressions in the browser, as a field's own props do. The repeater sends its `deletable` and `duplicable` settings this way. Items with a record identity always send `duplicable: false`.
 

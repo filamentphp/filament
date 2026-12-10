@@ -27,6 +27,8 @@ In callbacks, `context.model()` returns the host type's `TypeId`, and `context.r
 
 Add `record_using()` to resolve an existing record. Perform a scoped lookup and explicitly authorize the intended action before returning it. For example, using your application's models:
 
+<DynamicSetting language="rust" methods="record_using()" expressions="none" />
+
 ```rust
 use crate::models::{Post, PostPolicy, User};
 use filament::{Binding, Context};

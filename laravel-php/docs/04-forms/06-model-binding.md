@@ -29,6 +29,8 @@ Neither the class nor the record is serialized into form state. Project only the
 
 Use `recordUsing()` for a scoped lookup, and authorize access before returning the record:
 
+<DynamicSetting language="php" methods="recordUsing()" expressions="none" />
+
 ```php
 use App\Models\Post;
 use Filament\Binding;

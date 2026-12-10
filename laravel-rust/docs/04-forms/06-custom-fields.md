@@ -52,7 +52,7 @@ Keep each custom field in its own file. With several panels, keep the ones they 
 
 ## Adding settings
 
-Keep each setting that can depend on the form in a `Prop<T>`, and give it one setter taking `impl Into<Prop<T>>`. It then takes a fixed value, a closure or an [expression](../schemas/expressions), like Filament's own settings. `Prop::fixed()` holds a value, and `resolve()` works out the value from the `Context`:
+Keep each setting that can depend on the form in a `Prop<T>`, and give it one setter taking `impl Into<Prop<T>>`. `Prop::fixed()` holds a value, and `resolve()` works out the value from the `Context`:
 
 ```rust
 use filament::forms::{FieldBase, Prop};
@@ -73,6 +73,8 @@ impl Rating {
 ```
 
 An app then calls `stars(10)`, `stars(|context: Context| async move { Ok(10) })` or `stars(when(state("plan").is("pro"), 10_u64, 5))`. A setting of your own type converts with `impl From<MyType> for Prop<MyType>`, using `Prop::fixed()`.
+
+<DynamicSetting language="rust" methods="stars()" expressions="browser" />
 
 Send each setting from `props()` with `Props::prop()`, which adds its value for the form's state. For an expression, it also adds the expression, which the browser follows as the user changes the form. Add plain values with `Props::insert()`:
 
@@ -184,7 +186,9 @@ fn problems(&self) -> Vec<String> {
 
 ## Holding a list of items
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `item_schema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DEFAULT_MAX_ITEMS` items. You may change that using the `max_items()` method every field has, such as in its constructor. It takes a number or a closure, not an expression, and its closure doesn't receive the form's state, so the user can't raise the limit.
+A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `item_schema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DEFAULT_MAX_ITEMS` items. You may change that using the `max_items()` method every field has, such as in its constructor. It accepts a fixed number too. Its closure doesn't receive the form's state, so the user can't raise the limit.
+
+<DynamicSetting language="rust" methods="max_items()" expressions="none" />
 
 Each item renders as a `repeater-item` node. To send props with each, such as whether the user may delete it, return them from `item_props()`, which works them out inside the item, so `context.get()` reads its fields. Settings among them follow their expressions in the browser, as a field's own props do. The repeater sends its `deletable` and `duplicable` settings this way. Items with a record identity always send `duplicable: false`.
 

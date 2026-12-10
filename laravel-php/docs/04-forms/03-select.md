@@ -32,7 +32,9 @@ Select::make('status')
 
 ## Working out the options from the form's state
 
-`options()` also accepts a callback with [injected arguments](01-overview.md#field-callbacks). Use `Get` to read another field in the same scope:
+<DynamicSetting language="php" methods="options()" expressions="browser" />
+
+Use `Get` in a callback to read another field in the same scope:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -98,6 +100,8 @@ Select::make('owner')
 
 The label callback receives the chosen string as `$value`. Return `null` for an invalid or unauthorized value. This callback is the remote select's membership validation: it must accept only values that the search can return to this user, using the same authorization scope. Both callbacks can inject the request, `Context`, `Get` and application services. Writes to the state during searches and label lookups do not update the form.
 
+<DynamicSetting language="php" methods="searchUsing() optionLabelUsing()" expressions="none" />
+
 The search text and form state come from the browser unvalidated. Apply authorization and bound your database query in the application; Filament does not add a result limit to the search callback. Remote selects always allow searching, ignore `options()` and send no initial options. They look up at most 100 unique chosen labels per render. A remote multiple select rejects more than 100 values or repeated values before running label callbacks, and stops at the first invalid value.
 
 ## Choosing several options
@@ -112,15 +116,21 @@ Select::make('topics')
     ->options(['guides' => 'Guides', 'news' => 'News', 'releases' => 'Releases']);
 ```
 
-`multiple()` and `searchable()` accept a boolean, callback or expression. A filled number or boolean becomes text; filled lists remove duplicate values. A single value becomes a one-item list for a multiple select, and a list keeps its first item for a single select. Browser submissions must already have the correct shape: numbers, objects, duplicate values and nested lists are rejected rather than silently converted.
+<DynamicSetting language="php" methods="multiple() searchable()" expressions="browser" />
+
+A filled number or boolean becomes text; filled lists remove duplicate values. A single value becomes a one-item list for a multiple select, and a list keeps its first item for a single select. Browser submissions must already have the correct shape: numbers, objects, duplicate values and nested lists are rejected rather than silently converted.
 
 ## Setting the default value
 
-Use `default('draft')` to choose a value when the form has none. It also accepts a callback or expression. Multiple selects start empty, ignore default callbacks and cannot have a nonempty fixed default. Fill the form to supply initial multiple values.
+Use `default('draft')` to choose a value when the form has none. Multiple selects start empty, ignore default callbacks and expressions, and cannot have a nonempty fixed default. Fill the form to supply initial multiple values.
+
+<DynamicSetting language="php" methods="default()" expressions="server" />
 
 ## Setting a placeholder
 
-`placeholder('Choose a country')` shows text when nothing is chosen. It accepts a fixed string, callback or expression. Empty text or `null` removes it.
+`placeholder('Choose a country')` shows text when nothing is chosen. Empty text or `null` removes it.
+
+<DynamicSetting language="php" methods="placeholder()" expressions="browser" />
 
 ## Clearing the value
 
@@ -134,7 +144,9 @@ Select::make('status')
     ->clearable(false);
 ```
 
-Clearing is separate from [`required()`](01-overview.md#validating-fields): a required select that the user clears fails validation when the form submits. A multiple select ignores `clearable()`, since each chosen option has its own remove button. `clearable()` also accepts a callback or an [expression](../03-schemas/02-expressions.md).
+Clearing is separate from [`required()`](01-overview.md#configuring-fields): a required select that the user clears fails validation when the form submits. A multiple select ignores `clearable()`, since each chosen option has its own remove button.
+
+<DynamicSetting language="php" methods="clearable()" expressions="browser" />
 
 ## Customizing the messages
 
@@ -153,6 +165,8 @@ Select::make('status')
 ```
 
 `noOptionsMessage()` shows when the select has no options, and `noSearchResultsMessage()` when none match the search. The search prompt, searching and failed messages belong to a select that [searches the server](#searching-the-server).
+
+<DynamicSetting language="php" methods="noOptionsMessage() noSearchResultsMessage() searchPrompt() searchingMessage() searchFailedMessage() searchPlaceholder()" expressions="browser" />
 
 You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `removeOptionLabel()`:
 
@@ -175,6 +189,8 @@ Select::make('tags')
     ->removeOptionLabel('Drop :label');
 ```
 
+<DynamicSetting language="php" methods="searchLabel() clearLabel() removeOptionLabel()" expressions="browser" />
+
 ### Counting search results
 
 A select that searches the server announces how many results it found. `searchResultsMessage()` takes a form for each plural category the language uses (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the number. The browser picks the form for the page's language, then `other`, which every message needs:
@@ -188,4 +204,6 @@ Select::make('owner')
 
 The panel rejects a fixed map with an unknown category, or a nonempty map without `other`, when it registers. Maps returned by callbacks or expressions should also include `other`; if neither the chosen category nor `other` is available, the browser uses the English fallback.
 
-Each message and label also accepts a callback with [injected arguments](01-overview.md#field-callbacks), such as one that translates it for the user's locale, or an [expression](../03-schemas/02-expressions.md). Empty text, an empty map or `null` keeps the English fallback.
+<DynamicSetting language="php" methods="searchResultsMessage()" expressions="browser" />
+
+Empty text, an empty map or `null` keeps the English fallback.

@@ -87,7 +87,7 @@ Protected child fields follow record selectors rather than browser keys. Renamin
 
 ## Setting the add button label
 
-Use `addLabel()` for fixed text, a callback or an expression:
+Use `addLabel()` to change the button's text:
 
 ```php
 use Filament\Forms\Components\Repeater;
@@ -95,6 +95,8 @@ use Filament\Forms\Components\Repeater;
 Repeater::make('members')
     ->addLabel('Add member');
 ```
+
+<DynamicSetting language="php" methods="addLabel()" expressions="browser" />
 
 ## Preventing changes to the items
 
@@ -112,7 +114,9 @@ Repeater::make('members')
     ->schema([TextInput::make('name')]);
 ```
 
-Each method also takes a callback or an expression. `addable()` and `reorderable()` are evaluated for the whole repeater, and `deletable()` and `duplicable()` for each item, inside it, so `$context->get()` reads the item's own fields:
+<DynamicSetting language="php" methods="addable() deletable() duplicable() reorderable()" expressions="browser" />
+
+`addable()` and `reorderable()` are evaluated for the whole repeater, and `deletable()` and `duplicable()` for each item, inside it, so `$context->get()` reads the item's own fields:
 
 ```php
 use Filament\Context;
@@ -145,6 +149,8 @@ Repeater::make('members')
 
 The new item gets its fields' defaults, and the repeater's `afterStateUpdated()` hook runs, as for an item added at the end. Adding between items needs `addable()` too, and stops at the repeater's item limit.
 
+<DynamicSetting language="php" methods="addBetween() addBetweenLabel()" expressions="browser" />
+
 ## Aligning the add button
 
 The add button sits at the start of the line under the items until you move it using `addAlignment()`:
@@ -157,6 +163,8 @@ Repeater::make('members')
     ->addAlignment(Alignment::Center);
 ```
 
+<DynamicSetting language="php" methods="addAlignment()" expressions="browser" />
+
 ## Limiting processed items
 
 Each repeater processes at most 100 items, and the form at most 500 items across all nested repeaters. Set `maxItems()` on a field or form to change these processing limits. Its callback receives the request and dependency injection but no form state, so a browser cannot choose its own limit:
@@ -167,5 +175,7 @@ use Filament\Forms\Components\Repeater;
 Repeater::make('members')
     ->maxItems(25);
 ```
+
+<DynamicSetting language="php" methods="maxItems()" expressions="none" />
 
 Exceeding a limit in browser state returns HTTP 422 before expanding those items' schemas. Adding or duplicating past either the field or form limit changes nothing. Exceeding a limit in a server fill or hook is an application error. These limits bound processing; use native Laravel validation rules for business requirements such as a minimum item count.

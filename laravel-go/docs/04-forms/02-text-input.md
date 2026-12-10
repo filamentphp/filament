@@ -34,7 +34,9 @@ filament.NewTextInput("support_email").
 
 Filament validates an email address and a URL with the same `email` and `url` rules as your app's own validation, so both accept the same values. A URL must use `http` or `https`, and a phone number may hold digits, spaces, `+`, `-`, `.`, `/` and a bracketed area code.
 
-The `InputType()` method also takes a callback, which works out the type each time the form renders and validates, or an [expression](../schemas/expressions), which the browser follows as the user types, such as the type that another field chooses:
+<DynamicSetting language="go" methods="InputType()" expressions="browser" />
+
+For example, choose a type from another field's value:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -77,7 +79,7 @@ filament.NewTextInput("password").
 
 The button shows only while the input's type is a password, and it's disabled while the field is. The password is hidden again when the form submits, the type changes, or the field is disabled. Revealing doesn't change how the value is validated or submitted.
 
-The `Revealable()` method also takes a callback or an [expression](../schemas/expressions).
+<DynamicSetting language="go" methods="Revealable()" expressions="browser" />
 
 ## Setting the default value
 
@@ -92,7 +94,9 @@ filament.NewTextInput("site_name").
 
 The default is used when the form's [fill](overview#filling-a-form) has no value for the field, and when the field appears in a form that has already loaded, such as in a new [repeater](repeater) item.
 
-The `Default()` method also takes a callback, which works out the value when the field needs one, or an [expression](../schemas/expressions), which the server evaluates then. Both read the fields before this one as already filled.
+<DynamicSetting language="go" methods="Default()" expressions="server" />
+
+It reads the fields before this one as already filled.
 
 ## Setting a placeholder
 
@@ -105,7 +109,9 @@ filament.NewTextInput("site_name").
 	Placeholder("Acme Inc.")
 ```
 
-The `Placeholder()` method also takes a callback or an [expression](../schemas/expressions). An empty text shows no placeholder:
+<DynamicSetting language="go" methods="Placeholder()" expressions="browser" />
+
+An empty text shows no placeholder:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -129,7 +135,9 @@ filament.NewTextInput("domain").
 	Suffix(".com")
 ```
 
-The `Prefix()` and `Suffix()` methods also take a callback or an [expression](../schemas/expressions), such as a unit that another field chooses. An empty text shows no affix:
+<DynamicSetting language="go" methods="Prefix() Suffix()" expressions="browser" />
+
+For example, choose a unit from another field's value. An empty text shows no affix:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -151,7 +159,9 @@ filament.NewTextInput("site_name").
 
 Filament counts characters, not bytes, so `"café"` is 4 characters long. Passing `0` removes the limit.
 
-The `MaxLength()` method also takes a callback, which works out the limit each time the form renders and validates, or an [expression](../schemas/expressions):
+<DynamicSetting language="go" methods="MaxLength()" expressions="browser" />
+
+For example, vary the limit by plan:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -173,7 +183,9 @@ filament.NewTextInput("manufacturer").
 
 Suggestions don't limit the value: the user can still type anything, and Filament doesn't validate the value against them. To limit the value to a list, use a [select](select) instead.
 
-The `Datalist()` method also takes a callback, such as one that loads recently used values, or an [expression](../schemas/expressions). An empty list suggests nothing.
+<DynamicSetting language="go" methods="Datalist()" expressions="browser" />
+
+An empty list suggests nothing.
 
 The whole list is sent to the browser, so only include values the user may see, and keep it short.
 

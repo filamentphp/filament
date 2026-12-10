@@ -14,7 +14,7 @@ TextInput::make('site_name')
     ->default('Acme Studio');
 ```
 
-See [forms](01-overview.md) for filling, submitting, visibility, labels and callbacks. Each setting below accepts a fixed value, a callback with injected arguments, or an [expression](../03-schemas/02-expressions.md), except the input-type shortcuts.
+See [forms](01-overview.md) for filling, submitting, visibility, labels and callbacks.
 
 ## Setting the input type
 
@@ -27,13 +27,29 @@ TextInput::make('support_email')
     ->email();
 ```
 
+<DynamicSetting language="php" methods="inputType()" expressions="browser" />
+
+The `email()`, `password()`, `tel()` and `url()` shortcuts take no arguments. Configure a dynamic type with `inputType()` instead.
+
 ### Hiding what the user types
 
 `password()` masks text on screen. `revealable()` adds a button to show or hide it. Neither protects a value sent to the browser: leave existing passwords out of the fill and hash new ones in your submit handler or with the field's `submitUsing()`.
 
+<DynamicSetting language="php" methods="revealable()" expressions="browser" />
+
+## Setting the default value
+
+Use `default('Acme Studio')` when the form's fill has no value for the field. An explicit `null` in the fill replaces the default. A newly introduced field, such as one in a new repeater item, also uses its default.
+
+<DynamicSetting language="php" methods="default()" expressions="server" />
+
+Defaults read earlier fields as already filled; they do not keep replacing the user's edits.
+
 ## Setting a placeholder
 
 `placeholder('Acme Studio')` shows text while the input is empty. Empty text or `null` removes it.
+
+<DynamicSetting language="php" methods="placeholder()" expressions="browser" />
 
 ## Adding affix text aside the field
 
@@ -47,13 +63,17 @@ TextInput::make('domain')
     ->suffix('.example.com');
 ```
 
+<DynamicSetting language="php" methods="prefix() suffix()" expressions="browser" />
+
 ## Limiting the length of the text
 
 `maxLength(255)` limits typing and validates the number of characters using Laravel's native rule. Passing `0` removes the limit. Required values cannot be empty or whitespace-only, and all submitted text input values must be strings or `null`; browser numbers are not silently converted before validation.
 
+<DynamicSetting language="php" methods="maxLength()" expressions="browser" />
+
 ## Suggesting values with a datalist
 
-`datalist()` suggests values as the user types, such as manufacturers or recently used tags. It accepts an array, a callback with injected arguments, or an [expression](../03-schemas/02-expressions.md); an empty array or `null` suggests nothing:
+`datalist()` suggests values as the user types, such as manufacturers or recently used tags. An empty array or `null` suggests nothing:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -61,6 +81,8 @@ use Filament\Forms\Components\TextInput;
 TextInput::make('manufacturer')
     ->datalist(['BMW', 'Ford', 'Mercedes-Benz', 'Toyota']);
 ```
+
+<DynamicSetting language="php" methods="datalist()" expressions="browser" />
 
 Suggestions don't limit the value: the user can still type anything, and Filament doesn't validate the value against them. Use a [select](03-select.md) if the value must be one of a list.
 

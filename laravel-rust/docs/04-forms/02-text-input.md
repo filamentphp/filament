@@ -37,7 +37,9 @@ TextInput::new("support_email")
 
 Filament validates an email address and a URL with the same `email` and `url` rules as your app's own validation, so both accept the same values. A URL must use `http` or `https`, and a phone number may hold digits, spaces, `+`, `-`, `.`, `/` and a bracketed area code.
 
-The `input_type()` method also takes a closure or an [expression](../schemas/expressions), such as a type that another field chooses, which the browser follows as the user changes it:
+<DynamicSetting language="rust" methods="input_type()" expressions="browser" />
+
+For example, choose a type from another field's value:
 
 ```rust
 use filament::expression::{case, state, switch};
@@ -81,7 +83,7 @@ TextInput::new("password")
 
 The button shows only while the input's type is a password, and it's disabled while the field is. The password is hidden again when the form submits, the type changes, or the field is disabled. Revealing doesn't change how the value is validated or submitted.
 
-The `revealable()` method also takes a closure or an [expression](../schemas/expressions).
+<DynamicSetting language="rust" methods="revealable()" expressions="browser" />
 
 ## Setting the default value
 
@@ -96,7 +98,9 @@ TextInput::new("site_name")
 
 The default is used when the form's [fill](overview#filling-a-form) has no value for the field, and when the field appears in a form that has already loaded, such as in a new [repeater](repeater) item.
 
-The `default()` method also takes a closure or an expression, which the server works out when the field needs a value. It reads the fields before this one as already filled.
+<DynamicSetting language="rust" methods="default()" expressions="server" />
+
+It reads the fields before this one as already filled.
 
 ## Setting a placeholder
 
@@ -109,7 +113,9 @@ TextInput::new("site_name")
     .placeholder("Acme Inc.")
 ```
 
-The `placeholder()` method also takes a closure or an [expression](../schemas/expressions). An empty text shows no placeholder:
+<DynamicSetting language="rust" methods="placeholder()" expressions="browser" />
+
+An empty text shows no placeholder:
 
 ```rust
 use filament::expression::{case, state, switch};
@@ -131,7 +137,9 @@ TextInput::new("domain")
     .suffix(".com")
 ```
 
-The `prefix()` and `suffix()` methods also take a closure or an [expression](../schemas/expressions), such as a unit that another field chooses. An empty text shows no affix:
+<DynamicSetting language="rust" methods="prefix() suffix()" expressions="browser" />
+
+For example, choose a unit from another field's value. An empty text shows no affix:
 
 ```rust
 use filament::expression::{state, when};
@@ -154,7 +162,9 @@ TextInput::new("site_name")
 
 Filament counts characters, not bytes, so `"café"` is 4 characters long. Passing `0` removes the limit.
 
-The `max_length()` method also takes a closure or an [expression](../schemas/expressions):
+<DynamicSetting language="rust" methods="max_length()" expressions="browser" />
+
+For example, vary the limit by plan:
 
 ```rust
 use filament::expression::{state, when};
@@ -179,7 +189,9 @@ TextInput::new("manufacturer")
 
 Suggestions don't limit the value: the user can still type anything, and Filament doesn't validate the value against them. To limit the value to a list, use a [select](select) instead.
 
-The `datalist()` method also takes a closure, such as one that loads recently used values, or an [expression](../schemas/expressions). An empty list suggests nothing.
+<DynamicSetting language="rust" methods="datalist()" expressions="browser" />
+
+An empty list suggests nothing.
 
 The whole list is sent to the browser, so only include values the user may see, and keep it short.
 

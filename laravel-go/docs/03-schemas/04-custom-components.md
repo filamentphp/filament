@@ -112,9 +112,13 @@ NewCard().
 
 A component that only shows content doesn't need to embed it.
 
+<DynamicSetting language="go" methods="Schema()" expressions="none" />
+
 ## Hiding and disabling a custom component
 
-A component that embeds [`ComponentBase`](#holding-other-components) has the `Hidden()`, `Visible()` and `Disabled()` methods, which take a fixed value, a callback, or an [expression](expressions) that the browser follows as the user types. They work as a [section's](overview#hiding-components) do:
+A component that embeds [`ComponentBase`](#holding-other-components) has the `Hidden()`, `Visible()` and `Disabled()` methods. They work as a [section's](overview#hiding-components) do:
+
+<DynamicSetting language="go" methods="Hidden() Visible() Disabled()" expressions="browser" />
 
 ```go
 NewCard().
