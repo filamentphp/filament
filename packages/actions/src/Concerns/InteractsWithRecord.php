@@ -385,7 +385,7 @@ trait InteractsWithRecord
             return $hasActionsLivewire?->getDefaultActionModelLabel($this);
         }
 
-        if ($hasActionsLivewire instanceof HasActions && ($model === $hasActionsLivewire->getDefaultActionModel($this))) {
+        if ($this instanceof Action && $hasActionsLivewire instanceof HasActions && ($model === $hasActionsLivewire->getDefaultActionModel($this))) {
             return $hasActionsLivewire->getDefaultActionModelLabel($this);
         }
 
