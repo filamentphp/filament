@@ -56,6 +56,23 @@ type settings struct {
 
 The form's [`FillUsing()`](overview#filling-a-form) fills them from a list too.
 
+## Repeating one field
+
+When each item holds just one value, such as an email address to invite, pass that field to the `Simple()` method instead of a schema. The repeater shows each field on one line with its item's buttons, without the field's label, and its value is a flat list of the field's values:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewRepeater("invitations").
+	Simple(filament.NewTextInput("email").
+		Email().
+		Required(true))
+```
+
+The form's `FillUsing()` fills it from a list of values, such as `[]any{"dan@example.com", "ryan@example.com"}`, and the submit handler receives one, as `[]any`. Each item still has a key, and holds its value under the field's name, so validation errors show at `invitations.<item key>.email`, and callbacks inside an item read it with `ctx.Get("email")`. A hook that sets the items sets them that way too, such as `[]any{map[string]any{"email": "dan@example.com"}}`. The field may be a repeater with `Simple()` too, for a list of lists, or a [custom field](custom-fields).
+
+Calling `Simple()` replaces the `Schema()`, and calling `Schema()` replaces `Simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
+
 ## Setting the add button's label
 
 The button that adds an item is labelled "Add to" and the repeater's label until you set another using the `AddActionLabel()` method:

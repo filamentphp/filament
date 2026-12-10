@@ -70,6 +70,26 @@ The repeater starts empty when no source exists. `default()` is not supported; s
 
 Each working item has a key. A loaded list uses `0`, `1` and so on; newly added items get random keys. These keys identify UI items, not database records. Never use them as authorization or record ownership checks. Ordinary repeaters do not load or save relationships.
 
+## Repeating one field
+
+When each item holds just one value, such as an email address to invite, pass that field to `simple()` instead of a schema. The repeater shows each field on one line with its item's buttons, without the field's label, and its value is a flat list of the field's values:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
+
+Repeater::make('invitations')
+    ->simple(
+        TextInput::make('email')
+            ->email()
+            ->required(),
+    );
+```
+
+The form's `fillUsing()` loads a list of values, such as `['dan@example.com', 'ryan@example.com']`, and its `submitUsing()` receives one. Each item still has a browser key and holds its value under the field's name, so validation errors show at `invitations.<item key>.email`, and callbacks inside an item read it with `$context->get('email')`. A hook that sets the items sets them that way too, such as `[['email' => 'dan@example.com']]`. The field may be a repeater with `simple()` too, for a list of lists, or a custom field.
+
+Calling `simple()` replaces the `schema()`, and calling `schema()` replaces `simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
+
 ## Reading and changing item state
 
 Inside an item, callback state paths are relative to that item. Use `../../` to reach fields beside the repeater, or `/` to start at the form root:

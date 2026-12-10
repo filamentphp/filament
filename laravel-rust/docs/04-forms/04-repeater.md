@@ -64,6 +64,25 @@ struct Settings {
 
 The form's [`fill_using()`](overview#filling-a-form) fills them from a list too.
 
+## Repeating one field
+
+When each item holds just one value, such as an email address to invite, pass that field to the `simple()` method instead of a schema. The repeater shows each field on one line with its item's buttons, without the field's label, and its value is a flat list of the field's values:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+
+Repeater::new("invitations")
+    .simple(
+        TextInput::new("email")
+            .email()
+            .required(true),
+    )
+```
+
+The form's `fill_using()` fills it from a list of values, such as `["dan@example.com", "ryan@example.com"]`, and the submit handler receives one, as `Vec<String>`. Each item still has a key, and holds its value under the field's name, so validation errors show at `invitations.<item key>.email`, and callbacks inside an item read it with `context.get("email")`. A hook that sets the items sets them that way too, such as `json!([{ "email": "dan@example.com" }])`. The field may be a repeater with `simple()` too, for a list of lists, or a [custom field](custom-fields).
+
+Calling `simple()` replaces the `schema()`, and calling `schema()` replaces `simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
+
 ## Setting the add button's label
 
 The button that adds an item is labelled "Add to" and the repeater's label until you set another using the `add_action_label()` method:
