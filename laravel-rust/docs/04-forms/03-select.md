@@ -168,6 +168,8 @@ Select::new("country")
     .placeholder("Select a country")
 ```
 
+For a single select, this text appears in the select button. For a multiple select, it appears in the inline input only while no options are chosen and the input is empty. Empty text removes it. It does not set the placeholder of a single select's separate search input; use [`search_placeholder()`](#customizing-the-messages) for that.
+
 ## Clearing the value
 
 The user can clear a single select back to nothing chosen with the button beside its value. You may remove the button using the `clearable()` method:
@@ -186,7 +188,7 @@ Clearing is separate from [`required()`](overview#validating-fields): a required
 
 ## Customizing the messages
 
-You may replace the select's messages, such as to translate them, using these methods:
+You may replace the select's messages and search input placeholder, such as to translate them, using these methods:
 
 ```rust
 use filament::forms::Select;
@@ -200,7 +202,20 @@ Select::new("status")
     .search_placeholder("Find a status")
 ```
 
-`no_options_message()` shows when the select has no options, and `no_search_results_message()` when none match the search. The search prompt, searching and failed messages belong to a select that [searches the server](#searching-the-server).
+Messages appear in the open options panel, outside the input. Each setting describes a different state:
+
+| Method | When the text appears | Default |
+| --- | --- | --- |
+| `no_options_message()` | A local select has no options and no search text. | `No options available.` |
+| `no_search_results_message()` | A nonempty search has no matching options, for either local or server search. | `No options match your search.` |
+| `search_prompt()` | A select that searches the server has an empty search input, both before typing and after clearing the search. | `Start typing to search.` |
+| `searching_message()` | A server search is loading. | `Searching…` |
+| `search_failed_message()` | A server search failed. | `The search failed. Try again.` |
+| `search_results_message()` | A server search has results; the status announces their count. See [counting search results](#counting-search-results). | `1 result` or `:count results` |
+
+The search prompt is a panel message for both single and multiple selects. It is independent of whether an option is chosen. An empty search does not call the server; clearing the search removes the previous results and restores the prompt without clearing the chosen value.
+
+`search_placeholder()` instead sets the hint inside a single select's empty search input, which appears in its open panel when local or server search is enabled. It defaults to `Search…` and disappears as the user types. A remote single select can show this placeholder and the search prompt at the same time. A local select does not use `search_prompt()`.
 
 <DynamicSetting language="rust" methods="no_options_message() no_search_results_message() search_prompt() searching_message() search_failed_message() search_placeholder()" expressions="browser" />
 
@@ -215,7 +230,7 @@ Select::new("status")
     .clear_label("Empty :label")
 ```
 
-The search field's placeholder and label belong to a single select; a multiple select searches in its own input, where the user types beside the chosen options:
+`search_placeholder()` and `search_label()` apply only to a single select. A multiple select searches in its inline input beside the chosen options, uses the field's label as its accessible name, and uses [`placeholder()`](#setting-a-placeholder) when no options are chosen. It ignores `search_placeholder()` and `search_label()`. Use `remove_option_label()` to label its remove buttons:
 
 ```rust
 use filament::forms::Select;
@@ -226,6 +241,8 @@ Select::new("tags")
 ```
 
 <DynamicSetting language="rust" methods="search_label() clear_label() remove_option_label()" expressions="browser" />
+
+Empty text restores the English fallback for messages, the search placeholder and accessible labels. This differs from `placeholder()`, where empty text removes the hint.
 
 ### Counting search results
 

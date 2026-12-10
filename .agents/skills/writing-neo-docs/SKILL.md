@@ -9,6 +9,8 @@ Document supported developer usage and configuration, not implementation details
 
 Neo is the internal name for this experimental Inertia implementation family; Classic is the existing Livewire Filament in `packages/`. User-facing docs and package-source comments call it Filament, qualified as Filament for Laravel PHP, Filament for Laravel Rust or Filament for Laravel Go when naming an implementation. Reserve Neo for internal tooling, CI and agent guidance. Use unqualified language names only for languages and their tools. These Inertia implementations are unreleased and have no compatibility guarantees; do not promise a 1.0 compatibility boundary.
 
+Write user-facing documentation so it stands alone, without Classic or Livewire comparisons. Internal research and agent guidance may compare implementations. When related text settings could be confused, explain where and when each appears, including single/multiple differences where applicable; use the naming distinctions in `designing-neo-apis`.
+
 ## Keeping them current
 
 - Update the docs in the same commit as the API or behaviour change they describe.

@@ -26,6 +26,31 @@ An ordinary response that changes an item's identity must include the complete b
 
 Expressions and `hiddenWhen` read only the values of fields the form renders. A field hidden by a fixed value or a callback renders without props, so expressions read its value as `null`, as the server does.
 
+## Customizing select text
+
+Select text has three roles: placeholders inside empty controls, messages in the open options panel, and accessible labels for controls. The `select` node's props use the same names across all backends; the exported React `Select` component also accepts these text props.
+
+| Prop | Where and when it appears | Default |
+| --- | --- | --- |
+| `placeholder` | In a single select's button when no value is chosen, or a multiple select's empty inline input when no options are chosen. | No hint |
+| `searchPlaceholder` | Inside a single select's empty search input in the open panel, with local or server search enabled. | `Search…` |
+| `noOptionsMessage` | In a local select's panel when there are no options and no search text. | `No options available.` |
+| `noSearchResultsMessage` | In the panel when a nonempty local or server search has no matches. | `No options match your search.` |
+| `searchPrompt` | In a remote select's panel while the search input is empty, initially and after clearing the search. | `Start typing to search.` |
+| `searchingMessage` | In a remote select's panel while a search loads. | `Searching…` |
+| `searchFailedMessage` | In a remote select's panel when a search fails. | `The search failed. Try again.` |
+| `searchResultsMessage` | In a remote select's status when results are available, with `:count` replaced by the number of results. | `1 result` or `:count results` |
+
+`searchPrompt` is outside the input, so a remote single select can show it and `searchPlaceholder` at the same time. It applies to both single and multiple selects, regardless of whether they have chosen values. Empty remote searches do not call the server; clearing the search removes the previous results and restores the prompt without clearing the selection. Local searches do not use `searchPrompt`.
+
+A multiple select searches in its inline input beside the chosen options. It uses `placeholder` only while no options are chosen and the input is empty, and ignores `searchPlaceholder` and `searchLabel`. Its accessible name comes from the field's label.
+
+`searchLabel` labels a single select's search input for assistive technology and defaults to `Search :label`. `clearLabel` labels a single select's clear button and defaults to `Clear :label`. `removeOptionLabel` labels a multiple select's remove buttons and defaults to `Remove :label`. In custom labels, `:label` is the field's label, except in `removeOptionLabel`, where it is the chosen option's label. Default search and clear labels lowercase the field's label; custom labels preserve it. A placeholder does not replace an accessible label.
+
+Empty string settings or `null` keep the English fallback for messages, `searchPlaceholder` and accessible labels. For the schema node's `placeholder`, empty text or `null` removes the hint. Direct React callers remove it by omitting `placeholder` or passing `undefined` or `''`; the React prop does not accept `null`.
+
+See [localizing select result counts](#localizing-select-result-counts) for the result-count message's plural forms, locale and fallback rules.
+
 ## Localizing select result counts
 
 A server-search select's `searchResultsMessage` prop carries translated cardinal forms, with an optional `locale` naming the language of the text:

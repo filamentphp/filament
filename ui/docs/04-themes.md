@@ -130,7 +130,7 @@ Surface and control edges use `--fi-surface-ring-color`, `--fi-control-ring-colo
 
 Use `--fi-text-color` for content, `--fi-label-color` for labels, `--fi-muted-color` for supporting text and icons, and `--fi-placeholder-color` for placeholders. Focus uses `--fi-focus-ring-color` and `--fi-focus-halo-color`; invalid fields use `--fi-danger-ring-color` and `--fi-danger-halo-color` alongside `--fi-danger-text-color`.
 
-Filament UI's colors are CSS variables with the same names and shades as the Livewire-based implementation's, from `50` to `950`:
+Filament UI's colors are CSS variables with shades from `50` to `950`:
 
 | Color | Default |
 | --- | --- |
@@ -190,7 +190,7 @@ The `--fi-` variables name the surfaces and foregrounds that change in dark mode
 
 ## Styling CSS hook classes
 
-Each part of a component has a semantic `fi-` class that you may style in your theme. Names follow the component and part they describe; some are shared with the Livewire-based implementation:
+Each part of a component has a semantic `fi-` class that you may style in your theme. Names follow the component and part they describe:
 
 - The panel: `.fi-layout`, `.fi-topbar`, `.fi-logo`, `.fi-topbar-item`, `.fi-topbar-item-btn`, `.fi-topbar-item-label`, `.fi-main` and `.fi-header-heading`. The current page's navigation item also has `.fi-active`.
 - Sections: `.fi-section`, `.fi-section-header`, `.fi-section-header-heading`, `.fi-section-header-description` and `.fi-section-content`.

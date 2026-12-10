@@ -132,6 +132,8 @@ Use `default('draft')` to choose a value when the form has none. Multiple select
 
 <DynamicSetting language="php" methods="placeholder()" expressions="browser" />
 
+For a single select, this text appears in the select button. For a multiple select, it appears in the inline input only while no options are chosen and the input is empty. It does not set the placeholder of a single select's separate search input; use [`searchPlaceholder()`](#customizing-the-messages) for that.
+
 ## Clearing the value
 
 The user can clear a single select back to nothing chosen with the button beside its value. You may remove the button using `clearable(false)`:
@@ -150,7 +152,7 @@ Clearing is separate from [`required()`](01-overview.md#configuring-fields): a r
 
 ## Customizing the messages
 
-You may replace the select's messages, such as to translate them:
+You may replace the select's messages and search input placeholder, such as to translate them:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -164,7 +166,20 @@ Select::make('status')
     ->searchPlaceholder('Find a status');
 ```
 
-`noOptionsMessage()` shows when the select has no options, and `noSearchResultsMessage()` when none match the search. The search prompt, searching and failed messages belong to a select that [searches the server](#searching-the-server).
+Messages appear in the open options panel, outside the input. Each setting describes a different state:
+
+| Method | When the text appears | Default |
+| --- | --- | --- |
+| `noOptionsMessage()` | A local select has no options and no search text. | `No options available.` |
+| `noSearchResultsMessage()` | A nonempty search has no matching options, for either local or server search. | `No options match your search.` |
+| `searchPrompt()` | A select that searches the server has an empty search input, both before typing and after clearing the search. | `Start typing to search.` |
+| `searchingMessage()` | A server search is loading. | `Searching…` |
+| `searchFailedMessage()` | A server search failed. | `The search failed. Try again.` |
+| `searchResultsMessage()` | A server search has results; the status announces their count. See [counting search results](#counting-search-results). | `1 result` or `:count results` |
+
+The search prompt is a panel message for both single and multiple selects. It is independent of whether an option is chosen. An empty search does not call the server; clearing the search removes the previous results and restores the prompt without clearing the chosen value.
+
+`searchPlaceholder()` instead sets the hint inside a single select's empty search input, which appears in its open panel when local or server search is enabled. It defaults to `Search…` and disappears as the user types. A remote single select can show this placeholder and the search prompt at the same time. A local select does not use `searchPrompt()`.
 
 <DynamicSetting language="php" methods="noOptionsMessage() noSearchResultsMessage() searchPrompt() searchingMessage() searchFailedMessage() searchPlaceholder()" expressions="browser" />
 
@@ -179,7 +194,7 @@ Select::make('status')
     ->clearLabel('Empty :label');
 ```
 
-The search field's placeholder and label belong to a single select; a multiple select searches in its own input, where the user types beside the chosen options:
+`searchPlaceholder()` and `searchLabel()` apply only to a single select. A multiple select searches in its inline input beside the chosen options, uses the field's label as its accessible name, and uses [`placeholder()`](#setting-a-placeholder) when no options are chosen. It ignores `searchPlaceholder()` and `searchLabel()`. Use `removeOptionLabel()` to label its remove buttons:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -190,6 +205,8 @@ Select::make('tags')
 ```
 
 <DynamicSetting language="php" methods="searchLabel() clearLabel() removeOptionLabel()" expressions="browser" />
+
+Empty text or `null` restores the English fallback for messages, the search placeholder and accessible labels. This differs from `placeholder()`, where empty text or `null` removes the hint.
 
 ### Counting search results
 
