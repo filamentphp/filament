@@ -282,3 +282,16 @@ async fn forms_with_the_same_key_are_reported_once() {
         r#"panel "admin", page "settings": more than one component has the key "settings", so give one of them another key()"#,
     );
 }
+
+#[laravel::test]
+async fn a_simple_repeater_with_record_identity_is_reported() {
+    let settings = Form::new("settings").schema([Repeater::new("emails")
+        .simple(TextInput::new("email"))
+        .record_identity(true)]);
+    let error = boot_error(Panel::new("admin").pages([Page::new("settings").schema([settings])])).await;
+
+    assert_eq!(
+        error,
+        r#"panel "admin", page "settings", form "settings", field "emails": it has simple() with relationship() or record_identity(), which need items that are objects"#,
+    );
+}

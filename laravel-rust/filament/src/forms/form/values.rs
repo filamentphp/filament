@@ -94,7 +94,7 @@ impl Form {
                     if field.item_schema().is_some() {
                         // Keep transformed item values as the source for descendants, before
                         // the working state drops everything except their keys and identities.
-                        let value = keyed(value);
+                        let value = keyed(value, field.simple_item());
                         set_path(&mut filled, path, value.clone());
                         filled_items.push(path.to_owned());
                         value
@@ -564,12 +564,19 @@ async fn protected_values(
 }
 
 /// A repeater's filled value keyed by item: a list gets the keys `0`, `1` and so on, and an
-/// object keeps its keys, in sorted order, since a `HashMap` an app serializes has none. An
-/// item that isn't an object is empty, and a key that can't key an item, as [`keyed_items`] says.
-fn keyed(value: Value) -> Value {
+/// object keeps its keys, in sorted order, since a `HashMap` an app serializes has none. With
+/// `simple`, the name of the one field each item holds, each value becomes an item holding it
+/// under that name. Otherwise an item that isn't an object is empty, and a key that can't key an
+/// item, as [`keyed_items`] says.
+fn keyed(value: Value, simple: Option<&str>) -> Value {
+    let item = |value: Value| match simple {
+        Some(name) => Value::Object(Map::from_iter([(name.to_owned(), value)])),
+        None => value,
+    };
+
     match value {
         Value::Object(items) => {
-            let mut items: Vec<_> = items.into_iter().collect();
+            let mut items: Vec<_> = items.into_iter().map(|(key, value)| (key, item(value))).collect();
             items.sort_by(|(left, _), (right, _)| left.cmp(right));
 
             items_of(items.into_iter().collect())
@@ -577,7 +584,7 @@ fn keyed(value: Value) -> Value {
         Value::Array(list) => items_of(
             list.into_iter()
                 .enumerate()
-                .map(|(index, value)| (index.to_string(), value))
+                .map(|(index, value)| (index.to_string(), item(value)))
                 .collect(),
         ),
         _ => Value::Object(Map::new()),
@@ -592,7 +599,7 @@ fn keyed(value: Value) -> Value {
 /// else.
 pub(crate) fn keyed_items(value: Value) -> Option<Value> {
     match value {
-        Value::Array(list) if list.iter().any(|item| !item.is_string()) => Some(keyed(Value::Array(list))),
+        Value::Array(list) if list.iter().any(|item| !item.is_string()) => Some(keyed(Value::Array(list), None)),
         Value::Object(items)
             if items
                 .iter()

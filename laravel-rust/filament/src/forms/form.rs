@@ -408,8 +408,15 @@ impl Form {
         // Repeaters inside others become lists first, while the outer ones' items still have
         // their keys.
         for (index, field, path) in repeaters.into_iter().rev() {
+            // A simple repeater's items each become the value of the one field they hold.
             let items = match get_path(&values, path) {
-                Some(Value::Object(items)) => items.values().cloned().collect(),
+                Some(Value::Object(items)) => items
+                    .values()
+                    .map(|item| match field.simple_item() {
+                        Some(name) => item.get(name).cloned().unwrap_or(Value::Null),
+                        None => item.clone(),
+                    })
+                    .collect(),
                 _ => Vec::new(),
             };
             let at = tree.at(&context.with_state(state.snapshot()), index);

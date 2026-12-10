@@ -161,6 +161,7 @@ fn fixture() -> Panel {
         option_predicates(),
         text_inputs(),
         repeater_operations(),
+        repeater_simple(),
         fill_callbacks::page(),
         fill_callbacks::error_page(),
         expression_basics(),
@@ -738,6 +739,50 @@ fn repeater_operations() -> Page {
             async move { Ok(rows) }
         })
         .into(),
+    ])
+}
+
+/// Simple repeaters, each item holding one field: a text input, simple repeaters inside one, a
+/// custom field, and one whose items a hook sets.
+fn repeater_simple() -> Page {
+    Page::new("repeater-simple").schema([
+        recording(
+            "emails",
+            vec![
+                Repeater::new("emails")
+                    .simple(TextInput::new("email").email().required(true))
+                    .max_items(3)
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async { Ok(json!({ "emails": ["dan@example.com", "ryan@example.com"] })) }),
+        recording(
+            "matrix",
+            vec![
+                Repeater::new("rows")
+                    .simple(Repeater::new("cells").simple(TextInput::new("cell")))
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async { Ok(json!({ "rows": [["a", "b"], ["c"]] })) }),
+        recording(
+            "ratings",
+            vec![Repeater::new("ratings").simple(Stars::new("stars")).into()],
+        )
+        .fill_using(|_| async { Ok(json!({ "ratings": [4, 5] })) }),
+        recording(
+            "hooked",
+            vec![
+                TextInput::new("seed")
+                    .live(true)
+                    .after_state_updated(|context: Context| async move {
+                        context.set("tags", json!([{ "tag": context.get("seed") }]));
+                        Ok(())
+                    })
+                    .into(),
+                Repeater::new("tags").simple(TextInput::new("tag")).into(),
+            ],
+        ),
     ])
 }
 
