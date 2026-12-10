@@ -445,9 +445,16 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 		entry := &resolved.entries[index]
 		items, _ := values.Get(entry.path).(Items)
 
+		// A simple repeater's items each become the value of the one field
+		// they hold.
+		simple := entry.field.SimpleItem()
 		list := make([]any, 0, len(items))
 		for _, item := range items {
-			list = append(list, item.Values)
+			if simple != "" {
+				list = append(list, item.Values[simple])
+			} else {
+				list = append(list, item.Values)
+			}
 		}
 
 		here := resolved.contextFor(ctx, index, state)

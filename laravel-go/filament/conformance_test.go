@@ -611,6 +611,7 @@ func conformanceFixture() *filament.Panel {
 		})}),
 		textInputsConformancePage(),
 		repeaterOperationsConformancePage(),
+		repeaterSimpleConformancePage(),
 		filament.NewPage("record-items").Schema([]filament.Component{recordingConformanceForm("form",
 			filament.NewRepeater("notes").RecordIdentity(true).
 				Duplicable(filament.State("body").IsNot("locked")).
@@ -944,6 +945,38 @@ func settledDefaultsConformanceForm(key string, hiddenSibling, viaHelper bool) *
 		}),
 		filament.NewTextInput("seen"),
 	)...).FillUsing(func(*filament.Context) (any, error) { return map[string]any{"a": "real", "b": "server"}, nil })
+}
+
+// repeaterSimpleConformancePage is the page for simple repeaters, each item
+// holding one field: a text input, simple repeaters inside one, a custom
+// field, and one whose items a hook sets.
+func repeaterSimpleConformancePage() *filament.Page {
+	fill := func(values map[string]any) func(*filament.Context) (any, error) {
+		return func(*filament.Context) (any, error) { return values, nil }
+	}
+
+	return filament.NewPage("repeater-simple").Schema([]filament.Component{
+		recordingConformanceForm("emails",
+			filament.NewRepeater("emails").
+				Simple(filament.NewTextInput("email").Email().Required(true)).
+				MaxItems(3),
+		).FillUsing(fill(map[string]any{"emails": []any{"dan@example.com", "ryan@example.com"}})),
+		recordingConformanceForm("matrix",
+			filament.NewRepeater("rows").
+				Simple(filament.NewRepeater("cells").Simple(filament.NewTextInput("cell"))),
+		).FillUsing(fill(map[string]any{"rows": []any{[]any{"a", "b"}, []any{"c"}}})),
+		recordingConformanceForm("ratings",
+			filament.NewRepeater("ratings").Simple(newConformanceStars("stars")),
+		).FillUsing(fill(map[string]any{"ratings": []any{4, 5}})),
+		recordingConformanceForm("hooked",
+			filament.NewTextInput("seed").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("tags", []any{map[string]any{"tag": ctx.Get("seed")}})
+
+				return nil
+			}),
+			filament.NewRepeater("tags").Simple(filament.NewTextInput("tag")),
+		),
+	})
 }
 
 // recordingConformanceForm returns a form whose submit handler keeps the

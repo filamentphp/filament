@@ -253,9 +253,15 @@ func (f *Form) initialState(ctx context.Context, key string) (*FormState, error)
 // items: a list gets the keys `0`, `1` and so on, and an object keeps its
 // keys, in sorted order, as a map has none. A key that can't key an item,
 // such as one with a `.`, gets the first unused number instead, so the same
-// value gets the same keys each time. An item that isn't an object is empty.
-func keyedItems(value any) Items {
+// value gets the same keys each time. With simple, the name of the one field
+// each item holds, each value becomes an item holding it under that name.
+// Otherwise an item that isn't an object is empty.
+func keyedItems(value any, simple string) Items {
 	item := func(value any) map[string]any {
+		if simple != "" {
+			return map[string]any{simple: value}
+		}
+
 		values, _ := value.(map[string]any)
 		if values == nil {
 			values = map[string]any{}
@@ -307,10 +313,10 @@ func setItems(value any) (Items, bool) {
 	switch value := value.(type) {
 	case []any:
 		if slices.ContainsFunc(value, func(item any) bool { _, isKey := item.(string); return !isKey }) {
-			return keyedItems(value), true
+			return keyedItems(value, ""), true
 		}
 	case map[string]any:
-		return keyedItems(value), true
+		return keyedItems(value, ""), true
 	}
 
 	return nil, false

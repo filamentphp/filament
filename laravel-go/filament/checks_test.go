@@ -200,3 +200,16 @@ func TestAComponentBaseThatIsntAPointerStopsTheApp(t *testing.T) {
 		t.Fatalf("got the error: %v", err)
 	}
 }
+
+func TestASimpleRepeaterWithRecordIdentityStopsTheApp(t *testing.T) {
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
+		filament.NewForm("settings").Schema([]filament.Component{
+			filament.NewRepeater("emails").Simple(filament.NewTextInput("email")).RecordIdentity(true),
+		}),
+	})))
+
+	want := wantStartupError(`panel "admin", page "settings", form "settings", field "emails": it has Simple with Relationship or RecordIdentity, which need items that are maps`)
+	if err == nil || err.Error() != want {
+		t.Fatalf("got the error:\n%v\nwant:\n%s", err, want)
+	}
+}
