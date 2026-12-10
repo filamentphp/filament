@@ -57,7 +57,30 @@ Section::make('Billing')
 
 Use `aside(false)` to restore a standard card. This setting does not configure columns inside the section.
 
-Use `Section::make()` or an empty heading for a headerless card. A description can appear on its own; when both heading and description are empty or whitespace, the header is omitted. The card and its fields remain visible and participate in the form normally. An aside section without header content renders as a headerless card. Changing presentation does not clear child field values.
+Use `Section::make()` or an empty heading for a headerless card. A description can appear on its own; when heading, description and header schema content are all empty, the header is omitted. The card and its fields remain visible and participate in the form normally. An aside section without header content renders as a headerless card. Changing presentation does not clear child field values.
+
+## Composing section headers and footers
+
+Use `header()` for schema content below the heading and description, and `footer()` for content below the body. Plain text needs no action system:
+
+```php
+use Filament\Schema\Components\Section;
+use Filament\Schema\Components\Text;
+
+Section::make('Billing')
+    ->key('billing')
+    ->header([Text::make('Monthly plan')->key('summary')])
+    ->schema([Text::make('Your current subscription.')])
+    ->footer([Text::make('Prices exclude tax.')->key('summary')]);
+```
+
+Both methods accept an array, a `Schema` with its own columns, or a server callback returning either. The last call replaces that position without changing the body or other positions; `[]` clears it. Slot callbacks read the owner's child state scope and receive the owning section as `$component`. Callbacks on components inside a slot read the slot's nested scope. Browser expressions belong on those components, not on the schema itself.
+
+Give sections distinct keys when they share slot names under the same keyed ancestor. Use separate state paths too when their fields have the same name; a key alone does not change state paths.
+
+Named slots are ordinary schema containers: their children participate in defaults, visibility, disabling, validation, update hooks, methods and partial renders. The slot name adds a level to both keys and state paths. The summaries above have keys `billing.header.summary` and `billing.footer.summary`. Inside a section with `statePath('billing')`, a header field named `note` has state path `billing.header.note`; its callback reads `../mode` to reach a body field named `mode`. Repeated items retain their own scope. Form state, validation and submission still belong to the enclosing form.
+
+Custom layout components use `slot('name', $schema)` and render named content through the [shared registry](../../../ui/docs/03-custom-components.md#rendering-named-slots). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Give body components different keys from the slot containers; duplicate absolute keys fail as usual. Built-in fields, forms and `Text` do not accept named slots. Additional section positions and actions are not included.
 
 ## Coloring text
 

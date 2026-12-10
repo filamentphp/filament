@@ -1,0 +1,73 @@
+package filament_test
+
+import (
+	"errors"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+func sectionSlotsConformancePage() *filament.Page {
+	tool := func() filament.Component {
+		return newConformanceSlotTool()
+	}
+	return filament.NewPage("section-slots").Schema([]filament.Component{recordingConformanceForm("slots",
+		filament.NewSection("Billing").Key("billing").StatePath("billing").
+			AfterStateUpdated(func(ctx *filament.Context) error { ctx.Set("event", ctx.Get("billing.header.echo")); return nil }).
+			Header(func(*filament.Context) ([]filament.Component, error) {
+				return nil, errors.New("replaced slot evaluated")
+			}).
+			Header(func(ctx *filament.Context) (*filament.Schema, error) {
+				var children []filament.Component
+				if ctx.String("mode") != "empty" {
+					children = []filament.Component{
+						filament.NewTextInput("note").Default("Header").Required(true).Live(true).RendersOnlyItself(true).
+							AfterStateUpdated(func(ctx *filament.Context) error { ctx.Set("echo", "Seen "+ctx.String("note")); return nil }),
+						filament.NewTextInput("echo"), tool(),
+						filament.NewText("Plan").Content(func(ctx *filament.Context) (string, error) { return "Plan: " + ctx.String("../mode"), nil }).Key("status"),
+					}
+				}
+				return filament.NewSchema(children).Columns(2), nil
+			}).
+			Footer([]filament.Component{filament.NewTextInput("note").Default("Footer").Required(true), tool()}).
+			Schema([]filament.Component{filament.NewTextInput("mode").Default("monthly").Live(true).RendersOnly([]string{"header"})}),
+		filament.NewTextInput("event"),
+		filament.NewRepeater("rows").Schema([]filament.Component{
+			filament.NewSection("Row").Key("card").Header([]filament.Component{filament.NewTextInput("note").Default("Row"), tool()}).
+				Footer([]filament.Component{filament.NewText("").Content(func(ctx *filament.Context) (string, error) { return ctx.String("../label"), nil })}).
+				Schema([]filament.Component{filament.NewTextInput("label")}),
+		}),
+		filament.NewSection("Hidden").Key("secret").Hidden(true).
+			Header(func(*filament.Context) ([]filament.Component, error) { return nil, errors.New("hidden slot evaluated") }).Footer([]filament.Component{tool()}),
+		newConformanceSlotCard().Key("custom").Slot("header", []filament.Component{filament.NewText("Custom summary")}),
+	).FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"rows": map[string]any{"i1": map[string]any{"label": "First"}}}, nil
+	})})
+}
+
+type conformanceSlotTool struct {
+	filament.ComponentBase[*conformanceSlotTool]
+}
+
+func newConformanceSlotTool() *conformanceSlotTool {
+	component := &conformanceSlotTool{}
+	component.ComponentBase = filament.NewComponentBase(component)
+	return component.Key("tool")
+}
+
+func (*conformanceSlotTool) Node() filament.Node { return filament.Node{Type: "tool"} }
+func (*conformanceSlotTool) Methods() map[string]filament.Method {
+	return map[string]filament.Method{"peek": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) { return ctx.Get("note"), nil })}
+}
+
+type conformanceSlotCard struct {
+	filament.ComponentBase[*conformanceSlotCard]
+}
+
+func newConformanceSlotCard() *conformanceSlotCard {
+	component := &conformanceSlotCard{}
+	component.ComponentBase = filament.NewComponentBase(component)
+	return component
+}
+func (*conformanceSlotCard) Node() filament.Node {
+	return filament.Node{Type: "section", Props: map[string]any{"heading": "Custom", "description": nil}}
+}

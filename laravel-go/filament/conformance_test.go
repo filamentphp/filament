@@ -544,6 +544,7 @@ func conformanceFixture() *filament.Panel {
 		fillCallbackErrorsConformancePage(),
 		schemaLayoutConformancePage(),
 		dynamicItemsConformancePage(),
+		sectionSlotsConformancePage(),
 		filament.NewPage("protected-defaults").Schema([]filament.Component{recordingConformanceForm("form",
 			filament.NewRepeater("items").Schema([]filament.Component{
 				filament.NewTextInput("kind").Disabled(true).Default("K").SubmittedWhenDisabled(true),

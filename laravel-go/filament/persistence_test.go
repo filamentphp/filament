@@ -78,6 +78,84 @@ var persistenceMigrations = []db.Migration{{Name: "2026_12_08_000000_create_pers
 	})
 }}}
 
+func TestPersistenceLoadsAndWritesFieldsInRootAndRelatedSectionSlots(t *testing.T) {
+	var selected int64
+	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(allow).RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		record, err := model.Find[persistedArticle](ctx, selected)
+		return &record, err
+	})).Schema([]filament.Component{
+		filament.NewSection("Billing").Key("billing").
+			Header([]filament.Component{filament.NewTextInput("headline").Attribute("title").Required(true)}).
+			Footer([]filament.Component{
+				filament.NewSection("Details").Key("details").StatePath("details").
+					Relationship[persistedArticle]("Details", filament.NewModelPersistence[persistedDetails]().AuthorizeUsing(allow)).
+					Header([]filament.Component{filament.NewTextInput("summary").Required(true)}),
+			}),
+	}))
+	ctx := client.Context()
+	article := persistedArticle{Title: "Original", Owner: "Trusted"}
+	if err := model.Create(ctx, &article); err != nil {
+		t.Fatal(err)
+	}
+	selected = article.ID
+	details := persistedDetails{ArticleID: selected, Summary: "Original summary"}
+	if err := model.Create(ctx, &details); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.state", map[string]any{"header.headline": "Original", "footer.details.header.summary": "Original summary"})
+	assertSubmitted(t, submit(client, map[string]any{"header.headline": "Changed", "footer.details.header.summary": "Changed summary"}))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"id": selected, "title": "Changed", "owner": "Trusted"}).
+		AssertDatabaseHas("persisted_details", db.Values{"article_id": selected, "summary": "Changed summary"})
+}
+
+func TestPersistenceLoadsFixedHiddenSlotsWithoutResolvingDynamicSlotsAcrossRelationships(t *testing.T) {
+	var selected int64
+	witnesses := 0
+	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
+	dynamic := func(*filament.Context) ([]filament.Component, error) {
+		t.Error("a hidden dynamic slot ran")
+		return nil, nil
+	}
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(allow).RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		record, err := model.Find[persistedArticle](ctx, selected)
+		return &record, err
+	})).Schema([]filament.Component{
+		filament.NewSection("Billing").Key("billing").Hidden(true).
+			Header([]filament.Component{filament.NewTextInput("headline").Attribute("title").SubmittedWhenHidden(true)}).
+			Footer(dynamic).Schema([]filament.Component{
+			filament.NewSection("Details").Key("details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").
+				Header([]filament.Component{filament.NewTextInput("summary").SubmittedWhenHidden(true)}).Footer(dynamic),
+		}),
+		filament.NewText("Witness").Content(func(ctx *filament.Context) (string, error) {
+			if ctx.Get("header.headline") != "Trusted title" || ctx.Get("details.header.summary") != "Trusted summary" {
+				t.Errorf("fixed hidden slot values were not loaded: %v", ctx.State.All())
+			}
+			witnesses++
+			return "Loaded", nil
+		}),
+	}))
+	article := persistedArticle{Title: "Trusted title", Owner: "Trusted"}
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	selected = article.ID
+	details := persistedDetails{ArticleID: selected, Summary: "Trusted summary"}
+	if err := model.Create(client.Context(), &details); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{})
+	assertSubmitted(t, submit(client, map[string]any{"header.headline": "Forged title", "details.header.summary": "Forged summary"}))
+	if witnesses == 0 {
+		t.Error("the loading witness did not run")
+	}
+	client.AssertDatabaseHas("persisted_articles", db.Values{"id": selected, "title": "Trusted title"}).
+		AssertDatabaseHas("persisted_details", db.Values{"id": details.ID, "summary": "Trusted summary"})
+}
+
 func TestPersistenceIsolatesFormsAndAtomicallySavesTheirOwnedTrees(t *testing.T) {
 	var selected int64
 	denyDelete := false

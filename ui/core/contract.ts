@@ -50,6 +50,8 @@ export interface Page {
  */
 export interface SchemaComponentProps {
     section: SectionProps
+    /** A named child schema. Its key and state scope include the slot name. */
+    slot: { slot: string }
     text: TextProps
     form: FormProps
     'text-input': TextInputFieldProps

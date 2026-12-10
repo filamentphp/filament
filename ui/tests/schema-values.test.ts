@@ -69,6 +69,18 @@ test('`fieldNames()` collects the names of the fields rendered at any depth, and
             schema: [
                 input('billing_type', 'form.billing.billing_type'),
                 {
+                    type: 'slot',
+                    key: 'form.billing.header',
+                    props: { slot: 'header' },
+                    schema: [input('header.note')],
+                },
+                {
+                    type: 'slot',
+                    key: 'form.billing.footer',
+                    props: { slot: 'footer' },
+                    schema: [input('footer.note')],
+                },
+                {
                     type: 'repeater-item',
                     key: 'form.members.a',
                     props: { item: 'a' },
@@ -95,6 +107,8 @@ test('`fieldNames()` collects the names of the fields rendered at any depth, and
         [
             'title',
             'billing_type',
+            'header.note',
+            'footer.note',
             'members.a.name',
             'notes',
             'notes.a._record',

@@ -30,7 +30,12 @@ pub(crate) enum Mode<'a> {
     Static,
     /// For a request, with the values of the form being walked. Forms aren't entered, since
     /// each holds its own values.
-    Live { context: &'a Context, state: &'a FormState },
+    Live {
+        context: &'a Context,
+        state: &'a FormState,
+        discover_hidden_schemas: bool,
+        schemas_hidden: bool,
+    },
 }
 
 /// One component of a [`Tree`], or one repeater item.
@@ -61,6 +66,9 @@ pub(crate) struct Entry {
     pub(crate) schema_columns: Option<usize>,
     /// Whether the components inside it come from a `schema()` callback.
     pub(crate) dynamic: bool,
+    // Construction lacks settled item paths, so final withholding evaluates
+    // visibility separately with its complete expression context.
+    hidden_by_closure: Option<((usize, u64), bool)>,
 }
 
 impl Entry {
@@ -87,6 +95,7 @@ impl Entry {
             children: Vec::new(),
             schema_columns: None,
             dynamic: false,
+            hidden_by_closure: None,
         }
     }
 
@@ -471,6 +480,44 @@ impl Tree {
         Ok(flags)
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) async fn hidden_schemas(
+        &self,
+        context: &Context,
+        state: &FormState,
+        inherited: bool,
+    ) -> laravel::Result<HashSet<usize>> {
+        let mut hidden = HashSet::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            if inherited || entry.parent.is_some_and(|parent| hidden.contains(&parent)) {
+                hidden.insert(index);
+                continue;
+            }
+            let prop = match entry.component.as_ref().map(|component| &*component.0) {
+                Some(Inner::Field(field)) => &field.base().hidden,
+                Some(Inner::Node(node)) => &node.hidden,
+                _ => continue,
+            };
+            if prop.is_expression() {
+                continue;
+            }
+            let own = if let Some(fixed) = prop.value() {
+                *fixed
+            } else if let Some(hidden) = self.hidden_by_closure.get(&index) {
+                *hidden
+            } else {
+                let here = self
+                    .at(context, index)
+                    .with_paths(Arc::clone(&self.items), Arc::default(), None);
+                prop.resolve_in(&here, state).await?
+            };
+            if own {
+                hidden.insert(index);
+            }
+        }
+        Ok(hidden)
+    }
+
     /// Whether the component at `index` is hidden, and whether it's disabled, for `state`:
     /// by its own settings, or those of a component around it.
     pub(crate) async fn hidden_disabled(
@@ -825,7 +872,7 @@ pub(crate) async fn resolve(
     }
 
     let (withheld, hidden_by_closure) = match mode {
-        Mode::Live { context, state } => withheld(&entries, &by_path, &items, context, state).await?,
+        Mode::Live { context, state, .. } => withheld(&entries, &by_path, &items, context, state).await?,
         Mode::Static => Default::default(),
     };
 
@@ -1006,7 +1053,10 @@ fn walk<'f>(
                 }
             }
             let mut here = Entry::new(Some(component), keys, state, location.clone(), parent);
-            if let Mode::Live { context, state: values } = mode {
+            if let Mode::Live {
+                context, state: values, ..
+            } = mode
+            {
                 let inherited =
                     parent.map_or_else(|| context.subject.clone(), |parent| entries[parent].subject.clone());
                 here.bind(component, context, values, inherited).await?;
@@ -1075,23 +1125,76 @@ async fn walk_node(
 
     let schema = match (node.schema.value(), mode) {
         (Some(schema), _) => schema.clone(),
-        (None, Mode::Live { context, state: values }) => {
-            node.schema
-                .resolve_in(&context.at(state).with_subject(entries[index].subject.clone()), values)
-                .await?
+        (
+            None,
+            Mode::Live {
+                context,
+                state: values,
+                discover_hidden_schemas,
+                schemas_hidden,
+            },
+        ) => {
+            if !discover_hidden_schemas
+                && (schemas_hidden || hidden_while_resolving(entries, index, context, values).await?)
+            {
+                crate::schema::Schema::default()
+            } else {
+                node.schema
+                    .resolve_in(&context.at(state).with_subject(entries[index].subject.clone()), values)
+                    .await?
+            }
         }
-        (None, Mode::Static) => return Ok(()),
+        (None, Mode::Static) => crate::schema::Schema::default(),
     };
     entries[index].schema_columns = schema.wire_columns();
-    walk(
-        entries,
-        &schema.components,
-        &inner_keys,
-        &inner_state,
-        Some(index),
-        mode,
-    )
-    .await
+    if node.slots.is_empty() {
+        return walk(
+            entries,
+            &schema.components,
+            &inner_keys,
+            &inner_state,
+            Some(index),
+            mode,
+        )
+        .await;
+    }
+    let mut children = node.slots.clone();
+    children.extend(schema.components.iter().cloned());
+    walk(entries, &children, &inner_keys, &inner_state, Some(index), mode).await
+}
+
+async fn hidden_while_resolving(
+    entries: &mut [Entry],
+    index: usize,
+    context: &Context,
+    state: &FormState,
+) -> laravel::Result<bool> {
+    let mut current = Some(index);
+    while let Some(index) = current {
+        let entry = &entries[index];
+        let hidden = match entry.component.as_ref().map(|component| &*component.0) {
+            Some(Inner::Node(node)) => Some(&node.hidden),
+            Some(Inner::Field(field)) => Some(&field.base().hidden),
+            _ => None,
+        };
+        if let Some(hidden) = hidden.filter(|hidden| !hidden.is_expression()) {
+            let version = state.version();
+            let resolved = match entry.hidden_by_closure {
+                Some((cached, hidden)) if cached == version => hidden,
+                _ => {
+                    hidden
+                        .resolve_in(&context.at(&entry.container).with_subject(entry.subject.clone()), state)
+                        .await?
+                }
+            };
+            entries[index].hidden_by_closure = Some((version, resolved));
+            if resolved {
+                return Ok(true);
+            }
+        }
+        current = entries[index].parent;
+    }
+    Ok(false)
 }
 
 async fn walk_items(
@@ -1116,26 +1219,36 @@ async fn walk_items(
         let item_state = with(state, &item);
         let subject = entries[index].subject.clone();
         #[cfg(feature = "database")]
-        let subject =
-            if let (Some(relationship), Mode::Live { context, state: values }) = (&field.base().relationship, mode) {
-                relationship
-                    .subject
-                    .context(
-                        &context
-                            .at(&item_state)
-                            .with_state(values.snapshot())
-                            .with_subject(subject),
-                        &format!("relationship/{}/{location}/{item}", keys.join(".")),
-                    )
-                    .await?
-                    .subject
-            } else {
-                subject
-            };
+        let subject = if let (
+            Some(relationship),
+            Mode::Live {
+                context, state: values, ..
+            },
+        ) = (&field.base().relationship, mode)
+        {
+            relationship
+                .subject
+                .context(
+                    &context
+                        .at(&item_state)
+                        .with_state(values.snapshot())
+                        .with_subject(subject),
+                    &format!("relationship/{}/{location}/{item}", keys.join(".")),
+                )
+                .await?
+                .subject
+        } else {
+            subject
+        };
         let schema = match (schema.value(), mode) {
             (Some(schema), _) => schema.clone(),
             (None, Mode::Static) => continue,
-            (None, Mode::Live { context, state: values }) => {
+            (
+                None,
+                Mode::Live {
+                    context, state: values, ..
+                },
+            ) => {
                 schema
                     .resolve_in(
                         &context

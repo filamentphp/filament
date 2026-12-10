@@ -5,6 +5,7 @@ namespace Filament\Schema\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Schema;
 use Filament\Schema\HeadingLevel;
 use LogicException;
 
@@ -63,6 +64,18 @@ class Section extends Component
     public function getType(): string
     {
         return 'section';
+    }
+
+    /** @param list<Component> | Schema | Closure $components */
+    public function header(array | Schema | Closure $components): static
+    {
+        return $this->slot('header', $components);
+    }
+
+    /** @param list<Component> | Schema | Closure $components */
+    public function footer(array | Schema | Closure $components): static
+    {
+        return $this->slot('footer', $components);
     }
 
     public function getProps(Context $context): array

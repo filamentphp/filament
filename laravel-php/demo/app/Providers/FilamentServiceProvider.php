@@ -196,6 +196,38 @@ class FilamentServiceProvider extends ServiceProvider
                                     ]),
                             ]),
                     ]),
+                Page::make('billing')
+                    ->title('Billing')
+                    ->schema([
+                        Form::make('billing')
+                            ->submitActionLabel('Save billing details')
+                            ->fillUsing(static fn (Request $request) => $request->session()->get('billing', [
+                                'plan' => 'monthly', 'company' => 'Acme Studio', 'email' => 'accounts@example.com',
+                            ]))
+                            ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('billing', $data))
+                            ->schema([
+                                Section::make('Subscription')
+                                    ->key('subscription')
+                                    ->description('Manage your plan and invoice details.')
+                                    ->header([
+                                        Text::make(Expression::when(
+                                            Expression::state('../plan')->is('annual'),
+                                            then: 'Annual plan · £240 per year',
+                                            otherwise: 'Monthly plan · £24 per month',
+                                        ))
+                                            ->key('summary')
+                                            ->visible(Expression::state('../plan')->isIn(['monthly', 'annual'])),
+                                    ])
+                                    ->schema([
+                                        Select::make('plan')->options(['monthly' => 'Monthly', 'annual' => 'Annual'])->required(),
+                                        TextInput::make('company')->label('Company name')->required(),
+                                        TextInput::make('email')->label('Billing email')->email()->required(),
+                                    ])
+                                    ->footer([
+                                        Text::make('Prices exclude tax. Your invoice will show the final total.'),
+                                    ]),
+                            ]),
+                    ]),
                 Page::make('teams')
                     ->title('Teams')
                     ->schema([

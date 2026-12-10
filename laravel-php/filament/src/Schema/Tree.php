@@ -102,6 +102,8 @@ class Tree
                 continue;
             }
 
+            $this->resolve($component->getSlots(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
+
             if ($component instanceof Field && $component->getItemSchema() !== null) {
                 $value = $state->get($path);
                 $items = is_array($value) && array_is_list($value) && count(array_filter($value, is_string(...))) === count($value)

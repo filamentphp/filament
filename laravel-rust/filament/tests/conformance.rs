@@ -6,6 +6,8 @@ mod common;
 mod fill_callbacks;
 #[path = "conformance/persistence.rs"]
 mod persistence;
+#[path = "conformance/section_slots.rs"]
+mod section_slots;
 #[path = "conformance/subjects.rs"]
 mod subjects;
 
@@ -154,6 +156,7 @@ fn fixture() -> Panel {
         combinations(),
         schema_layout(),
         dynamic_items(),
+        section_slots::page(),
         subjects::page(),
         persistence::page(),
         record_items(),

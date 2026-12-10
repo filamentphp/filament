@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -39,7 +40,7 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 				marked.Body = "bound-marker"
 				return &marked, nil
 			})
-			section := filament.NewSection("Bound").Subject(bound).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			section := filament.NewSection("Bound").Subject(bound).Hidden(true).Header(func(ctx *filament.Context) ([]filament.Component, error) {
 				note, err := ctx.Subject[persistedNote]()
 				if err != nil {
 					return nil, err
@@ -133,7 +134,13 @@ func TestPersistenceCallbacksKeepExplicitInheritedAndClearedSubjects(t *testing.
 			record, err := model.Find[persistedArticle](ctx, selected)
 			return &record, err
 		})).Schema([]filament.Component{
-		filament.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
+		filament.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Hidden(func(ctx *filament.Context) (bool, error) {
+			if ctx.SubjectType() != reflect.TypeFor[persistedArticle]() {
+				return false, errors.New("the collection visibility callback lost its owning subject")
+			}
+			_, err := ctx.Subject[persistedArticle]()
+			return false, err
+		}).Schema([]filament.Component{
 			filament.NewTextInput("body"),
 			filament.NewSection("Bound").Subject(bound).Schema([]filament.Component{
 				helper("bound", "bound"),
@@ -180,7 +187,12 @@ func TestPersistenceKeepsTheSubjectResolvedBeforeSubmissionProjection(t *testing
 			return &record, err
 		})).Schema([]filament.Component{
 		filament.NewTextInput("helper").Default("kept").Submitted(false),
-		filament.NewSection("Bound").Subject(bound).Schema([]filament.Component{filament.NewTextInput("title")}),
+		filament.NewSection("Bound").Subject(bound).Hidden(func(ctx *filament.Context) (bool, error) {
+			if ctx.String("helper") != "kept" {
+				return false, errors.New("the visibility callback lost its unsubmitted helper")
+			}
+			return false, nil
+		}).Schema([]filament.Component{filament.NewTextInput("title")}),
 	}))
 	record := persistedArticle{Title: "Original", Owner: "server"}
 	if err := model.Create(client.Context(), &record); err != nil {
@@ -590,6 +602,37 @@ type conditionalNote struct {
 }
 
 func (conditionalNote) TableName() string { return "persisted_notes" }
+
+func TestNestedCollectionVisibilityKeepsItsOwningSubject(t *testing.T) {
+	var selected int64
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		RecordUsing(func(ctx *filament.Context) (*conditionalCollectionArticle, error) {
+			record, err := model.Find[conditionalCollectionArticle](ctx, selected)
+			return &record, err
+		})).Schema([]filament.Component{
+		filament.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{
+			filament.NewRepeater("annotations").Relationship[conditionalNote, persistedAnnotation]("Annotations").Hidden(func(ctx *filament.Context) (bool, error) {
+				_, err := ctx.Subject[conditionalNote]()
+				return false, err
+			}).Schema([]filament.Component{filament.NewTextInput("content")}),
+		}),
+	}))
+	article := conditionalCollectionArticle{Title: "Root", Owner: "Trusted"}
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	selected = article.ID
+	note := conditionalNote{Body: "Owner"}
+	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+		t.Fatal(err)
+	}
+	annotation := persistedAnnotation{Content: "Child"}
+	if err := model.CreateRelated(client.Context(), &note, "annotations", &annotation); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(editPage).AssertOK().AssertSee("Child")
+}
 
 func TestTransformCreatedRowsExcludeUnsubmittedAttributesAndRelationshipCollections(t *testing.T) {
 	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }

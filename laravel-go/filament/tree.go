@@ -27,6 +27,9 @@ type tree struct {
 	fieldIndexes []int
 	// values are the values the components were resolved for.
 	values *FormState
+	// Schema callbacks can inspect ancestors before the tree is complete.
+	// Keep that cache separate until the walk has settled.
+	resolvingValues *FormState
 	// flags are whether each field is hidden, and whether it's disabled, by
 	// its own settings, for values, once worked out, and hiddenUsing whether
 	// each one a callback hides is hidden.
@@ -226,12 +229,19 @@ func (t *tree) settle(components []Component, keys []string, mode resolveMode) e
 
 	for range resolveLimit {
 		t.entries = nil
+		t.values = nil
+		t.resolvingValues = nil
+		clear(t.hiddenUsing)
 		if err := t.walk(components, keys, nil, -1, mode); err != nil {
 			return err
 		}
 
 		after := copyState(mode.state)
 		if reflect.DeepEqual(before, after) {
+			if !reflect.DeepEqual(t.resolvingValues, after) {
+				clear(t.hiddenUsing)
+			}
+			t.resolvingValues = nil
 			t.values = after
 
 			return nil
@@ -441,18 +451,42 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				childMode.dynamic = true
 
 				if mode.live {
-					resolved, err := settings.schema.resolve(at(mode.ctx, where{container: statePath}, nil), mode.state)
-					if err != nil {
-						return err
+					if !reflect.DeepEqual(t.resolvingValues, mode.state) {
+						t.resolvingValues = copyState(mode.state)
+						clear(t.hiddenUsing)
 					}
+					hidden := false
+					for _, ancestor := range append([]int{index}, t.ancestors(index)...) {
+						var err error
+						if hidden, err = t.hiddenByCallback(mode.ctx, ancestor, mode.state); err != nil {
+							return err
+						}
+						if hidden {
+							break
+						}
+					}
+					if !hidden {
+						resolved, err := settings.schema.resolve(at(mode.ctx, where{container: statePath}, nil), mode.state)
+						if err != nil {
+							return err
+						}
 
-					children = resolved
+						children = resolved
+					}
 				}
 			}
 
 			children = children.snapshot()
 			t.entries[index].schemaColumns = children.wireColumns()
-			if err := t.walk(children.children(), innerKeys, innerState, index, childMode); err != nil {
+			components := children.children()
+			if len(settings.slots) > 0 {
+				namedChildren := make([]Component, 0, len(settings.slots)+len(components))
+				for _, slot := range settings.slots {
+					namedChildren = append(namedChildren, slot)
+				}
+				components = append(namedChildren, components...)
+			}
+			if err := t.walk(components, innerKeys, innerState, index, childMode); err != nil {
 				return err
 			}
 		}
@@ -580,7 +614,7 @@ func (t *tree) hiddenByCallback(ctx context.Context, index int, state *FormState
 		return hidden.value, nil
 	}
 
-	remembered := t.holds(state)
+	remembered := t.holds(state) || (t.resolvingValues != nil && reflect.DeepEqual(t.resolvingValues, state))
 	if value, ok := t.hiddenUsing[index]; ok && remembered {
 		return value, nil
 	}
@@ -874,6 +908,11 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 				continue
 			}
 			field := &persistenceField{Field: entry.field.Field, settings: *entry.field.fieldSettings, source: t.contextFor(ctx, index, copyState(state))}
+			hidden, err := t.hiddenByCallback(ctx, index, state)
+			if err != nil {
+				return nil, err
+			}
+			field.settings.hidden = fixed(hidden)
 			if schema := entry.field.ItemSchema(); schema != nil {
 				setting := *schema
 				field.schema = &setting
@@ -896,6 +935,11 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 			components = append(components, field)
 		} else if settings := settingsOf(entry.component); settings != nil {
 			local := *settings
+			hidden, err := t.hiddenByCallback(ctx, index, state)
+			if err != nil {
+				return nil, err
+			}
+			local.hidden = fixed(hidden)
 			condition := true
 			if local.relationship != nil {
 				relationship := *local.relationship
@@ -926,6 +970,7 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 				return nil, err
 			}
 			local.schema = fixed(NewSchema(schema))
+			local.slots = nil
 			components = append(components, &persistenceGroup{componentSettings: local, source: t.contextFor(ctx, index, copyState(state))})
 		}
 	}

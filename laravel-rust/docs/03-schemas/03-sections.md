@@ -55,7 +55,7 @@ Section::new("")
     .schema([TextInput::new("reference")])
 ```
 
-A description can appear without a heading. When both are empty or whitespace, the entire header is omitted. The card and its fields remain visible and participate in the form normally.
+A description can appear without a heading. When heading, description and header schema content are all empty, the entire header is omitted. The card and its fields remain visible and participate in the form normally.
 
 ## Placing the heading beside the content
 
@@ -74,6 +74,28 @@ Section::new("Billing")
 <DynamicSetting language="rust" methods="aside()" expressions="browser" />
 
 Use `aside(false)` to restore the standard card. Without header content, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
+
+## Composing headers and footers
+
+Use `header()` for schema content below the heading and description, and `footer()` for content below the body. Plain content needs no action system:
+
+```rust
+use filament::schema::{Section, Text};
+
+Section::new("Billing")
+    .key("billing")
+    .header([Text::new("Monthly plan").key("summary")])
+    .schema([Text::new("Your current subscription.")])
+    .footer([Text::new("Prices exclude tax.").key("summary")])
+```
+
+Both methods accept arrays, vectors, a `Schema` with its own columns, or a server callback returning `Vec<Component>` or `Schema`. The last call replaces that position without changing the body or other positions. An empty schema clears it. Slot callbacks read the owner's child state scope; callbacks on components inside a slot read the slot's nested scope. Browser expressions belong on those components, not on the schema itself.
+
+Give sections distinct keys when they share slot names under the same keyed ancestor. Use separate state paths too when their fields have the same name; a key alone does not change state paths.
+
+Named slots are ordinary schema containers. Their children participate in defaults, visibility, disabling, validation, update hooks, methods and partial renders. The slot name adds a level to both keys and state paths: the summaries above have keys `billing.header.summary` and `billing.footer.summary`. Inside a section with `state_path("billing")`, a header field named `note` has state path `billing.header.note`; its callback reads `../mode` to reach a body field named `mode`. Repeated items retain their own scope. Form state, validation and submission still belong to the enclosing form.
+
+Custom layout components use `slot("name", schema)` through `CustomComponent` or `component_builders!`, and render named content through the [shared registry](../../../ui/docs/03-custom-components.md#rendering-named-slots). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Give body components different keys from slot containers; duplicate absolute keys fail as usual. Built-in fields, forms and `Text` do not accept named slots. Additional section positions and actions are not included.
 
 ## Giving a section a key
 

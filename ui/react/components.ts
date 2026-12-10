@@ -8,6 +8,8 @@ import type { SchemaComponent } from '../core/contract'
  * (a form renders them again after a live field changes), and its absolute
  * `key`, which addresses its methods, or `''` when it has none. `columns`
  * configures the immediate child grid when rendering the raw schema yourself.
+ * Named child schemas are excluded from body `children` and `schema`, and are
+ * rendered separately in `slots` by name.
  */
 export type ComponentRenderer<Props = Record<string, unknown>> = (
     props: Props,
@@ -15,6 +17,7 @@ export type ComponentRenderer<Props = Record<string, unknown>> = (
     schema: SchemaComponent[],
     key: string,
     columns: number,
+    slots: Record<string, ReactNode>,
 ) => ReactNode
 
 /**
