@@ -14,9 +14,7 @@
             })()
         </script>
         <link rel="icon" href="/favicon.ico">
-        {{viteReactRefresh}}
-        {{/* Every page is a panel page, which loads its panel's theme. */}}
-        {{vite .Data.filament.theme "resources/js/app.tsx" .Data.filament.page}}
+        {{filamentVite . "resources/js/app.tsx"}}
         {{.Head}}
     </head>
     <body class="antialiased">

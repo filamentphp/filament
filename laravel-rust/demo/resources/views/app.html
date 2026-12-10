@@ -14,9 +14,7 @@
             })()
         </script>
         <link rel="icon" href="/favicon.ico">
-        {{ vite_react_refresh() }}
-        {# Every page is a panel page, which loads its panel's theme. #}
-        {{ vite(filament.theme, "resources/js/app.tsx", filament.page) }}
+        {{ filament_vite("resources/js/app.tsx") }}
         {{ inertia_head }}
     </head>
     <body class="antialiased">

@@ -195,6 +195,10 @@ impl Panel {
 impl ServiceProvider for Panel {
     /// Registers the panel's routes.
     fn register(&self, app: &mut Registrar) {
+        app.views().minijinja(|environment| {
+            environment.add_function("filament_vite", crate::vite::render);
+        });
+
         let panel = self.clone();
         let inherits_web_middleware = panel.middleware_group.is_none();
 

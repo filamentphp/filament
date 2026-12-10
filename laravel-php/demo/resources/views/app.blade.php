@@ -12,12 +12,7 @@
                 query.addEventListener('change', apply)
             })()
         </script>
-        @viteReactRefresh
-        @if (isset($filament))
-            @vite([$filament['theme'], 'resources/js/app.tsx', $filament['page']])
-        @else
-            @vite(['resources/css/app.css', 'resources/js/app.tsx'])
-        @endif
+        @filamentVite('resources/js/app.tsx', appStyles: ['resources/css/app.css'])
         @inertiaHead
     </head>
     <body>

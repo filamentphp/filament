@@ -1,0 +1,7 @@
+{
+    "node_modules/@filament-hq/ui/core/theme.css": { "file": "assets/default.css", "isEntry": true },
+    "resources/css/admin.css": { "file": "assets/admin.css", "isEntry": true, "integrity": "sha384-theme" },
+    "resources/css/app.css": { "file": "assets/app.css", "isEntry": true },
+    "resources/js/console.tsx": { "file": "assets/app.js", "isEntry": true, "integrity": "sha384-app" },
+    "node_modules/@filament-hq/ui/react/pages/page.tsx": { "file": "assets/page.js", "isEntry": true }
+}

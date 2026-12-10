@@ -10,6 +10,7 @@ pub mod persistence;
 pub mod props;
 pub mod schema;
 mod tree;
+mod vite;
 
 pub use binding::Binding;
 pub use context::Context;

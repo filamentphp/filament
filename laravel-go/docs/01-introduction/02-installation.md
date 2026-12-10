@@ -88,13 +88,21 @@ A panel's pages load the panel's theme instead of your app's CSS, so a visit bet
 
 ### Loading the panel's theme in the root view
 
-On a panel page, the root view receives a `filament` value with the panel's `theme` and Filament's `page` file. Load them with Vite in place of your app's CSS and page file:
+Use `filamentVite` once in your root view's `<head>`, passing the root view's `.` and your application's JavaScript entry point:
 
 ```html
-{{vite .Data.filament.theme "resources/js/app.tsx" .Data.filament.page}}
+{{filamentVite . "resources/js/app.tsx"}}
 ```
 
-When your app has pages of its own, load `.Data.filament.theme` and `.Data.filament.page` only when `.Data.filament` is set, and your own CSS and page otherwise.
+The helper loads the current panel's theme, your entry point and Filament's page module. If your application has non-panel pages with their own CSS, pass those stylesheets too. They load only outside a panel:
+
+```html
+{{filamentVite . "resources/js/app.tsx" "resources/css/app.css"}}
+```
+
+Keep application CSS out of JavaScript imports so it does not also load on panel pages. Add your application stylesheets and custom panel themes to Vite's `input` array; the Filament plugin adds the default theme automatically.
+
+The helper uses Laravel's Vite integration, including React Refresh and backend reload in development, production manifest assets, CSP nonces and manifest integrity hashes. Replace your root's `viteReactRefresh` and `vite` calls with it rather than loading the same entries twice. Keep the native Inertia head and body placeholders and your application's bootstrap. Add any CSP nonce required by your own inline scripts separately.
 
 ### Supporting dark mode
 

@@ -115,6 +115,8 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		return err
 	}
 
+	app.ViewFuncs(viteFuncs)
+
 	register := func(route *routing.Router, _ *config.Config) {
 		if p.middlewareGroup != nil {
 			route = route.Middleware((*p.middlewareGroup)...)

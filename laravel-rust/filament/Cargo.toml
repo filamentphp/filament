@@ -35,7 +35,7 @@ allow_attributes_without_reason = "warn"
 pedantic = { level = "warn", priority = -1 }
 
 [dependencies]
-laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia"] }
+laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia", "minijinja"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tracing = "0.1"
