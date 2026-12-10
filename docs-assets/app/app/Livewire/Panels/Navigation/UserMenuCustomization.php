@@ -10,7 +10,7 @@ class UserMenuCustomization extends Page
 {
     protected string $view = 'livewire.panels.navigation.empty';
 
-    public function mount()
+    public function mount(): void
     {
         filament()
             ->getCurrentOrDefaultPanel()
