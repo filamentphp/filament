@@ -182,6 +182,8 @@ Keep the correspondence of original new items when transforming a collection who
 
 Singular relationship layouts save submitted data by default. Set `relationship_condition(false)` to skip creating a missing owned record, or to delete an existing one through its normal `Delete` authorization and recursive owned-descendant deletion. The condition is separate from `relationship()` and does not configure collections.
 
+Each `relationship_condition()` call replaces the previous boolean, callback or expression without evaluating a replaced callback. Set it to `true` to restore unconditional create/update. Calling `relationship()` replaces the relationship and its optional child persistence configuration, but leaves the independently configured condition unchanged, regardless of call order.
+
 <DynamicSetting language="rust" methods="relationship_condition()" expressions="server" />
 
 For example, a helper excluded from writes can decide whether to keep metadata:

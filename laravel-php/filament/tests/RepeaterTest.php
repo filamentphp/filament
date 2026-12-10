@@ -336,6 +336,17 @@ it('fills descendants only from transformed item sources including collections i
     expect($response->json('state')['extra.0.name'])->toBe('DEFAULT');
 });
 
+it('rejects singular `relationship()` conditions on collections without evaluating callbacks', function (string $configuration): void {
+    $condition = match ($configuration) {
+        'callback' => static fn (): bool => throw new LogicException('A collection evaluated its condition.'),
+        'expression' => Expression::state('keep')->isFilled(),
+        default => false,
+    };
+
+    expect(fn () => Repeater::make('comments')->relationship(condition: $condition))
+        ->toThrow(LogicException::class, 'Only singular relationship layouts support a relationship condition.');
+})->with(['fixed', 'callback', 'expression']);
+
 it('checks empty fixed item schemas at startup without running dynamic schemas', function (): void {
     $repeater = Repeater::make('members')->schema([TextInput::make('name'), TextInput::make('name')]);
     expect(fn () => Schema::validate([$repeater]))->toThrow(LogicException::class, 'members.*.name');

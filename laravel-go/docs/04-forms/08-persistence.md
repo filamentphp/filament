@@ -181,7 +181,7 @@ filament.NewSection("Metadata").
 
 <DynamicSetting language="go" methods="RelationshipCondition()" expressions="server" />
 
-For example, use `RelationshipCondition(filament.State("metadata_mode").Is("enabled"))`. The last call replaces the previous setting, and you may configure it before or after `Relationship()`. Custom layouts embedding `ComponentBase` have the same API; relationship collections do not have this setting.
+For example, use `RelationshipCondition(filament.State("metadata_mode").Is("enabled"))`. The last call replaces the previous boolean, callback or expression without evaluating a replaced callback. Set it to `true` to restore unconditional create/update. Calling `Relationship()` replaces the relationship and its optional child persistence configuration, but leaves the independently configured condition unchanged, regardless of call order. Custom layouts embedding `ComponentBase` have the same API; relationship collections do not have this setting.
 
 Filament evaluates the condition only for submitted singular relationship data, after validation and against the full source state, before submitted fields are projected or transformed. You can read helpers using `Submitted(false)`. Conditions inside relationship collections retain their original browser-key container and authorized related-model scope: `Subject()` supplies the related record or `nil`, and `ParentSubject()` supplies its owner. `Get()` reads relative to the layout's containing state path, as other layout settings do. A condition error stops the submission without writing data.
 

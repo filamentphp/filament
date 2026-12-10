@@ -266,7 +266,7 @@ it('loads and saves inferred owned relationships under the main record permissio
     expect($post->metadata()->sole()->summary)->toBe('Summary')->and($reply->body)->toBe('Nested');
 
     $form->subject(static fn (): PersistedPost => $post->fresh());
-    $metadata->relationshipCondition(false);
+    $metadata->relationship('metadata', condition: false);
     $loaded = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
     expect($loaded['metadata.summary'])->toBe('Summary');
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
@@ -462,8 +462,11 @@ it('does not revive excluded singular relationships injected by a collection tra
             ->schema([
                 TextInput::make('body'),
                 Section::make('Reply')->key('reply')->statePath('reply')
-                    ->relationship('reply', ModelPersistence::make()->authorizeUsing(static fn (Operation $operation): bool => $operation === Operation::Read))
-                    ->relationshipCondition(static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.'))
+                    ->relationship(
+                        'reply',
+                        ModelPersistence::make()->authorizeUsing(static fn (Operation $operation): bool => $operation === Operation::Read),
+                        condition: static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.')
+                    )
                     ->schema([TextInput::make('body')->submitted(false)]),
             ]),
     ]));
@@ -559,7 +562,7 @@ it('updates only its root and owned rows while preserving selectors independentl
         ->and($operations)->toContain([Operation::Create, null], [Operation::Update, $first->id], [Operation::Delete, $removed->id]);
 });
 
-it('uses `relationshipCondition()` to skip creation, create, update and delete an owned singular record', function (string $configuration): void {
+it('uses the `relationship()` condition to skip creation, create, update and delete an owned singular record', function (string $configuration): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $condition = match ($configuration) {
         'callback' => static fn (Get $get, ?PersistedMetadata $subject, PersistedPost $parentSubject): bool => $get('mode') === 'keep' && $parentSubject->id === $post->id && ($subject === null || $subject->post_id === $post->id),
@@ -567,9 +570,8 @@ it('uses `relationshipCondition()` to skip creation, create, update and delete a
         default => false,
     };
     $section = Section::make('Metadata')->statePath('metadata')
-        ->relationship('metadata', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
-        ->relationshipCondition(static fn (): bool => throw new LogicException('Replaced callback ran.'))
-        ->relationshipCondition($condition)
+        ->relationship('metadata', condition: static fn (): bool => throw new LogicException('Replaced callback ran.'))
+        ->relationship('metadata', condition: $condition)
         ->schema([TextInput::make('summary')->submitUsing(static fn (string $value): string => strtoupper($value))]);
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title')->required(),
@@ -583,7 +585,7 @@ it('uses `relationshipCondition()` to skip creation, create, update and delete a
     $submit('remove', 'Ignored');
     expect(PersistedMetadata::count())->toBe(0)->and($post->fresh()->title)->toBe('Changed');
     if ($configuration === 'fixed') {
-        $section->relationshipCondition(true);
+        $section->relationship('metadata');
     }
     $submit('keep', 'First summary');
     $metadata = $post->metadata()->sole();
@@ -591,7 +593,7 @@ it('uses `relationshipCondition()` to skip creation, create, update and delete a
     $submit('keep', 'Updated summary');
     expect(PersistedMetadata::count())->toBe(1)->and($metadata->fresh()->summary)->toBe('UPDATED SUMMARY');
     if ($configuration === 'fixed') {
-        $section->relationshipCondition(false);
+        $section->relationship('metadata', condition: false);
     }
     $loaded = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
     expect($loaded['metadata.summary'])->toBe('UPDATED SUMMARY');
@@ -599,13 +601,36 @@ it('uses `relationshipCondition()` to skip creation, create, update and delete a
     expect(PersistedMetadata::count())->toBe(0)->and(PersistedPost::count())->toBe(1);
 })->with(['fixed', 'callback', 'expression']);
 
+it('replaces the complete `relationship()` configuration including omitted defaults without evaluating replaced callbacks', function (): void {
+    $section = Section::make('Metadata')
+        ->relationship(
+            'metadata',
+            ModelPersistence::make()->authorizeUsing(static fn (): bool => false),
+            condition: static fn (): bool => throw new LogicException('Replaced condition ran.')
+        )
+        ->relationship('metadata')
+        ->schema([TextInput::make('summary')]);
+    registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        $section,
+    ]));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Created', 'metadata.summary' => 'Created after reset',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect(PersistedPost::sole()->metadata()->sole()->summary)->toBe('Created after reset');
+});
+
 it('evaluates a new root relationship condition before saving its parent and authorizes writes with the saved parent', function (): void {
     registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([
         TextInput::make('title')->required(),
         Section::make('Metadata')->statePath('metadata')
-            ->relationship('metadata', ModelPersistence::make()
-                ->authorizeUsing(static fn (PersistedPost $parentSubject): bool => $parentSubject->exists))
-            ->relationshipCondition(static fn (?PersistedPost $parentSubject): bool => $parentSubject === null)
+            ->relationship(
+                'metadata',
+                ModelPersistence::make()
+                    ->authorizeUsing(static fn (PersistedPost $parentSubject): bool => $parentSubject->exists),
+                condition: static fn (?PersistedPost $parentSubject): bool => $parentSubject === null
+            )
             ->schema([TextInput::make('summary')]),
     ]));
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
@@ -619,8 +644,11 @@ it('keeps excluded singular relationships unchanged and validates before applyin
     $metadata = $post->metadata()->create(['summary' => 'Original summary']);
     $summary = TextInput::make('summary')->required()->submitted(false);
     $section = Section::make('Metadata')->statePath('metadata')
-        ->relationship('metadata', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
-        ->relationshipCondition(static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.'))
+        ->relationship(
+            'metadata',
+            ModelPersistence::make()->authorizeUsing(static fn (): bool => true),
+            condition: static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.')
+        )
         ->schema([$summary]);
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title')->required(), $section,
@@ -632,7 +660,7 @@ it('keeps excluded singular relationships unchanged and validates before applyin
     ]])->assertOk()->assertJsonMissingPath('errors');
     expect($metadata->fresh()->summary)->toBe('Original summary')->and($post->fresh()->title)->toBe('Changed');
     $summary->submitted(true);
-    $section->relationshipCondition(false);
+    $section->relationship('metadata', condition: false);
     $errors = $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
         'title' => 'Must roll back', 'metadata.summary' => '',
     ]])->assertOk()->json('errors');
@@ -649,8 +677,8 @@ it('authorizes conditional singular deletion and rolls back earlier root and sib
         Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
             ->schema([TextInput::make('body')]),
         Section::make('Metadata')->statePath('metadata')
-            ->relationship('metadata', ModelPersistence::make()->authorizeUsing(static fn (Operation $operation): bool => $operation !== Operation::Delete))
-            ->relationshipCondition(false)->schema([TextInput::make('summary')]),
+            ->relationship('metadata', ModelPersistence::make()->authorizeUsing(static fn (Operation $operation): bool => $operation !== Operation::Delete), condition: false)
+            ->schema([TextInput::make('summary')]),
     ]));
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
         'title' => 'Must roll back', 'comments' => ['a'], 'comments.a._record' => $comment->id, 'comments.a.body' => 'Must roll back', 'metadata.summary' => '',

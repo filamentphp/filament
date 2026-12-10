@@ -24,9 +24,15 @@ abstract class Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $relationshipCondition = true;
 
-    public function relationship(string $name, ?ModelPersistence $persistence = null): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function relationship(string $name, ?ModelPersistence $persistence = null, bool | Expression | Closure $condition = true): static
     {
+        if ($this instanceof Field && $condition !== true) {
+            throw new LogicException('Only singular relationship layouts support a relationship condition.');
+        }
+
         $this->relationship = ['name' => $name, 'mapping' => $persistence];
+        $this->relationshipCondition = $condition;
 
         return $this;
     }
@@ -43,18 +49,6 @@ abstract class Component
         }
 
         return $relationship;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function relationshipCondition(bool | Expression | Closure $condition): static
-    {
-        if ($this instanceof Field) {
-            throw new LogicException('Only singular relationship layouts support relationshipCondition().');
-        }
-
-        $this->relationshipCondition = $condition;
-
-        return $this;
     }
 
     public function getRelationshipCondition(Context $context): bool

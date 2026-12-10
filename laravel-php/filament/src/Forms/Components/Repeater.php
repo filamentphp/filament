@@ -17,9 +17,10 @@ class Repeater extends Field
 {
     protected bool $hasRecordIdentity = false;
 
-    public function relationship(?string $name = null, ?ModelPersistence $persistence = null): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function relationship(?string $name = null, ?ModelPersistence $persistence = null, bool | Expression | Closure $condition = true): static
     {
-        return parent::relationship($name ?? $this->getName(), $persistence);
+        return parent::relationship($name ?? $this->getName(), $persistence, $condition);
     }
 
     public function recordIdentity(bool $condition = true): static

@@ -123,7 +123,7 @@ Repeater::make('comments')
 
 Child configuration does not repeat the related model or select its records: the owning relationship supplies both. It cannot configure `afterSave()`, since the form owns the transaction continuation. Reusing a child configuration as a standalone form still requires explicit root authorization and a form subject.
 
-Use `relationshipCondition()` to control whether that singular record should exist when the layout's data is submitted. It defaults to `true`, which creates or updates the record. A false result skips creation or deletes an existing owned record through its normal delete authorization. For example, you can make metadata optional:
+Pass `condition` to a singular layout's `relationship()` to control whether that record should exist when the layout's data is submitted. It defaults to `true`, which creates or updates the record. A false result skips creation or deletes an existing owned record through its normal delete authorization. For example, you can make metadata optional:
 
 ```php
 use Filament\Expression;
@@ -131,16 +131,15 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schema\Components\Section;
 
 Section::make('Metadata')
-    ->relationship('metadata')
-    ->relationshipCondition(Expression::state('metadata.summary')->isFilled())
+    ->relationship('metadata', condition: Expression::state('metadata.summary')->isFilled())
     ->schema([TextInput::make('summary')]);
 ```
 
-<DynamicSetting language="php" methods="relationshipCondition()" expressions="server" />
+The `condition` argument accepts a boolean, a contextual callback or a server-evaluated expression. Each `relationship()` call replaces the whole declaration, including its condition and optional child persistence configuration. Omitting `condition` resets it to `true`; omitting `persistence` removes the previous child configuration. Replaced callbacks do not run. To change a condition, pass the relationship name and any child persistence configuration you want to retain again.
 
 It runs only when the singular path reaches persistence and reads the full, untransformed source state retained from validation. Like other layout settings, state paths are relative to the layout's containing scope. Relationship components must have distinct state paths within each persistence scope, even when they have different component keys. A condition callback sees the related record and its owning record **before** that owner is written; `$parentSubject` is `null` when creating a new root, so type it as nullable. Related write authorization still receives the saved parent.
 
-The condition does not prevent loading, change visibility, bypass validation or grant permission. Make child validation conditional too when empty data should delete the record. If hidden, disabled or excluded child fields leave no submitted relationship path, the relationship stays unchanged and the condition does not run. This setting is not provided on collection Repeaters. Expressions follow the normal [state-path rules](../03-schemas/02-expressions.md#building-expressions): server-hidden drivers read as `null`. Use a callback to read a server-only helper instead.
+The condition does not prevent loading, change visibility, bypass validation or grant permission. Make child validation conditional too when empty data should delete the record. If hidden, disabled or excluded child fields leave no submitted relationship path, the relationship stays unchanged and the condition does not run. Relationship collections reject non-default conditions; use their submitted items to determine which records to keep or delete. Expressions follow the normal [state-path rules](../03-schemas/02-expressions.md#building-expressions): server-hidden drivers read as `null`. Use a callback to read a server-only helper instead.
 
 The submitted shape controls the write:
 
