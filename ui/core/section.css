@@ -6,25 +6,27 @@
 }
 
 .fi-section-header {
-    @apply gap-fi-1 px-fi-6 py-fi-4 grid;
+    @apply px-fi-section grid gap-1;
+
+    padding-block: calc(var(--fi-section-padding) * 2 / 3);
 }
 
 .fi-section-header-heading {
     @apply text-fi-title text-fi-text m-0;
 
-    font-weight: var(--fi-font-weight-strong);
+    font-weight: var(--font-weight-semibold, 600);
     letter-spacing: var(--fi-letter-spacing-title);
     text-wrap: balance;
 }
 
 .fi-section-header-description {
-    @apply text-fi-compact text-fi-muted m-0;
+    @apply text-fi-tight text-fi-muted m-0;
 
     text-wrap: pretty;
 }
 
 .fi-section-content {
-    @apply p-fi-6;
+    @apply p-fi-section;
 
     border-top: var(--fi-border-width) solid var(--fi-divider-color);
 }

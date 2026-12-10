@@ -1,117 +1,153 @@
 /*
  * Classic Filament's colors and shades, with the same names: Zinc for `gray`,
  * Amber for `primary` and `warning`, Red for `danger`, Green for `success`
- * and Blue for `info`. Panel themes and apps may override them with their
- * own `:root` rules.
+ * and Blue for `info`. Each follows the matching Tailwind palette when present;
+ * panel themes can choose another palette through these semantic names.
  */
 :where(:root) {
-    --gray-50: oklch(0.985 0 0);
-    --gray-100: oklch(0.967 0.001 286.375);
-    --gray-200: oklch(0.92 0.004 286.32);
-    --gray-300: oklch(0.871 0.006 286.286);
-    --gray-400: oklch(0.705 0.015 286.067);
-    --gray-500: oklch(0.552 0.016 285.938);
-    --gray-600: oklch(0.442 0.017 285.786);
-    --gray-700: oklch(0.37 0.013 285.805);
-    --gray-800: oklch(0.274 0.006 286.033);
-    --gray-900: oklch(0.21 0.006 285.885);
-    --gray-950: oklch(0.141 0.005 285.823);
+    --gray-50: var(--color-zinc-50, oklch(0.985 0 0));
+    --gray-100: var(--color-zinc-100, oklch(0.967 0.001 286.375));
+    --gray-200: var(--color-zinc-200, oklch(0.92 0.004 286.32));
+    --gray-300: var(--color-zinc-300, oklch(0.871 0.006 286.286));
+    --gray-400: var(--color-zinc-400, oklch(0.705 0.015 286.067));
+    --gray-500: var(--color-zinc-500, oklch(0.552 0.016 285.938));
+    --gray-600: var(--color-zinc-600, oklch(0.442 0.017 285.786));
+    --gray-700: var(--color-zinc-700, oklch(0.37 0.013 285.805));
+    --gray-800: var(--color-zinc-800, oklch(0.274 0.006 286.033));
+    --gray-900: var(--color-zinc-900, oklch(0.21 0.006 285.885));
+    --gray-950: var(--color-zinc-950, oklch(0.141 0.005 285.823));
 
-    --primary-50: oklch(0.987 0.022 95.277);
-    --primary-100: oklch(0.962 0.059 95.617);
-    --primary-200: oklch(0.924 0.12 95.746);
-    --primary-300: oklch(0.879 0.169 91.605);
-    --primary-400: oklch(0.828 0.189 84.429);
-    --primary-500: oklch(0.769 0.188 70.08);
-    --primary-600: oklch(0.666 0.179 58.318);
-    --primary-700: oklch(0.555 0.163 48.998);
-    --primary-800: oklch(0.473 0.137 46.201);
-    --primary-900: oklch(0.414 0.112 45.904);
-    --primary-950: oklch(0.279 0.077 45.635);
+    --primary-50: var(--color-amber-50, oklch(0.987 0.022 95.277));
+    --primary-100: var(--color-amber-100, oklch(0.962 0.059 95.617));
+    --primary-200: var(--color-amber-200, oklch(0.924 0.12 95.746));
+    --primary-300: var(--color-amber-300, oklch(0.879 0.169 91.605));
+    --primary-400: var(--color-amber-400, oklch(0.828 0.189 84.429));
+    --primary-500: var(--color-amber-500, oklch(0.769 0.188 70.08));
+    --primary-600: var(--color-amber-600, oklch(0.666 0.179 58.318));
+    --primary-700: var(--color-amber-700, oklch(0.555 0.163 48.998));
+    --primary-800: var(--color-amber-800, oklch(0.473 0.137 46.201));
+    --primary-900: var(--color-amber-900, oklch(0.414 0.112 45.904));
+    --primary-950: var(--color-amber-950, oklch(0.279 0.077 45.635));
 
-    --danger-50: oklch(0.971 0.013 17.38);
-    --danger-100: oklch(0.936 0.032 17.717);
-    --danger-200: oklch(0.885 0.062 18.334);
-    --danger-300: oklch(0.808 0.114 19.571);
-    --danger-400: oklch(0.704 0.191 22.216);
-    --danger-500: oklch(0.637 0.237 25.331);
-    --danger-600: oklch(0.577 0.245 27.325);
-    --danger-700: oklch(0.505 0.213 27.518);
-    --danger-800: oklch(0.444 0.177 26.899);
-    --danger-900: oklch(0.396 0.141 25.723);
-    --danger-950: oklch(0.258 0.092 26.042);
+    --danger-50: var(--color-red-50, oklch(0.971 0.013 17.38));
+    --danger-100: var(--color-red-100, oklch(0.936 0.032 17.717));
+    --danger-200: var(--color-red-200, oklch(0.885 0.062 18.334));
+    --danger-300: var(--color-red-300, oklch(0.808 0.114 19.571));
+    --danger-400: var(--color-red-400, oklch(0.704 0.191 22.216));
+    --danger-500: var(--color-red-500, oklch(0.637 0.237 25.331));
+    --danger-600: var(--color-red-600, oklch(0.577 0.245 27.325));
+    --danger-700: var(--color-red-700, oklch(0.505 0.213 27.518));
+    --danger-800: var(--color-red-800, oklch(0.444 0.177 26.899));
+    --danger-900: var(--color-red-900, oklch(0.396 0.141 25.723));
+    --danger-950: var(--color-red-950, oklch(0.258 0.092 26.042));
 
-    --info-50: oklch(0.97 0.014 254.604);
-    --info-100: oklch(0.932 0.032 255.585);
-    --info-200: oklch(0.882 0.059 254.128);
-    --info-300: oklch(0.809 0.105 251.813);
-    --info-400: oklch(0.707 0.165 254.624);
-    --info-500: oklch(0.623 0.214 259.815);
-    --info-600: oklch(0.546 0.245 262.881);
-    --info-700: oklch(0.488 0.243 264.376);
-    --info-800: oklch(0.424 0.199 265.638);
-    --info-900: oklch(0.379 0.146 265.522);
-    --info-950: oklch(0.282 0.091 267.935);
+    --info-50: var(--color-blue-50, oklch(0.97 0.014 254.604));
+    --info-100: var(--color-blue-100, oklch(0.932 0.032 255.585));
+    --info-200: var(--color-blue-200, oklch(0.882 0.059 254.128));
+    --info-300: var(--color-blue-300, oklch(0.809 0.105 251.813));
+    --info-400: var(--color-blue-400, oklch(0.707 0.165 254.624));
+    --info-500: var(--color-blue-500, oklch(0.623 0.214 259.815));
+    --info-600: var(--color-blue-600, oklch(0.546 0.245 262.881));
+    --info-700: var(--color-blue-700, oklch(0.488 0.243 264.376));
+    --info-800: var(--color-blue-800, oklch(0.424 0.199 265.638));
+    --info-900: var(--color-blue-900, oklch(0.379 0.146 265.522));
+    --info-950: var(--color-blue-950, oklch(0.282 0.091 267.935));
 
-    --success-50: oklch(0.982 0.018 155.826);
-    --success-100: oklch(0.962 0.044 156.743);
-    --success-200: oklch(0.925 0.084 155.995);
-    --success-300: oklch(0.871 0.15 154.449);
-    --success-400: oklch(0.792 0.209 151.711);
-    --success-500: oklch(0.723 0.219 149.579);
-    --success-600: oklch(0.627 0.194 149.214);
-    --success-700: oklch(0.527 0.154 150.069);
-    --success-800: oklch(0.448 0.119 151.328);
-    --success-900: oklch(0.393 0.095 152.535);
-    --success-950: oklch(0.266 0.065 152.934);
+    --success-50: var(--color-green-50, oklch(0.982 0.018 155.826));
+    --success-100: var(--color-green-100, oklch(0.962 0.044 156.743));
+    --success-200: var(--color-green-200, oklch(0.925 0.084 155.995));
+    --success-300: var(--color-green-300, oklch(0.871 0.15 154.449));
+    --success-400: var(--color-green-400, oklch(0.792 0.209 151.711));
+    --success-500: var(--color-green-500, oklch(0.723 0.219 149.579));
+    --success-600: var(--color-green-600, oklch(0.627 0.194 149.214));
+    --success-700: var(--color-green-700, oklch(0.527 0.154 150.069));
+    --success-800: var(--color-green-800, oklch(0.448 0.119 151.328));
+    --success-900: var(--color-green-900, oklch(0.393 0.095 152.535));
+    --success-950: var(--color-green-950, oklch(0.266 0.065 152.934));
 
-    --warning-50: oklch(0.987 0.022 95.277);
-    --warning-100: oklch(0.962 0.059 95.617);
-    --warning-200: oklch(0.924 0.12 95.746);
-    --warning-300: oklch(0.879 0.169 91.605);
-    --warning-400: oklch(0.828 0.189 84.429);
-    --warning-500: oklch(0.769 0.188 70.08);
-    --warning-600: oklch(0.666 0.179 58.318);
-    --warning-700: oklch(0.555 0.163 48.998);
-    --warning-800: oklch(0.473 0.137 46.201);
-    --warning-900: oklch(0.414 0.112 45.904);
-    --warning-950: oklch(0.279 0.077 45.635);
+    --warning-50: var(--color-amber-50, oklch(0.987 0.022 95.277));
+    --warning-100: var(--color-amber-100, oklch(0.962 0.059 95.617));
+    --warning-200: var(--color-amber-200, oklch(0.924 0.12 95.746));
+    --warning-300: var(--color-amber-300, oklch(0.879 0.169 91.605));
+    --warning-400: var(--color-amber-400, oklch(0.828 0.189 84.429));
+    --warning-500: var(--color-amber-500, oklch(0.769 0.188 70.08));
+    --warning-600: var(--color-amber-600, oklch(0.666 0.179 58.318));
+    --warning-700: var(--color-amber-700, oklch(0.555 0.163 48.998));
+    --warning-800: var(--color-amber-800, oklch(0.473 0.137 46.201));
+    --warning-900: var(--color-amber-900, oklch(0.414 0.112 45.904));
+    --warning-950: var(--color-amber-950, oklch(0.279 0.077 45.635));
 
-    /* Shared scales. Role tokens below keep density and hierarchy deliberate. */
-    --fi-spacing: 0.25rem;
-    --fi-corner-radius: 0.375rem;
+    /* Foundations follow the host's Tailwind theme, with standalone defaults. */
+    --fi-control-density: 1;
+    --fi-layout-density: 1;
+    --fi-corner-radius: var(--radius-md, 0.375rem);
     --fi-surface-radius: calc(var(--fi-corner-radius) * 2);
     --fi-overlay-radius: var(--fi-corner-radius);
     --fi-modal-radius: calc(var(--fi-corner-radius) * 3);
     --fi-option-radius: max(
         0px,
-        calc(var(--fi-overlay-radius) - var(--fi-spacing))
+        calc(var(--fi-overlay-radius) - var(--fi-option-list-padding))
     );
-    --fi-badge-radius: calc(var(--fi-corner-radius) * 0.5);
-    --fi-font-family:
-        ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
-        'Segoe UI Emoji';
-    --fi-font-size-caption: 0.75rem;
-    --fi-font-size-body: 0.875rem;
-    --fi-font-size-title: 1rem;
-    --fi-font-size-brand: 1.125rem;
-    --fi-font-size-heading: 1.5rem;
+    --fi-small-radius: calc(var(--fi-corner-radius) * 0.5);
+    --fi-font-size-caption: var(--text-xs, 0.75rem);
+    --fi-font-size-body: var(--text-sm, 0.875rem);
+    --fi-font-size-title: var(--text-base, 1rem);
+    --fi-font-size-brand: var(--text-lg, 1.125rem);
+    --fi-font-size-heading: var(--text-2xl, 1.5rem);
     --fi-line-height-caption: 1rem;
-    --fi-line-height-compact: 1.25rem;
+    --fi-line-height-tight: 1.25rem;
     --fi-line-height-body: 1.5rem;
     --fi-line-height-title: 1.5rem;
     --fi-line-height-heading: 2rem;
-    --fi-font-weight-body: 400;
-    --fi-font-weight-medium: 500;
-    --fi-font-weight-strong: 600;
     --fi-letter-spacing-body: normal;
     --fi-letter-spacing-title: -0.01em;
     --fi-letter-spacing-heading: -0.025em;
-    --fi-control-min-height: calc(var(--fi-spacing) * 9);
-    --fi-control-padding-inline: calc(var(--fi-spacing) * 3);
-    --fi-control-padding-block: calc(var(--fi-spacing) * 1.5);
-    --fi-content-width: 80rem;
-    --fi-popup-height: 15rem;
+    /* Density changes these relationships, never typography or icon sizes. */
+    --fi-control-padding-inline: calc(
+        var(--spacing, 0.25rem) * 3 * clamp(0.5, var(--fi-control-density), 1.5)
+    );
+    --fi-control-padding-block: calc(
+        var(--spacing, 0.25rem) * 1.5 *
+            clamp(0.5, var(--fi-control-density), 1.5)
+    );
+    --fi-control-min-height: max(
+        1.75rem,
+        calc(
+            max(
+                    var(--fi-line-height-body),
+                    var(--fi-line-height-caption) + var(--spacing, 0.25rem) * 2,
+                    var(--spacing, 0.25rem) * 6
+                ) +
+                var(--fi-control-padding-block) * 2
+        )
+    );
+    --fi-control-gap: calc(
+        var(--spacing, 0.25rem) * 2 * clamp(0.5, var(--fi-control-density), 1.5)
+    );
+    --fi-item-padding: calc(
+        var(--spacing, 0.25rem) * 2 * clamp(0.5, var(--fi-control-density), 1.5)
+    );
+    --fi-option-list-padding: var(--spacing, 0.25rem);
+    --fi-field-gap: calc(
+        var(--spacing, 0.25rem) * 2 * clamp(0.5, var(--fi-layout-density), 1.5)
+    );
+    --fi-schema-gap: calc(
+        var(--spacing, 0.25rem) * 6 * clamp(0.5, var(--fi-layout-density), 1.5)
+    );
+    --fi-section-padding: calc(
+        var(--spacing, 0.25rem) * 6 * clamp(0.5, var(--fi-layout-density), 1.5)
+    );
+    --fi-group-spacing: calc(
+        var(--spacing, 0.25rem) * 4 * clamp(0.5, var(--fi-layout-density), 1.5)
+    );
+    --fi-action-gap: calc(
+        var(--spacing, 0.25rem) * 3 * clamp(0.5, var(--fi-layout-density), 1.5)
+    );
+    --fi-page-padding: calc(
+        var(--spacing, 0.25rem) * 4 * clamp(0.5, var(--fi-layout-density), 1.5)
+    );
+    --fi-content-width: var(--container-7xl, 80rem);
+    --fi-select-max-height: 15rem;
     --fi-border-width: 1px;
     --fi-focus-width: 1px;
     --fi-focus-offset: 2px;
@@ -171,6 +207,24 @@
         transparent
     );
     --fi-selected-fill: oklch(0 0 0 / 0.035);
+}
+
+/* Main controls retain a touch floor; embedded clear/remove actions stay independent. */
+@media (pointer: coarse) {
+    :where(:root) {
+        --fi-control-min-height: max(
+            2.75rem,
+            calc(
+                max(
+                        var(--fi-line-height-body),
+                        var(--fi-line-height-caption) +
+                            var(--spacing, 0.25rem) * 2,
+                        var(--spacing, 0.25rem) * 6
+                    ) +
+                    var(--fi-control-padding-block) * 2
+            )
+        );
+    }
 }
 
 /* Dark mode, when the page sets the `dark` class on `<html>`, as Classic does. */

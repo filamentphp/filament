@@ -1,5 +1,5 @@
 .fi-sc {
-    @apply gap-fi-6 grid;
+    @apply gap-fi-schema grid;
 
     grid-template-columns: minmax(0, 1fr);
 }

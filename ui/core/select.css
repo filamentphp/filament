@@ -1,17 +1,17 @@
 /* A chevron, so the button and the chips read as a select. */
 .fi-select-input-btn::after,
 .fi-select-input-value-badges-ctn::after {
-    @apply size-fi-2 shrink-0;
+    @apply size-2 shrink-0;
 
     content: '';
-    margin-inline-end: calc(var(--fi-spacing) * 0.5);
+    margin-inline-end: calc(var(--spacing, 0.25rem) * 0.5);
     border-inline-end: 1.5px solid var(--fi-muted-color);
     border-bottom: 1.5px solid var(--fi-muted-color);
     transform: translateY(-25%) rotate(45deg);
 }
 
 .fi-select-input-btn {
-    @apply gap-fi-2 rounded-fi px-fi-control-inline py-fi-control-block flex w-full items-center justify-between text-start;
+    @apply gap-fi-control-gap rounded-fi px-fi-control-inline py-fi-control-block flex w-full items-center justify-between text-start;
 
     min-height: var(--fi-control-min-height);
     border: 0;
@@ -21,7 +21,7 @@
     color: var(--fi-text-color);
     font: inherit;
     font-size: var(--fi-font-size-body);
-    font-weight: var(--fi-font-weight-body);
+    font-weight: var(--font-weight-normal, 400);
     line-height: var(--fi-line-height-body);
     cursor: pointer;
     transition:
@@ -65,17 +65,16 @@
     @apply relative;
 
     &:has(.fi-select-input-clear-btn) .fi-select-input-value-ctn {
-        margin-inline-end: calc(
-            var(--fi-control-padding-inline) + var(--fi-spacing) * 4
-        );
+        /* Reserve the embedded target even at the lowest control density. */
+        margin-inline-end: calc(var(--spacing, 0.25rem) * 8);
     }
 }
 
 .fi-select-input-clear-btn {
-    @apply min-h-fi-5 min-w-fi-5 rounded-fi-badge absolute top-1/2 inline-flex -translate-y-1/2 items-center justify-center p-0;
+    @apply rounded-fi-small absolute top-1/2 inline-flex min-h-5 min-w-5 -translate-y-1/2 items-center justify-center p-0;
 
     inset-inline-end: calc(
-        var(--fi-control-padding-inline) + var(--fi-spacing) * 5
+        var(--fi-control-padding-inline) + var(--spacing, 0.25rem) * 5
     );
     border: 0;
     background: transparent;
@@ -98,7 +97,7 @@
 }
 
 .fi-select-input-clear-btn-icon {
-    @apply size-fi-4 shrink-0;
+    @apply size-4 shrink-0;
 
     background-color: currentColor;
     mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='currentColor'%3E%3Cpath d='M5.28 4.22a.75.75 0 0 0-1.06 1.06L6.94 8l-2.72 2.72a.75.75 0 1 0 1.06 1.06L8 9.06l2.72 2.72a.75.75 0 1 0 1.06-1.06L9.06 8l2.72-2.72a.75.75 0 0 0-1.06-1.06L8 6.94 5.28 4.22Z' /%3E%3C/svg%3E");
@@ -117,7 +116,7 @@
 /* A multiple select: chosen options as removable badges, then an input to find more. It is
    also an `.fi-input-wrp`, which gives it the ring of a focused, invalid or disabled field. */
 .fi-select-input-value-badges-ctn {
-    @apply gap-fi-1-5 px-fi-control-inline py-fi-control-block flex-wrap items-center;
+    @apply px-fi-control-inline py-fi-control-block flex-wrap items-center gap-1.5;
 
     min-height: var(--fi-control-min-height);
     cursor: text;
@@ -127,7 +126,7 @@
     }
 
     & > .fi-input {
-        @apply min-w-fi-24 min-h-0 p-0;
+        @apply min-h-0 min-w-24 p-0;
     }
 
     .fi-fo-field[data-disabled] & {
@@ -139,7 +138,7 @@
     @apply rounded-fi-overlay bg-fi-surface text-fi-text m-0 grid overflow-y-auto p-0;
 
     width: var(--anchor-width);
-    max-height: min(var(--fi-popup-height), var(--available-height));
+    max-height: min(var(--fi-select-max-height), var(--available-height));
     border: 0;
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     box-shadow: var(--fi-overlay-shadow);
@@ -160,15 +159,16 @@
 }
 
 .fi-select-input-search-ctn {
-    @apply px-fi-3 py-fi-1-5;
+    @apply px-fi-control-inline py-fi-control-block;
 
+    min-height: var(--fi-control-min-height);
     border: 0;
     border-bottom: var(--fi-border-width) solid var(--fi-divider-subtle-color);
     background: transparent;
     color: var(--fi-text-color);
     font: inherit;
     font-size: var(--fi-font-size-body);
-    font-weight: var(--fi-font-weight-body);
+    font-weight: var(--font-weight-normal, 400);
     line-height: var(--fi-line-height-body);
     outline: none;
 
@@ -178,7 +178,7 @@
 }
 
 .fi-select-input-options-ctn {
-    @apply p-fi-1 grid;
+    @apply p-fi-option-list grid;
 
     &:empty {
         @apply p-0;
@@ -186,8 +186,9 @@
 }
 
 .fi-select-input-option {
-    @apply gap-fi-2 rounded-fi-option p-fi-2 text-fi-compact text-fi-text flex items-center justify-between;
+    @apply gap-fi-control-gap rounded-fi-option p-fi-item text-fi-tight text-fi-text flex items-center justify-between;
 
+    min-height: var(--fi-control-min-height);
     cursor: pointer;
     word-break: break-word;
     transition: background-color var(--fi-motion-duration)
@@ -198,7 +199,7 @@
     }
 
     &[data-selected] {
-        font-weight: var(--fi-font-weight-medium);
+        font-weight: var(--font-weight-medium, 500);
     }
 
     &[data-disabled] {
@@ -218,7 +219,7 @@
 }
 
 .fi-select-input-message {
-    @apply px-fi-3 py-fi-2 text-fi-compact text-fi-muted;
+    @apply px-fi-control-inline py-fi-item text-fi-tight text-fi-muted;
 
     &:empty {
         display: none;

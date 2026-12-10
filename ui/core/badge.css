@@ -1,12 +1,12 @@
 /* A chosen option of a multiple select. */
 .fi-badge {
-    @apply min-w-fi-6 gap-fi-1 rounded-fi-badge px-fi-2 py-fi-1 text-fi-caption inline-flex items-center;
+    @apply rounded-fi-small text-fi-caption inline-flex min-w-6 items-center gap-1 px-2 py-1;
 
     background-color: var(--fi-selected-fill);
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     outline-offset: calc(var(--fi-border-width) * -1);
     color: var(--fi-text-color);
-    font-weight: var(--fi-font-weight-medium);
+    font-weight: var(--font-weight-medium, 500);
     font-variant-numeric: tabular-nums;
 
     &:focus-visible {
@@ -17,7 +17,7 @@
 
 /* At least 20px square to tap, while the negative margins keep the badge 24px tall. */
 .fi-badge-delete-btn {
-    @apply -mx-fi-half -my-fi-half -me-fi-1-5 min-h-fi-5 min-w-fi-5 rounded-fi-badge inline-flex items-center justify-center p-0;
+    @apply rounded-fi-small -mx-0.5 -my-0.5 -me-1.5 inline-flex min-h-5 min-w-5 items-center justify-center p-0;
 
     border: 0;
     background: transparent;
@@ -42,7 +42,7 @@
 
 /* The glyph is a mask painted in `currentColor`, so the button's colors reach it. */
 .fi-badge-delete-btn-icon {
-    @apply size-fi-3 shrink-0;
+    @apply size-3 shrink-0;
 
     background-color: currentColor;
     mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='currentColor'%3E%3Cpath d='M5.28 4.22a.75.75 0 0 0-1.06 1.06L6.94 8l-2.72 2.72a.75.75 0 1 0 1.06 1.06L8 9.06l2.72 2.72a.75.75 0 1 0 1.06-1.06L9.06 8l2.72-2.72a.75.75 0 0 0-1.06-1.06L8 6.94 5.28 4.22Z' /%3E%3C/svg%3E");

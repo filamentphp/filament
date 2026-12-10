@@ -1,21 +1,21 @@
 .fi-fo-field {
-    @apply gap-fi-2 grid;
+    @apply gap-fi-field grid;
 
     grid-template-columns: minmax(0, 1fr);
 }
 
 .fi-fo-field-label {
-    @apply text-fi-compact text-fi-label;
+    @apply text-fi-tight text-fi-label;
 
-    font-weight: var(--fi-font-weight-medium);
+    font-weight: var(--font-weight-medium, 500);
 
     /* UI SDK marks every part of a field whose control is required. The empty
        alternative text keeps the mark out of the control's accessible name. */
     &[data-required]::after {
         content: '*' / '';
-        margin-inline-start: calc(var(--fi-spacing) * 0.5);
+        margin-inline-start: calc(var(--spacing, 0.25rem) * 0.5);
         color: var(--fi-danger-text-color);
-        font-weight: var(--fi-font-weight-medium);
+        font-weight: var(--font-weight-medium, 500);
     }
 
     /* A legend labels a group, such as a repeater's, which has no required
@@ -36,7 +36,7 @@
         box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
 
     &:has(> .fi-input-wrp-prefix, > .fi-input-wrp-suffix) > .fi-input {
-        min-width: calc(var(--fi-spacing) * 16);
+        min-width: calc(var(--spacing, 0.25rem) * 16);
     }
 
     &:hover {
@@ -70,7 +70,7 @@
 
 .fi-input-wrp-prefix,
 .fi-input-wrp-suffix {
-    @apply px-fi-3 text-fi-compact text-fi-muted flex min-w-0 items-center;
+    @apply px-fi-control-inline text-fi-tight text-fi-muted flex min-w-0 items-center;
 
     & > span {
         @apply truncate;
@@ -86,8 +86,11 @@
 }
 
 .fi-input-wrp-reveal-btn {
-    @apply me-fi-1 my-fi-1 rounded-fi px-fi-2 flex items-center;
+    @apply rounded-fi me-1 flex items-center self-center px-2 py-0;
 
+    min-height: calc(
+        var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
+    );
     border: 0;
     background: transparent;
     color: var(--fi-muted-color);
@@ -109,7 +112,7 @@
 }
 
 .fi-input-wrp-reveal-btn-icon {
-    @apply size-fi-5;
+    @apply size-5;
 
     background-color: currentColor;
     mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z'/%3E%3Cpath fill-rule='evenodd' d='M.664 10.59a1.651 1.651 0 0 1 0-1.186A10.004 10.004 0 0 1 10 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0 1 10 17c-4.257 0-7.893-2.66-9.336-6.41ZM14 10a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z' clip-rule='evenodd'/%3E%3C/svg%3E");
@@ -130,7 +133,7 @@
     color: var(--fi-text-color);
     font: inherit;
     font-size: var(--fi-font-size-body);
-    font-weight: var(--fi-font-weight-body);
+    font-weight: var(--font-weight-normal, 400);
     line-height: var(--fi-line-height-body);
     outline: none;
 
@@ -145,9 +148,9 @@
 }
 
 .fi-fo-field-wrp-helper-text {
-    @apply text-fi-compact text-fi-muted m-0;
+    @apply text-fi-tight text-fi-muted m-0;
 }
 
 .fi-fo-field-wrp-error-message {
-    @apply text-fi-compact text-fi-danger m-0;
+    @apply text-fi-tight text-fi-danger m-0;
 }

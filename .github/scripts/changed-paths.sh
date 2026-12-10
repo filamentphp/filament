@@ -43,7 +43,7 @@ matches() {
     echo "php=$(matches '^(packages|tests|bootstrap)/|^(composer\.(json|lock)|phpunit[^/]*\.xml(\.dist)?|phpstan\.neon\.dist|testbench\.yaml|package(-lock)?\.json|postcss\.config\.cjs|bin/build\.js)$')"
     echo "js=$(matches '^packages/[^/]+/resources/js/|^tests/js/|^package(-lock)?\.json$')"
     echo "laravel_php=$(matches '^(laravel-php|ui|conformance)/|^(\.agents/(toolchain|demo|setup|resume)|\.amp/services\.yaml|bin/check|pint\.json)$')"
-    echo "ui=$(matches '^(ui|conformance)/|^laravel-(php|rust|go)/demo/(package(-lock)?\.json|vite\.config\.[^/]+)$|^bin/check$')"
+    echo "ui=$(matches '^(ui|conformance)/|^laravel-(php|rust|go)/demo/resources/(css|js)/|^laravel-(php|rust|go)/demo/(package(-lock)?\.json|vite\.config\.[^/]+)$|^(bin/check|package(-lock)?\.json)$')"
     # All three Neo backends run the shared conformance cases and build the shared UI.
     echo "laravel_rust=$(matches '^(laravel-rust|ui|conformance)/|^(\.agents/toolchain|bin/check)$')"
     echo "laravel_go=$(matches '^(laravel-go|ui|conformance)/|^(\.agents/toolchain|bin/check)$')"

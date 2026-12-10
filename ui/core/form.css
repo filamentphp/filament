@@ -1,15 +1,15 @@
 .fi-fo {
-    @apply gap-fi-6 grid;
+    @apply gap-fi-schema grid;
 }
 
 .fi-sc-actions {
-    @apply gap-fi-3 flex items-center;
+    @apply gap-fi-action flex items-center;
 }
 
 .fi-fo-actions-message {
-    @apply text-fi-compact text-fi-muted;
+    @apply text-fi-tight text-fi-muted;
 }
 
 .fi-fo-actions-error {
-    @apply text-fi-compact text-fi-danger;
+    @apply text-fi-tight text-fi-danger;
 }

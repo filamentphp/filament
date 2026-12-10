@@ -12,10 +12,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { chromium } from 'playwright'
 
 import filament from '../vite-plugin/index.js'
 
-test('CSS entry points compile independently of an application Tailwind prefix and scale', async () => {
+test('CSS entry points compile independently and share runtime Tailwind foundations', async (context) => {
     const root = process.cwd()
     const source = fileURLToPath(new URL('../', import.meta.url))
     const require = createRequire(path.join(root, 'package.json'))
@@ -42,21 +43,248 @@ test('CSS entry points compile independently of an application Tailwind prefix a
         assert.doesNotMatch(css, /--spacing\s*:/)
     }
 
-    const compiler = await compile(
-        `@layer ui-sdk, theme, base, filament, components, utilities;
-        @import 'tailwindcss' prefix(tw) source(none);
-        @import '@filament-hq/ui/components.css';
-        @theme { --spacing: 0.5rem; }
-        .application { @apply tw:flex tw:gap-8; }`,
-        { base: root, onDependency() {} },
-    )
-    const css = compiler.build([])
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage()
 
-    // Both systems keep their own density, and the host prefix compiles normally.
-    assert.match(css, /--tw-spacing:\s*0\.5rem/)
-    assert.match(css, /gap:\s*calc\(var\(--tw-spacing\)\s*\*\s*8\)/)
-    assert.match(css, /gap:\s*calc\(var\(--fi-spacing\)\s*\*\s*6\)/)
-    assert.doesNotMatch(css, /@(apply|theme|reference)\b/)
+    for (const prefix of ['', 'tw']) {
+        const compiler = await compile(
+            `@layer ui-sdk, theme, base, filament, components, utilities;
+            @import 'tailwindcss' ${prefix ? `prefix(${prefix})` : ''} source(none);
+            @import '@filament-hq/ui/components.css';
+            @theme static { --spacing: 0.375rem; --radius-md: 0.5rem; --text-sm: 1rem; --font-weight-medium: 550; }
+            .application { @apply ${prefix ? `${prefix}:` : ''}gap-6; }`,
+            { base: root, onDependency() {} },
+        )
+        const css = compiler.build([])
+        assert.doesNotMatch(css, /@(apply|theme|reference)\b/)
+        await page.setContent(`<style>${css}</style>
+            <div class="application"></div><div class="fi-sc"></div>
+            <button class="fi-btn">Save</button>`)
+        const measure = () =>
+            page.evaluate(() => ({
+                application: getComputedStyle(
+                    document.querySelector('.application'),
+                ).gap,
+                schema: getComputedStyle(document.querySelector('.fi-sc')).gap,
+                radius: getComputedStyle(document.querySelector('.fi-btn'))
+                    .borderRadius,
+                fontSize: getComputedStyle(document.querySelector('.fi-btn'))
+                    .fontSize,
+                weight: getComputedStyle(document.querySelector('.fi-btn'))
+                    .fontWeight,
+            }))
+
+        assert.deepEqual(await measure(), {
+            application: '36px',
+            schema: prefix ? '24px' : '36px',
+            radius: prefix ? '6px' : '8px',
+            fontSize: prefix ? '14px' : '16px',
+            weight: prefix ? '500' : '550',
+        })
+
+        if (prefix) {
+            await page.addStyleTag({
+                content:
+                    ':root { --spacing: var(--tw-spacing); --radius-md: var(--tw-radius-md); --text-sm: var(--tw-text-sm); --font-weight-medium: var(--tw-font-weight-medium); }',
+            })
+            assert.deepEqual(await measure(), {
+                application: '36px',
+                schema: '36px',
+                radius: '8px',
+                fontSize: '16px',
+                weight: '550',
+            })
+        }
+    }
+})
+
+test('density varies control and layout roles independently without scaling typography or icons', async (context) => {
+    const root = process.cwd()
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage()
+    const css = readFileSync(
+        path.join(root, 'node_modules/@filament-hq/ui/core/components.css'),
+        'utf8',
+    )
+    await page.setContent(`<style>body { font-family: Georgia; margin: 19px; }</style><style>${css}</style>
+        <section class="fi-section"><div class="fi-section-content"><div class="fi-sc">
+        <div class="fi-fo-field"><label class="fi-fo-field-label" for="name">Name</label>
+        <div class="fi-input-wrp"><input id="name" class="fi-input" value="Adelaide" />
+        <button class="fi-input-wrp-reveal-btn"><span class="fi-input-wrp-reveal-btn-icon"></span></button></div></div>
+        <button class="fi-btn">Save</button><button class="fi-select-input-btn">Published</button>
+        <div class="fi-input-wrp fi-select-input-value-badges-ctn"><span class="fi-badge">Draft<button class="fi-badge-delete-btn">×</button></span><input class="fi-input" /></div>
+        <div class="fi-select-input-ctn" style="width: 160px"><button class="fi-select-input-btn"><span class="fi-select-input-value-ctn">A deliberately long selected country name</span></button><button class="fi-select-input-clear-btn"><span class="fi-select-input-clear-btn-icon"></span></button></div>
+        </div></div></section>
+        <div class="fi-dropdown-panel" style="--anchor-width: 200px; --available-height: 400px"><div class="fi-select-input-options-ctn"><div class="fi-select-input-option">Published</div></div></div>`)
+    const measure = () =>
+        page.evaluate(() => {
+            const style = (selector) =>
+                getComputedStyle(document.querySelector(selector))
+            const height = (selector) =>
+                document.querySelector(selector).getBoundingClientRect().height
+            return {
+                inputHeight: height('#name'),
+                buttonHeight: height('.fi-btn'),
+                selectHeight: height('.fi-select-input-btn'),
+                multipleHeight: height('.fi-select-input-value-badges-ctn'),
+                padding: parseFloat(style('#name').paddingBlockStart),
+                schemaGap: parseFloat(style('.fi-sc').gap),
+                fieldGap: parseFloat(style('.fi-fo-field').gap),
+                sectionPadding: parseFloat(
+                    style('.fi-section-content').paddingInlineStart,
+                ),
+                font: style('#name').fontSize,
+                lineHeight: style('#name').lineHeight,
+                icon: style('.fi-input-wrp-reveal-btn-icon').width,
+                remove: style('.fi-badge-delete-btn').minHeight,
+                focusWidth: style('.fi-input-wrp').outlineWidth,
+                radius: style('.fi-input-wrp').borderRadius,
+                contentLimit: style('.fi-dropdown-panel').maxHeight,
+                bodyMargin: style('body').margin,
+                bodyFont: style('body').fontFamily,
+            }
+        })
+
+    for (const control of [0.5, 0.75, 1, 1.25, 1.5]) {
+        for (const layout of [0.5, 0.75, 1, 1.25, 1.5]) {
+            await page.evaluate(
+                ({ control, layout }) => {
+                    document.documentElement.style.setProperty(
+                        '--fi-control-density',
+                        control,
+                    )
+                    document.documentElement.style.setProperty(
+                        '--fi-layout-density',
+                        layout,
+                    )
+                },
+                { control, layout },
+            )
+            assert.deepEqual(
+                await measure(),
+                {
+                    inputHeight: 24 + 12 * control,
+                    buttonHeight: 24 + 12 * control,
+                    selectHeight: 24 + 12 * control,
+                    multipleHeight: 24 + 12 * control,
+                    padding: 6 * control,
+                    schemaGap: 24 * layout,
+                    fieldGap: 8 * layout,
+                    sectionPadding: 24 * layout,
+                    font: '14px',
+                    lineHeight: '24px',
+                    icon: '20px',
+                    remove: '20px',
+                    focusWidth: '1px',
+                    radius: '6px',
+                    contentLimit: '240px',
+                    bodyMargin: '19px',
+                    bodyFont: 'Georgia',
+                },
+                `control=${control}, layout=${layout}`,
+            )
+        }
+    }
+
+    for (const direction of ['ltr', 'rtl']) {
+        await page.evaluate((direction) => {
+            document.documentElement.dir = direction
+            document.documentElement.style.setProperty(
+                '--fi-control-density',
+                '0.5',
+            )
+        }, direction)
+        const clearance = await page.evaluate(() => {
+            const value = document
+                .querySelector('.fi-select-input-value-ctn')
+                .getBoundingClientRect()
+            const clear = document
+                .querySelector('.fi-select-input-clear-btn')
+                .getBoundingClientRect()
+            return document.documentElement.dir === 'rtl'
+                ? value.left - clear.right
+                : clear.left - value.right
+        })
+        assert.ok(
+            clearance >= 0,
+            `${direction}: selected value overlaps clear action by ${-clearance}px`,
+        )
+    }
+
+    for (const [spacing, control, expectedHeight] of [
+        ['0.375rem', 0.5, 45],
+        ['0.375rem', 1.5, 63],
+        ['0.125rem', 0.5, 28],
+    ]) {
+        await page.evaluate(
+            ({ spacing, control }) => {
+                document.documentElement.style.setProperty('--spacing', spacing)
+                document.documentElement.style.setProperty(
+                    '--fi-control-density',
+                    control,
+                )
+            },
+            { spacing, control },
+        )
+        const state = await measure()
+        assert.deepEqual(
+            [
+                state.inputHeight,
+                state.buttonHeight,
+                state.selectHeight,
+                state.multipleHeight,
+            ],
+            Array(4).fill(expectedHeight),
+            `spacing=${spacing}, density=${control}`,
+        )
+    }
+
+    await page.locator('#name').focus()
+    assert.equal(
+        await page
+            .locator('.fi-input-wrp')
+            .first()
+            .evaluate((element) => getComputedStyle(element).outlineWidth),
+        '1px',
+    )
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    assert.ok(
+        await page.locator('.fi-btn').evaluate((element) =>
+            getComputedStyle(element)
+                .transitionDuration.split(', ')
+                .every((duration) => duration === '0s'),
+        ),
+    )
+
+    const touch = await browser.newContext({
+        hasTouch: true,
+        isMobile: true,
+        viewport: { width: 390, height: 844 },
+    })
+    context.after(() => touch.close())
+    const touchPage = await touch.newPage()
+    await touchPage.setContent(
+        `<style>${css}</style><style>:root { --fi-control-density: .5; }</style><input class="fi-input" /><button class="fi-btn">Save</button><div class="fi-select-input-option">Published</div>`,
+    )
+    assert.ok(
+        await touchPage.evaluate(() => matchMedia('(pointer: coarse)').matches),
+    )
+    for (const selector of [
+        '.fi-input',
+        '.fi-btn',
+        '.fi-select-input-option',
+    ]) {
+        assert.ok(
+            await touchPage
+                .locator(selector)
+                .evaluate(
+                    (element) => element.getBoundingClientRect().height >= 44,
+                ),
+            selector,
+        )
+    }
 })
 
 test('a failed CSS update preserves both served entries and a valid update recovers', async () => {

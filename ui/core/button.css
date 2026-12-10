@@ -1,5 +1,5 @@
 .fi-btn {
-    @apply gap-fi-2 rounded-fi px-fi-control-inline py-fi-control-block inline-flex items-center justify-center;
+    @apply gap-fi-control-gap rounded-fi px-fi-control-inline py-fi-control-block inline-flex items-center justify-center;
 
     min-height: var(--fi-control-min-height);
     border: 0;
@@ -8,8 +8,8 @@
     color: var(--fi-button-color);
     font: inherit;
     font-size: var(--fi-font-size-body);
-    font-weight: var(--fi-font-weight-medium);
-    line-height: var(--fi-line-height-compact);
+    font-weight: var(--font-weight-medium, 500);
+    line-height: var(--fi-line-height-tight);
     cursor: pointer;
     transition:
         background-color var(--fi-motion-duration) var(--fi-motion-easing),

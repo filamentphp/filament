@@ -40,21 +40,22 @@ Import Filament before other layered stylesheets so UI SDK's behavior layer is d
 
 Use `theme.css` instead for a panel theme. Write unlayered theme overrides after the imports.
 
-The source ships through the Vite plugin with the frontend. On startup and when its source CSS changes, the plugin compiles Filament's two CSS entry points in the copy in `node_modules`. This is a separate Tailwind compilation, so your application's prefix and theme settings don't change Filament's styles. It doesn't ship Tailwind's Preflight reset or generate utility classes.
+The source ships through the Vite plugin with the frontend. On startup and when its source CSS changes, the plugin compiles Filament's two CSS entry points in the copy in `node_modules`. This separate Tailwind compilation doesn't read your application's prefix or compile-time theme settings. At runtime, however, Filament intentionally shares the foundation variables emitted by your application's theme. It doesn't ship Tailwind's Preflight reset or generate utility classes.
 
 If your own CSS uses Tailwind imports or `@apply`, install and configure `@tailwindcss/vite` in your application as usual. Filament's compiler only processes Filament's CSS, not your theme's custom rules. Keep React modules free of CSS imports so visiting an application page doesn't load a panel's styles.
 
 ## Changing the design tokens
 
-Tokens describe shared design decisions, rather than one CSS property on one component. Foundations such as spacing, typography and corner radius apply across components; role tokens such as overlay elevation describe a particular purpose. Change them on `:root` after importing the theme. For example, this makes the whole interface more compact, with squarer corners, a different typeface and flat surfaces:
+Tokens describe shared design decisions, rather than one CSS property on one component. Tailwind foundations such as spacing, typography and corner radius apply across components; Filament role tokens such as overlay elevation describe a particular purpose. Without a host Tailwind theme, literal fallbacks provide the defaults. Change shared variables on `:root` after importing the theme. For example, this reduces control and layout spacing selectively, with squarer corners, a different typeface and flat surfaces:
 
 ```css
 @import '@filament-hq/ui/theme.css';
 
 :root {
-    --fi-spacing: 0.225rem;
-    --fi-corner-radius: 0.125rem;
-    --fi-font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --fi-control-density: 0.8;
+    --fi-layout-density: 0.9;
+    --radius-md: 0.125rem;
+    --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
     --fi-control-shadow: 0 0 0 0 transparent;
     --fi-surface-shadow: 0 0 0 0 transparent;
     --fi-raised-shadow: 0 0 0 0 transparent;
@@ -63,9 +64,70 @@ Tokens describe shared design decisions, rather than one CSS property on one com
 }
 ```
 
-Load the font yourself. Component-only imports inherit the application's font family; the panel theme applies `--fi-font-family` to the body. Components use their own size, weight and line-height tokens in either entry point.
+Load the font yourself. Component-only imports inherit the application's font family; the panel theme applies `--font-sans` to the body. Components use semantic size and line-height roles and ordinary Tailwind font-weight variables in either entry point.
 
-Derived tokens resolve where they are declared. Set shared scales on `:root`: changing `--fi-corner-radius` on one section doesn't recalculate its inherited `--fi-surface-radius`, and changing `--fi-spacing` on one form doesn't recalculate inherited control padding. To style only one component, override the role token it actually consumes or use its hook class.
+Derived tokens resolve where they are declared. Set foundations and density factors on `:root`: changing `--fi-corner-radius` on one section doesn't recalculate its inherited `--fi-surface-radius`, and changing `--spacing` or a density factor on one form doesn't recalculate inherited control padding. To style only one component, override the role token it actually consumes or use its hook class.
+
+### Sharing Tailwind foundations
+
+If a foundation is used only by Filament, retain it with `@theme static` in your application's Tailwind stylesheet. Filament's isolated compilation isn't visible to your application's tree shaking. For example:
+
+```css
+@layer ui-sdk, theme, base, filament, components, utilities;
+
+@import '@filament-hq/ui/theme.css';
+@import 'tailwindcss';
+
+@theme static {
+    --spacing: 0.3rem;
+    --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+```
+
+The spacing unit defaults to `0.25rem`. Changing `--spacing` changes general dimensions, including icons and badges, as well as role-derived spacing. Use density factors instead when you want only the supported control or layout relationships to change. A literal customized through `@theme inline` can be inlined into your app's utilities without emitting the runtime variable Filament needs; it doesn't automatically propagate to Filament. Emit the shared variable with `@theme static` or declare it explicitly on `:root`.
+
+With a Tailwind prefix, bridge only the foundations you customize to Filament's unprefixed names. For `prefix(tw)`, use these mappings; `*` means each shade `50`, `100`, `200`, `300`, `400`, `500`, `600`, `700`, `800`, `900` and `950`.
+
+| Filament consumes | Prefixed source | Purpose |
+| --- | --- | --- |
+| `--spacing` | `--tw-spacing` | General dimensions and derived role spacing |
+| `--font-sans` | `--tw-font-sans` | Panel body font family |
+| `--font-weight-normal` | `--tw-font-weight-normal` | Normal text |
+| `--font-weight-medium` | `--tw-font-weight-medium` | Labels, buttons, metadata and selected options |
+| `--font-weight-semibold` | `--tw-font-weight-semibold` | Headings and active navigation |
+| `--text-xs` | `--tw-text-xs` | Caption size |
+| `--text-sm` | `--tw-text-sm` | Body size |
+| `--text-base` | `--tw-text-base` | Section title size |
+| `--text-lg` | `--tw-text-lg` | Brand size |
+| `--text-2xl` | `--tw-text-2xl` | Page heading size |
+| `--radius-md` | `--tw-radius-md` | Corner baseline |
+| `--container-7xl` | `--tw-container-7xl` | Maximum content width |
+| `--color-zinc-*` | `--tw-color-zinc-*` | Default `gray` palette |
+| `--color-amber-*` | `--tw-color-amber-*` | Default `primary` and `warning` palettes |
+| `--color-red-*` | `--tw-color-red-*` | Default `danger` palette |
+| `--color-green-*` | `--tw-color-green-*` | Default `success` palette |
+| `--color-blue-*` | `--tw-color-blue-*` | Default `info` palette |
+
+For example, this prefixed app customizes spacing and the panel font. Tailwind prefixes variables declared in `@theme`; the bridge is ordinary CSS outside that block:
+
+```css
+@layer ui-sdk, theme, base, filament, components, utilities;
+
+@import '@filament-hq/ui/theme.css';
+@import 'tailwindcss' prefix(tw);
+
+@theme static {
+    --spacing: 0.3rem;
+    --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+    --spacing: var(--tw-spacing);
+    --font-sans: var(--tw-font-sans);
+}
+```
+
+Load Inter separately. For component-only imports, keep your application's body font rule too: components inherit it rather than assigning `--font-sans` themselves. Add a bridge for each additional customized foundation using the table, including each customized palette shade. Leave other foundations unbridged so Filament's standalone defaults remain available. No Filament Vite prefix option is needed.
 
 ### Setting typography
 
@@ -73,24 +135,28 @@ Derived tokens resolve where they are declared. Set shared scales on `:root`: ch
 | --- | --- | --- | --- |
 | Caption | `--fi-font-size-caption` | `--fi-line-height-caption` | Selected-option badges |
 | Body | `--fi-font-size-body` | `--fi-line-height-body` | Text and controls |
-| Compact body | `--fi-font-size-body` | `--fi-line-height-compact` | Field labels, buttons, navigation, options and supporting text |
+| Tight body | `--fi-font-size-body` | `--fi-line-height-tight` | Field labels, buttons, navigation, options and supporting text |
 | Title | `--fi-font-size-title` | `--fi-line-height-title` | Section headings |
 | Brand | `--fi-font-size-brand` | `--fi-line-height-title` | Panel brand |
 | Heading | `--fi-font-size-heading` | `--fi-line-height-heading` | Page heading |
 
-`--fi-font-weight-body`, `--fi-font-weight-medium` and `--fi-font-weight-strong` control normal text, labels/buttons and emphasized text respectively. `--fi-letter-spacing-body` controls normal text tracking, `--fi-letter-spacing-title` section headings and the brand, and `--fi-letter-spacing-heading` page headings. Change sizes and line heights together when your font needs different proportions.
+Caption, body, title, brand and heading sizes default to Tailwind's `--text-xs`, `--text-sm`, `--text-base`, `--text-lg` and `--text-2xl` respectively. Tight body shares the body size. Line heights remain lengths in `rem`: body defaults to `1.5rem` (24px at a 16px root), tight body to `1.25rem` (20px). They don't follow Tailwind's paired unitless line-height ratios. Set length-valued line-height roles explicitly when your font or size changes need different proportions.
+
+`--font-weight-normal`, `--font-weight-medium` and `--font-weight-semibold` control normal text, labels/buttons and emphasized text respectively. `--fi-letter-spacing-body` controls normal text tracking, `--fi-letter-spacing-title` section headings and the brand, and `--fi-letter-spacing-heading` page headings.
 
 ### Setting density, shape and elevation
 
 | Tokens | Purpose |
 | --- | --- |
-| `--fi-spacing` | Spacing unit for padding, gaps and small dimensions. Defaults to `0.25rem`. |
-| `--fi-control-min-height` | Minimum height of inputs, selects and buttons. Defaults to nine spacing units; text and padding can make a control taller. |
-| `--fi-control-padding-inline`, `--fi-control-padding-block` | Shared control/button padding. To reduce control density independently of the rest of the page, reduce block padding and minimum height together. |
-| `--fi-content-width`, `--fi-popup-height` | Maximum panel content width and select popup height. The popup also respects UI SDK's available viewport height. |
-| `--fi-corner-radius` | Shared rounding baseline, defaulting to `0.375rem`. Inputs, buttons, navigation tracks and dropdown overlays share this shape. |
+| `--fi-control-density`, `--fi-layout-density` | Root-scoped factors, both defaulting to `1`, with a supported range of `0.5`–`1.5`. Each derivation clamps values to this range. |
+| `--fi-control-min-height` | Minimum height of outer inputs, selects, buttons, navigation items, options and popup search. Takes the largest of body line height, caption line height plus two spacing units, and six spacing units for intrinsic badge/remove content, then adds twice the control block padding, with a `1.75rem` floor. The floor is `2.75rem` when the primary pointer is coarse. |
+| `--fi-control-padding-inline`, `--fi-control-padding-block`, `--fi-control-gap` | Control/button padding and gaps, scaled by control density. Defaults are three, one and a half, and two spacing units respectively. |
+| `--fi-item-padding`, `--fi-option-list-padding` | Padding for dropdown options, popup messages and navigation items scales with control density from two spacing units. The option list's inset stays at one spacing unit, independent of density. |
+| `--fi-field-gap`, `--fi-schema-gap`, `--fi-section-padding`, `--fi-group-spacing`, `--fi-action-gap`, `--fi-page-padding` | Layout-density roles. Defaults are two, six, six, four, three and four spacing units respectively. Group spacing controls repeater-item gaps and padding. Page block padding is twice its role; inline padding is one, one and a half or two times it at the existing breakpoints. |
+| `--fi-content-width`, `--fi-select-max-height` | Maximum panel content width, following `--container-7xl` with an `80rem` fallback, and select popup height, defaulting to `15rem`. The popup also respects UI SDK's available viewport height. Neither scales with density. |
+| `--fi-corner-radius` | Shared rounding baseline, following `--radius-md` with a `0.375rem` fallback. Inputs, buttons, navigation tracks and dropdown overlays share this shape. |
 | `--fi-surface-radius`, `--fi-overlay-radius`, `--fi-modal-radius` | Shape roles: cards/repeater items use twice the baseline, dropdown overlays use the baseline, and modals three times it. Override a role independently when your theme needs different proportions. |
-| `--fi-option-radius`, `--fi-badge-radius` | Options default to the overlay radius minus its list padding; badges to half the baseline. |
+| `--fi-option-radius`, `--fi-small-radius` | Options default to the overlay radius minus list padding, clamped at zero. The small radius is half the baseline, shared by badges and embedded clear/remove buttons. |
 | `--fi-control-shadow`, `--fi-surface-shadow`, `--fi-raised-shadow`, `--fi-overlay-shadow`, `--fi-modal-shadow` | Five elevation roles, with dark-mode highlights designed separately. Raised items sit inside recessed tracks; overlays float above content. The modal role is reserved for modal components. Use `0 0 0 0 transparent` for flat surfaces so composed focus halos remain valid; `none` can't appear in a comma-separated shadow list. |
 | `--fi-button-edge-shadow` | The solid button's inset top highlight and darker inner edge, separate from its elevation. |
 | `--fi-border-width` | Width of surface outlines, dividers and resting control rings. |
@@ -99,9 +165,13 @@ Derived tokens resolve where they are declared. Set shared scales on `:root`: ch
 | `--fi-motion-duration`, `--fi-motion-exit-duration`, `--fi-motion-easing` | Color, shadow and overlay transitions. Defaults to `120ms` for entrance and interaction, `90ms` for exit. |
 | `--fi-button-press-offset` | The button's downward press feedback, defaulting to `1px`. |
 
+Density changes only these approved role relationships. It doesn't scale icons, badges, embedded clear/remove targets, the topbar shell, breakpoints, font sizes, line heights, focus geometry, strokes or width limits. Navigation items inside the topbar still follow control density; the shell itself doesn't. With default foundations, embedded select clear and badge remove buttons have independent 20px minimum targets, including with a coarse primary pointer. This isn't a universal 44px target guarantee for every action. Review your theme's target sizes for its users and input devices.
+
+Increasing shared `--spacing` intentionally grows icons and badges; control icons remain five ordinary spacing units, independent of density. The shared control minimum accounts for this content so single-line inputs, buttons, selects and populated multiple selects stay aligned when you combine customized spacing with density. Wrapped content may expand further. With default foundations and a 16px root, the minimum remains 30–42px across the supported control-density range, or at least 44px with a coarse primary pointer.
+
 Reduced motion sets both durations and the press offset to zero. Retain that override when setting your own motion tokens.
 
-Filament's internal Tailwind aliases use names such as `gap-fi-6`, `rounded-fi`, `text-fi-body` and `text-fi-muted`. They resolve directly to the `--fi-` tokens; they don't redefine your application's Tailwind spacing, fonts or colors. Prefer token overrides for a theme, and hook classes for changes specific to one component.
+Filament uses ordinary Tailwind utilities for general dimensions and internal semantic aliases such as `gap-fi-field`, `rounded-fi`, `text-fi-body` and `text-fi-muted` for roles. The aliases aren't an independent numeric scale. Prefer shared foundation or role overrides for a theme, and consumed role overrides or hook classes for changes specific to one component.
 
 ## Using components on application pages
 
@@ -126,7 +196,7 @@ Panel themes remain isolated by loading a new document when a visit crosses from
 
 Use `--fi-divider-color` for section and input-affix separators, and `--fi-divider-subtle-color` for the lighter separators inside dropdowns. Set both on `:root` for light mode and `:root.dark` for dark mode when overriding the defaults.
 
-Surface and control edges use `--fi-surface-ring-color`, `--fi-control-ring-color` and `--fi-control-hover-ring-color`. The default edges, dividers, `--fi-hover-fill`, `--fi-track-fill` and `--fi-selected-fill` use translucent neutrals so they adapt to their surface. `--fi-raised-bg` separates an active item from its track. Selected labels stay neutral; `--fi-selected-indicator-color` accents their indicator.
+Surface and control edges use `--fi-surface-ring-color`, `--fi-control-ring-color` and `--fi-control-hover-ring-color`. Disabled fields use `--fi-control-disabled-bg` for their background. The default edges, dividers, `--fi-hover-fill`, `--fi-track-fill` and `--fi-selected-fill` use translucent neutrals so they adapt to their surface. `--fi-raised-bg` separates an active item from its track. Selected labels stay neutral; `--fi-selected-indicator-color` accents their indicator.
 
 Use `--fi-text-color` for content, `--fi-label-color` for labels, `--fi-muted-color` for supporting text and icons, and `--fi-placeholder-color` for placeholders. Focus uses `--fi-focus-ring-color` and `--fi-focus-halo-color`; invalid fields use `--fi-danger-ring-color` and `--fi-danger-halo-color` alongside `--fi-danger-text-color`.
 
@@ -134,12 +204,12 @@ Filament UI's colors are CSS variables with shades from `50` to `950`:
 
 | Color | Default |
 | --- | --- |
-| `--gray-*` | Zinc |
-| `--primary-*` | Amber |
-| `--danger-*` | Red |
-| `--success-*` | Green |
-| `--warning-*` | Amber |
-| `--info-*` | Blue |
+| `--gray-*` | `--color-zinc-*`, falling back to Zinc literals |
+| `--primary-*` | `--color-amber-*`, falling back to Amber literals |
+| `--danger-*` | `--color-red-*`, falling back to Red literals |
+| `--success-*` | `--color-green-*`, falling back to Green literals |
+| `--warning-*` | `--color-amber-*`, falling back to Amber literals |
+| `--info-*` | `--color-blue-*`, falling back to Blue literals |
 
 Override every shade of a color in your theme's `:root` to change it, such as `primary` to Blue:
 

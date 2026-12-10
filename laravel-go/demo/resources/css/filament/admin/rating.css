@@ -1,7 +1,7 @@
 /* The demo's custom rating field. */
 .demo-rating {
     display: grid;
-    gap: 0.5rem;
+    gap: var(--fi-field-gap);
     border: 0;
     margin: 0;
     padding: 0;
@@ -9,7 +9,7 @@
 
 .demo-rating-stars {
     display: flex;
-    gap: 0.25rem;
+    gap: var(--spacing, 0.25rem);
 }
 
 .demo-rating-star {
@@ -29,13 +29,13 @@
     }
 
     &:has(input:focus-visible) {
-        border-radius: 0.25rem;
-        outline: 2px solid var(--fi-focus-ring-color);
-        outline-offset: 2px;
+        border-radius: var(--fi-small-radius);
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
     }
 
     .demo-rating:disabled & {
         cursor: not-allowed;
-        opacity: 0.5;
+        opacity: var(--fi-opacity-disabled);
     }
 }
