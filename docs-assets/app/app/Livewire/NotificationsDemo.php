@@ -110,7 +110,7 @@ class NotificationsDemo extends Component
             ->send();
     }
 
-    public function openDatabaseNotifications()
+    public function openDatabaseNotifications(): void
     {
         $this->dispatch(
             'open-modal',
