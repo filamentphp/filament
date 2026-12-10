@@ -231,7 +231,9 @@ impl Field for TextInput {
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
             let Some(text) = value.as_str().or_else(|| value.is_null().then_some("")) else {
-                return Ok(Some(field.validation_message("string", "The :attribute field must be a string.")));
+                return Ok(Some(
+                    field.validation_message("string", "The :attribute field must be a string."),
+                ));
             };
 
             if text.trim().is_empty() {

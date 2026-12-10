@@ -7,9 +7,9 @@ use std::future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use filament_laravel::Context;
 use filament_laravel::forms::{BoxFuture, Field, FieldBase, Form, Props, Repeater, ResolvedField, Select, TextInput};
 use filament_laravel::schema::Component;
-use filament_laravel::Context;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, Rule, RuleError, ValidationRule};
 use serde_json::Value;
@@ -102,7 +102,11 @@ async fn validation_messages_replace_built_in_messages_without_changing_the_labe
     );
 
     let page = common::form_app(form()).get(common::PAGE).await;
-    assert!(page.text().contains(r#""label":"Nickname""#), "the label changed: {}", page.text());
+    assert!(
+        page.text().contains(r#""label":"Nickname""#),
+        "the label changed: {}",
+        page.text()
+    );
 }
 
 #[laravel::test]
@@ -124,7 +128,10 @@ async fn a_rules_callback_reads_the_forms_state() {
         errors(form(), json!({ "plan": "team", "seats": "" })).await,
         json!({ "seats": "The seats field is required." })
     );
-    assert_eq!(errors(form(), json!({ "plan": "solo", "seats": "" })).await, Value::Null);
+    assert_eq!(
+        errors(form(), json!({ "plan": "solo", "seats": "" })).await,
+        Value::Null
+    );
 }
 
 #[laravel::test]
@@ -172,9 +179,9 @@ impl ValidationRule for NotAdmin {
 #[laravel::test]
 async fn a_custom_rule_names_the_field_by_its_validation_label() {
     let form = || {
-        Submitted::default().form().schema([Repeater::new("members").schema([TextInput::new("code")
-            .label("Code")
-            .rules([Rule::custom(NotAdmin)])])])
+        Submitted::default().form().schema([
+            Repeater::new("members").schema([TextInput::new("code").label("Code").rules([Rule::custom(NotAdmin)])])
+        ])
     };
 
     assert_eq!(
@@ -267,7 +274,10 @@ impl Field for Rating {
                 return Ok(field.required_error(value));
             }
 
-            Ok((!value.is_u64()).then(|| field.validation_message("integer", "The :attribute field must be a number.")))
+            Ok(
+                (!value.is_u64())
+                    .then(|| field.validation_message("integer", "The :attribute field must be a number.")),
+            )
         })
     }
 }
@@ -275,11 +285,13 @@ impl Field for Rating {
 #[laravel::test]
 async fn a_custom_field_gets_rules_and_the_validation_attribute() {
     let form = || {
-        Submitted::default().form().schema([Rating(FieldBase::new("rating", "rating"))
-            .required(true)
-            .validation_attribute("score")
-            .validation_messages([("integer", "Rate the :attribute with a number.")])
-            .rules([Rule::max_value(5)])])
+        Submitted::default()
+            .form()
+            .schema([Rating(FieldBase::new("rating", "rating"))
+                .required(true)
+                .validation_attribute("score")
+                .validation_messages([("integer", "Rate the :attribute with a number.")])
+                .rules([Rule::max_value(5)])])
     };
 
     assert_eq!(
@@ -325,9 +337,11 @@ impl Field for Counted {
 async fn rules_and_the_submit_handler_share_one_submitted_state_conversion() {
     let conversions = Arc::new(AtomicUsize::new(0));
     let submitted = Submitted::default();
-    let app = common::form_app(submitted.form().schema([
-        Counted(FieldBase::new("code", "code"), Arc::clone(&conversions)).rules([Rule::max_length(3)])
-    ]));
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema([Counted(FieldBase::new("code", "code"), Arc::clone(&conversions)).rules([Rule::max_length(3)])]),
+    );
 
     // The rule reads the trimmed value.
     app.post(METHODS)
@@ -374,20 +388,23 @@ mod database {
 
     #[laravel::test]
     async fn a_unique_rule_ignores_the_bound_record_from_the_server() {
-        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([Form::new(
-            "settings",
-        )
-        .binding(
-            Binding::model::<Article>()
-                .record_using(|_| async { Article::query().filter(Article::title.eq("Edited")).first_or_fail().await }),
-        )
-        .schema([TextInput::new("title").rules(|context: Context| async move {
-            let id = context.record::<Article>()?.map(|article| article.id);
-            Ok(vec![Rule::unique(Article::title).ignore(id).into()])
-        })])
-        .submit_using(|_, _: serde_json::Value| async { Ok(()) })])])])
-        .with_migrations(migrations())
-        .create();
+        let app =
+            common::configure([
+                Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+                    .binding(Binding::model::<Article>().record_using(|_| async {
+                        Article::query()
+                            .filter(Article::title.eq("Edited"))
+                            .first_or_fail()
+                            .await
+                    }))
+                    .schema([TextInput::new("title").rules(|context: Context| async move {
+                        let id = context.record::<Article>()?.map(|article| article.id);
+                        Ok(vec![Rule::unique(Article::title).ignore(id).into()])
+                    })])
+                    .submit_using(|_, _: serde_json::Value| async { Ok(()) })])]),
+            ])
+            .with_migrations(migrations())
+            .create();
 
         app.scope(async || {
             for title in ["Edited", "Taken"] {

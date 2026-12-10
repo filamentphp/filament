@@ -362,7 +362,16 @@ impl Form {
                 }
             }
 
-            Self::validate_rules(&tree, context, state, &converted, &submitted_states, ruled, &mut invalid).await?;
+            Self::validate_rules(
+                &tree,
+                context,
+                state,
+                &converted,
+                &submitted_states,
+                ruled,
+                &mut invalid,
+            )
+            .await?;
         }
 
         if !invalid.is_empty() {
@@ -469,7 +478,9 @@ impl Form {
             let name = if container.is_empty() {
                 path
             } else {
-                path.strip_prefix(&container).and_then(|name| name.strip_prefix('.')).unwrap_or(path)
+                path.strip_prefix(&container)
+                    .and_then(|name| name.strip_prefix('.'))
+                    .unwrap_or(path)
             };
             let entry = containers.entry(container).or_default();
             *entry = mem::take(entry)

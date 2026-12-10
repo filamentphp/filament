@@ -510,7 +510,11 @@ impl Field for Select {
         field: &'a ResolvedField,
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
-            let invalid = || Ok(Some(field.validation_message("in", "The selected :attribute is invalid.")));
+            let invalid = || {
+                Ok(Some(
+                    field.validation_message("in", "The selected :attribute is invalid."),
+                ))
+            };
             // A multiple select the browser still holds as `null`, such as when the field that
             // makes it multiple isn't live, is empty.
             let shape_fits = if self.multiple.resolve(context).await? {

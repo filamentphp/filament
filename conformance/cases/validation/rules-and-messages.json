@@ -21,12 +21,29 @@
                                     "type": "form",
                                     "key": "validation",
                                     "schema": [
-                                        { "$etc": true, "key": "validation.username", "props": { "$etc": true, "label": "Username" } },
-                                        { "$etc": true, "key": "validation.nickname" },
+                                        {
+                                            "$etc": true,
+                                            "key": "validation.username",
+                                            "props": {
+                                                "$etc": true,
+                                                "label": "Username"
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "validation.nickname"
+                                        },
                                         "$any",
                                         "$any",
                                         "$any",
-                                        { "$etc": true, "key": "validation.code", "props": { "$etc": true, "label": "Code" } },
+                                        {
+                                            "$etc": true,
+                                            "key": "validation.code",
+                                            "props": {
+                                                "$etc": true,
+                                                "label": "Code"
+                                            }
+                                        },
                                         "$any",
                                         "$any",
                                         "$any",
@@ -95,7 +112,9 @@
                 "status": 200,
                 "json": {
                     "result": null,
-                    "errors": { "username": "The login name field must not be greater than 20 characters." }
+                    "errors": {
+                        "username": "The login name field must not be greater than 20 characters."
+                    }
                 }
             }
         },
@@ -123,7 +142,9 @@
                 "status": 200,
                 "json": {
                     "result": null,
-                    "errors": { "username": "The login name field is required." }
+                    "errors": {
+                        "username": "The login name field is required."
+                    }
                 }
             }
         }

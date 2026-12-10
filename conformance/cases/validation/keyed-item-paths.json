@@ -29,7 +29,9 @@
                 "status": 200,
                 "json": {
                     "result": null,
-                    "errors": { "lead": "The lead must match the first member." }
+                    "errors": {
+                        "lead": "The lead must match the first member."
+                    }
                 }
             }
         },

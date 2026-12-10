@@ -25,7 +25,9 @@
                 "status": 200,
                 "json": {
                     "result": null,
-                    "errors": { "pin": "The pin field must be at least 4 characters." }
+                    "errors": {
+                        "pin": "The pin field must be at least 4 characters."
+                    }
                 }
             }
         },
