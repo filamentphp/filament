@@ -258,7 +258,7 @@ func searchPeople(_ *filament.Context, search string) ([]filament.SelectOption, 
 func resolvePeople(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
 	var matches []filament.SelectOption
 	for _, person := range people {
-		if slices.Contains(values, person.Value) {
+		if slices.Contains(values, person.Value.(string)) {
 			matches = append(matches, person)
 		}
 	}

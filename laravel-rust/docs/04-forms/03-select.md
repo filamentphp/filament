@@ -13,7 +13,7 @@ Select::new("status")
     .options([("draft", "Draft"), ("reviewing", "Reviewing"), ("published", "Published")])
 ```
 
-Each option is a value the form submits and a label the user sees. You may pass them as tuples, or as `SelectOption`s:
+Each option is a value the form submits and a label the user sees, as described in [using typed values](#using-typed-values). You may pass them as tuples, or as `SelectOption`s:
 
 ```rust
 use filament::forms::{Select, SelectOption};
@@ -25,6 +25,62 @@ Select::new("status").options([
 ```
 
 A submitted value must be one of the enabled options. An empty select submits `null`.
+
+## Using typed values
+
+An option's value may be text, a number, a `bool`, or an enum. The browser holds each value as text, and the form submits the chosen option's own value, so a submit handler can decode it into its native type:
+
+```rust
+use filament::forms::Select;
+
+Select::new("priority").options([(1, "Low"), (2, "High")])
+```
+
+### Using an enum
+
+Derive `Variants` on a fieldless enum and implement `HasLabel` for it. The enum must implement Serde's `Serialize`, and each variant submits as its Serde name. Pass the enum itself to `options()` to list every variant in declaration order:
+
+```rust
+use filament::forms::Select;
+use filament::{HasLabel, Variants};
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, Variants)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderStatus {
+    Pending,
+    Shipped,
+}
+
+impl HasLabel for OrderStatus {
+    fn label(&self) -> String {
+        match self {
+            Self::Pending => "Pending",
+            Self::Shipped => "Shipped",
+        }
+        .to_owned()
+    }
+}
+
+Select::new("status").options(OrderStatus)
+```
+
+`#[derive(Variants)]` defines a constant named like the enum, which `options()` accepts, so importing the enum imports it too. A generic enum has no constant; pass its `VARIANTS` instead. Pass a slice of `VARIANTS`, such as `&OrderStatus::VARIANTS[..1]`, to show some of them. A function, constant or static named like the enum in the same module conflicts with the derived constant.
+
+### Choosing yes or no
+
+Use `boolean()` to offer `true` and `false` with your own labels. The form submits a `bool`, or `null` when nothing is chosen, so `false` stays distinct from no answer:
+
+```rust
+use filament::forms::Select;
+
+Select::new("is_public")
+    .boolean("Public", "Private")
+    .placeholder("Choose visibility")
+```
+
+`boolean()` replaces the options, like `options()`. Pass `[(true, "Yes"), (false, "No")]` to `options()` instead when the labels come from a closure.
+
+Options returned by an [expression](../schemas/expressions) submit their text.
 
 ## Disabling an option
 

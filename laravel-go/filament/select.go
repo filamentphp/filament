@@ -2,6 +2,7 @@ package filament
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,16 +13,104 @@ import (
 
 // SelectOption is one option of a [Select]: the value the form submits and
 // the label the user sees.
+//
+// Value is a string, a number, a bool, or a type that encodes to one in
+// JSON, such as a named string type whose constants are the choices. The
+// browser holds it as text, such as "true", and the select submits it as
+// JSON encodes it, so false stays distinct from nothing chosen.
 type SelectOption struct {
-	Value    string `json:"value"`
-	Label    string `json:"label"`
-	Disabled bool   `json:"disabled,omitzero"`
+	Value    any
+	Label    string
+	Disabled bool
+}
+
+// HasLabel is a value with a label the user sees, such as a named type whose
+// constants are a select's options, which [SelectOptions] makes them.
+type HasLabel interface {
+	Label() string
 }
 
 // NewSelectOption returns an option with this value and label. For one that
 // the user sees but can't choose, and that the form rejects, set Disabled.
-func NewSelectOption(value, label string) SelectOption {
+func NewSelectOption(value any, label string) SelectOption {
 	return SelectOption{Value: value, Label: label}
+}
+
+// SelectOptions returns an option for each value, in order, labelled by its
+// Label method, such as each constant of a named type:
+//
+//	type Status string
+//
+//	const (
+//		StatusDraft     Status = "draft"
+//		StatusPublished Status = "published"
+//	)
+//
+//	var Statuses = []Status{StatusDraft, StatusPublished}
+//
+//	func (s Status) Label() string { ... }
+//
+//	filament.NewSelect("status").Options(filament.SelectOptions(Statuses...))
+func SelectOptions[T HasLabel](values ...T) []SelectOption {
+	options := make([]SelectOption, len(values))
+
+	for index, value := range values {
+		options[index] = SelectOption{Value: value, Label: value.Label()}
+	}
+
+	return options
+}
+
+// MarshalJSON encodes the option as the browser receives it, with its value
+// as text.
+func (o SelectOption) MarshalJSON() ([]byte, error) {
+	text, err := optionText(o.Value)
+	if err != nil {
+		return nil, err
+	}
+
+	return json.Marshal(struct {
+		Value    string `json:"value"`
+		Label    string `json:"label"`
+		Disabled bool   `json:"disabled,omitzero"`
+	}{text, o.Label, o.Disabled})
+}
+
+// text returns the option's value as the browser holds it, once
+// [checkOptions] has accepted it.
+func (o SelectOption) text() string {
+	text, _ := optionText(o.Value)
+
+	return text
+}
+
+// optionText returns value as the browser holds it: text, such as "1" for 1
+// and "true" for true.
+func optionText(value any) (string, error) {
+	if text, ok := value.(string); ok {
+		return text, nil
+	}
+
+	switch decoded := decodedJSON(value).(type) {
+	case string:
+		return decoded, nil
+	case json.Number, bool:
+		return textOf(decoded).(string), nil
+	}
+
+	return "", fmt.Errorf("filament: a select option's value must encode to text, a number or a bool, not %T", value)
+}
+
+// checkOptions returns an error for an option whose value isn't text, a
+// number or a bool, before the select compares or encodes options.
+func checkOptions(options []SelectOption) error {
+	for _, option := range options {
+		if _, err := optionText(option.Value); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // Select is a field for choosing one option, or several with
@@ -80,7 +169,15 @@ func NewSelect(name string) *Select {
 //	Options(filament.Switch(filament.State("country"), []filament.SelectOption{},
 //		filament.Case("uk", ukCities)))
 //
-// A submitted value must be one of them. A callback runs again only when a
+// A submitted value must be one of them.
+//
+// An option's Value may be text, a number or a bool, such as
+// `{Value: 1, Label: "Low"}`, or a type that encodes to one, such as each of
+// [SelectOptions]. The browser holds each as text, and the form submits the
+// chosen option's Value, except from an [Expression], whose options submit
+// their text.
+//
+// A callback runs again only when a
 // [Select.Live] field changes, so make each field it reads live. Read the
 // values from ctx.State. After the page loads, they come from the browser
 // without validation, so authorize the user with ctx before querying with
@@ -92,6 +189,14 @@ func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, 
 	}
 
 	return s
+}
+
+// Boolean sets the options to true and false, labelled trueLabel and
+// falseLabel, which the form submits as bools, and nil when nothing is
+// chosen. It replaces the options, like [Select.Options], which takes the
+// same options too, such as from a callback that translates the labels.
+func (s *Select) Boolean(trueLabel, falseLabel string) *Select {
+	return s.Options([]SelectOption{{Value: true, Label: trueLabel}, {Value: false, Label: falseLabel}})
 }
 
 // Searchable sets whether the user can filter the options by typing: a
@@ -284,6 +389,10 @@ func (s *Select) Methods() map[string]Method {
 				return nil, err
 			}
 
+			if err := checkOptions(options); err != nil {
+				return nil, err
+			}
+
 			return s.applyOptionDisabling(ctx, options, ctx.State)
 		})
 	}
@@ -340,18 +449,78 @@ func (s *Select) BrowserState(ctx *Context, value any) (any, error) {
 
 // SubmittedState submits nil for a single select with nothing chosen,
 // whether or not the app converts empty strings itself, and an empty list
-// for a multiple select the browser still holds as nil.
+// for a multiple select the browser still holds as nil. Each chosen value
+// submits its option's value as JSON encodes it, such as true for "true", and
+// a value that isn't an option's stays as it is.
 func (s *Select) SubmittedState(ctx *Context, value any) (any, error) {
-	if value != nil && value != "" {
+	if value == nil || value == "" {
+		multiple, err := s.multiple.resolve(ctx, ctx.State)
+		if err != nil || !multiple {
+			return nil, err
+		}
+
+		return []any{}, nil
+	}
+
+	values := selectedValues(value)
+
+	// Validation rejects more values than a select that searches the server
+	// labels, without resolving them.
+	if len(values) == 0 || s.search != nil && len(values) > maxLabels {
 		return value, nil
 	}
 
-	multiple, err := s.multiple.resolve(ctx, ctx.State)
-	if err != nil || !multiple {
-		return nil, err
+	// The options that validated the values, so a resolver runs once per
+	// submission. A value that wasn't validated, such as one the server holds
+	// for a disabled field, looks them up. Disabled options keep their values
+	// too, since validation rejects them.
+	options, ok := memoOf(ctx).keptSelectOptions(selectLookup{s, ctx.where.path, strings.Join(values, "\x00")})
+	if !ok {
+		var err error
+		if s.resolveOptions != nil {
+			options, err = s.resolveOptions(newContext(ctx, ctx.State), slices.Compact(slices.Sorted(slices.Values(values))))
+		} else {
+			options, err = s.options.resolve(ctx, ctx.State)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := checkOptions(options); err != nil {
+			return nil, err
+		}
 	}
 
-	return []any{}, nil
+	// The first enabled option with a value gives it, as it gives its label.
+	submitted := map[string]any{}
+	for _, enabled := range []bool{true, false} {
+		for _, option := range options {
+			if _, exists := submitted[option.text()]; !exists && (!enabled || !option.Disabled) {
+				submitted[option.text()] = decodedJSON(option.Value)
+			}
+		}
+	}
+
+	submit := func(value any) any {
+		if text, ok := value.(string); ok {
+			if option, exists := submitted[text]; exists {
+				return option
+			}
+		}
+
+		return value
+	}
+
+	items, isList := value.([]any)
+	if !isList {
+		return submit(value), nil
+	}
+
+	converted := make([]any, len(items))
+	for index, item := range items {
+		converted[index] = submit(item)
+	}
+
+	return converted, nil
 }
 
 // DefaultState returns Default's value, or nothing chosen.
@@ -434,6 +603,8 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 		}
 	}
 
+	memoOf(ctx).keepSelectOptions(selectLookup{s, field.StatePath(), strings.Join(values, "\x00")}, options)
+
 	return "", nil
 }
 
@@ -502,8 +673,8 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	}
 	available := enabledLabels(selectedOptions)
 	for _, option := range selectedOptions {
-		if _, exists := available[option.Value]; !exists {
-			available[option.Value] = option.Label
+		if _, exists := available[option.text()]; !exists {
+			available[option.text()] = option.Label
 		}
 	}
 
@@ -556,6 +727,10 @@ func (s *Select) loadedOptions(ctx context.Context, state *FormState) ([]SelectO
 		return nil, err
 	}
 
+	if err := checkOptions(options); err != nil {
+		return nil, err
+	}
+
 	return s.applyOptionDisabling(ctx, options, state)
 }
 
@@ -572,7 +747,7 @@ func (s *Select) applyOptionDisabling(ctx context.Context, options []SelectOptio
 		if option.Disabled {
 			continue
 		}
-		disabled, err := s.disableOption(newContext(ctx, state), option.Value, option.Label)
+		disabled, err := s.disableOption(newContext(ctx, state), option.text(), option.Label)
 		if err != nil {
 			return nil, err
 		}
@@ -593,17 +768,20 @@ func (s *Select) selectedOptions(ctx context.Context, values []string, state *Fo
 	if err != nil {
 		return nil, err
 	}
+	if err := checkOptions(options); err != nil {
+		return nil, err
+	}
 	requested := make(map[string]bool, len(values))
 	for _, value := range values {
 		requested[value] = true
 	}
 	matched := make(map[string]SelectOption, len(options))
 	for _, option := range options {
-		if requested[option.Value] {
-			if previous, exists := matched[option.Value]; exists && previous != option {
+		if text := option.text(); requested[text] {
+			if previous, exists := matched[text]; exists && previous != option {
 				return nil, errors.New("the select resolver returned conflicting options for the same value")
 			}
-			matched[option.Value] = option
+			matched[text] = option
 		}
 	}
 	ordered := make([]SelectOption, 0, len(matched))
@@ -657,8 +835,8 @@ func enabledLabels(options []SelectOption) map[string]string {
 	labels := make(map[string]string, len(options))
 
 	for _, option := range options {
-		if _, seen := labels[option.Value]; !seen && !option.Disabled {
-			labels[option.Value] = option.Label
+		if _, seen := labels[option.text()]; !seen && !option.Disabled {
+			labels[option.text()] = option.Label
 		}
 	}
 

@@ -29,7 +29,7 @@ use filament::props::{Prop, Props};
 use filament::schema::{
     Component, CustomComponent, HeadingLevel, Section, Text, TextSize, TextWeight,
 };
-use filament::{Color, Context, Page, Panel, Schema};
+use filament::{Color, Context, HasLabel, Page, Panel, Schema, Variants};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
@@ -178,6 +178,7 @@ fn fixture() -> Panel {
         Page::new("text-colors").schema([text_colors()]),
         selects(),
         option_predicates(),
+        typed_choices(),
         text_inputs(),
         repeater_operations(),
         repeater_simple(),
@@ -713,6 +714,50 @@ fn expression_reads() -> Page {
             .key("city-report")
             .into(),
     ])])
+}
+
+/// The page for the `select/typed-choices` case, whose options submit an enum, a number and a
+/// `bool`.
+fn typed_choices() -> Page {
+    Page::new("typed-choices").schema([Component::from(
+        recording(
+            "choices",
+            vec![
+                Select::new("status").options(OrderStatus).into(),
+                Select::new("priority").options([(1, "Low"), (2, "High")]).into(),
+                Select::new("public").boolean("Public", "Private").into(),
+                Select::new("statuses")
+                    .multiple(true)
+                    .options(OrderStatus::VARIANTS)
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async {
+            Ok(json!({
+                "status": OrderStatus::Shipped,
+                "priority": 2,
+                "public": false,
+                "statuses": [OrderStatus::Pending],
+            }))
+        }),
+    )])
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Variants)]
+#[serde(rename_all = "snake_case")]
+enum OrderStatus {
+    Pending,
+    Shipped,
+}
+
+impl HasLabel for OrderStatus {
+    fn label(&self) -> String {
+        match self {
+            Self::Pending => "Pending",
+            Self::Shipped => "Shipped",
+        }
+        .to_owned()
+    }
 }
 
 /// The page for the `text-input` cases, whose models' datalist follows the manufacturer beside

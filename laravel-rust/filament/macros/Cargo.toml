@@ -1,0 +1,27 @@
+[package]
+name = "filament-laravel-macros"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Procedural macros for Filament for Laravel Rust, re-exported by `filament-laravel`"
+license = "MIT"
+repository = "https://github.com/filamentphp/filament"
+keywords = ["filament", "laravel"]
+categories = ["web-programming"]
+include = ["src/**", "Cargo.toml"]
+
+[lib]
+proc-macro = true
+
+[lints.rust]
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+allow_attributes_without_reason = "warn"
+pedantic = { level = "warn", priority = -1 }
+
+[dependencies]
+quote = "1"
+syn = { version = "2", default-features = false, features = ["derive", "parsing", "printing", "proc-macro"] }

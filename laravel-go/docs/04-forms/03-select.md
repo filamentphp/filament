@@ -17,7 +17,65 @@ filament.NewSelect("status").
 	})
 ```
 
-Each option is a value the form submits and a label the user sees. A submitted value must be one of the enabled options. An empty select submits `null`.
+Each option is a value the form submits and a label the user sees, as described in [using typed values](#using-typed-values). A submitted value must be one of the enabled options. An empty select submits `null`.
+
+## Using typed values
+
+An option's `Value` may be a string, a number, a bool, or a named type that encodes to one in JSON. The browser holds each value as text, and the form submits the chosen option's own value, so the submit handler decodes it into its native type:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSelect("priority").
+	Options([]filament.SelectOption{
+		{Value: 1, Label: "Low"},
+		{Value: 2, Label: "High"},
+	})
+```
+
+### Using an enum
+
+Give a named type a `Label()` method, which satisfies `filament.HasLabel`, and list its constants in a slice. `filament.SelectOptions()` makes each one an option, in order:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+type OrderStatus string
+
+const (
+	OrderStatusPending OrderStatus = "pending"
+	OrderStatusShipped OrderStatus = "shipped"
+)
+
+var OrderStatuses = []OrderStatus{OrderStatusPending, OrderStatusShipped}
+
+func (s OrderStatus) Label() string {
+	if s == OrderStatusShipped {
+		return "Shipped"
+	}
+
+	return "Pending"
+}
+
+var _ = filament.NewSelect("status").
+	Options(filament.SelectOptions(OrderStatuses...))
+```
+
+Pass some of the constants to show a subset. A type with its own `MarshalJSON` method submits and displays as that method encodes it.
+
+### Choosing yes or no
+
+Use `Boolean()` to offer `true` and `false` with your own labels. The form submits a bool, or `nil` when nothing is chosen, so use a `*bool` field in the submit handler's type to keep `false` distinct from no answer:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSelect("is_public").
+	Boolean("Public", "Private").
+	Placeholder("Choose visibility")
+```
+
+`Boolean()` replaces the options, like `Options()`. Options returned by an [expression](../schemas/expressions) submit their text.
 
 ## Disabling an option
 
@@ -122,17 +180,16 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 )
 
-var people = []filament.SelectOption{
-	filament.NewSelectOption("1", "Ada Lovelace"),
-	filament.NewSelectOption("2", "Alan Turing"),
-}
+type person struct{ ID, Name string }
+
+var people = []person{{"1", "Ada Lovelace"}, {"2", "Alan Turing"}}
 
 filament.NewSelect("owner").
 	SearchOptionsUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
 		var matches []filament.SelectOption
 		for _, person := range people {
-			if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
-				matches = append(matches, person)
+			if strings.Contains(strings.ToLower(person.Name), strings.ToLower(search)) {
+				matches = append(matches, filament.NewSelectOption(person.ID, person.Name))
 			}
 		}
 
@@ -141,8 +198,8 @@ filament.NewSelect("owner").
 	ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
 		var matches []filament.SelectOption
 		for _, person := range people {
-			if slices.Contains(values, person.Value) {
-				matches = append(matches, person)
+			if slices.Contains(values, person.ID) {
+				matches = append(matches, filament.NewSelectOption(person.ID, person.Name))
 			}
 		}
 

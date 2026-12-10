@@ -9,21 +9,31 @@ import (
 
 // memo is what one request worked out about its forms, which it reuses
 // rather than run their callbacks again, as they may query the database:
-// each form's filled values, and its components resolved for its latest
-// values. A submit that succeeded forgets it, since the handler may change
-// what the callbacks find.
+// each form's filled values, its components resolved for its latest values,
+// and the options each select validated its chosen values with, which its
+// submitted values come from. A submit that succeeded forgets it, since the
+// handler may change what the callbacks find.
 type memo struct {
-	fills    map[string]*FormState
-	trees    map[string]*tree
-	subjects map[string]resolvedSubject
-	request  *web.Request
+	fills         map[string]*FormState
+	trees         map[string]*tree
+	subjects      map[string]resolvedSubject
+	selectOptions map[selectLookup][]SelectOption
+	request       *web.Request
+}
+
+// selectLookup is a select at a state path, and the values chosen in it,
+// joined with NUL.
+type selectLookup struct {
+	field  *Select
+	path   string
+	values string
 }
 
 type memoKey struct{}
 
 func withMemo(ctx context.Context) context.Context {
 	request, _ := ctx.(*web.Request)
-	return context.WithValue(ctx, memoKey{}, &memo{fills: map[string]*FormState{}, trees: map[string]*tree{}, subjects: map[string]resolvedSubject{}, request: request})
+	return context.WithValue(ctx, memoKey{}, &memo{fills: map[string]*FormState{}, trees: map[string]*tree{}, subjects: map[string]resolvedSubject{}, selectOptions: map[selectLookup][]SelectOption{}, request: request})
 }
 
 // memoOf returns the memo of the request ctx is for, or nil outside one,
@@ -76,5 +86,24 @@ func (m *memo) forget() {
 	if m != nil {
 		m.fills = map[string]*FormState{}
 		m.trees = map[string]*tree{}
+		m.selectOptions = map[selectLookup][]SelectOption{}
+	}
+}
+
+// keptSelectOptions returns the options a select validated the chosen
+// values in lookup with.
+func (m *memo) keptSelectOptions(lookup selectLookup) ([]SelectOption, bool) {
+	if m == nil {
+		return nil, false
+	}
+
+	options, ok := m.selectOptions[lookup]
+
+	return options, ok
+}
+
+func (m *memo) keepSelectOptions(lookup selectLookup, options []SelectOption) {
+	if m != nil {
+		m.selectOptions[lookup] = options
 	}
 }

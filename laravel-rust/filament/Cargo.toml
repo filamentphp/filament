@@ -14,6 +14,11 @@ include = ["src/**", "Cargo.toml", "README.md", "LICENSE.md"]
 [lib]
 name = "filament"
 
+# The derive macros' crate is a member, so the package's checks cover it.
+[workspace]
+members = ["macros"]
+default-members = [".", "macros"]
+
 [features]
 database = ["laravel/database"]
 
@@ -36,6 +41,7 @@ pedantic = { level = "warn", priority = -1 }
 
 [dependencies]
 bigdecimal = "0.4"
+filament-laravel-macros = { version = "0.1.0", path = "macros" }
 laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia", "minijinja"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

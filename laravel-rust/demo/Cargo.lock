@@ -839,10 +839,19 @@ name = "filament-laravel"
 version = "0.1.0"
 dependencies = [
  "bigdecimal",
+ "filament-laravel-macros",
  "laravel-rust",
  "serde",
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "filament-laravel-macros"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
