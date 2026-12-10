@@ -1,15 +1,25 @@
 import type { FormValue, SchemaComponent } from '../core/contract'
+import { evaluate } from '../core/expression'
 
 /**
  * The state paths of the fields that `schema` renders, at any depth, by the
  * `name` in their props. A hidden component sends none, so the fields it
- * holds have no value in the browser.
+ * holds have no value in the browser. Pass `values` to exclude paths hidden
+ * by a browser expression as well.
  */
-export function fieldNames(schema: SchemaComponent[]): Set<string> {
+export function fieldNames(
+    schema: SchemaComponent[],
+    values?: Record<string, FormValue>,
+): Set<string> {
     const names = new Set<string>()
     const collect = (components: SchemaComponent[]) => {
         for (const component of components) {
-            if (component.hidden) {
+            if (
+                component.hidden ||
+                (values &&
+                    component.hiddenWhen &&
+                    evaluate(component.hiddenWhen, values) === true)
+            ) {
                 continue
             }
 

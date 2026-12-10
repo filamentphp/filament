@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use laravel::validation::InvalidInput;
@@ -9,6 +10,7 @@ use serde_json::{Map, Value};
 
 use super::{BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, non_empty, to_text};
 use crate::Context;
+use crate::expression::Expression;
 use crate::props::{Prop, Props};
 use crate::schema::Method;
 
@@ -89,7 +91,7 @@ impl<O: Into<SelectOption>, const N: usize> From<[O; N]> for Prop<Vec<SelectOpti
 #[derive(Clone)]
 pub struct Select {
     pub(super) field: FieldBase,
-    pub(super) default: Prop<String>,
+    pub(super) default: Option<Prop<Value>>,
     pub(super) placeholder: Prop<String>,
     pub(super) multiple: Prop<bool>,
     pub(super) searchable: Prop<bool>,
@@ -147,7 +149,7 @@ impl Select {
     pub fn new(name: impl Into<super::FieldName>) -> Self {
         Self {
             field: FieldBase::new("select", name),
-            default: Prop::fixed(String::new()),
+            default: None,
             placeholder: Prop::fixed(String::new()),
             multiple: Prop::fixed(false),
             searchable: Prop::fixed(false),
@@ -330,13 +332,12 @@ impl Select {
         self
     }
 
-    /// Sets the value the select starts with when the form has none: text, or a closure that
-    /// works it out from the [`Context`], such as from the user's settings. An empty text chooses
-    /// none. A multiple select starts with no values, ignores a closure's, and can't have a fixed
-    /// one.
+    /// Sets the initial choice or ordered choices: text, a list of text, a closure, or an
+    /// expression. Only a missing value uses the default; explicit null and empty lists don't.
+    /// The current selection mode converts a list to its first choice or text to a one-item list.
     #[must_use]
-    pub fn default(mut self, value: impl Into<Prop<String>>) -> Self {
-        self.default = value.into();
+    pub fn default<Kind>(mut self, value: impl Into<SelectDefault<Kind>>) -> Self {
+        self.default = Some(value.into().0);
         self
     }
 
@@ -530,11 +531,18 @@ impl Field for Select {
 
     fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            if self.multiple.resolve(context).await? {
-                return Ok(Value::Array(Vec::new()));
+            let Some(default) = &self.default else {
+                return Ok(if self.multiple.resolve(context).await? {
+                    Value::Array(Vec::new())
+                } else {
+                    Value::Null
+                });
+            };
+            let value = default.resolve(context).await?;
+            if self.field.fill_using.is_some() {
+                return Ok(value);
             }
-
-            Ok(non_empty(self.default.resolve(context).await?).map_or(Value::Null, Value::String))
+            self.browser_state(context, value).await
         })
     }
 
@@ -699,10 +707,6 @@ impl Field for Select {
             _ => {}
         }
 
-        if self.multiple.value() == Some(&true) && self.default.value().is_some_and(|value| !value.is_empty()) {
-            problems.push("it has default(), which a multiple select doesn't support".to_owned());
-        }
-
         if let Some(forms) = self.messages.search_results.value().filter(|forms| !forms.is_empty()) {
             for category in forms
                 .keys()
@@ -721,6 +725,113 @@ impl Field for Select {
         }
 
         problems
+    }
+}
+
+/// A scalar or ordered list accepted by [`Select::default`], directly, from an expression,
+/// or from a callback. `Kind` distinguishes callbacks and is inferred at the call site.
+///
+/// Option definitions are not selected values:
+/// ```compile_fail
+/// use filament::forms::Select;
+/// Select::new("tags").default([("b", "B")]);
+/// ```
+///
+/// Convert application types to option-value strings before configuring a default:
+/// ```compile_fail
+/// use filament::forms::Select;
+/// #[derive(Clone, serde::Serialize)]
+/// enum Topic { News }
+/// impl From<Topic> for String {
+///     fn from(_: Topic) -> Self { "news".to_owned() }
+/// }
+/// Select::new("tags").default([Topic::News]);
+/// ```
+pub struct SelectDefault<Kind>(Prop<Value>, PhantomData<fn() -> Kind>);
+
+impl<Kind> fmt::Debug for SelectDefault<Kind> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl From<String> for SelectDefault<()> {
+    fn from(value: String) -> Self {
+        Self(Prop::fixed(Value::String(value)), PhantomData)
+    }
+}
+
+impl From<&str> for SelectDefault<()> {
+    fn from(value: &str) -> Self {
+        value.to_owned().into()
+    }
+}
+
+impl From<Vec<String>> for SelectDefault<()> {
+    fn from(values: Vec<String>) -> Self {
+        Self(
+            Prop::fixed(Value::Array(values.into_iter().map(Value::String).collect())),
+            PhantomData,
+        )
+    }
+}
+
+impl From<Vec<&str>> for SelectDefault<()> {
+    fn from(values: Vec<&str>) -> Self {
+        values.into_iter().map(str::to_owned).collect::<Vec<_>>().into()
+    }
+}
+
+impl<S, const N: usize> From<[S; N]> for SelectDefault<()>
+where
+    Vec<S>: Into<SelectDefault<()>>,
+{
+    fn from(values: [S; N]) -> Self {
+        Vec::from(values).into()
+    }
+}
+
+impl<T: Into<SelectDefault<()>>> From<Expression<T>> for SelectDefault<()> {
+    fn from(expression: Expression<T>) -> Self {
+        Self(
+            Prop::from(move |context: Context| {
+                let node = expression.node.clone();
+                async move { Ok(node.evaluate(&context)) }
+            }),
+            PhantomData,
+        )
+    }
+}
+
+impl<T, F, Fut> From<F> for SelectDefault<(T, Fut)>
+where
+    T: Into<SelectDefault<()>> + Serialize,
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<T>> + Send + 'static,
+{
+    fn from(callback: F) -> Self {
+        Self(
+            Prop::from(move |context: Context| {
+                let value = callback(context);
+                async move { Ok(serde_json::to_value(value.await?)?) }
+            }),
+            PhantomData,
+        )
+    }
+}
+
+impl<T> From<Prop<T>> for SelectDefault<()>
+where
+    T: Into<SelectDefault<()>> + Clone + Serialize + Send + Sync + 'static,
+{
+    fn from(value: Prop<T>) -> Self {
+        Self(
+            Prop::from(move |context: Context| {
+                let value = value.clone();
+                async move { Ok(serde_json::to_value(value.resolve(&context).await?)?) }
+            }),
+            PhantomData,
+        )
     }
 }
 

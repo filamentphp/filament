@@ -1,0 +1,59 @@
+{
+    "description": "A newly added repeater item initializes its multiple select from a scoped callback after its preceding sibling's default. The returned labels prove that the new item's selected values reached the ordinary field rendering path.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-defaults",
+                "json": {
+                    "component": "form.rows",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "mode": "multiple",
+                        "fixed": [],
+                        "derived": [],
+                        "null": [],
+                        "empty": [],
+                        "filled": [],
+                        "mode_choice": [],
+                        "single": null,
+                        "scalar": [],
+                        "remote": [],
+                        "rows": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "nodes": {
+                        "form.rows": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "optionLabels": {
+                                                    "b": "B",
+                                                    "a": "A"
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

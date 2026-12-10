@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
+import type { SchemaComponent } from '../../../core/contract'
+import { MethodsUrlContext } from '../../../react/call-method'
+import { Schema } from '../../../react/schema'
 import { Select } from '../../../react/select'
 
 const options = [
@@ -9,8 +12,113 @@ const options = [
     { value: 'published', label: 'Published' },
 ]
 
+function BoundExample() {
+    const initiallyBlank = new URLSearchParams(location.search).has('blank')
+    const aliases = new URLSearchParams(location.search).has('aliases')
+    const selectProps = {
+        name: 'topics',
+        label: 'Topics',
+        options,
+        multiple: true,
+        placeholder: 'Choose topics',
+        disabled: false,
+        required: false,
+        helperText: null,
+        live: null,
+        searchable: false,
+        searchesServer: false,
+        optionLabels: {},
+        clearable: true,
+        noOptionsMessage: null,
+        noSearchResultsMessage: null,
+        searchPrompt: null,
+        searchingMessage: null,
+        searchFailedMessage: null,
+        searchResultsMessage: null,
+        searchPlaceholder: null,
+        searchInputLabel: null,
+        removeOptionActionLabel: null,
+        clearActionLabel: null,
+    }
+    const alternates: SchemaComponent = {
+        type: 'section',
+        props: { heading: 'Alternates', description: null },
+        hiddenWhen: { eq: [{ state: 'display' }, { value: 'shown' }] },
+        schema: ['topics', 'mode'].map((name) => ({
+            type: 'select',
+            key: `form.alternate.${name}`,
+            props: { ...selectProps, name, multiple: name === 'mode' },
+        })),
+    }
+
+    return (
+        <MethodsUrlContext.Provider value="/bound">
+            <Schema
+                schema={[
+                    {
+                        type: 'form',
+                        key: 'form',
+                        props: {
+                            state: {
+                                mode: initiallyBlank ? 'single' : 'multiple',
+                                display: 'shown',
+                                topics: initiallyBlank
+                                    ? ''
+                                    : ['published', 'draft'],
+                            },
+                            submitActionLabel: 'Save',
+                        },
+                        schema: [
+                            ...['mode', 'display'].map((name) => ({
+                                type: 'text-input',
+                                key: `form.${name}`,
+                                props: {
+                                    name,
+                                    label: name === 'mode' ? 'Mode' : 'Display',
+                                    type: 'text',
+                                    disabled: false,
+                                    required: false,
+                                    helperText: null,
+                                    live: null,
+                                    placeholder: null,
+                                    prefix: null,
+                                    suffix: null,
+                                    maxLength: null,
+                                    datalist: [],
+                                    revealable: false,
+                                },
+                            })),
+                            {
+                                type: 'select',
+                                key: 'form.topics',
+                                hiddenWhen: {
+                                    eq: [
+                                        { state: 'display' },
+                                        { value: 'off' },
+                                    ],
+                                },
+                                props: selectProps,
+                                expressions: {
+                                    multiple: {
+                                        eq: [
+                                            { state: 'mode' },
+                                            { value: 'multiple' },
+                                        ],
+                                    },
+                                },
+                            },
+                            ...(aliases ? [alternates] : []),
+                        ],
+                    },
+                ]}
+            />
+        </MethodsUrlContext.Provider>
+    )
+}
+
 function LocalExample() {
     const initiallyEmpty = new URLSearchParams(location.search).has('empty')
+    const orderedDefaults = new URLSearchParams(location.search).has('ordered')
     const [disabled, setDisabled] = useState(false)
     const [searchable, setSearchable] = useState(false)
     const [publishedDisabled, setPublishedDisabled] = useState(false)
@@ -90,7 +198,13 @@ function LocalExample() {
                     name="topics"
                     label="Topics"
                     options={options}
-                    defaultValue={initiallyEmpty ? undefined : ['draft']}
+                    defaultValue={
+                        initiallyEmpty
+                            ? undefined
+                            : orderedDefaults
+                              ? ['published', 'draft']
+                              : ['draft']
+                    }
                     placeholder="Choose topics"
                     disabled={disabled}
                     onValueChange={setLastMultiple}
@@ -284,7 +398,9 @@ if (location.pathname === '/translated') {
 }
 
 createRoot(document.getElementById('root')!).render(
-    location.pathname === '/local' ? (
+    location.pathname === '/bound' ? (
+        <BoundExample />
+    ) : location.pathname === '/local' ? (
         <LocalExample />
     ) : location.pathname === '/messages' ? (
         <MessagesExample />

@@ -1,0 +1,42 @@
+{
+    "description": "Implicit empty choices reach fill hooks as a list, supplied null stays raw, explicit defaults use ordinary fill conversion, and expressions infer scalar and list choices.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/select-default-edges",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "plain": "",
+                                            "identity": "",
+                                            "filled": "",
+                                            "implicit": ["b"],
+                                            "loaded_null": [],
+                                            "loaded_empty": [],
+                                            "scalar_expression": "a",
+                                            "list_expression": ["a"]
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -192,6 +192,114 @@ test('selected options that become disabled retain labels and can be cleared or 
     )
 })
 
+test('ordered multiple `Select` defaults stay removed across reactive renders', async (context) => {
+    const page = await renderSelect(context, undefined, '/local?ordered')
+    const chips = page.getByRole('toolbar', { name: 'Topics', exact: true })
+
+    await expect(chips.getByRole('button')).toHaveCount(2)
+    await expect(chips.getByRole('button').nth(0)).toHaveAccessibleName(
+        'Remove Published',
+    )
+    await expect(chips.getByRole('button').nth(1)).toHaveAccessibleName(
+        'Remove Draft',
+    )
+    await chips.getByRole('button', { name: 'Remove Published' }).click()
+    await chips.getByRole('button', { name: 'Remove Draft' }).click()
+    await expect(page.getByLabel('Multiple change')).toHaveText('[]')
+
+    await page.getByRole('button', { name: 'Change error' }).click()
+    await expect(page.getByLabel('Status', { exact: true })).toHaveAttribute(
+        'aria-invalid',
+        'true',
+    )
+    await expect(chips.getByRole('button')).toHaveCount(0)
+    await expect(
+        page.getByRole('combobox', { name: 'Topics', exact: true }),
+    ).toHaveAttribute('placeholder', 'Choose topics')
+})
+
+test('schema-bound `Select` mode changes submit converted choices without restoring discarded values', async (context) => {
+    const page = await renderSelect(context, undefined, '/bound')
+    const requests = []
+    await page.route('http://select.test/bound', (route) => {
+        const request = route.request().postDataJSON()
+        requests.push(request)
+        return route.fulfill({ json: { result: null, state: request.state } })
+    })
+    const mode = page.getByRole('textbox', { name: 'Mode', exact: true })
+    const display = page.getByRole('textbox', { name: 'Display', exact: true })
+    const control = () =>
+        page.getByRole('combobox', { name: 'Topics', exact: true })
+    const save = async (expected) => {
+        const response = page.waitForResponse('http://select.test/bound')
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+        await response
+        assert.deepEqual(requests.at(-1).state.topics, expected)
+        await expect(
+            page.getByRole('button', { name: 'Save', exact: true }),
+        ).not.toHaveAttribute('aria-disabled', 'true')
+    }
+
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(2)
+    await display.fill('off')
+    await expect(control()).toHaveCount(0)
+    await mode.fill('single')
+    await save('published')
+    await display.fill('shown')
+    await expect(control()).toHaveText('Published')
+    await save('published')
+    await display.fill('off')
+    await expect(control()).toHaveCount(0)
+    await mode.fill('multiple')
+    await save(['published'])
+    await display.fill('shown')
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(1)
+    await save(['published'])
+    await mode.fill('single')
+    await expect(control()).toHaveText('Published')
+    await save('published')
+    await mode.fill('multiple')
+    await page.getByRole('button', { name: 'Remove Published' }).click()
+    await mode.fill('single')
+    await expect(control()).toHaveText('Choose topics')
+    await save(null)
+    await mode.fill('multiple')
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0)
+    await save([])
+})
+
+test('hidden selects leave the values of visible fields at the same paths alone', async (context) => {
+    const page = await renderSelect(context, undefined, '/bound?aliases')
+    await page.route('http://select.test/bound', (route) =>
+        route.fulfill({ json: { result: null } }),
+    )
+
+    const request = page.waitForRequest('http://select.test/bound')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const { state } = (await request).postDataJSON()
+    assert.deepEqual(state.topics, ['published', 'draft'])
+    assert.equal(state.mode, 'multiple')
+})
+
+test('switching an empty scalar `Select` to multiple submits no blank option', async (context) => {
+    const page = await renderSelect(context, undefined, '/bound?blank')
+    const requests = []
+    await page.route('http://select.test/bound', (route) => {
+        const request = route.request().postDataJSON()
+        requests.push(request)
+        return route.fulfill({ json: { result: null, state: request.state } })
+    })
+
+    await page
+        .getByRole('textbox', { name: 'Mode', exact: true })
+        .fill('multiple')
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0)
+    const response = page.waitForResponse('http://select.test/bound')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await response
+    assert.deepEqual(requests.at(-1).state.topics, [])
+})
+
 test('controlled `Select` values follow user changes, replacement, and clearing for both selection modes', async (context) => {
     const page = await renderSelect(context, undefined, '/local')
     const single = page.getByRole('combobox', {

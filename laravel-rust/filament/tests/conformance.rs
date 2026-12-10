@@ -10,6 +10,8 @@ mod persistence;
 mod section_slots;
 #[path = "conformance/subjects.rs"]
 mod subjects;
+#[path = "conformance/select_defaults.rs"]
+mod select_defaults;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -173,6 +175,8 @@ fn fixture() -> Panel {
         Page::new("validation").schema([validation()]),
         expression_reads(),
         regressions_page(),
+        select_defaults::page(),
+        select_defaults::edges(),
         Page::new("protected-defaults").schema([
             Component::from(recording(
                 "form",

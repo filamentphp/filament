@@ -40,6 +40,8 @@ Each registered function renders one node. It receives six arguments:
 
 Rendered `children` already include their layout. If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} columns={columns} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
 
+If your field's value must change shape while an expression hides it, give its renderer a `whenHidden(props, key)` function. Return a component that updates the value at `props.name` without rendering a control. The form skips this function when a visible field owns the same state path or the server hides the field entirely.
+
 ```tsx
 import type { ReactNode } from 'react'
 

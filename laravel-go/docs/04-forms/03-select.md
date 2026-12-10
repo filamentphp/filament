@@ -183,7 +183,7 @@ A multiple select that is filled with `nil` holds no options, and submits an emp
 
 ## Setting the default value
 
-You may set the value the select starts with when the form has none using the `Default()` method. A multiple select can't have one:
+You may set the value the select starts with when the form has no value for it using the `Default()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -195,7 +195,25 @@ filament.NewSelect("status").
 
 <DynamicSetting language="go" methods="Default()" expressions="server" />
 
-Multiple selects start empty and ignore default callbacks and expressions. Fill the form to supply initial multiple values.
+For a multiple select, pass an ordered list of choices:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSelect("tags").
+	Multiple(true).
+	Options([]filament.SelectOption{
+		filament.NewSelectOption("news", "News"),
+		filament.NewSelectOption("guides", "Guides"),
+	}).
+	Default([]string{"guides", "news"})
+```
+
+A callback may return `([]string, error)` instead. Defaults initialize missing fields, including fields introduced by a schema callback and new repeater items. A filled `nil` or empty list overrides the default with no choices. Reactive renders keep the user's current choices, including an empty list after removing them; changing the default does not reset existing state.
+
+A field's `FillUsing()` receives its raw configured default or loaded value before representation conversion. Without a configured default, an unfilled multiple select supplies an empty list to the callback; an explicitly loaded `nil` stays `nil` at that boundary.
+
+Defaults follow the same conversion and validation as filled choices: repeated values keep their first position, and submission rejects unknown or disabled options. Remote choices use `ResolveOptionsUsing()` for validation too. A single select takes the first choice of a list; a multiple select wraps a single choice in a list. Switching modes converts the current value without restoring removed defaults.
 
 ## Setting a placeholder
 

@@ -200,6 +200,7 @@ class ConformanceFixture
                 Repeater::make('notes')->schema([TextInput::make('text')]),
             ]),
         ]), static::combinationsPage(), static::selectsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            static::selectDefaultsPage(), static::selectDefaultEdgesPage(),
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
@@ -344,6 +345,79 @@ class ConformanceFixture
             TextInput::make('pin')->submitted(false)->rules(['min:4']),
             TextInput::make('lead')->rules(['same:members.k1.email'])->validationMessages(['same' => 'The lead must match the first member.']),
         ])]);
+    }
+
+    protected static function selectDefaultEdgesPage(): Page
+    {
+        $identity = static fn (mixed $value): mixed => $value;
+
+        return Page::make('select-default-edges')->schema([
+            Form::make('conversion')->fillUsing(static fn (): array => ['filled' => ['', 'b'], 'loaded_null' => null, 'loaded_empty' => []])->schema([
+                Select::make('plain')->default(['', 'b']),
+                Select::make('identity')->default(['', 'b'])->fillUsing($identity),
+                Select::make('filled'),
+                Select::make('implicit')->multiple()->fillUsing(static fn (array $value): array => [...$value, 'b']),
+                Select::make('loaded_null')->multiple()->fillUsing(static function (mixed $value): mixed {
+                    if ($value !== null) {
+                        throw new RuntimeException('Expected raw null');
+                    }
+
+                    return $value;
+                }),
+                Select::make('loaded_empty')->multiple()->fillUsing($identity),
+                Select::make('scalar_expression')->default(Expression::when(Expression::state('flag')->isTrue(), then: 'b', otherwise: 'a')),
+                Select::make('list_expression')->multiple()->default(Expression::when(Expression::state('flag')->isTrue(), then: ['b'], otherwise: ['a'])),
+            ]),
+        ]);
+    }
+
+    protected static function selectDefaultsPage(): Page
+    {
+        $options = ['a' => 'A', 'b' => 'B'];
+        $form = static::recordingForm('form', [
+            TextInput::make('mode')->default('multiple')->live(),
+            Select::make('fixed')->multiple()->options($options)
+                ->default(static fn (): never => throw new RuntimeException('Replaced default ran'))
+                ->default(['b', 'a', 'b'])
+                ->fillUsing(static function (mixed $value): mixed {
+                    if ($value !== ['b', 'a', 'b']) {
+                        throw new RuntimeException('Expected raw default choices');
+                    }
+
+                    return $value;
+                }),
+            Select::make('derived')->multiple()->options($options)->default(['b'])
+                ->default(static fn (Context $context): array => $context->getString('mode') === 'multiple' ? ['a', 'b'] : ['b']),
+            Select::make('null')->multiple()->options($options)->default(['b', 'a']),
+            Select::make('empty')->multiple()->options($options)->default(['b', 'a']),
+            Select::make('filled')->multiple()->options($options)->default(['b', 'a']),
+            Select::make('mode_choice')->multiple(Expression::state('mode')->isNot('single'))->options($options)->default(['b', 'a']),
+            Select::make('single')->options($options)->default(Expression::when(Expression::state('mode')->is('multiple'), then: ['b', 'a'], otherwise: ['a'])),
+            Select::make('scalar')->multiple()->options($options)->default('b'),
+            Select::make('remote')->multiple()->default(['2', '1'])->searchOptionsUsing(static fn (): array => [])
+                ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Person ' . $value), array_intersect($values, ['1', '2']))),
+            Repeater::make('rows')->schema([
+                TextInput::make('name')->default('b'),
+                Select::make('tags')->multiple()->options($options)
+                    ->default(static fn (Context $context): array => [$context->getString('name'), 'a']),
+            ]),
+            Section::make('Extra')->key('extra')->schema(static fn (Context $context): array => $context->getString('mode') === 'extra'
+                ? [Select::make('introduced')->multiple()->options($options)
+                    ->default(static fn (Context $context): array => $context->getString('single') === 'a' ? ['a', 'b'] : ['b'])]
+                : []),
+        ])->fillUsing(static fn (): array => [
+            'null' => null, 'empty' => [], 'filled' => ['a'],
+            'rows' => [['tags' => null], [], ['tags' => []]],
+        ]);
+
+        return Page::make('select-defaults')->schema([
+            $form,
+            Form::make('invalid')->schema([
+                Select::make('disabled')->multiple()->default(['blocked'])->options([SelectOption::make('blocked', 'Blocked')->disabled()]),
+                Select::make('unknown')->multiple()->default(static fn (): array => ['missing'])->options($options),
+                Select::make('remote')->multiple()->default(['missing'])->searchOptionsUsing(static fn (): array => [])->resolveOptionsUsing(static fn (): array => []),
+            ]),
+        ]);
     }
 
     protected static function regressionsPage(): Page

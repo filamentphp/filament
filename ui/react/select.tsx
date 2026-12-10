@@ -422,7 +422,11 @@ function countMessage(
 
 /** A multiple select's value: `undefined` stays uncontrolled. */
 function toList(value: string | string[] | null | undefined) {
-    return value === undefined ? undefined : [value ?? []].flat()
+    return value === undefined
+        ? undefined
+        : value === ''
+          ? []
+          : [value ?? []].flat()
 }
 
 /** A single select's value: `undefined` stays uncontrolled. */
@@ -437,6 +441,7 @@ function toSingle(value: string | string[] | null | undefined) {
  */
 export function SelectField({
     componentKey,
+    hidden = false,
     name,
     placeholder,
     helperText,
@@ -444,7 +449,7 @@ export function SelectField({
     options,
     live,
     ...props
-}: SelectFieldProps & { componentKey: string }) {
+}: SelectFieldProps & { componentKey: string; hidden?: boolean }) {
     const field = useField({ name, live })
     const { call } = useComponentMethod(componentKey)
     const held = field.value
@@ -453,14 +458,28 @@ export function SelectField({
         ? held.filter((item) => typeof item === 'string')
         : typeof held === 'string'
           ? held
-          : props.multiple
-            ? []
-            : null
+          : null
     // The value when new options arrive, which the user may have changed since.
     const currentValue = useRef(value)
     currentValue.current = value
     const optionValues = JSON.stringify(options.map((option) => option.value))
     const renderedOptions = useRef(optionValues)
+    const renderedMultiple = useRef(Boolean(props.multiple))
+
+    useEffect(() => {
+        const multiple = Boolean(props.multiple)
+        const changedMode = multiple !== renderedMultiple.current
+        renderedMultiple.current = multiple
+        const chosen = currentValue.current
+        if (
+            Array.isArray(chosen) !== multiple &&
+            (chosen !== null || changedMode)
+        ) {
+            field.commit(
+                multiple ? (toList(chosen) ?? []) : (toSingle(chosen) ?? null),
+            )
+        }
+    }, [props.multiple])
 
     // When the form renders again with other options, drop chosen values that
     // they don't include, as the user's own change, so the server hears of it.
@@ -468,6 +487,7 @@ export function SelectField({
     // value on the server anyway.
     useEffect(() => {
         if (
+            hidden ||
             optionValues === renderedOptions.current ||
             searchesServer ||
             props.disabled
@@ -488,7 +508,9 @@ export function SelectField({
         }
 
         field.commit(props.multiple ? kept : (kept[0] ?? null))
-    }, [optionValues])
+    }, [optionValues, hidden])
+
+    if (hidden) return null
 
     return (
         <Select
