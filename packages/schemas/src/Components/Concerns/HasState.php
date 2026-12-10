@@ -1201,7 +1201,7 @@ trait HasState
         }
 
         if (! str($statePath)->startsWith("{$containerConstantStatePath}.")) {
-            throw new LogicException("The current component\'s state path [$statePath] does not start with the container\'s constant state path [$containerConstantStatePath].");
+            throw new LogicException("The current component\'s state path [{$statePath}] does not start with the container\'s constant state path [{$containerConstantStatePath}].");
         }
 
         return (string) str($statePath)->after("{$containerConstantStatePath}.");

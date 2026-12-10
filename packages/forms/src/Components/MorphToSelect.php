@@ -68,7 +68,7 @@ class MorphToSelect extends Component
         $name ??= static::getDefaultName();
 
         if (blank($name)) {
-            throw new InvalidArgumentException("MorphToSelect of class [$morphToSelectClass] must have a unique name, passed to the [make()] method.");
+            throw new InvalidArgumentException("MorphToSelect of class [{$morphToSelectClass}] must have a unique name, passed to the [make()] method.");
         }
 
         $static = app($morphToSelectClass, ['name' => $name]);

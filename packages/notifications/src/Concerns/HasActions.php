@@ -33,7 +33,7 @@ trait HasActions
         return array_map(
             fn (Action | ActionGroup $action) => match (true) {
                 $action instanceof Action => $action->defaultView(Action::LINK_VIEW)->defaultSize(Size::Small),
-                $action instanceof ActionGroup => $action->defaultTriggerView(ActionGroup::LINK_VIEW)->defaultSize(Size::Small)
+                $action instanceof ActionGroup => $action->defaultTriggerView(ActionGroup::LINK_VIEW)->defaultSize(Size::Small),
             },
             Arr::wrap($this->evaluate($this->actions)),
         );

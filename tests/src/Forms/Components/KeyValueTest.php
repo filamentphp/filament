@@ -543,6 +543,7 @@ describe('browser interactions', function (): void {
             ->assertMissing('[data-testid="basic-key-value"] [data-reorder-direction]');
 
         $controls = '[data-testid="reorderable-key-value"] [data-reorder-direction]';
+
         foreach (range(1, 6) as $position) {
             $page->assertAttribute(':nth-match(' . $controls . ', ' . $position . ')', 'tabindex', '-1');
         }

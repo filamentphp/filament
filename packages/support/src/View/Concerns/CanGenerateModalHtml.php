@@ -122,6 +122,7 @@ trait CanGenerateModalHtml
         $windowTag = filled($wireSubmitHandler) ? 'form' : 'div';
 
         ob_start();
+
         if ($trigger) { ?>
             <div <?php if ((! $id) && (! $trigger->attributes->get('disabled'))) { ?> x-data="filamentModalTrigger" <?php } ?>><div
                 <?php if (! $trigger->attributes->get('disabled')) { ?>
@@ -131,6 +132,7 @@ trait CanGenerateModalHtml
                 <?= $trigger->attributes->except(['disabled'])->class(['fi-modal-trigger']) ?>
             ><?= e($trigger) ?></div>
         <?php }
+
         if (filled($teleport)) {
             echo "<template x-teleport=\"{$teleport}\">";
         } ?>
@@ -243,6 +245,7 @@ trait CanGenerateModalHtml
         if (filled($teleport)) {
             echo '</template>';
         }
+
         if ($trigger) {
             echo '</div>';
         }

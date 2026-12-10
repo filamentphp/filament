@@ -1848,7 +1848,7 @@ describe('complex rules', function () use ($applyQueryBuilderFilter): void {
                 $publishedHighRated
                     ->merge($publishedFeatured)
                     ->merge($unpublishedHighRated)
-                    ->merge($unpublishedFeatured)
+                    ->merge($unpublishedFeatured),
             )
             ->tap($applyQueryBuilderFilter([
                 [

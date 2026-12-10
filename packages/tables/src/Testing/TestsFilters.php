@@ -123,7 +123,7 @@ class TestsFilters
 
             Assert::assertTrue(
                 $filter->isVisible(),
-                "Failed asserting that a table filter with name [{$name}] is visible on the [{$livewireClass}] component."
+                "Failed asserting that a table filter with name [{$name}] is visible on the [{$livewireClass}] component.",
             );
 
             return $this;
@@ -144,7 +144,7 @@ class TestsFilters
 
             Assert::assertTrue(
                 $filter->isHidden(),
-                "Failed asserting that a table filter with name [{$name}] is hidden on the [{$livewireClass}] component."
+                "Failed asserting that a table filter with name [{$name}] is hidden on the [{$livewireClass}] component.",
             );
 
             return $this;

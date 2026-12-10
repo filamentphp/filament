@@ -223,6 +223,7 @@ class MakeThemeCommand extends Command
 
         // Look for ->id('panelId') to confirm we're in the right file
         $idPattern = '/(->id\s*\(\s*[\'"]' . preg_quote($panelId, '/') . '[\'"]\s*\))(\s*\n)/';
+
         if (! preg_match($idPattern, $contents)) {
             return false;
         }

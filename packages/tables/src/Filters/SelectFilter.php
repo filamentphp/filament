@@ -100,7 +100,7 @@ class SelectFilter extends BaseFilter
                             ->when(
                                 $filter->getQualifiedRelatedKeyNameForRelationship(),
                                 fn (Builder $query, string $relationshipKey) => $query->whereIn($relationshipKey, $filter->getRelationshipQueryValues($state['values'])),
-                                fn (Builder $query) => $query->whereKey($state['values'])
+                                fn (Builder $query) => $query->whereKey($state['values']),
                             )
                             ->pluck($relationshipQuery->qualifyColumn($filter->getRelationshipTitleAttribute()))
                             ->all(),
@@ -140,7 +140,7 @@ class SelectFilter extends BaseFilter
                         ->when(
                             $filter->getQualifiedRelatedKeyNameForRelationship(),
                             fn (Builder $query, string $relationshipKey) => $query->where($relationshipKey, $state['value']),
-                            fn (Builder $query) => $query->whereKey($state['value'])
+                            fn (Builder $query) => $query->whereKey($state['value']),
                         )
                         ->first()
                         ?->getAttributeValue($filter->getRelationshipTitleAttribute());

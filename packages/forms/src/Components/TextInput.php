@@ -193,7 +193,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     public function copyable(
         bool | Closure $condition = true,
         string | Closure | null $copyMessage = null,
-        int | Closure | null $copyMessageDuration = null
+        int | Closure | null $copyMessageDuration = null,
     ): static {
         $this->isCopyable = $condition;
 
@@ -270,18 +270,23 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
         if ($type = $this->evaluate($this->type)) {
             return $type;
         }
+
         if ($this->isEmail()) {
             return 'email';
         }
+
         if ($this->isNumeric()) {
             return 'number';
         }
+
         if ($this->isPassword()) {
             return 'password';
         }
+
         if ($this->isTel()) {
             return 'tel';
         }
+
         if ($this->isUrl()) {
             return 'url';
         }

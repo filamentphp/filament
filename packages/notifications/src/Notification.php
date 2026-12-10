@@ -293,7 +293,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
         if ($notification instanceof Notification) {
             Assert::assertSame(
                 collect($expectedNotification)->except(['id'])->toArray(),
-                collect($notification->toArray())->except(['id'])->toArray()
+                collect($notification->toArray())->except(['id'])->toArray(),
             );
 
             return;
@@ -340,7 +340,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
             Assert::assertNotSame(
                 collect($expectedNotification)->except(['id'])->toArray(),
                 collect($notification->toArray())->except(['id'])->toArray(),
-                'The notification with the given configuration was sent'
+                'The notification with the given configuration was sent',
             );
 
             return;
@@ -350,7 +350,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
             Assert::assertNotSame(
                 $expectedNotification->title,
                 $notification,
-                'The notification with the given title was sent'
+                'The notification with the given title was sent',
             );
         }
     }

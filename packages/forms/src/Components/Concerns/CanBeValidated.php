@@ -1055,7 +1055,7 @@ trait CanBeValidated
             if (is_array($stateValues)) {
                 $stateValues = array_map(
                     static fn ($value) => $value instanceof BackedEnum ? $value->value : $value,
-                    $stateValues
+                    $stateValues,
                 );
                 $stateValues = implode(',', $stateValues);
             } elseif (is_bool($stateValues)) {

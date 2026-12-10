@@ -72,7 +72,7 @@ class EntriesOverview extends Component implements HasSchemas
                                             ->formatStateUsing(
                                                 fn (string $state) => str($state)
                                                     ->replace('_', ' ')
-                                                    ->title()
+                                                    ->title(),
                                             )
                                             ->icon(fn (string $state): string => match ($state) {
                                                 'in_stock' => 'heroicon-o-check-circle',

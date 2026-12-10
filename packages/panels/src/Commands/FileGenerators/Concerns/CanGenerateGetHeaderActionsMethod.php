@@ -25,7 +25,7 @@ trait CanGenerateGetHeaderActionsMethod
                 return [
                     {$actionsOutput}
                 ];
-                PHP
+                PHP,
             );
 
         $this->configureGetHeaderActionsMethod($method);

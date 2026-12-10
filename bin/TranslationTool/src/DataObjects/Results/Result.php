@@ -7,7 +7,7 @@ class Result
     public function __construct(
         public int $totalTranslations = 0,
         public array $missingTranslations = [],
-        public array $removedTranslations = []
+        public array $removedTranslations = [],
     ) {}
 
     public function correctTranslationCount(): int

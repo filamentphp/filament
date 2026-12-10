@@ -289,7 +289,7 @@ class Action extends ViewComponent implements Arrayable
         match ($data['dispatchDirection'] ?? null) {
             'self' => $static->dispatchSelf($data['event'] ?? null, $data['eventData'] ?? []),
             'to' => $static->dispatchTo($data['dispatchToComponent'] ?? null, $data['event'] ?? null, $data['eventData'] ?? []),
-            default => $static->dispatch($data['event'] ?? null, $data['eventData'] ?? [])
+            default => $static->dispatch($data['event'] ?? null, $data['eventData'] ?? []),
         };
 
         $static->extraAttributes($data['extraAttributes'] ?? []);
@@ -454,9 +454,9 @@ class Action extends ViewComponent implements Arrayable
         }
 
         return match ($this->getDispatchDirection()) {
-            'self' => "\$dispatchSelf($arguments)",
-            'to' => "\$dispatchTo($arguments)",
-            default => "\$dispatch($arguments)"
+            'self' => "\$dispatchSelf({$arguments})",
+            'to' => "\$dispatchTo({$arguments})",
+            default => "\$dispatch({$arguments})",
         };
     }
 

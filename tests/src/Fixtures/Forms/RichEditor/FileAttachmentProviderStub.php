@@ -9,7 +9,7 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 class FileAttachmentProviderStub implements FileAttachmentProvider
 {
     public function __construct(
-        protected ?RichContentAttribute $attribute = null
+        protected ?RichContentAttribute $attribute = null,
     ) {}
 
     public function attribute(RichContentAttribute $attribute): static

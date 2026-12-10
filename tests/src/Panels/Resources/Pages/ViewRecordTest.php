@@ -286,7 +286,7 @@ it('header action with custom model different from page record receives null rec
         ->assertHasNoFormErrors()
         ->assertDispatched(
             'action-with-custom-model-called',
-            fn (string $event, array $data): bool => $data[0]['recordIsNull'] === true && $data[0]['modelIsUser'] === true
+            fn (string $event, array $data): bool => $data[0]['recordIsNull'] === true && $data[0]['modelIsUser'] === true,
         );
 });
 
@@ -302,7 +302,7 @@ it('header action with same model as page record receives the record', function 
         ->assertHasNoFormErrors()
         ->assertDispatched(
             'action-with-same-model-called',
-            fn (string $event, array $data): bool => $data[0]['recordIsPost'] === true && $data[0]['modelIsPost'] === true
+            fn (string $event, array $data): bool => $data[0]['recordIsPost'] === true && $data[0]['modelIsPost'] === true,
         );
 });
 
@@ -318,7 +318,7 @@ it('header action without custom model receives the page record', function (): v
         ->assertHasNoFormErrors()
         ->assertDispatched(
             'action-without-custom-model-called',
-            fn (string $event, array $data): bool => $data[0]['recordIsPost'] === true && $data[0]['modelIsPost'] === true
+            fn (string $event, array $data): bool => $data[0]['recordIsPost'] === true && $data[0]['modelIsPost'] === true,
         );
 });
 

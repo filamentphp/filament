@@ -185,7 +185,7 @@ trait HasComponents
 
         if (is_string($findComponentUsing)) {
             if ((! $isAbsoluteKey) && filled($key = $this->getKey())) {
-                $findComponentUsing = "{$key}.$findComponentUsing";
+                $findComponentUsing = "{$key}.{$findComponentUsing}";
             }
 
             $isAbsoluteKey = true;
@@ -473,7 +473,7 @@ trait HasComponents
                 }
 
                 return $withHidden || ! $component->isHidden();
-            }
+            },
         );
 
         if (! $withOriginalKeys) {
