@@ -12,7 +12,7 @@ use Filament\Forms\Set;
 use Illuminate\Support\Str;
 
 TextInput::make('title')
-    ->liveOnBlur()
+    ->live(onBlur: true)
     ->afterStateUpdated(static function (Set $set, mixed $value): void {
         $set('slug', Str::slug(is_string($value) ? $value : ''));
     });
@@ -22,21 +22,29 @@ The sibling `slug` field must be in the same form. Changes from hooks return to 
 
 ## Making a field live
 
-`live()` enables live updates; text waits for a 300 ms typing pause by default. `liveOnBlur()` waits until the field loses focus. `liveDebounce(750)` chooses a typing pause in milliseconds. The shortcuts combine; a later `live(false)` disables them.
+`live()` enables live updates; text waits for a 300 ms typing pause by default, and a chosen value, such as a select's, sends immediately. Use `live(onBlur: true)` to send text when the field loses focus, or `live(debounce: 750)` to choose a delay in milliseconds. A debounce also delays chosen values. With both options, text sends immediately on blur; chosen values use the debounce, without waiting for blur. The delay is not applied after blur.
 
-You may pass a `Live` instance to `live()`, or a callback returning one or `null`:
+Use `live(false)` or `live(condition: false)` to disable live updates. Each call replaces the entire configuration, including omitted parameters: `live(onBlur: true)->live()` restores the default timing, and `live(onBlur: true)->live(debounce: 750)` selects debounce only. Replaced callbacks do not run.
+
+The `condition`, `onBlur` and `debounce` parameters each accept a server callback with [contextual injection](01-overview.md#field-callbacks):
 
 ```php
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Live;
+use Filament\Forms\Get;
 
 TextInput::make('title')
-    ->live(new Live(onBlur: true, debounce: 750));
+    ->live(
+        condition: static fn (Get $get): bool => $get('mode') !== 'manual',
+        onBlur: static fn (Get $get): bool => $get('mode') === 'review',
+        debounce: static fn (Get $get): int => $get('speed') === 'slow' ? 750 : 300,
+    );
 ```
 
 <DynamicSetting language="php" methods="live()" expressions="none" />
 
-`live()` also accepts its fixed boolean or `Live` configuration. The blur and debounce shortcuts take fixed configuration only.
+Live configuration callbacks resolve when the server renders the field, not on local edits; another request must reach the server to change their result. A false condition skips the timing callbacks. Use `null` or `0` for the field's default delay, not an immediate text request. Negative delays are configuration errors.
+
+Custom fields may override `isLive(Context $context)`, `isLiveOnBlur(Context $context)` and `getLiveDebounce(Context $context)`; rendering uses these getters. They resolve the configured settings independently of the field's hidden or disabled state. The debounce getter returns milliseconds, or `null` for the field default, even when blur is enabled because chosen values still use it.
 
 ## Running a hook when a field changes
 

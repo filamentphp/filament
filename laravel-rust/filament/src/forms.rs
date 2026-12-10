@@ -273,7 +273,8 @@ macro_rules! field_builders {
             /// that works it out from the [`Context`]($crate::Context) each time the form
             /// renders, returning `None` for a field that isn't live.
             /// [`live_on_blur()`](Self::live_on_blur) and
-            /// [`live_debounce()`](Self::live_debounce) are shortcuts that combine.
+            /// [`live_debounce()`](Self::live_debounce) are shortcuts. Each call replaces the
+            /// previous live configuration, including a closure, without running it.
             #[must_use]
             pub fn live(mut self, live: impl Into<$crate::props::Prop<Option<$crate::forms::Live>>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).live = live.into();
@@ -284,17 +285,15 @@ macro_rules! field_builders {
             /// it instead of as they type. A select sends its change when the user chooses a
             /// value.
             #[must_use]
-            pub fn live_on_blur(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self).make_live(true, None);
-                self
+            pub fn live_on_blur(self) -> Self {
+                self.live($crate::forms::Live::default().on_blur())
             }
 
             /// Makes the field [`live()`](Self::live), sending its changes once the user stops
             /// typing for `debounce`.
             #[must_use]
-            pub fn live_debounce(mut self, debounce: std::time::Duration) -> Self {
-                $crate::forms::Field::base_mut(&mut self).make_live(false, Some(debounce));
-                self
+            pub fn live_debounce(self, debounce: std::time::Duration) -> Self {
+                self.live($crate::forms::Live::default().debounce(debounce))
             }
 
             /// Sets whether only this field renders again when its change reaches the server,

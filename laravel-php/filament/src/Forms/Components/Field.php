@@ -6,9 +6,9 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Concerns\HasItemLimit;
-use Filament\Forms\Live;
 use Filament\Schema\Components\Component;
 use Illuminate\Support\Str;
+use LogicException;
 
 abstract class Field extends Component
 {
@@ -82,8 +82,14 @@ abstract class Field extends Component
     /** @var Closure(mixed ...): mixed | null */
     protected ?Closure $submitUsing = null;
 
-    /** @var bool | Live | Closure(mixed ...): (Live | null) */
-    protected bool | Live | Closure $live = false;
+    /** @var bool | Closure(mixed ...): bool */
+    protected bool | Closure $isLive = false;
+
+    /** @var bool | Closure(mixed ...): bool */
+    protected bool | Closure $isLiveOnBlur = false;
+
+    /** @var int | Closure(mixed ...): (int | null) | null */
+    protected int | Closure | null $liveDebounce = null;
 
     /** @var list<string> | Expression<list<string>> | Closure(mixed ...): list<string> */
     protected array | Expression | Closure $rendersOnly = [];
@@ -301,25 +307,34 @@ abstract class Field extends Component
         return [];
     }
 
-    public function live(bool | Live | Closure $live = true): static
+    public function live(bool | Closure $condition = true, bool | Closure $onBlur = false, int | Closure | null $debounce = null): static
     {
-        $this->live = $live;
+        $this->isLive = $condition;
+        $this->isLiveOnBlur = $onBlur;
+        $this->liveDebounce = $debounce;
 
         return $this;
     }
 
-    public function liveOnBlur(): static
+    public function isLive(Context $context): bool
     {
-        $this->live = new Live(onBlur: true, debounce: $this->live instanceof Live ? $this->live->debounce : null);
-
-        return $this;
+        return $this->evaluateBoolean($this->isLive, $context);
     }
 
-    public function liveDebounce(int $milliseconds): static
+    public function isLiveOnBlur(Context $context): bool
     {
-        $this->live = new Live(onBlur: $this->live instanceof Live && $this->live->onBlur, debounce: $milliseconds);
+        return $this->evaluateBoolean($this->isLiveOnBlur, $context);
+    }
 
-        return $this;
+    public function getLiveDebounce(Context $context): ?int
+    {
+        $debounce = $this->evaluate($this->liveDebounce, $context);
+
+        if ($debounce !== null && $debounce < 0) {
+            throw new LogicException('The live debounce must be a non-negative integer number of milliseconds or null.');
+        }
+
+        return $debounce ?: null;
     }
 
     /** @param list<string> | Expression<list<string>> | Closure $keys */
@@ -346,16 +361,13 @@ abstract class Field extends Component
 
     public function getProps(Context $context): array
     {
-        $live = $this->evaluate($this->live, $context);
-        $live = $live === true ? new Live : ($live === false ? null : $live);
-
         return [
             'name' => $this->getName(),
             'label' => $this->label instanceof Expression ? $context->prop('label', $this->label, $this) : $this->getLabel($context),
             'helperText' => $this->evaluateText($this->helperText, $context, 'helperText'),
             'required' => $this->isRequired instanceof Expression ? $this->evaluateBoolean($this->isRequired, $context, 'required') : $this->isRequired($context),
             'disabled' => $this->isDisabled($context),
-            'live' => $live === null ? null : ['onBlur' => $live->onBlur, 'debounce' => max(0, $live->debounce ?? 0) ?: null],
+            'live' => $this->isLive($context) ? ['onBlur' => $this->isLiveOnBlur($context), 'debounce' => $this->getLiveDebounce($context)] : null,
         ];
     }
 

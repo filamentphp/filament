@@ -57,7 +57,9 @@ filament.NewTextInput("title").
 	LiveDebounce(750 * time.Millisecond)
 ```
 
-The two shortcuts combine. The `Live()` method also takes `false`, for a field that isn't live, or a `filament.Live` value, whose `OnBlur` and `Debounce` match `LiveOnBlur()` and `LiveDebounce()`. A later call to `Live()` replaces what the shortcuts set:
+Each `Live()`, `LiveOnBlur()` or `LiveDebounce()` call replaces the entire live configuration. A shortcut enables live updates itself; you do not need `Live(true)` too. For example, `LiveOnBlur().LiveDebounce(duration)` selects debounce only, and the reverse selects blur only. Replaced callbacks do not run.
+
+The `Live()` method also takes `false`, for a field that isn't live, or a `filament.Live` value. To configure both timing options, combine them in that value:
 
 ```go
 import (
@@ -70,9 +72,13 @@ filament.NewTextInput("title").
 	Live(filament.Live{OnBlur: true, Debounce: 750 * time.Millisecond})
 ```
 
+With both options, text sends immediately on blur; chosen values use the debounce, without waiting for blur. The delay is not applied after blur. A zero duration uses the field's default delay, not an immediate text request. Other delays must be at least one millisecond; negative or smaller positive durations are configuration errors.
+
 <DynamicSetting language="go" methods="Live()" expressions="none" />
 
 The callback returns a `*filament.Live`, or `nil` for a field that isn't live. The blur and debounce shortcuts take fixed configuration only.
+
+Live configuration resolves when the server renders the field, not on local edits; another request must reach the server to change it.
 
 ## Running a hook when a field changes
 

@@ -10,7 +10,6 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
-use Filament\Forms\Live;
 use Filament\Forms\SelectOption;
 use Filament\Forms\State;
 use Filament\Page;
@@ -627,10 +626,18 @@ class ConformanceFixture
             Form::make('liveness')->schema([
                 TextInput::make('lock'), TextInput::make('hide'), TextInput::make('log'), TextInput::make('fixed_off')->live()->disabled(),
                 TextInput::make('expr_off')->live()->disabled(Expression::state('lock')->isFilled()),
-                TextInput::make('called')->live(static fn (): Live => new Live(onBlur: true)), TextInput::make('both')->liveOnBlur()->liveDebounce(500), TextInput::make('zero')->liveDebounce(0),
+                TextInput::make('called')->live(onBlur: static fn (): bool => true), TextInput::make('both')->live(onBlur: true, debounce: 500), TextInput::make('zero')->live(debounce: 0),
                 TextInput::make('shown')->live()->hidden(Expression::state('hide')->isFilled())->afterStateUpdated(static fn (Context $context) => $context->set('log', 'shown')),
                 TextInput::make('concealed')->live()->hidden(static fn (): bool => true)->afterStateUpdated(static fn (Context $context) => $context->set('log', 'concealed')),
                 Section::make('Locks')->key('locks')->disabled(Expression::state('lock')->isFilled())->schema([TextInput::make('inside')->live()]),
+                TextInput::make('reset')->live(onBlur: true, debounce: 500)->live(),
+                TextInput::make('blur_then_debounce')->live(onBlur: true)->live(debounce: 750),
+                TextInput::make('debounce_then_blur')->live(debounce: 750)->live(onBlur: true),
+                TextInput::make('disabled')->live(onBlur: true)->live(false),
+                TextInput::make('reenabled')->live(false)->live(onBlur: true),
+                TextInput::make('callback_replaced')->live(static fn (): never => throw new RuntimeException('Replaced live callback'))->live(debounce: 250),
+                TextInput::make('dynamic')->live(condition: static fn (Context $context): bool => $context->getString('lock') !== 'yes', onBlur: true, debounce: static fn (): int => 350),
+                TextInput::make('minimum')->live(debounce: 1),
             ]),
             static::recordingForm('everything', [
                 TextInput::make('mode'), TextInput::make('text')->helperText(Expression::when($on, then: 'Help on', otherwise: 'Help off'))
@@ -665,7 +672,7 @@ class ConformanceFixture
                 })->key('labels'),
             ]),
             static::recordingForm('customs', [
-                ConformanceStars::make('score')->required()->label('Score')->liveOnBlur()->afterStateUpdated(static fn (Context $context) => $context->set('summary', json_encode($context->old()) . ' to ' . json_encode($context->get('score')))),
+                ConformanceStars::make('score')->required()->label('Score')->live(onBlur: true)->afterStateUpdated(static fn (Context $context) => $context->set('summary', json_encode($context->old()) . ' to ' . json_encode($context->get('score')))),
                 TextInput::make('summary'), ConformanceChecklist::make('checks')->schema([TextInput::make('entry')])->maxItems(2),
                 Repeater::make('rows')->schema([ConformanceBag::make('bag')]),
                 $node('card', 'card')->statePath('card')->schema(static fn (): array => [TextInput::make('title')->default('Untitled')]),

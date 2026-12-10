@@ -104,8 +104,9 @@ const DefaultMaxItems = 100
 // Live is how a live field sends its changes, which Live takes:
 // as the user types, debounced by the field, as Live does; when the user
 // leaves the field, with OnBlur, as LiveOnBlur does; or once the user stops
-// typing for Debounce, as LiveDebounce does. The two combine, and a zero
-// Debounce leaves it to the field.
+// typing for Debounce, as LiveDebounce does. For text, OnBlur takes precedence
+// over Debounce; a chosen value uses Debounce regardless of OnBlur. A zero
+// Debounce leaves it to the field; other delays must be at least a millisecond.
 type Live struct {
 	OnBlur   bool
 	Debounce time.Duration
@@ -489,7 +490,8 @@ func (f *FieldBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self 
 // milliseconds, false for a field that isn't live, a [Live] to choose how it
 // sends its changes, or a callback that works it out from ctx each time the
 // form renders, returning nil for a field that isn't live. LiveOnBlur and
-// LiveDebounce are shortcuts that combine.
+// LiveDebounce are shortcuts. Each call replaces the previous live configuration,
+// including a callback, without running it.
 func (f *FieldBase[Self]) Live[V bool | Live | func(ctx *Context) (*Live, error)](live V) Self {
 	switch live := any(live).(type) {
 	case bool:
@@ -510,17 +512,13 @@ func (f *FieldBase[Self]) Live[V bool | Live | func(ctx *Context) (*Live, error)
 // it instead of as they type. A select sends its change when the user
 // chooses a value.
 func (f *FieldBase[Self]) LiveOnBlur() Self {
-	f.fixedLive().OnBlur = true
-
-	return f.self
+	return f.Live(Live{OnBlur: true})
 }
 
 // LiveDebounce makes the field Live, sending its changes once the user stops
 // typing for debounce.
 func (f *FieldBase[Self]) LiveDebounce(debounce time.Duration) Self {
-	f.fixedLive().Debounce = debounce
-
-	return f.self
+	return f.Live(Live{Debounce: debounce})
 }
 
 // RendersOnlyItself sets whether only this field renders again when its
@@ -616,15 +614,6 @@ func (f *FieldBase[Self]) MaxItems[V int | func(ctx *Context) (int, error)](maxI
 func (f *FieldBase[Self]) base() *fieldSettings { return &f.fieldSettings }
 
 func (f *fieldSettings) fieldKey() string { return cmp.Or(f.key, f.name) }
-
-// fixedLive makes the field live, if it wasn't, and returns how it is.
-func (f *fieldSettings) fixedLive() *Live {
-	if f.live.using != nil || f.live.value == nil {
-		f.live = fixed(&Live{})
-	}
-
-	return f.live.value
-}
 
 func (f *fieldSettings) isDisabled(ctx context.Context, state *FormState) (bool, error) {
 	if whereOf(ctx).disabled {

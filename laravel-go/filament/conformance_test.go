@@ -1490,13 +1490,28 @@ func conformanceLiveness() *filament.Form {
 		filament.NewTextInput("called").Live(func(*filament.Context) (*filament.Live, error) {
 			return &filament.Live{OnBlur: true}, nil
 		}),
-		filament.NewTextInput("both").LiveOnBlur().LiveDebounce(500*time.Millisecond),
+		filament.NewTextInput("both").Live(filament.Live{OnBlur: true, Debounce: 500 * time.Millisecond}),
 		filament.NewTextInput("zero").LiveDebounce(0),
 		filament.NewTextInput("shown").Live(true).Hidden(filament.State("hide").IsFilled()).AfterStateUpdated(note("shown")),
 		filament.NewTextInput("concealed").Live(true).Hidden(conformanceHidden).AfterStateUpdated(note("concealed")),
 		filament.NewSection("Locks").Key("locks").Disabled(filament.State("lock").IsFilled()).Schema([]filament.Component{
 			filament.NewTextInput("inside").Live(true),
 		}),
+		filament.NewTextInput("reset").Live(filament.Live{OnBlur: true, Debounce: 500 * time.Millisecond}).Live(true),
+		filament.NewTextInput("blur_then_debounce").LiveOnBlur().LiveDebounce(750*time.Millisecond),
+		filament.NewTextInput("debounce_then_blur").LiveDebounce(750*time.Millisecond).LiveOnBlur(),
+		filament.NewTextInput("disabled").LiveOnBlur().Live(false),
+		filament.NewTextInput("reenabled").Live(false).LiveOnBlur(),
+		filament.NewTextInput("callback_replaced").Live(func(*filament.Context) (*filament.Live, error) {
+			return nil, errors.New("replaced live callback")
+		}).LiveDebounce(250*time.Millisecond),
+		filament.NewTextInput("dynamic").Live(func(ctx *filament.Context) (*filament.Live, error) {
+			if ctx.String("lock") == "yes" {
+				return nil, nil
+			}
+			return &filament.Live{OnBlur: true, Debounce: 350 * time.Millisecond}, nil
+		}),
+		filament.NewTextInput("minimum").LiveDebounce(time.Millisecond),
 	)
 }
 

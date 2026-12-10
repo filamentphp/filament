@@ -6,7 +6,6 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
-use Filament\Forms\Live;
 use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
@@ -674,25 +673,74 @@ it('accepts native validation errors from the submit handler without swallowing 
     $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'conflict']])->assertConflict();
 });
 
-it('replaces fixed and callback live settings and combines blur and debounce shortcuts', function (): void {
+it('replaces every `live()` setting and resolves named parameter callbacks', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('profile')->schema([
-            TextInput::make('name')->live(static fn (): never => throw new RuntimeException('Replaced callback'))->liveOnBlur()->liveDebounce(750),
-            TextInput::make('email')->live(new Live(onBlur: true))->live(false),
-            TextInput::make('phone')->live(static fn (): Live => new Live(debounce: 100)),
-            TextInput::make('zero')->liveDebounce(0),
+            TextInput::make('name')->live(
+                condition: static fn (): never => throw new RuntimeException('Replaced condition'),
+                onBlur: static fn (): never => throw new RuntimeException('Replaced blur'),
+                debounce: static fn (): never => throw new RuntimeException('Replaced debounce'),
+            )->live(),
+            TextInput::make('email')->live(onBlur: true)->live(false, debounce: static fn (): never => throw new RuntimeException('Disabled live')),
+            TextInput::make('phone')->live(
+                onBlur: static fn (Get $get): bool => $get('mode') === 'slow',
+                debounce: static fn (Get $get): int => $get('mode') === 'slow' ? 900 : 100,
+            ),
+            TextInput::make('zero')->live(debounce: 0),
             TextInput::make('locked')->live()->disabled(),
             Section::make('Disabled')->disabled()->schema([TextInput::make('inner')->live()]),
+            TextInput::make('mode'),
+            TextInput::make('conditional')->live(condition: static fn (Get $get): bool => $get('mode') === 'slow', onBlur: true),
         ]),
     ])])->register();
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schema.0.props.live', ['onBlur' => true, 'debounce' => 750])
+        ->assertJsonPath('props.page.schema.0.schema.0.props.live', ['onBlur' => false, 'debounce' => null])
         ->assertJsonPath('props.page.schema.0.schema.1.props.live', null)
         ->assertJsonPath('props.page.schema.0.schema.2.props.live', ['onBlur' => false, 'debounce' => 100])
         ->assertJsonPath('props.page.schema.0.schema.3.props.live', ['onBlur' => false, 'debounce' => null])
         ->assertJsonPath('props.page.schema.0.schema.4.props.live', null)
-        ->assertJsonPath('props.page.schema.0.schema.5.schema.0.props.live', null);
+        ->assertJsonPath('props.page.schema.0.schema.5.schema.0.props.live', null)
+        ->assertJsonPath('props.page.schema.0.schema.7.props.live', null);
+
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['mode'], 'state' => ['mode' => 'slow']])
+        ->assertOk()
+        ->assertJsonPath('schema.2.props.live', ['onBlur' => true, 'debounce' => 900])
+        ->assertJsonPath('schema.7.props.live', ['onBlur' => true, 'debounce' => null]);
 });
+
+it('renders live configuration through overridden getters', function (): void {
+    $field = new class('name') extends TextInput
+    {
+        public function isLive(Context $context): bool
+        {
+            return true;
+        }
+
+        public function isLiveOnBlur(Context $context): bool
+        {
+            return true;
+        }
+
+        public function getLiveDebounce(Context $context): ?int
+        {
+            return 250;
+        }
+    };
+    Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('profile')->schema([$field])])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.live', ['onBlur' => true, 'debounce' => 250]);
+});
+
+it('rejects negative live debounce from fixed values and callbacks', function (bool $dynamic): void {
+    $this->withoutExceptionHandling();
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([TextInput::make('name')->live(debounce: $dynamic ? static fn (): int => -1 : -1)]),
+    ])])->register();
+
+    expect(fn () => $this->get('/admin/settings', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, 'The live debounce must be a non-negative integer number of milliseconds or null.');
+})->with([false, true]);
 
 it('refuses too many hooked changes before invoking any hook', function (): void {
     $fields = [];

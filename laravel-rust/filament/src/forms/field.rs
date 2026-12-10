@@ -313,22 +313,12 @@ impl FieldBase {
     ) {
         self.relationship = Some(relationship.into().into_binding(true));
     }
-
-    /// Makes the field live, sending its changes on blur when `on_blur` is set and after
-    /// `debounce` when it's given, besides how it was already live, for `live()` and its
-    /// variants.
-    #[doc(hidden)]
-    pub fn make_live(&mut self, on_blur: bool, debounce: Option<Duration>) {
-        let mut live = self.live.value().copied().flatten().unwrap_or_default();
-        live.on_blur |= on_blur;
-        live.debounce = debounce.or(live.debounce);
-        self.live = Prop::fixed(Some(live));
-    }
 }
 
 /// How a live field sends its changes, which [`live()`](super::TextInput::live) takes:
 /// [`Live::default`] as `live(true)` does, changed by [`Live::on_blur`] and
-/// [`Live::debounce`], which combine.
+/// [`Live::debounce`], which combine in this value. For text, blur takes precedence over
+/// debounce; a chosen value uses debounce regardless of blur.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Live {
     pub(crate) on_blur: bool,
@@ -682,6 +672,14 @@ impl dyn Field {
         } else {
             base.live.resolve_in(context, state).await?
         };
+        if live
+            .and_then(|live| live.debounce)
+            .is_some_and(|debounce| !debounce.is_zero() && debounce < Duration::from_millis(1))
+        {
+            return Err(laravel::Error::msg(
+                "live debounce must be zero or at least one millisecond",
+            ));
+        }
         let mut shared = Props::new()
             .insert("name", &resolved.path)
             .resolved("label", &resolved.label, &base.label, context)

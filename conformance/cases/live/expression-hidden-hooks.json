@@ -19,7 +19,15 @@
                         "both": "",
                         "zero": "",
                         "shown": "x",
-                        "inside": ""
+                        "inside": "",
+                        "reset": "",
+                        "blur_then_debounce": "",
+                        "debounce_then_blur": "",
+                        "disabled": "",
+                        "reenabled": "",
+                        "callback_replaced": "",
+                        "dynamic": "",
+                        "minimum": ""
                     }
                 }
             },
@@ -52,7 +60,15 @@
                         "both": "",
                         "zero": "",
                         "shown": "x",
-                        "inside": ""
+                        "inside": "",
+                        "reset": "",
+                        "blur_then_debounce": "",
+                        "debounce_then_blur": "",
+                        "disabled": "",
+                        "reenabled": "",
+                        "callback_replaced": "",
+                        "dynamic": "",
+                        "minimum": ""
                     }
                 }
             },

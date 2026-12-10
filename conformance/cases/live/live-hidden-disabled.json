@@ -1,5 +1,5 @@
 {
-    "description": "Whether a field is live renders in its `live` prop: `null` while a fixed value disables it, while an expression that disables it, by itself or on a section around it, keeps it live and sends the expression; from a closure; `live_on_blur()` and `live_debounce()` combined; and a zero debounce as none. A live field that a closure hides doesn't run its hook.",
+    "description": "Live configuration resolves callbacks and replaces every previous setting, including across shortcuts in either order, disabling and re-enabling. Blur and debounce combine only in one configuration. Zero means the field's default; one millisecond is valid. Fixed disabling removes live while expression disabling retains it. A hidden field doesn't run its hook.",
     "steps": [
         {
             "request": {
@@ -146,6 +146,91 @@
                                                     }
                                                 }
                                             ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "liveness.reset",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": false,
+                                                    "debounce": null
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "liveness.blur_then_debounce",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": false,
+                                                    "debounce": 750
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "liveness.debounce_then_blur",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": true,
+                                                    "debounce": null
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "liveness.disabled",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": null
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "liveness.reenabled",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": true,
+                                                    "debounce": null
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "liveness.callback_replaced",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": false,
+                                                    "debounce": 250
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "liveness.dynamic",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": true,
+                                                    "debounce": 350
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "liveness.minimum",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": false,
+                                                    "debounce": 1
+                                                }
+                                            }
                                         }
                                     ]
                                 },
@@ -178,7 +263,15 @@
                         "zero": "",
                         "shown": "",
                         "inside": "",
-                        "concealed": "x"
+                        "concealed": "x",
+                        "reset": "",
+                        "blur_then_debounce": "",
+                        "debounce_then_blur": "",
+                        "disabled": "",
+                        "reenabled": "",
+                        "callback_replaced": "",
+                        "dynamic": "",
+                        "minimum": ""
                     }
                 }
             },
@@ -208,7 +301,15 @@
                         "both": "",
                         "zero": "",
                         "shown": "",
-                        "inside": ""
+                        "inside": "",
+                        "reset": "",
+                        "blur_then_debounce": "",
+                        "debounce_then_blur": "",
+                        "disabled": "",
+                        "reenabled": "",
+                        "callback_replaced": "",
+                        "dynamic": "",
+                        "minimum": ""
                     }
                 }
             },
@@ -216,7 +317,31 @@
                 "status": 200,
                 "json": {
                     "result": null,
-                    "schema": "$any"
+                    "schema": [
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "key": "liveness.dynamic",
+                            "props": { "$etc": true, "live": null }
+                        },
+                        "$any"
+                    ]
                 }
             }
         }

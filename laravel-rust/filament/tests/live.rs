@@ -252,6 +252,23 @@ async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
 }
 
 #[laravel::test]
+async fn live_rejects_positive_submillisecond_delays_from_values_and_callbacks() {
+    for debounce in [Duration::from_nanos(1), Duration::from_micros(999)] {
+        for dynamic in [false, true] {
+            let field = TextInput::new("title");
+            let field = if dynamic {
+                field.live(move |_: Context| async move { Ok(Some(Live::default().debounce(debounce))) })
+            } else {
+                field.live_debounce(debounce)
+            };
+            let app = common::form_app(Form::new("settings").schema([field]));
+
+            app.get(PAGE).await.assert_status(500);
+        }
+    }
+}
+
+#[laravel::test]
 async fn one_setter_takes_each_form_of_live_and_its_keys() {
     let app = common::form_app(
         Form::new("settings").schema([

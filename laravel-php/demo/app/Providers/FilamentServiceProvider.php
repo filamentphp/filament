@@ -64,7 +64,7 @@ class FilamentServiceProvider extends ServiceProvider
                                         TextInput::make('site_name')
                                             ->required()
                                             ->maxLength(80)
-                                            ->liveOnBlur()
+                                            ->live(onBlur: true)
                                             ->helperText('The name your customers see.')
                                             ->afterStateUpdated(static function (Get $get, Set $set, mixed $value, mixed $old): void {
                                                 if ($get('slug') === Str::slug(is_string($old) ? $old : '')) {

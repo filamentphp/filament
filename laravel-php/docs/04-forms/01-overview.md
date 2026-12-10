@@ -217,7 +217,7 @@ use Filament\Forms\Set;
 use Illuminate\Support\Str;
 
 TextInput::make('title')
-    ->liveOnBlur()
+    ->live(onBlur: true)
     ->afterStateUpdated(static function (Set $set, mixed $value): void {
         $set('slug', Str::slug(is_string($value) ? $value : ''));
     })

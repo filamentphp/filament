@@ -2017,8 +2017,7 @@ fn liveness() -> Form {
                 .live(|_: Context| async { Ok(Some(Live::default().on_blur())) })
                 .into(),
             TextInput::new("both")
-                .live_on_blur()
-                .live_debounce(Duration::from_millis(500))
+                .live(Live::default().on_blur().debounce(Duration::from_millis(500)))
                 .into(),
             TextInput::new("zero").live_debounce(Duration::ZERO).into(),
             TextInput::new("shown")
@@ -2036,6 +2035,31 @@ fn liveness() -> Form {
                 .disabled(state("lock").is_filled())
                 .schema([TextInput::new("inside").live(true)])
                 .into(),
+            TextInput::new("reset")
+                .live(Live::default().on_blur().debounce(Duration::from_millis(500)))
+                .live(true)
+                .into(),
+            TextInput::new("blur_then_debounce")
+                .live_on_blur()
+                .live_debounce(Duration::from_millis(750))
+                .into(),
+            TextInput::new("debounce_then_blur")
+                .live_debounce(Duration::from_millis(750))
+                .live_on_blur()
+                .into(),
+            TextInput::new("disabled").live_on_blur().live(false).into(),
+            TextInput::new("reenabled").live(false).live_on_blur().into(),
+            TextInput::new("callback_replaced")
+                .live(|_: Context| async { Err::<Option<Live>, _>(laravel::Error::msg("replaced live callback")) })
+                .live_debounce(Duration::from_millis(250))
+                .into(),
+            TextInput::new("dynamic")
+                .live(|context: Context| async move {
+                    Ok((context.get_string("lock").as_deref() != Some("yes"))
+                        .then(|| Live::default().on_blur().debounce(Duration::from_millis(350))))
+                })
+                .into(),
+            TextInput::new("minimum").live_debounce(Duration::from_millis(1)).into(),
         ],
     )
 }

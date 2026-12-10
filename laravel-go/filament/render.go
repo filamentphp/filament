@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"time"
 )
 
 // wireNode is one component of a schema as the frontend receives it, as
@@ -299,6 +300,9 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		}
 
 		if config != nil {
+			if config.Debounce < 0 || config.Debounce > 0 && config.Debounce < time.Millisecond {
+				return wireNode{}, fmt.Errorf("filament: live debounce for field %q must be zero or at least one millisecond", resolved.path)
+			}
 			live = &liveProps{OnBlur: config.OnBlur}
 
 			if config.Debounce > 0 {

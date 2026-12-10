@@ -55,7 +55,9 @@ TextInput::new("title")
     .live_debounce(Duration::from_millis(750))
 ```
 
-The two shortcuts combine. The `live()` method also takes `false`, for a field that isn't live, or a `Live` value, changed with `Live::on_blur()` and `Live::debounce()`. A later call to `live()` replaces what the shortcuts set:
+Each `live()`, `live_on_blur()` or `live_debounce()` call replaces the entire live configuration. A shortcut enables live updates itself; you do not need `live(true)` too. For example, `live_on_blur().live_debounce(duration)` selects debounce only, and the reverse selects blur only. Replaced closures do not run.
+
+The `live()` method also takes `false`, for a field that isn't live, or a `Live` value. To configure both timing options, combine them in that value:
 
 ```rust
 use std::time::Duration;
@@ -66,9 +68,13 @@ TextInput::new("title")
     .live(Live::default().on_blur().debounce(Duration::from_millis(750)))
 ```
 
+With both options, text sends immediately on blur; chosen values use the debounce, without waiting for blur. The delay is not applied after blur. A zero duration uses the field's default delay, not an immediate text request. Other delays must be at least one millisecond; smaller positive durations are configuration errors.
+
 <DynamicSetting language="rust" methods="live()" expressions="none" />
 
 The closure returns `Some(Live::default())` as `live(true)` does, or `None` for a field that isn't live. The blur and debounce shortcuts take fixed configuration only.
+
+Live configuration resolves when the server renders the field, not on local edits; another request must reach the server to change it.
 
 ## Running a hook when a field changes
 

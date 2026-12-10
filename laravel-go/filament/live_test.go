@@ -244,6 +244,24 @@ func TestWhetherAFieldIsLiveAndWhatItRendersCanComeFromCallbacks(t *testing.T) {
 		AssertJSONMissingPath("nodes")
 }
 
+func TestLiveRejectsInvalidDelaysFromValuesAndCallbacks(t *testing.T) {
+	for _, debounce := range []time.Duration{-time.Millisecond, time.Nanosecond, time.Millisecond - time.Nanosecond} {
+		for _, dynamic := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/dynamic=%t", debounce, dynamic), func(t *testing.T) {
+				field := filament.NewTextInput("title").LiveDebounce(debounce)
+				if dynamic {
+					field.Live(func(*filament.Context) (*filament.Live, error) {
+						return &filament.Live{Debounce: debounce}, nil
+					})
+				}
+
+				client := newPage(t, filament.NewForm("form").Schema([]filament.Component{field}))
+				client.Get(editPage).AssertInternalServerError()
+			})
+		}
+	}
+}
+
 func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
 		filament.NewTextInput("off").Live(false),
