@@ -2,6 +2,7 @@ package filament
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -30,16 +31,17 @@ func NewSelectOption(value, label string) SelectOption {
 type Select struct {
 	FieldBase[*Select]
 
-	value       Prop[string]
-	placeholder Prop[string]
-	multiple    Prop[bool]
-	searchable  Prop[bool]
-	defaulted   bool
-	options     Prop[[]SelectOption]
-	search      func(ctx *Context, search string) ([]SelectOption, error)
-	optionLabel func(ctx *Context, value string) (string, bool, error)
-	clearable   Prop[bool]
-	messages    selectMessages
+	value          Prop[string]
+	placeholder    Prop[string]
+	multiple       Prop[bool]
+	searchable     Prop[bool]
+	defaulted      bool
+	options        Prop[[]SelectOption]
+	search         func(ctx *Context, search string) ([]SelectOption, error)
+	resolveOptions func(ctx *Context, values []string) ([]SelectOption, error)
+	disableOption  func(ctx *Context, value, label string) (bool, error)
+	clearable      Prop[bool]
+	messages       selectMessages
 }
 
 // selectMessages holds the select's own text, each sent as nil until it's
@@ -101,24 +103,33 @@ func (s *Select) Searchable[V bool | func(ctx *Context) (bool, error) | Expressi
 	return s
 }
 
-// SearchUsing searches the server for options as the user types, such as
-// records in a large table. Also set [Select.OptionLabelUsing], which
-// labels and validates chosen values.
+// SearchOptionsUsing searches the server for options as the user types.
+// Also set [Select.ResolveOptionsUsing], which resolves and validates chosen values.
 //
 // search and ctx.State come from the browser without validation, so
 // authorize the user with ctx before querying with them.
-func (s *Select) SearchUsing(search func(ctx *Context, search string) ([]SelectOption, error)) *Select {
+func (s *Select) SearchOptionsUsing(search func(ctx *Context, search string) ([]SelectOption, error)) *Select {
 	s.search = search
 
 	return s
 }
 
-// OptionLabelUsing finds the label of a chosen value of a select that
-// searches the server, such as its saved value. ok is false when the value is
-// invalid, so this callback is the select's validation: it must only accept
-// the values that [Select.SearchUsing] can return to this user.
-func (s *Select) OptionLabelUsing(label func(ctx *Context, value string) (text string, ok bool, err error)) *Select {
-	s.optionLabel = label
+// ResolveOptionsUsing resolves up to 100 exact chosen IDs in one batch,
+// including for a single select. Return canonical options in any order,
+// omitting unknown or unauthorized IDs. Missing and disabled options fail
+// validation. Use the same access scope as the search.
+func (s *Select) ResolveOptionsUsing(resolve func(ctx *Context, values []string) ([]SelectOption, error)) *Select {
+	s.resolveOptions = resolve
+
+	return s
+}
+
+// DisableOptionWhen disables each option when the callback returns true,
+// in addition to its explicit flag. It receives isolated field context and
+// the exact option value and label. It replaces the previous predicate.
+// Options expressions resolve only on the server while this is configured.
+func (s *Select) DisableOptionWhen(disable func(ctx *Context, value, label string) (bool, error)) *Select {
+	s.disableOption = disable
 
 	return s
 }
@@ -253,7 +264,7 @@ func (s *Select) ClearActionLabel[V string | func(ctx *Context) (string, error) 
 }
 
 // Methods returns what the select's React component calls: search, for a
-// select with [Select.SearchUsing], which takes `{ "search": "..." }`.
+// select with [Select.SearchOptionsUsing], which takes `{ "search": "..." }`.
 // They only read: its changes reach the server through its form's
 // afterStateUpdated.
 func (s *Select) Methods() map[string]Method {
@@ -268,12 +279,12 @@ func (s *Select) Methods() map[string]Method {
 				return nil, invalidArguments("arguments.search", "The search field is required.")
 			}
 
-			options, err := s.search(ctx, *arguments.Search)
-			if options == nil {
-				options = []SelectOption{}
+			options, err := s.search(newContext(ctx, ctx.State), *arguments.Search)
+			if err != nil {
+				return nil, err
 			}
 
-			return options, err
+			return s.applyOptionDisabling(ctx, options, ctx.State)
 		})
 	}
 
@@ -359,7 +370,7 @@ func (s *Select) DefaultState(ctx *Context) (any, error) {
 }
 
 // ValidateState checks each chosen value is one of the options, or one
-// OptionLabelUsing labels.
+// ResolveOptionsUsing resolves, excluding disabled options.
 func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
 	state := ctx.State
 	invalid := field.ValidationMessage("in", "The selected :attribute is invalid.")
@@ -401,7 +412,7 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 		unique[value] = true
 	}
 
-	// Each label from OptionLabelUsing may query the database, so a
+	// Resolving options may query the database, so a
 	// select that searches the server accepts at most as many values as it
 	// labels when it renders.
 	if s.search != nil && len(values) > maxLabels {
@@ -410,7 +421,7 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 		return strings.ReplaceAll(message, ":max", strconv.Itoa(maxLabels)), nil
 	}
 
-	options, err := s.loadedOptions(ctx, state)
+	options, err := s.selectedOptions(ctx, values, state)
 	if err != nil {
 		return "", err
 	}
@@ -418,12 +429,7 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 	labels := enabledLabels(options)
 
 	for _, value := range values {
-		_, ok, err := s.labelOf(ctx, value, labels, state)
-		if err != nil {
-			return "", err
-		}
-
-		if !ok {
+		if _, ok := labels[value]; !ok {
 			return invalid, nil
 		}
 	}
@@ -432,15 +438,15 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 }
 
 // Problems reports a select that searches the server without
-// OptionLabelUsing, or the reverse, and a multiple select with a default.
+// ResolveOptionsUsing, or the reverse, and a multiple select with a default.
 func (s *Select) Problems() []string {
 	var problems []string
 
 	switch {
-	case s.search != nil && s.optionLabel == nil:
-		problems = append(problems, "it searches the server, so it needs OptionLabelUsing, which labels and validates chosen values")
-	case s.search == nil && s.optionLabel != nil:
-		problems = append(problems, "it has OptionLabelUsing without SearchUsing, which is the only kind of select that uses it")
+	case s.search != nil && s.resolveOptions == nil:
+		problems = append(problems, "it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values")
+	case s.search == nil && s.resolveOptions != nil:
+		problems = append(problems, "it has ResolveOptionsUsing without SearchOptionsUsing, which is the only kind of select that uses it")
 	}
 
 	if multiple, ok := s.multiple.Value(); ok && multiple && s.defaulted {
@@ -472,7 +478,6 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		return nil, err
 	}
 
-	enabled := enabledLabels(options)
 	labels := map[string]string{}
 
 	// The browser decides which values the state holds, and each label may
@@ -487,13 +492,23 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		return repeated
 	})
 
-	for _, value := range values[:min(len(values), maxLabels)] {
-		label, ok, err := s.labelOf(ctx, value, enabled, state)
+	values = values[:min(len(values), maxLabels)]
+	selectedOptions := options
+	if s.search != nil {
+		selectedOptions, err = s.selectedOptions(ctx, values, state)
 		if err != nil {
 			return nil, err
 		}
+	}
+	available := enabledLabels(selectedOptions)
+	for _, option := range selectedOptions {
+		if _, exists := available[option.Value]; !exists {
+			available[option.Value] = option.Label
+		}
+	}
 
-		if ok {
+	for _, value := range values {
+		if label, ok := available[value]; ok {
 			labels[value] = label
 		}
 	}
@@ -522,6 +537,8 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	if s.search != nil {
 		props["searchable"] = true
 		props["options"] = options
+	} else if s.disableOption != nil {
+		props["options"] = options
 	}
 
 	return props, nil
@@ -535,11 +552,66 @@ func (s *Select) loadedOptions(ctx context.Context, state *FormState) ([]SelectO
 	}
 
 	options, err := s.options.resolve(ctx, state)
-	if options == nil {
-		options = []SelectOption{}
+	if err != nil {
+		return nil, err
 	}
 
-	return options, err
+	return s.applyOptionDisabling(ctx, options, state)
+}
+
+func (s *Select) applyOptionDisabling(ctx context.Context, options []SelectOption, state *FormState) ([]SelectOption, error) {
+	if options == nil {
+		return []SelectOption{}, nil
+	}
+	if s.disableOption == nil {
+		return options, nil
+	}
+	options = slices.Clone(options)
+	for index := range options {
+		option := &options[index]
+		if option.Disabled {
+			continue
+		}
+		disabled, err := s.disableOption(newContext(ctx, state), option.Value, option.Label)
+		if err != nil {
+			return nil, err
+		}
+		option.Disabled = disabled
+	}
+	return options, nil
+}
+
+func (s *Select) selectedOptions(ctx context.Context, values []string, state *FormState) ([]SelectOption, error) {
+	if s.resolveOptions == nil {
+		return s.loadedOptions(ctx, state)
+	}
+	if len(values) == 0 {
+		return []SelectOption{}, nil
+	}
+	options, err := s.resolveOptions(newContext(ctx, state), slices.Clone(values))
+	if err != nil {
+		return nil, err
+	}
+	requested := make(map[string]bool, len(values))
+	for _, value := range values {
+		requested[value] = true
+	}
+	matched := make(map[string]SelectOption, len(options))
+	for _, option := range options {
+		if requested[option.Value] {
+			if previous, exists := matched[option.Value]; exists && previous != option {
+				return nil, errors.New("the select resolver returned conflicting options for the same value")
+			}
+			matched[option.Value] = option
+		}
+	}
+	ordered := make([]SelectOption, 0, len(matched))
+	for _, value := range values {
+		if option, exists := matched[value]; exists {
+			ordered = append(ordered, option)
+		}
+	}
+	return s.applyOptionDisabling(ctx, ordered, state)
 }
 
 // formsOrNull returns a plural message's forms, or nil when it has none, as
@@ -589,18 +661,4 @@ func enabledLabels(options []SelectOption) map[string]string {
 	}
 
 	return labels
-}
-
-// labelOf returns the label of a chosen value: from the
-// [Select.OptionLabelUsing] callback for a select that searches the
-// server, otherwise from labels, those of its enabled options. ok is false
-// when the value is invalid.
-func (s *Select) labelOf(ctx context.Context, value string, labels map[string]string, state *FormState) (string, bool, error) {
-	if s.search != nil && s.optionLabel != nil {
-		return s.optionLabel(newContext(ctx, state), value)
-	}
-
-	label, ok := labels[value]
-
-	return label, ok, nil
 }

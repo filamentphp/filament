@@ -68,27 +68,39 @@ func conformanceFixture() *filament.Panel {
 			}),
 			filament.NewSelect("tags").Multiple(true).Options([]filament.SelectOption{filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")}),
 			filament.NewSelect("owner").
-				SearchUsing(func(ctx *filament.Context, search string) ([]filament.SelectOption, error) {
+				SearchOptionsUsing(func(ctx *filament.Context, search string) ([]filament.SelectOption, error) {
 					country := cmp.Or(ctx.State.String("country"), "-")
 
 					return []filament.SelectOption{filament.NewSelectOption("1", search+" in "+country)}, nil
 				}).
-				OptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
-					return "User " + value, true, nil
+				ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+					options := make([]filament.SelectOption, 0, len(values))
+					for _, value := range values {
+						options = append(options, filament.NewSelectOption(value, "User "+value))
+					}
+					return options, nil
 				}),
 			filament.NewSelect("reviewers").Multiple(true).
-				SearchUsing(func(*filament.Context, string) ([]filament.SelectOption, error) {
+				SearchOptionsUsing(func(*filament.Context, string) ([]filament.SelectOption, error) {
 					return []filament.SelectOption{}, nil
 				}).
-				OptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
-					return "User " + value, true, nil
+				ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+					options := make([]filament.SelectOption, 0, len(values))
+					for _, value := range values {
+						options = append(options, filament.NewSelectOption(value, "User "+value))
+					}
+					return options, nil
 				}),
 			filament.NewSelect("secret").Hidden(true).
-				SearchUsing(func(*filament.Context, string) ([]filament.SelectOption, error) {
+				SearchOptionsUsing(func(*filament.Context, string) ([]filament.SelectOption, error) {
 					return []filament.SelectOption{filament.NewSelectOption("1", "One")}, nil
 				}).
-				OptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
-					return value, true, nil
+				ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+					options := make([]filament.SelectOption, 0, len(values))
+					for _, value := range values {
+						options = append(options, filament.NewSelectOption(value, value))
+					}
+					return options, nil
 				}),
 			filament.NewTextInput("city").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.State.Set("summary", "Lives in "+ctx.State.String("city"))
@@ -526,6 +538,7 @@ func conformanceFixture() *filament.Panel {
 		bindingConformancePage(),
 		persistenceConformancePage(),
 		conformanceSelects(),
+		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
 		filament.NewPage("protected-defaults").Schema([]filament.Component{recordingConformanceForm("form",
@@ -606,10 +619,7 @@ func conformanceRegressionsPage() *filament.Page {
 		filament.NewSelectOption("01", "Leading one"), filament.NewSelectOption("1", "One"),
 	}
 	search := func(*filament.Context, string) ([]filament.SelectOption, error) { return options, nil }
-	label := func(_ *filament.Context, value string) (string, bool, error) {
-		text, exists := map[string]string{"0": "Zero", "00": "Double zero", "01": "Leading one", "1": "One"}[value]
-		return text, exists, nil
-	}
+	resolve := func(*filament.Context, []string) ([]filament.SelectOption, error) { return options, nil }
 	owners := func(key string, order []string) *filament.Form {
 		schema := []filament.Component{
 			filament.NewTextInput("mode").Default("a").Live(true),
@@ -669,8 +679,8 @@ func conformanceRegressionsPage() *filament.Page {
 		recordingConformanceForm("identities",
 			filament.NewSelect("single").Options(options).Live(true),
 			filament.NewSelect("multiple").Multiple(true).Options(options),
-			filament.NewSelect("remote").SearchUsing(search).OptionLabelUsing(label),
-			filament.NewSelect("remotes").Multiple(true).SearchUsing(search).OptionLabelUsing(label),
+			filament.NewSelect("remote").SearchOptionsUsing(search).ResolveOptionsUsing(resolve),
+			filament.NewSelect("remotes").Multiple(true).SearchOptionsUsing(search).ResolveOptionsUsing(resolve),
 		).FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"single": "0", "multiple": []string{"0", "00", "01", "1"}, "remote": "00", "remotes": []string{"0", "00", "01", "1"}}, nil
 		}),
@@ -1000,6 +1010,60 @@ func conformanceSelects() *filament.Page {
 			Clearable(portuguese()).
 			NoSearchResultsMessage(filament.When(portuguese(), "Nenhuma opção.", "")).
 			SearchResultsMessage(filament.When(portuguese(), plural("pt", ":count resultado", ":count resultados"), map[string]string{})),
+	)})
+}
+
+func optionPredicatesConformancePage() *filament.Page {
+	options := []filament.SelectOption{filament.NewSelectOption("a", "Alpha"), filament.NewSelectOption("b", "Beta"), {Value: "x", Label: "Explicit", Disabled: true}}
+	disable := func(ctx *filament.Context, value, label string) (bool, error) {
+		if value == "x" || value == "extra" || ctx.String("mode") == "predicate-error" {
+			return false, errors.New("predicate failed")
+		}
+		disabled := ctx.String("mode") == "block" && value == "b" && label == "Beta"
+		ctx.Set("mode", "mutated")
+		return disabled, nil
+	}
+	source := func(ctx *filament.Context) ([]filament.SelectOption, error) {
+		ctx.Set("mode", "mutated")
+		return options, nil
+	}
+	remote := func(name string) *filament.Select {
+		return filament.NewSelect(name).
+			SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) { return source(ctx) }).
+			ResolveOptionsUsing(func(ctx *filament.Context, _ []string) ([]filament.SelectOption, error) {
+				mode := ctx.String("mode")
+				ctx.Set("mode", "mutated")
+				switch mode {
+				case "error":
+					return nil, errors.New("resolver failed")
+				case "conflict":
+					return []filament.SelectOption{options[0], {Value: "a", Label: "Alpha", Disabled: true}}, nil
+				case "conflict-label":
+					return []filament.SelectOption{options[0], filament.NewSelectOption("a", "Changed")}, nil
+				case "explicit":
+					return []filament.SelectOption{{Value: "b", Label: "Beta", Disabled: true}}, nil
+				case "identities":
+					return []filament.SelectOption{{Value: "0", Label: "Zero"}, {Value: "00", Label: "Leading zero"}, {Value: "1", Label: "One"}, {Value: "01", Label: "Leading one"}}, nil
+				case "aliases":
+					return []filament.SelectOption{{Value: "0", Label: "Zero"}, {Value: "1", Label: "One"}}, nil
+				default:
+					return []filament.SelectOption{options[2], options[1], options[0], options[0], filament.NewSelectOption("extra", "Unrequested")}, nil
+				}
+			}).DisableOptionWhen(disable)
+	}
+	return filament.NewPage("option-predicates").Schema([]filament.Component{recordingConformanceForm("choices",
+		filament.NewTextInput("mode").Live(true),
+		filament.NewSelect("fixed").Options(options).
+			DisableOptionWhen(func(*filament.Context, string, string) (bool, error) {
+				return false, errors.New("replaced predicate ran")
+			}).DisableOptionWhen(disable),
+		filament.NewSelect("callback").Multiple(true).Options(source).DisableOptionWhen(disable),
+		filament.NewSelect("expression").Options(filament.When(filament.State("mode").Is("empty"), []filament.SelectOption{}, options)).DisableOptionWhen(disable),
+		remote("remote"), remote("remotes").Multiple(true),
+		filament.NewRepeater("rows").Schema([]filament.Component{
+			filament.NewTextInput("mode").Live(true),
+			filament.NewSelect("local").Options(options).DisableOptionWhen(disable), remote("remote"),
+		}),
 	)})
 }
 
@@ -1352,11 +1416,15 @@ func conformancePaths() *filament.Form {
 			}),
 		}),
 		filament.NewSelect("owner").Key("finder").Live(true).RendersOnlyItself(true).
-			SearchUsing(func(ctx *filament.Context, search string) ([]filament.SelectOption, error) {
+			SearchOptionsUsing(func(ctx *filament.Context, search string) ([]filament.SelectOption, error) {
 				return []filament.SelectOption{filament.NewSelectOption("1", search+" for "+ctx.String("title"))}, nil
 			}).
-			OptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
-				return "Owner " + value, true, nil
+			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+				options := make([]filament.SelectOption, 0, len(values))
+				for _, value := range values {
+					options = append(options, filament.NewSelectOption(value, "Owner "+value))
+				}
+				return options, nil
 			}),
 		filament.NewSection("Twins").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			if ctx.String("dup") == "yes" {
@@ -1582,19 +1650,28 @@ func conformanceChoices() *filament.Form {
 				return []filament.SelectOption{}, nil
 			}),
 			filament.NewSelect("owner").
-				SearchUsing(func(ctx *filament.Context, search string) ([]filament.SelectOption, error) {
+				SearchOptionsUsing(func(ctx *filament.Context, search string) ([]filament.SelectOption, error) {
 					return []filament.SelectOption{filament.NewSelectOption("1", search+" in "+cmp.Or(ctx.String("country"), "-"))}, nil
 				}).
-				OptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
-					return "Owner " + value, true, nil
+				ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+					options := make([]filament.SelectOption, 0, len(values))
+					for _, value := range values {
+						options = append(options, filament.NewSelectOption(value, "Owner "+value))
+					}
+					return options, nil
 				}),
 		}),
 		filament.NewSelect("people").Multiple(true).
-			SearchUsing(func(*filament.Context, string) ([]filament.SelectOption, error) {
+			SearchOptionsUsing(func(*filament.Context, string) ([]filament.SelectOption, error) {
 				return []filament.SelectOption{}, nil
 			}).
-			OptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
-				return fmt.Sprintf("Person %s, call %d", value, labels.Add(1)), true, nil
+			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+				call := labels.Add(1)
+				options := make([]filament.SelectOption, 0, len(values))
+				for _, value := range values {
+					options = append(options, filament.NewSelectOption(value, fmt.Sprintf("Person %s, call %d", value, call)))
+				}
+				return options, nil
 			}),
 		filament.NewText("").Key("labels").Content(func(*filament.Context) (string, error) {
 			return fmt.Sprintf("%d labels", labels.Load()), nil

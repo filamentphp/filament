@@ -213,11 +213,14 @@ fn methods(binding: Binding) -> Form {
             })
             .into(),
         Select::new("lookup")
-            .search_using(|context: Context, _: String| async move {
+            .search_options_using(|context: Context, _: String| async move {
                 Ok(vec![SelectOption::new("0", description(&context)?)])
             })
-            .option_label_using(|context: Context, value: String| async move {
-                (value == "0").then(|| description(&context)).transpose()
+            .resolve_options_using(|context: Context, _: Vec<String>| async move {
+                Ok(vec![SelectOption::new("0", description(&context)?)])
+            })
+            .disable_option_when(|context: Context, value, label| async move {
+                Ok(value != "0" || label != description(&context)?)
             })
             .into(),
         Section::new("Selected")

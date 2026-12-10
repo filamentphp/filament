@@ -76,22 +76,37 @@ fn fixture() -> Panel {
                 .options([("a", "A"), ("b", "B")])
                 .into(),
             Select::new("owner")
-                .search_using(|context: Context, search: String| async move {
+                .search_options_using(|context: Context, search: String| async move {
                     let country = context.state().get_string("country").unwrap_or_else(|| "-".to_owned());
 
                     Ok(vec![SelectOption::new("1", format!("{search} in {country}"))])
                 })
-                .option_label_using(|_, value: String| async move { Ok(Some(format!("User {value}"))) })
+                .resolve_options_using(|_, values: Vec<String>| async move {
+                    Ok(values
+                        .into_iter()
+                        .map(|value| SelectOption::new(value.clone(), format!("User {value}")))
+                        .collect())
+                })
                 .into(),
             Select::new("reviewers")
                 .multiple(true)
-                .search_using(|_, _: String| async { Ok(Vec::new()) })
-                .option_label_using(|_, value: String| async move { Ok(Some(format!("User {value}"))) })
+                .search_options_using(|_, _: String| async { Ok(Vec::new()) })
+                .resolve_options_using(|_, values: Vec<String>| async move {
+                    Ok(values
+                        .into_iter()
+                        .map(|value| SelectOption::new(value.clone(), format!("User {value}")))
+                        .collect())
+                })
                 .into(),
             Select::new("secret")
                 .hidden(true)
-                .search_using(|_, _: String| async { Ok(vec![SelectOption::new("1", "One")]) })
-                .option_label_using(|_, value: String| async move { Ok(Some(value)) })
+                .search_options_using(|_, _: String| async { Ok(vec![SelectOption::new("1", "One")]) })
+                .resolve_options_using(|_, values: Vec<String>| async move {
+                    Ok(values
+                        .into_iter()
+                        .map(|value| SelectOption::new(value.clone(), value))
+                        .collect())
+                })
                 .into(),
             TextInput::new("city")
                 .live(true)
@@ -139,6 +154,7 @@ fn fixture() -> Panel {
         persistence::page(),
         record_items(),
         selects(),
+        option_predicates(),
         text_inputs(),
         repeater_operations(),
         fill_callbacks::page(),
@@ -257,6 +273,95 @@ fn selects() -> Page {
     )])
 }
 
+fn option_predicates() -> Page {
+    let options = || {
+        vec![
+            SelectOption::new("a", "Alpha"),
+            SelectOption::new("b", "Beta"),
+            SelectOption::new("x", "Explicit").disabled(true),
+        ]
+    };
+    let disable = |context: Context, value: String, label: String| async move {
+        if value == "x" || value == "extra" || context.get_string("mode").as_deref() == Some("predicate-error") {
+            return Err(laravel::Error::msg("predicate failed"));
+        }
+        let disabled = context.get_string("mode").as_deref() == Some("block") && value == "b" && label == "Beta";
+        context.set("mode", "mutated");
+        Ok(disabled)
+    };
+    let source = move |context: Context| async move {
+        context.set("mode", "mutated");
+        Ok(options())
+    };
+    let remote = move |name: &str| {
+        Select::new(name)
+            .search_options_using(move |context: Context, _: String| source(context))
+            .resolve_options_using(move |context: Context, _: Vec<String>| async move {
+                let mode = context.get_string("mode");
+                context.set("mode", "mutated");
+                Ok(match mode.as_deref() {
+                    Some("error") => return Err(laravel::Error::msg("resolver failed")),
+                    Some("conflict-label") => vec![SelectOption::new("a", "Alpha"), SelectOption::new("a", "Changed")],
+                    Some("conflict") => vec![
+                        SelectOption::new("a", "Alpha"),
+                        SelectOption::new("a", "Alpha").disabled(true),
+                    ],
+                    Some("explicit") => vec![SelectOption::new("b", "Beta").disabled(true)],
+                    Some("identities") => vec![
+                        SelectOption::new("0", "Zero"),
+                        SelectOption::new("00", "Leading zero"),
+                        SelectOption::new("1", "One"),
+                        SelectOption::new("01", "Leading one"),
+                    ],
+                    Some("aliases") => vec![SelectOption::new("0", "Zero"), SelectOption::new("1", "One")],
+                    _ => vec![
+                        SelectOption::new("x", "Explicit").disabled(true),
+                        SelectOption::new("b", "Beta"),
+                        SelectOption::new("a", "Alpha"),
+                        SelectOption::new("a", "Alpha"),
+                        SelectOption::new("extra", "Unrequested"),
+                    ],
+                })
+            })
+            .disable_option_when(disable)
+    };
+
+    Page::new("option-predicates").schema([recording(
+        "choices",
+        vec![
+            Component::from(TextInput::new("mode").live(true)),
+            Select::new("fixed")
+                .options(options())
+                .disable_option_when(|_: Context, _: String, _: String| async {
+                    Err(laravel::Error::msg("replaced predicate ran"))
+                })
+                .disable_option_when(disable)
+                .into(),
+            Select::new("callback")
+                .multiple(true)
+                .options(source)
+                .disable_option_when(disable)
+                .into(),
+            Select::new("expression")
+                .options(when(state("mode").is("empty"), Vec::new(), options()))
+                .disable_option_when(disable)
+                .into(),
+            remote("remote").into(),
+            remote("remotes").multiple(true).into(),
+            Repeater::new("rows")
+                .schema([
+                    Component::from(TextInput::new("mode").live(true)),
+                    Select::new("local")
+                        .options(options())
+                        .disable_option_when(disable)
+                        .into(),
+                    remote("remote").into(),
+                ])
+                .into(),
+        ],
+    )])
+}
+
 fn plural(locale: &str, one: &str, other: &str) -> BTreeMap<String, String> {
     BTreeMap::from([
         ("locale".to_owned(), locale.to_owned()),
@@ -274,15 +379,7 @@ fn regressions_page() -> Page {
             SelectOption::new("1", "One"),
         ]
     };
-    let label = |_: Context, value: String| async move {
-        Ok(match value.as_str() {
-            "0" => Some("Zero".to_owned()),
-            "00" => Some("Double zero".to_owned()),
-            "01" => Some("Leading one".to_owned()),
-            "1" => Some("One".to_owned()),
-            _ => None,
-        })
-    };
+    let resolve = move |_: Context, _: Vec<String>| async move { Ok(options()) };
     let owners = |key: &str, order: [&'static str; 2]| {
         let mut schema = vec![
             Component::from(TextInput::new("mode").default("a").live(true)),
@@ -352,8 +449,8 @@ fn regressions_page() -> Page {
         recording("identities", vec![
             Select::new("single").options(options()).live(true).into(),
             Select::new("multiple").multiple(true).options(options()).into(),
-            Select::new("remote").search_using(move |_, _: String| async move { Ok(options()) }).option_label_using(label).into(),
-            Select::new("remotes").multiple(true).search_using(move |_, _: String| async move { Ok(options()) }).option_label_using(label).into(),
+            Select::new("remote").search_options_using(move |_, _: String| async move { Ok(options()) }).resolve_options_using(resolve).into(),
+            Select::new("remotes").multiple(true).search_options_using(move |_, _: String| async move { Ok(options()) }).resolve_options_using(resolve).into(),
         ]).fill_using(|_| async { Ok(json!({"single": "0", "multiple": ["0", "00", "01", "1"], "remote": "00", "remotes": ["0", "00", "01", "1"]})) }).into(),
         submission_owners("excluded", ["omitted", "kept"]).into(),
         submission_owners("excluded_reversed", ["kept", "omitted"]).into(),
@@ -1835,12 +1932,17 @@ fn paths() -> Form {
                 .key("finder")
                 .live(true)
                 .renders_only_itself(true)
-                .search_using(|context: Context, search: String| async move {
+                .search_options_using(|context: Context, search: String| async move {
                     let title = context.get_string("title").unwrap_or_default();
 
                     Ok(vec![SelectOption::new("1", format!("{search} for {title}"))])
                 })
-                .option_label_using(|_, value: String| async move { Ok(Some(format!("Owner {value}"))) })
+                .resolve_options_using(|_, values: Vec<String>| async move {
+                    Ok(values
+                        .into_iter()
+                        .map(|value| SelectOption::new(value.clone(), format!("Owner {value}")))
+                        .collect())
+                })
                 .into(),
             Section::new("Twins")
                 .schema(|context: Context| async move {
@@ -2154,21 +2256,31 @@ fn choices() -> Form {
                         })
                         .into(),
                     Select::new("owner")
-                        .search_using(|context: Context, search: String| async move {
+                        .search_options_using(|context: Context, search: String| async move {
                             let country = context.get_string("country").unwrap_or_else(|| "-".to_owned());
 
                             Ok(vec![SelectOption::new("1", format!("{search} in {country}"))])
                         })
-                        .option_label_using(|_, value: String| async move { Ok(Some(format!("Owner {value}"))) })
+                        .resolve_options_using(|_, values: Vec<String>| async move {
+                            Ok(values
+                                .into_iter()
+                                .map(|value| SelectOption::new(value.clone(), format!("Owner {value}")))
+                                .collect())
+                        })
                         .into(),
                 ])
                 .into(),
             Select::new("people")
                 .multiple(true)
-                .search_using(|_, _: String| async { Ok(Vec::new()) })
-                .option_label_using(move |_, value: String| {
+                .search_options_using(|_, _: String| async { Ok(Vec::new()) })
+                .resolve_options_using(move |_, values: Vec<String>| {
                     let call = counted.fetch_add(1, Ordering::SeqCst) + 1;
-                    async move { Ok(Some(format!("Person {value}, call {call}"))) }
+                    async move {
+                        Ok(values
+                            .into_iter()
+                            .map(|value| SelectOption::new(value.clone(), format!("Person {value}, call {call}")))
+                            .collect())
+                    }
                 })
                 .into(),
             Text::new("")

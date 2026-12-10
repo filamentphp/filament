@@ -13,6 +13,7 @@ function LocalExample() {
     const initiallyEmpty = new URLSearchParams(location.search).has('empty')
     const [disabled, setDisabled] = useState(false)
     const [searchable, setSearchable] = useState(false)
+    const [publishedDisabled, setPublishedDisabled] = useState(false)
     const [error, setError] = useState(false)
     const [single, setSingle] = useState<string | string[] | null>('published')
     const [multiple, setMultiple] = useState<string | string[] | null>([
@@ -23,6 +24,12 @@ function LocalExample() {
         null,
     )
     const [submission, setSubmission] = useState('Not submitted')
+    const controlledOptions = options.map((option) => ({
+        ...option,
+        disabled:
+            option.disabled ||
+            (publishedDisabled && option.value === 'published'),
+    }))
 
     return (
         <main>
@@ -34,6 +41,9 @@ function LocalExample() {
                 Change searchable
             </button>
             <button onClick={() => setError(!error)}>Change error</button>
+            <button onClick={() => setPublishedDisabled(!publishedDisabled)}>
+                Change option eligibility
+            </button>
             <button
                 onClick={() => {
                     setSingle('draft')
@@ -89,7 +99,7 @@ function LocalExample() {
                 <Select
                     name="controlledStatus"
                     label="Controlled status"
-                    options={options}
+                    options={controlledOptions}
                     value={single}
                     onValueChange={setSingle}
                     placeholder="Choose controlled status"
@@ -98,7 +108,7 @@ function LocalExample() {
                 <Select
                     name="controlledTopics"
                     label="Controlled topics"
-                    options={options}
+                    options={controlledOptions}
                     value={multiple}
                     onValueChange={setMultiple}
                     placeholder="Choose controlled topics"

@@ -26,8 +26,8 @@ func search(*filament.Context, string) ([]filament.SelectOption, error) {
 	return nil, nil
 }
 
-func label(*filament.Context, string) (string, bool, error) {
-	return "", false, nil
+func resolveOptions(*filament.Context, []string) ([]filament.SelectOption, error) {
+	return nil, nil
 }
 
 // wantStartupError returns the error that laravel-go gives for a panel with
@@ -39,7 +39,7 @@ func wantStartupError(problems ...string) string {
 func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 	settings := filament.NewPage("settings").Schema([]filament.Component{
 		filament.NewForm("settings").Schema([]filament.Component{
-			filament.NewSelect("owner").SearchUsing(search),
+			filament.NewSelect("owner").SearchOptionsUsing(search),
 			filament.NewSelect("city").Live(true).RendersOnly([]string{"country", "region"}),
 			filament.NewTextInput("country"),
 			newPreview().Key("owner"),
@@ -48,7 +48,7 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 			// An empty default chooses nothing, as with no default.
 			filament.NewSelect("labels").Multiple(true).Default(""),
 			filament.NewTextInput("owner"),
-			filament.NewSelect("status").OptionLabelUsing(label),
+			filament.NewSelect("status").ResolveOptionsUsing(resolveOptions),
 			filament.NewSelect("counts").SearchResultsMessage(map[string]string{"one": ":count result", "plenty": ":count results", "lots": ":count"}),
 			// Forms for every category but other are valid alongside it.
 			filament.NewSelect("totals").SearchResultsMessage(map[string]string{"zero": "None", "few": ":count", "other": ":count"}),
@@ -60,10 +60,10 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(settings))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs OptionLabelUsing, which labels and validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "city": RendersOnly names "region", which isn't a component in the form`,
 		`panel "admin", page "settings", form "settings", field "tags": it has Default, which a multiple select doesn't support`,
-		`panel "admin", page "settings", form "settings", field "status": it has OptionLabelUsing without SearchUsing, which is the only kind of select that uses it`,
+		`panel "admin", page "settings", form "settings", field "status": it has ResolveOptionsUsing without SearchOptionsUsing, which is the only kind of select that uses it`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "lots", which isn't one of zero, one, two, few, many, other`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "plenty", which isn't one of zero, one, two, few, many, other`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has no "other" form, which every language uses`,
@@ -102,12 +102,12 @@ func TestAFieldCantHoldTheStateOfAnother(t *testing.T) {
 func TestASelectsProblemsAreListedInOrder(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
 		filament.NewForm("settings").Schema([]filament.Component{
-			filament.NewSelect("tags").Multiple(true).Default("news").RendersOnly([]string{"country"}).SearchUsing(search),
+			filament.NewSelect("tags").Multiple(true).Default("news").RendersOnly([]string{"country"}).SearchOptionsUsing(search),
 		}),
 	})))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs OptionLabelUsing, which labels and validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "tags": it has Default, which a multiple select doesn't support`,
 		`panel "admin", page "settings", form "settings", field "tags": RendersOnly names "country", which isn't a component in the form`,
 	)
@@ -145,7 +145,7 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 	// form's, so only the form's is reported.
 	settings := func() *filament.Page {
 		form := func() *filament.Form {
-			return filament.NewForm("settings").Schema([]filament.Component{filament.NewSelect("owner").SearchUsing(search)})
+			return filament.NewForm("settings").Schema([]filament.Component{filament.NewSelect("owner").SearchOptionsUsing(search)})
 		}
 
 		return filament.NewPage("settings").Schema([]filament.Component{form(), form()})
@@ -154,7 +154,7 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(settings(), settings(), settings()))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs OptionLabelUsing, which labels and validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values`,
 		`panel "admin", page "settings": more than one component has the key "settings", so give one of them another Key`,
 		`panel "admin", page "settings": another page in the panel has the same slug`,
 	)
@@ -168,7 +168,7 @@ func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 	panel := filament.NewPanel("admin").Pages(
 		filament.NewPage("settings").Schema([]filament.Component{
 			filament.NewForm("settings").Schema([]filament.Component{
-				filament.NewSelect("owner").SearchUsing(search).OptionLabelUsing(label),
+				filament.NewSelect("owner").SearchOptionsUsing(search).ResolveOptionsUsing(resolveOptions),
 				filament.NewSelect("country").Default("fr").Live(true).RendersOnly([]string{"city", "greeter"}),
 				filament.NewSelect("city"),
 				newGreeter("greeter"),

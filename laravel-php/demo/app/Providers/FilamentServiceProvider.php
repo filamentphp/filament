@@ -118,6 +118,7 @@ class FilamentServiceProvider extends ServiceProvider
                                             ]),
                                         Select::make('country')
                                             ->required()
+                                            ->live()
                                             ->options(['gb' => 'United Kingdom', 'fr' => 'France']),
                                         Select::make('city')
                                             ->required()
@@ -131,11 +132,16 @@ class FilamentServiceProvider extends ServiceProvider
                                             ->multiple()
                                             ->searchable()
                                             ->placeholder('Choose topics')
-                                            ->options(['guides' => 'Guides', 'news' => 'News', 'releases' => 'Releases']),
+                                            ->options(['guides' => 'Guides', 'news' => 'News', 'releases' => 'Releases'])
+                                            ->disableOptionWhen(static fn (Get $get, string $value): bool => $value === 'releases' && $get('country') === 'fr'),
                                         Select::make('reviewer')
                                             ->placeholder('Search for a reviewer')
-                                            ->searchUsing(static fn (string $search): array => array_filter($people, static fn (string $name): bool => str_contains(strtolower($name), strtolower($search))))
-                                            ->optionLabelUsing(static fn (string $value): ?string => $people[$value] ?? null),
+                                            ->searchOptionsUsing(static fn (string $search): array => array_filter($people, static fn (string $name): bool => str_contains(strtolower($name), strtolower($search))))
+                                            ->resolveOptionsUsing(static fn (array $values): array => array_filter(
+                                                $people,
+                                                static fn (int | string $id): bool => in_array((string) $id, $values, true),
+                                                ARRAY_FILTER_USE_KEY,
+                                            )),
                                     ]),
                             ]),
                     ]),

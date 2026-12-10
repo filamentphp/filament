@@ -151,7 +151,7 @@ func Settings() *filament.Page {
 					filament.NewSelect("owner").
 						Label("Owner").
 						Placeholder("Search for a person").
-						SearchUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
+						SearchOptionsUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
 							var matches []filament.SelectOption
 							for _, person := range people {
 								if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
@@ -161,14 +161,17 @@ func Settings() *filament.Page {
 
 							return matches, nil
 						}).
-						OptionLabelUsing(func(_ *filament.Context, id string) (string, bool, error) {
+						ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+							var matches []filament.SelectOption
 							for _, person := range people {
-								if person.Value == id {
-									return person.Label, true, nil
+								for _, value := range values {
+									if person.Value == value {
+										matches = append(matches, person)
+									}
 								}
 							}
 
-							return "", false, nil
+							return matches, nil
 						}),
 					filament.NewSelect("tags").
 						Label("Tags").
@@ -178,6 +181,9 @@ func Settings() *filament.Page {
 							filament.NewSelectOption("news", "News"),
 							filament.NewSelectOption("guides", "Guides"),
 							filament.NewSelectOption("releases", "Releases"),
+						}).
+						DisableOptionWhen(func(ctx *filament.Context, value, label string) (bool, error) {
+							return value == "releases" && ctx.String("country") == "fr", nil
 						}),
 				}),
 				filament.NewSection("Team").Schema([]filament.Component{

@@ -33,7 +33,7 @@ fn app() -> Application {
                 })
                 .into(),
             Select::new("owner")
-                .search_using(|context: Context, search: String| async move {
+                .search_options_using(|context: Context, search: String| async move {
                     Ok(vec![SelectOption::new(
                         "1",
                         format!(
@@ -42,7 +42,12 @@ fn app() -> Application {
                         ),
                     )])
                 })
-                .option_label_using(|_, value: String| async move { Ok(Some(value)) })
+                .resolve_options_using(|_, values: Vec<String>| async move {
+                    Ok(values
+                        .into_iter()
+                        .map(|value| SelectOption::new(value.clone(), value))
+                        .collect())
+                })
                 .into(),
             TextInput::new("name").into(),
         ]),
@@ -487,13 +492,13 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
                 .into(),
             TextInput::new("secret").hidden(true).after_state_updated(panics).into(),
             Select::new("owner")
-                .search_using(|context: Context, _: String| async move {
+                .search_options_using(|context: Context, _: String| async move {
                     let path = context.state().get_string("path").unwrap_or_default();
                     // Dropped: a method only reads.
                     context.state().set("title", "changed");
                     Ok(vec![SelectOption::new("1", path)])
                 })
-                .option_label_using(|_, _| async { Ok(None) })
+                .resolve_options_using(|_, _| async { Ok(Vec::new()) })
                 .into(),
         ]),
     );

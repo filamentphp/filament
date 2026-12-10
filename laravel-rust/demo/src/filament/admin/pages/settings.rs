@@ -190,7 +190,7 @@ pub fn page() -> Page {
                 Select::new("owner")
                     .label("Owner")
                     .placeholder("Search for a person")
-                    .search_using(|_, search: String| async move {
+                    .search_options_using(|_, search: String| async move {
                         let search = search.to_lowercase();
 
                         Ok(PEOPLE
@@ -199,17 +199,21 @@ pub fn page() -> Page {
                             .map(|(id, name)| SelectOption::new(*id, *name))
                             .collect())
                     })
-                    .option_label_using(|_, id: String| async move {
+                    .resolve_options_using(|_, values: Vec<String>| async move {
                         Ok(PEOPLE
                             .iter()
-                            .find(|(key, _)| *key == id)
-                            .map(|(_, name)| (*name).to_owned()))
+                            .filter(|(id, _)| values.iter().any(|value| value == id))
+                            .map(|(id, name)| SelectOption::new(*id, *name))
+                            .collect())
                     }),
                 Select::new("tags")
                     .label("Tags")
                     .multiple(true)
                     .placeholder("Select tags")
-                    .options([("news", "News"), ("guides", "Guides"), ("releases", "Releases")]),
+                    .options([("news", "News"), ("guides", "Guides"), ("releases", "Releases")])
+                    .disable_option_when(|context: Context, value: String, _: String| async move {
+                        Ok(value == "releases" && context.get_string("country").as_deref() == Some("fr"))
+                    }),
             ]),
             Section::new("Team").schema([Repeater::new("members")
                 .label("Members")

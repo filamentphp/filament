@@ -45,9 +45,9 @@ class SelectValue implements ValidationRule
             return;
         }
 
-        $labels = $this->select->getEnabledLabels($this->select->getOptions($this->context));
+        $labels = $this->select->getEnabledLabels($this->select->resolveOptions($this->context, $values));
         foreach ($values as $item) {
-            if ($this->select->getOptionLabel($this->context, $item, $labels) === null) {
+            if (! array_key_exists($item, $labels)) {
                 $invalid();
 
                 return;

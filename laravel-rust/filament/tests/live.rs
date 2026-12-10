@@ -632,13 +632,13 @@ async fn a_field_disabled_by_another_disabled_field_keeps_its_value() {
                 ),
                 TextInput::new("price").disabled(unpaid).into(),
                 Select::new("owner")
-                    .search_using(|context: Context, _: String| async move {
+                    .search_options_using(|context: Context, _: String| async move {
                         Ok(vec![SelectOption::new(
                             "1",
                             context.state().get_string("price").unwrap_or_default(),
                         )])
                     })
-                    .option_label_using(|_, _| async { Ok(None) })
+                    .resolve_options_using(|_, _| async { Ok(Vec::new()) })
                     .into(),
             ]),
     );

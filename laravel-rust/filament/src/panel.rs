@@ -259,7 +259,7 @@ impl ServiceProvider for Panel {
     }
 
     /// Stops the app from starting when a page, form, or field can't work as configured, such
-    /// as a select that searches the server without `option_label_using()`, so the mistake shows
+    /// as a select that searches the server without `resolve_options_using()`, so the mistake shows
     /// at startup instead of on a request.
     fn boot(&self, _app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
         let panel = self.clone();

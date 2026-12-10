@@ -185,12 +185,15 @@ func bindingConformancePage() *filament.Page {
 			label, err := bindingDescription(ctx)
 			return label + "|" + ctx.String("headline"), err
 		}),
-		filament.NewSelect("lookup").SearchUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
+		filament.NewSelect("lookup").SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
 			label, err := bindingDescription(ctx)
 			return []filament.SelectOption{{Value: "0", Label: label}}, err
-		}).OptionLabelUsing(func(ctx *filament.Context, value string) (string, bool, error) {
+		}).ResolveOptionsUsing(func(ctx *filament.Context, _ []string) ([]filament.SelectOption, error) {
 			label, err := bindingDescription(ctx)
-			return label, value == "0", err
+			return []filament.SelectOption{{Value: "0", Label: label}}, err
+		}).DisableOptionWhen(func(ctx *filament.Context, value, label string) (bool, error) {
+			expected, err := bindingDescription(ctx)
+			return value != "0" || label != expected, err
 		}),
 		filament.NewSection("Selected").Key("selected").Binding(selected).Schema([]filament.Component{bindingSnapshot()}),
 	})

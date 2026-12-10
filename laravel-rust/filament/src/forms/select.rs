@@ -13,7 +13,8 @@ use crate::props::{Prop, Props};
 use crate::schema::Method;
 
 type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
-type LabelFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Option<String>> + Send + Sync>;
+type ResolveFn = Arc<dyn Fn(Context, Vec<String>) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
+type DisableOptionFn = Arc<dyn Fn(Context, String, String) -> CallbackFuture<bool> + Send + Sync>;
 
 /// One option of a [`Select`]: the value the form submits and the label the user sees.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,7 +95,8 @@ pub struct Select {
     pub(super) searchable: Prop<bool>,
     pub(super) options: Prop<Vec<SelectOption>>,
     pub(super) search: Option<SearchFn>,
-    pub(super) option_label: Option<LabelFn>,
+    resolve_options: Option<ResolveFn>,
+    disable_option: Option<DisableOptionFn>,
     pub(super) clearable: Prop<bool>,
     pub(super) messages: Messages,
 }
@@ -151,7 +153,8 @@ impl Select {
             searchable: Prop::fixed(false),
             options: Prop::fixed(Vec::new()),
             search: None,
-            option_label: None,
+            resolve_options: None,
+            disable_option: None,
             clearable: Prop::fixed(true),
             messages: Messages::default(),
         }
@@ -274,12 +277,12 @@ impl Select {
     }
 
     /// Searches the server for options as the user types, such as records in a large table.
-    /// Also set [`Select::option_label_using`], which labels and validates chosen values.
+    /// Also set [`Select::resolve_options_using`], which resolves and validates chosen values.
     ///
     /// The search and [`Context::state`] come from the browser unvalidated, so authorize with
     /// [`Context::request`] before querying with them.
     #[must_use]
-    pub fn search_using<F, Fut>(mut self, search: F) -> Self
+    pub fn search_options_using<F, Fut>(mut self, search: F) -> Self
     where
         F: Fn(Context, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
@@ -288,16 +291,31 @@ impl Select {
         self
     }
 
-    /// Finds the label of a chosen value of a select that searches the server, such as its saved
-    /// value. `None` means the value is invalid, so this callback is the select's validation: it
-    /// must only accept the values that [`Select::search_using`] can return to this user.
+    /// Resolves up to 100 exact chosen IDs in one batch, including for a single select.
+    /// Return canonical options in any order, omitting unknown or unauthorized IDs. Missing
+    /// and disabled options fail validation. Use the same access scope as the search.
     #[must_use]
-    pub fn option_label_using<F, Fut>(mut self, label: F) -> Self
+    pub fn resolve_options_using<F, Fut>(mut self, resolve: F) -> Self
     where
-        F: Fn(Context, String) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
+        F: Fn(Context, Vec<String>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
     {
-        self.option_label = Some(Arc::new(move |context, value| Box::pin(label(context, value))));
+        self.resolve_options = Some(Arc::new(move |context, values| Box::pin(resolve(context, values))));
+        self
+    }
+
+    /// Disables each option when the callback returns true, in addition to its explicit flag.
+    /// Receives isolated field context, the exact option value and label. Replaces the previous
+    /// predicate. Options expressions resolve only on the server while this is configured.
+    #[must_use]
+    pub fn disable_option_when<F, Fut>(mut self, disable: F) -> Self
+    where
+        F: Fn(Context, String, String) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
+    {
+        self.disable_option = Some(Arc::new(move |context, value, label| {
+            Box::pin(disable(context, value, label))
+        }));
         self
     }
 
@@ -337,7 +355,55 @@ impl Select {
             return Ok(Vec::new());
         }
 
-        self.options.resolve(context).await
+        self.apply_option_disabling(context, self.options.resolve(context).await?)
+            .await
+    }
+
+    async fn apply_option_disabling(
+        &self,
+        context: &Context,
+        mut options: Vec<SelectOption>,
+    ) -> laravel::Result<Vec<SelectOption>> {
+        if let Some(disable) = &self.disable_option {
+            for option in &mut options {
+                if !option.disabled {
+                    option.disabled = disable(
+                        context.with_state(context.state().snapshot()),
+                        option.value.clone(),
+                        option.label.clone(),
+                    )
+                    .await?;
+                }
+            }
+        }
+        Ok(options)
+    }
+
+    async fn selected_options(&self, context: &Context, values: &[&str]) -> laravel::Result<Vec<SelectOption>> {
+        if let Some(resolve) = &self.resolve_options {
+            if values.is_empty() {
+                return Ok(Vec::new());
+            }
+            let mut options = resolve(
+                context.with_state(context.state().snapshot()),
+                values.iter().map(|value| (*value).to_owned()).collect(),
+            )
+            .await?;
+            let requested: HashSet<&str> = values.iter().copied().collect();
+            options.retain(|option| requested.contains(option.value.as_str()));
+            let mut matched = HashMap::new();
+            for option in options {
+                if matched.get(&option.value).is_some_and(|previous| previous != &option) {
+                    return Err(laravel::Error::msg(
+                        "the select resolver returned conflicting options for the same value",
+                    ));
+                }
+                matched.insert(option.value.clone(), option);
+            }
+            let options = values.iter().filter_map(|value| matched.remove(*value)).collect();
+            return self.apply_option_disabling(context, options).await;
+        }
+        self.loaded_options(context).await
     }
 
     fn values(value: &Value) -> Vec<&str> {
@@ -345,21 +411,6 @@ impl Select {
             Value::String(value) if !value.is_empty() => vec![value],
             Value::Array(values) => values.iter().filter_map(Value::as_str).collect(),
             _ => Vec::new(),
-        }
-    }
-
-    /// The label of a chosen value: from [`Select::option_label_using`] for a select that searches
-    /// the server, otherwise from `labels`, its enabled options' as [`enabled_labels`] gives
-    /// them. `None` means the value is invalid.
-    async fn option_label(
-        &self,
-        context: &Context,
-        value: &str,
-        labels: &HashMap<&str, &str>,
-    ) -> laravel::Result<Option<String>> {
-        match (&self.search, &self.option_label) {
-            (Some(_), Some(label)) => label(context.with_state(context.state().snapshot()), value.to_owned()).await,
-            _ => Ok(labels.get(value).map(|label| (*label).to_owned())),
         }
     }
 }
@@ -392,7 +443,6 @@ impl Field for Select {
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             let options = self.loaded_options(context).await?;
-            let labels = enabled_labels(&options);
             let mut option_labels = Map::new();
 
             // The browser decides which values the state holds, and each label may query the
@@ -401,10 +451,22 @@ impl Field for Select {
             let mut values = Self::values(&state);
             let mut seen = BTreeSet::new();
             values.retain(|value| seen.insert(*value));
+            values.truncate(MAX_LABELS);
+            let resolved_options;
+            let selected_options = if self.search.is_some() {
+                resolved_options = self.selected_options(context, &values).await?;
+                &resolved_options
+            } else {
+                &options
+            };
+            let mut labels = enabled_labels(selected_options);
+            for option in selected_options {
+                labels.entry(option.value.as_str()).or_insert(option.label.as_str());
+            }
 
-            for value in values.into_iter().take(MAX_LABELS) {
-                if let Some(label) = self.option_label(context, value, &labels).await? {
-                    option_labels.insert(value.to_owned(), Value::String(label));
+            for value in values {
+                if let Some(label) = labels.get(value) {
+                    option_labels.insert(value.to_owned(), Value::String((*label).to_owned()));
                 }
             }
 
@@ -457,12 +519,12 @@ impl Field for Select {
                 return Ok(props.insert("searchable", true).insert("options", options));
             }
 
-            Ok(props.prop("searchable", &self.searchable, context).await?.resolved(
-                "options",
-                options,
-                &self.options,
-                context,
-            ))
+            let props = props.prop("searchable", &self.searchable, context).await?;
+            Ok(if self.disable_option.is_some() {
+                props.insert("options", options)
+            } else {
+                props.resolved("options", options, &self.options, context)
+            })
         })
     }
 
@@ -564,7 +626,7 @@ impl Field for Select {
                 return invalid();
             }
 
-            // Each label from `option_label_using()` may query the database, so a select that
+            // Resolving options may query the database, so a select that
             // searches the server accepts at most as many values as it labels when it renders.
             if self.search.is_some() && values.len() > MAX_LABELS {
                 return Ok(Some(
@@ -574,11 +636,11 @@ impl Field for Select {
                 ));
             }
 
-            let options = self.loaded_options(context).await?;
+            let options = self.selected_options(context, &values).await?;
             let labels = enabled_labels(&options);
 
             for value in values {
-                if self.option_label(context, value, &labels).await?.is_none() {
+                if !labels.contains_key(value) {
                     return invalid();
                 }
             }
@@ -588,7 +650,7 @@ impl Field for Select {
     }
 
     /// What the select's React component calls: `search`, for a select with
-    /// [`Select::search_using`], which takes `{ "search": "..." }`.
+    /// [`Select::search_options_using`], which takes `{ "search": "..." }`.
     fn methods(&self) -> BTreeMap<String, Method> {
         #[derive(Deserialize)]
         struct Search {
@@ -598,10 +660,12 @@ impl Field for Select {
         let mut methods = BTreeMap::new();
 
         if let Some(search_using) = self.search.clone() {
+            let select = self.clone();
             methods.insert(
                 "search".to_owned(),
                 Method::new(move |context: Context, arguments: Search| {
                     let search_using = Arc::clone(&search_using);
+                    let select = select.clone();
 
                     async move {
                         let Some(search) = arguments.search else {
@@ -610,7 +674,8 @@ impl Field for Select {
                                 .into());
                         };
 
-                        search_using(context, search).await
+                        let options = search_using(context.with_state(context.state().snapshot()), search).await?;
+                        select.apply_option_disabling(&context, options).await
                     }
                 }),
             );
@@ -622,13 +687,13 @@ impl Field for Select {
     fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
 
-        match (&self.search, &self.option_label) {
+        match (&self.search, &self.resolve_options) {
             (Some(_), None) => problems.push(
-                "it searches the server, so it needs option_label_using(), which labels and validates chosen values"
+                "it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values"
                     .to_owned(),
             ),
             (None, Some(_)) => problems.push(
-                "it has option_label_using() without search_using(), which is the only kind of select that uses it"
+                "it has resolve_options_using() without search_options_using(), which is the only kind of select that uses it"
                     .to_owned(),
             ),
             _ => {}

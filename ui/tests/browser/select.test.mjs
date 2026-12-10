@@ -128,6 +128,60 @@ test('a multiple `Select` filters, adds and removes chips, restores its placehol
     await expect(page.getByLabel('Submission')).toHaveText('Not submitted')
 })
 
+test('selected options that become disabled retain labels and can be cleared or removed', async (context) => {
+    const page = await renderSelect(context, undefined, '/local')
+    const single = page.getByRole('combobox', {
+        name: 'Controlled status',
+        exact: true,
+    })
+    const multiple = page.getByRole('combobox', {
+        name: 'Controlled topics',
+        exact: true,
+    })
+    const chips = page.getByRole('toolbar', {
+        name: 'Controlled topics',
+        exact: true,
+    })
+
+    await page
+        .getByRole('button', { name: 'Change option eligibility' })
+        .click()
+    await expect(single).toHaveText('Published')
+    await expect(
+        chips.getByRole('button', { name: 'Remove Published' }),
+    ).toBeVisible()
+    await single.click()
+    await expect(
+        page.getByRole('option', { name: 'Published', exact: true }),
+    ).toBeDisabled()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect(single).toHaveText('Draft')
+
+    await page
+        .getByRole('button', { name: 'Replace controlled values' })
+        .click()
+    await expect(
+        chips.getByRole('button', { name: 'Remove Published' }),
+    ).toBeVisible()
+    await chips.getByRole('button', { name: 'Remove Published' }).click()
+    await expect(page.getByLabel('Controlled values')).toHaveText(
+        JSON.stringify({ single: 'draft', multiple: ['draft'] }),
+    )
+    await chips.getByRole('button', { name: 'Remove Draft' }).click()
+    await expect(multiple).toHaveAttribute(
+        'placeholder',
+        'Choose controlled topics',
+    )
+    await page
+        .getByRole('button', { name: 'Clear controlled status', exact: true })
+        .click()
+    await expect(page.getByLabel('Controlled values')).toHaveText(
+        JSON.stringify({ single: null, multiple: [] }),
+    )
+})
+
 test('controlled `Select` values follow user changes, replacement, and clearing for both selection modes', async (context) => {
     const page = await renderSelect(context, undefined, '/local')
     const single = page.getByRole('combobox', {

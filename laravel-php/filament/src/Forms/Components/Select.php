@@ -61,10 +61,11 @@ class Select extends Field
     /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $placeholder = null;
 
-    protected ?Closure $searchUsing = null;
+    protected ?Closure $searchOptionsUsing = null;
 
-    /** @var Closure(mixed ...): (string | null) | null */
-    protected ?Closure $optionLabelUsing = null;
+    protected ?Closure $resolveOptionsUsing = null;
+
+    protected ?Closure $disableOptionWhen = null;
 
     public function getType(): string
     {
@@ -196,29 +197,36 @@ class Select extends Field
         return $this;
     }
 
-    public function searchUsing(Closure $callback): static
+    public function searchOptionsUsing(Closure $callback): static
     {
-        $this->searchUsing = $callback;
+        $this->searchOptionsUsing = $callback;
 
         return $this;
     }
 
-    public function optionLabelUsing(Closure $callback): static
+    public function resolveOptionsUsing(Closure $callback): static
     {
-        $this->optionLabelUsing = $callback;
+        $this->resolveOptionsUsing = $callback;
+
+        return $this;
+    }
+
+    public function disableOptionWhen(?Closure $callback): static
+    {
+        $this->disableOptionWhen = $callback;
 
         return $this;
     }
 
     public function searchesServer(): bool
     {
-        return $this->searchUsing !== null;
+        return $this->searchOptionsUsing !== null;
     }
 
     public function validate(): void
     {
-        if (($this->searchUsing === null) !== ($this->optionLabelUsing === null)) {
-            throw new LogicException('A select must configure searchUsing() and optionLabelUsing() together; the label callback validates chosen values.');
+        if (($this->searchOptionsUsing === null) !== ($this->resolveOptionsUsing === null)) {
+            throw new LogicException('A select must configure searchOptionsUsing() and resolveOptionsUsing() together; the resolver validates chosen values.');
         }
 
         if ($this->isMultiple === true && $this->default !== null && ! ($this->default instanceof Closure) && ! ($this->default instanceof Expression) && $this->default !== '') {
@@ -244,18 +252,75 @@ class Select extends Field
     /** @return list<array{value: string, label: string, disabled?: bool}> */
     public function getOptions(Context $context): array
     {
-        return $this->searchesServer() ? [] : $this->normalizeOptions($this->evaluate($this->options, $context));
+        $isolated = clone $context;
+        $isolated->state = clone $context->state;
+
+        return $this->searchesServer() ? [] : $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->options, $isolated)));
     }
 
     /**
-     * @param  array<string, string>  $labels
+     * @param  list<string>  $values
+     * @return list<array{value: string, label: string, disabled?: bool}>
      */
-    public function getOptionLabel(Context $context, string $value, array $labels = []): ?string
+    public function resolveOptions(Context $context, array $values): array
     {
-        $context = clone $context;
-        $context->state = clone $context->state;
+        if (! $this->searchesServer()) {
+            return $this->getOptions($context);
+        }
 
-        return $this->searchesServer() ? $this->evaluate($this->optionLabelUsing, $context, ['value' => $value]) : ($labels[$value] ?? null);
+        if ($values === []) {
+            return [];
+        }
+
+        $isolated = clone $context;
+        $isolated->state = clone $context->state;
+        $options = $this->normalizeOptions($this->evaluate($this->resolveOptionsUsing, $isolated, ['values' => $values]));
+        $requested = array_fill_keys($values, true);
+        $matched = [];
+        foreach ($options as $option) {
+            $value = $option['value'];
+            if (! isset($requested[$value])) {
+                continue;
+            }
+            if (isset($matched[$value]) && $matched[$value] !== $option) {
+                throw new LogicException('The select resolver returned conflicting options for the same value.');
+            }
+            $matched[$value] = $option;
+        }
+
+        $ordered = [];
+        foreach ($values as $value) {
+            if (isset($matched[$value])) {
+                $ordered[] = $matched[$value];
+            }
+        }
+
+        return $this->applyOptionDisabling($context, $ordered);
+    }
+
+    /**
+     * @param  list<array{value: string, label: string, disabled?: bool}>  $options
+     * @return list<array{value: string, label: string, disabled?: bool}>
+     */
+    protected function applyOptionDisabling(Context $context, array $options): array
+    {
+        if ($this->disableOptionWhen === null) {
+            return $options;
+        }
+
+        foreach ($options as &$option) {
+            if ($option['disabled'] ?? false) {
+                continue;
+            }
+
+            $isolated = clone $context;
+            $isolated->state = clone $context->state;
+            if ($this->evaluate($this->disableOptionWhen, $isolated, ['value' => $option['value'], 'label' => $option['label']])) {
+                $option['disabled'] = true;
+            }
+        }
+
+        return $options;
     }
 
     /**
@@ -337,26 +402,33 @@ class Select extends Field
                 throw ValidationException::withMessages(['arguments.search' => 'The search field is required.']);
             }
 
-            return $this->normalizeOptions($this->evaluate($this->searchUsing, $context, ['search' => $arguments['search']]));
+            $isolated = clone $context;
+            $isolated->state = clone $context->state;
+
+            return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->searchOptionsUsing, $isolated, ['search' => $arguments['search']])));
         })];
     }
 
     public function getProps(Context $context): array
     {
         $options = $this->getOptions($context);
-        $labels = $this->getEnabledLabels($options);
         $value = $context->get($this->getName());
         $values = is_array($value) && array_is_list($value) ? array_filter($value, is_string(...)) : (is_string($value) && $value !== '' ? [$value] : []);
+        $values = array_slice(array_values(array_unique($values)), 0, static::MAX_LABELS);
+        $selectedOptions = $this->searchesServer() ? $this->resolveOptions($context, $values) : $options;
+        $labels = $this->getEnabledLabels($selectedOptions);
+        foreach ($selectedOptions as $option) {
+            $labels[$option['value']] ??= $option['label'];
+        }
         $optionLabels = [];
 
-        foreach (array_slice(array_values(array_unique($values)), 0, static::MAX_LABELS) as $value) {
-            $label = $this->getOptionLabel($context, $value, $labels);
-            if ($label !== null) {
-                $optionLabels[$value] = $label;
+        foreach ($values as $value) {
+            if (isset($labels[$value])) {
+                $optionLabels[$value] = $labels[$value];
             }
         }
 
-        if (! $this->searchesServer() && $this->options instanceof Expression) {
+        if (! $this->searchesServer() && $this->disableOptionWhen === null && $this->options instanceof Expression) {
             $context->prop('options', $this->options, $this);
         }
 

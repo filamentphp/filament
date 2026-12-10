@@ -30,6 +30,26 @@ Select::make('status')
     ]);
 ```
 
+To apply one rule across the list, use `disableOptionWhen()`. It receives the option's string `$value` and `$label`, alongside the usual [injected arguments](01-overview.md#field-callbacks):
+
+<DynamicSetting language="php" methods="disableOptionWhen()" expressions="none" />
+
+```php
+use Filament\Forms\Components\Select;
+use Filament\Forms\Get;
+
+Select::make('status')
+    ->options(['draft' => 'Draft', 'published' => 'Published'])
+    ->disableOptionWhen(static fn (Get $get, string $value): bool =>
+        $value === 'published' && $get('reviewed') !== 'yes');
+```
+
+The predicate adds to explicit disabled flags; it cannot re-enable an explicitly disabled option. Explicit flags skip the predicate. Calling `disableOptionWhen()` again replaces the previous predicate; pass `null` to remove it. It applies to fixed, callback and expression options, remote search results, and resolved remote selections. Each call receives isolated state, so writes do not affect other options or the form.
+
+Make each field it reads `live()`. While a predicate is configured, an options expression resolves only on the server, so its dependencies also need live requests. The server checks eligibility again on submission with the current scope. A selected option that becomes disabled keeps its label and value so the user can clear or remove it, but cannot be submitted. Another editable field is not an authorization boundary; use the request's authenticated user and authorized records for access decisions.
+
+This callback avoids constructing `SelectOption` objects in application code solely to set flags. Filament still normalizes and serializes each option; it does not remove per-option memory or callback work. Keep expensive queries outside the per-option predicate.
+
 ## Working out the options from the form's state
 
 <DynamicSetting language="php" methods="options()" expressions="browser" />
@@ -83,7 +103,7 @@ Select::make('country')
 
 ### Searching the server
 
-Use `searchUsing()` to load matching options as the user types. Its `$search` argument is injected separately from the form's state. You must also provide `optionLabelUsing()` to label and validate chosen values, including values loaded by the form:
+Use `searchOptionsUsing()` to load matching options as the user types. Its `$search` argument is injected separately from the form's state. You must also provide `resolveOptionsUsing()` to return canonical options for chosen IDs, including values loaded by the form:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -91,18 +111,20 @@ use Filament\Forms\Components\Select;
 $people = ['1' => 'Ada Lovelace', '2' => 'Alan Turing'];
 
 Select::make('owner')
-    ->searchUsing(static fn (string $search): array => array_filter(
+    ->searchOptionsUsing(static fn (string $search): array => array_filter(
         $people,
         static fn (string $name): bool => str_contains(strtolower($name), strtolower($search)),
     ))
-    ->optionLabelUsing(static fn (string $value): ?string => $people[$value] ?? null);
+    ->resolveOptionsUsing(static fn (array $values): array => array_intersect_key($people, array_fill_keys($values, true)));
 ```
 
-The label callback receives the chosen string as `$value`. Return `null` for an invalid or unauthorized value. This callback is the remote select's membership validation: it must accept only values that the search can return to this user, using the same authorization scope. Both callbacks can inject the request, `Context`, `Get` and application services. Writes to the state during searches and label lookups do not update the form.
+The resolver receives a list of exact string IDs as `$values`, even for a single select. Return a value-to-label array, `SelectOption` instances, or option records, using the same authorization scope as the search. Include explicit disabled flags where applicable, and omit unknown or unauthorized IDs. The resolver runs once per nonempty batch, allowing one scoped database query. An empty selection needs no lookup. It runs again on submission; Filament does not reuse an earlier search or render result for validation.
 
-<DynamicSetting language="php" methods="searchUsing() optionLabelUsing()" expressions="none" />
+<DynamicSetting language="php" methods="searchOptionsUsing() resolveOptionsUsing()" expressions="none" />
 
-The search text and form state come from the browser unvalidated. Apply authorization and bound your database query in the application; Filament does not add a result limit to the search callback. Remote selects always allow searching, ignore `options()` and send no initial options. They look up at most 100 unique chosen labels per render. A remote multiple select rejects more than 100 values or repeated values before running label callbacks, and stops at the first invalid value.
+Return options in any order: Filament matches exact returned IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored, identical duplicate results coalesce, and conflicting labels or disabled flags for the same ID raise an error. Missing results retain the selected state with a raw-ID display fallback during hydration, but fail submission. Disabled results retain their labels and fail submission too. Callback errors propagate rather than being treated as missing results.
+
+Both callbacks can inject the request, `Context`, `Get` and application services. Source and predicate writes are isolated from each other and the form. The search text and form state come from the browser unvalidated. Apply authorization and bound your database query in the application; Filament does not add a result limit to the search callback. Remote selects always allow searching, ignore `options()` and send no initial options. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return the canonical eligibility, or use `disableOptionWhen()` for the shared rule.
 
 ## Choosing several options
 

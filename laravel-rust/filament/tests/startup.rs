@@ -34,8 +34,8 @@ async fn a_well_configured_panel_boots() {
             Select::new("city").into(),
             CustomComponent::new("preview", json!({})).key("preview").into(),
             Select::new("owner")
-                .search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })
-                .option_label_using(|_, _| async { Ok(None) })
+                .search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })
+                .resolve_options_using(|_, _| async { Ok(Vec::new()) })
                 .into(),
         ])])]),
     ])
@@ -48,7 +48,7 @@ async fn a_well_configured_panel_boots() {
 #[laravel::test]
 async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
     let settings = Form::new("settings").schema([
-        Component::from(Select::new("owner").search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })),
+        Component::from(Select::new("owner").search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })),
         Select::new("city")
             .live(true)
             .renders_only(["country", "region"])
@@ -62,7 +62,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         Select::new("tags").multiple(true).default("news").into(),
         TextInput::new("owner").into(),
         Select::new("status")
-            .option_label_using(|_, _| async { Ok(None) })
+            .resolve_options_using(|_, _| async { Ok(Vec::new()) })
             .into(),
         Select::new("counts")
             .search_results_message([
@@ -83,10 +83,10 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
     assert_eq!(
         error,
         [
-            r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs option_label_using(), which labels and validates chosen values"#,
+            r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values"#,
             r#"panel "admin", page "settings", form "settings", field "city": renders_only() names "region", which isn't a component in the form"#,
             r#"panel "admin", page "settings", form "settings", field "tags": it has default(), which a multiple select doesn't support"#,
-            r#"panel "admin", page "settings", form "settings", field "status": it has option_label_using() without search_using(), which is the only kind of select that uses it"#,
+            r#"panel "admin", page "settings", form "settings", field "status": it has resolve_options_using() without search_options_using(), which is the only kind of select that uses it"#,
             r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has the form "lots", which isn't one of zero, one, two, few, many, other"#,
             r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has the form "plenty", which isn't one of zero, one, two, few, many, other"#,
             r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has no "other" form, which every language uses"#,
@@ -104,13 +104,13 @@ async fn a_selects_problems_are_listed_in_order() {
         .multiple(true)
         .default("news")
         .renders_only(["country"])
-        .search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);
+        .search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);
     let error = boot_error(Panel::new("admin").pages([Page::new("settings").schema([settings])])).await;
 
     assert_eq!(
         error,
         [
-            r#"panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs option_label_using(), which labels and validates chosen values"#,
+            r#"panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values"#,
             r#"panel "admin", page "settings", form "settings", field "tags": it has default(), which a multiple select doesn't support"#,
             r#"panel "admin", page "settings", form "settings", field "tags": renders_only() names "country", which isn't a component in the form"#,
         ]
@@ -122,7 +122,7 @@ async fn a_selects_problems_are_listed_in_order() {
 async fn a_repeated_slug_or_key_is_reported_once() {
     let form = || {
         Form::new("settings")
-            .schema([Select::new("owner").search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })])
+            .schema([Select::new("owner").search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })])
     };
     let page = move || Page::new("settings").schema([form(), form()]);
     let error = boot_error(Panel::new("admin").pages([page(), page(), page()])).await;
@@ -130,7 +130,7 @@ async fn a_repeated_slug_or_key_is_reported_once() {
     assert_eq!(
         error,
         [
-            r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs option_label_using(), which labels and validates chosen values"#,
+            r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values"#,
             r#"panel "admin", page "settings": more than one component has the key "settings", so give one of them another key()"#,
             r#"panel "admin", page "settings": another page in the panel has the same slug"#,
         ]

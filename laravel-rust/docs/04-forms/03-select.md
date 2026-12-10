@@ -39,6 +39,27 @@ Select::new("status").options([
 ])
 ```
 
+To apply one rule across the list, use `disable_option_when()`. The closure receives scoped context and the option's exact string value and label:
+
+<DynamicSetting language="rust" methods="disable_option_when()" expressions="none" />
+
+```rust
+use filament::Context;
+use filament::forms::Select;
+
+Select::new("status")
+    .options([("draft", "Draft"), ("published", "Published")])
+    .disable_option_when(|context: Context, value: String, _: String| async move {
+        Ok(value == "published" && context.get_string("reviewed").as_deref() != Some("yes"))
+    })
+```
+
+The predicate adds to explicit disabled flags; it cannot re-enable an explicitly disabled option. Explicit flags skip the predicate. Calling it again replaces the previous predicate. It applies to fixed, callback and expression options, remote search results, and resolved remote selections. Each call receives isolated state, so writes do not affect other options or the form. Errors propagate.
+
+Make each field it reads `live(true)`. While a predicate is configured, an options expression resolves only on the server, so its dependencies also need live requests. The server checks eligibility again on submission with the current scope. A selected option that becomes disabled keeps its label and value so the user can clear or remove it, but cannot be submitted. Another editable field is not an authorization boundary; use the request's authenticated user and authorized records for access decisions.
+
+The predicate separates eligibility from loading the list. Filament still builds and serializes each option; it does not remove per-option memory or callback work. Keep expensive queries outside the per-option predicate.
+
 ## Working out the options from the form's state
 
 <DynamicSetting language="rust" methods="options()" expressions="browser" />
@@ -92,7 +113,7 @@ Select::new("country")
 
 ### Searching the server
 
-When there are too many options to send with the page, such as the records of a large table, you may search the server as the user types using the `search_using()` method. You must also use `option_label_using()`, which finds the label of a chosen value, such as the saved one:
+When there are too many options to send with the page, use `search_options_using()` to search as the user types. You must also use `resolve_options_using()` to return canonical options for chosen IDs, including values loaded by the form:
 
 ```rust
 use filament::forms::{Select, SelectOption};
@@ -100,7 +121,7 @@ use filament::forms::{Select, SelectOption};
 const PEOPLE: [(&str, &str); 2] = [("1", "Ada Lovelace"), ("2", "Alan Turing")];
 
 Select::new("owner")
-    .search_using(|_, search: String| async move {
+    .search_options_using(|_, search: String| async move {
         let search = search.to_lowercase();
 
         Ok(PEOPLE
@@ -109,19 +130,24 @@ Select::new("owner")
             .map(|(id, name)| SelectOption::new(*id, *name))
             .collect())
     })
-    .option_label_using(|_, id: String| async move {
-        Ok(PEOPLE.iter().find(|(key, _)| *key == id).map(|(_, name)| (*name).to_owned()))
+    .resolve_options_using(|_, values: Vec<String>| async move {
+        Ok(PEOPLE.iter()
+            .filter(|(id, _)| values.iter().any(|value| value == id))
+            .map(|(id, name)| SelectOption::new(*id, *name))
+            .collect())
     })
 ```
 
-`option_label_using()` returning `None` means the value is invalid, so this callback is the select's validation: it must only accept the values that `search_using()` can return to this user. Without it, the panel reports the select when the app starts.
+The resolver receives exact string IDs as a vector, even for a single select. Return canonical options using the same authorization scope as the search. Include explicit disabled flags where applicable, and omit unknown or unauthorized IDs. The resolver runs once per nonempty batch, allowing one scoped database query. An empty selection needs no lookup. It runs again on submission; Filament does not reuse an earlier search or render result for validation. Both callbacks must be configured together.
 
-<DynamicSetting language="rust" methods="search_using() option_label_using()" expressions="none" />
+<DynamicSetting language="rust" methods="search_options_using() resolve_options_using()" expressions="none" />
 
-A multiple select that searches the server accepts at most 100 values, the most it labels when it renders, since each label may query the database.
+Return options in any order: Filament matches exact returned IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored, identical duplicate results coalesce, and conflicting labels or disabled flags for the same ID raise an error. Missing results retain the selected state with a raw-ID display fallback during hydration, but fail submission. Disabled results retain their labels and fail submission too. Callback errors propagate rather than being treated as missing results. Source and predicate writes are isolated from each other and the form.
+
+Remote selects always allow searching, ignore `options()` and send no initial options. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `disable_option_when()` for the shared rule.
 
 > [!WARNING]
-> The search and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them.
+> The search and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them. Bound search queries in your application; Filament does not add a result limit.
 
 ## Choosing several options
 

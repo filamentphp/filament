@@ -280,14 +280,17 @@ fn people(lookups: &Arc<AtomicUsize>) -> Select {
 
     Select::new("owners")
         .multiple(true)
-        .search_using(|_, search: String| async move { Ok(vec![SelectOption::new("1", format!("Person {search}"))]) })
-        .option_label_using(move |_, value: String| {
+        .search_options_using(|_, search: String| async move {
+            Ok(vec![SelectOption::new("1", format!("Person {search}"))])
+        })
+        .resolve_options_using(move |_, values: Vec<String>| {
             lookups.fetch_add(1, Ordering::SeqCst);
             async move {
-                Ok(value
-                    .parse::<u32>()
-                    .is_ok_and(|id| id < 1000)
-                    .then(|| format!("Person {value}")))
+                Ok(values
+                    .into_iter()
+                    .filter(|value| value.parse::<u32>().is_ok_and(|id| id < 1000))
+                    .map(|value| SelectOption::new(value.clone(), format!("Person {value}")))
+                    .collect())
             }
         })
 }
@@ -321,9 +324,16 @@ async fn a_select_that_searches_the_server_validates_and_labels_with_its_label_c
 }
 
 #[laravel::test]
-async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_value() {
+async fn a_multiple_select_rejects_duplicates_and_bounds_resolution_batches() {
     let lookups = Arc::new(AtomicUsize::new(0));
     let app = common::form_app(Form::new("settings").schema([people(&lookups)]));
+
+    app.get(PAGE).await.assert_ok();
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": [] })))
+        .await
+        .assert_submitted();
+    assert_eq!(lookups.load(Ordering::SeqCst), 0);
 
     app.post(METHODS)
         .json(common::submit(json!({ "owners": vec!["1"; 900] })))
@@ -337,7 +347,7 @@ async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_val
         .json(common::submit(json!({ "owners": owners })))
         .await
         .assert_errors(&["owners"]);
-    assert_eq!(lookups.load(Ordering::SeqCst), 2);
+    assert_eq!(lookups.load(Ordering::SeqCst), 1);
 
     // It accepts as many values as it labels when it renders, and more fail without a lookup.
     lookups.store(0, Ordering::SeqCst);
@@ -350,7 +360,7 @@ async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_val
         .json(common::submit(json!({ "owners": owners })))
         .await
         .assert_errors(&["owners"]);
-    assert_eq!(lookups.load(Ordering::SeqCst), 100);
+    assert_eq!(lookups.load(Ordering::SeqCst), 1);
 
     // Rendering labels each value the browser holds once, and only the first ones.
     lookups.store(0, Ordering::SeqCst);
@@ -360,7 +370,7 @@ async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_val
         .json(common::update("owners", &json!({ "owners": owners })))
         .await
         .assert_ok();
-    assert_eq!(lookups.load(Ordering::SeqCst), 100);
+    assert_eq!(lookups.load(Ordering::SeqCst), 1);
 }
 
 #[laravel::test]

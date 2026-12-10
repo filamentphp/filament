@@ -118,16 +118,16 @@ it('searches with injected search text and scoped protected state without runnin
             Section::make('Address')->key('address')->statePath('address')->schema([
                 TextInput::make('country')->default('fr')->disabled()->afterStateUpdated(static fn (): never => throw new RuntimeException('Read ran a hook')),
                 Select::make('owner')->searchable(false)->options(static fn (): never => throw new RuntimeException('Remote options loaded'))
-                    ->searchUsing(static function (Get $get, Context $context, string $search): array {
+                    ->searchOptionsUsing(static function (Get $get, Context $context, string $search): array {
                         $country = $get('country');
                         $context->set('country', 'changed');
 
                         return ['1' => $search . ' in ' . $country];
                     })
-                    ->optionLabelUsing(function (Get $get, string $value) use (&$labels): ?string {
+                    ->resolveOptionsUsing(function (Get $get, array $values) use (&$labels): array {
                         $labels++;
 
-                        return $value === '1' ? 'Ada in ' . $get('country') : null;
+                        return in_array('1', $values, true) ? ['1' => 'Ada in ' . $get('country')] : [];
                     }),
             ]),
         ]),
@@ -153,21 +153,26 @@ it('bounds label queries and rejects oversized or duplicate submissions before l
             TextInput::make('country')->default('fr'),
             Section::make('Address')->key('address')->statePath('address')->schema([
                 TextInput::make('country')->default('gb'),
-                Select::make('owners')->multiple()->searchUsing(static fn (): array => [])
-                    ->optionLabelUsing(function (Context $context, Get $get, string $value) use (&$lookups): ?string {
-                        $lookups[] = [$value, $get('country')];
+                Select::make('owners')->multiple()->searchOptionsUsing(static fn (): array => [])
+                    ->resolveOptionsUsing(function (Context $context, Get $get, array $values) use (&$lookups): array {
+                        $lookups[] = [$values, $get('country')];
                         $context->set('country', 'mutated');
 
-                        return $value === 'invalid' ? null : 'Person ' . $value;
+                        return array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Person ' . $value), array_values(array_filter($values, static fn (string $value): bool => $value !== 'invalid')));
                     }),
             ]),
         ]),
     ])])->register();
 
     $values = array_map(strval(...), range(1, 101));
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk();
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['address.owners' => []]])
+        ->assertOk()->assertJsonMissingPath('errors');
+    expect($lookups)->toBe([]);
+
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['country'], 'state' => ['country' => 'fr', 'address.country' => 'gb', 'address.owners' => [...$values, '1']]])
         ->assertOk()->assertJsonCount(100, 'schema.1.schema.1.props.optionLabels');
-    expect($lookups)->toHaveCount(100)->each->toMatchArray([1 => 'gb']);
+    expect($lookups)->toBe([[array_slice($values, 0, 100), 'gb']]);
 
     foreach ([[$values, 'The owners field must not have more than 100 items.'], [array_fill(0, 101, '1'), 'The selected owners is invalid.']] as [$value, $error]) {
         $lookups = [];
@@ -177,7 +182,7 @@ it('bounds label queries and rejects oversized or duplicate submissions before l
     }
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['address.country' => 'gb', 'address.owners' => ['invalid', '1']]])
         ->assertOk()->assertJsonFragment(['address.owners' => 'The selected owners is invalid.']);
-    expect($lookups)->toBe([['invalid', 'gb']]);
+    expect($lookups)->toBe([[['invalid', '1'], 'gb']]);
 });
 
 it('registers `Select` expressions and checks the selected branch on submission', function (): void {
@@ -225,8 +230,8 @@ it('keeps the language of native translation fallbacks in `Select` result messag
 it('checks invalid fixed `Select` configuration without evaluating callbacks', function (Closure $configure): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$configure(Select::make('choice'))])])])->register();
 })->with([
-    'missing label callback' => [static fn (Select $select): Select => $select->searchUsing(static fn (): array => [])],
-    'missing search callback' => [static fn (Select $select): Select => $select->optionLabelUsing(static fn (): string => 'Label')],
+    'missing resolver callback' => [static fn (Select $select): Select => $select->searchOptionsUsing(static fn (): array => [])],
+    'missing search callback' => [static fn (Select $select): Select => $select->resolveOptionsUsing(static fn (): array => [])],
     'multiple default' => [static fn (Select $select): Select => $select->multiple()->default('1')],
     'unknown plural category' => [static fn (Select $select): Select => $select->searchResultsMessage(['plenty' => ':count results', 'other' => ':count results'])],
     'missing other plural form' => [static fn (Select $select): Select => $select->searchResultsMessage(['one' => ':count result'])],
@@ -242,14 +247,14 @@ it('leaves callback settings unevaluated at startup and checks dynamically intro
                 ->noOptionsMessage(static fn (): never => throw new RuntimeException('Startup message ran'))
                 ->searchResultsMessage(static fn (): never => throw new RuntimeException('Startup plural message ran')),
         ]),
-        Section::make('Dynamic')->schema(static fn (): array => [Select::make('invalid')->searchUsing(static fn (): array => [])]),
+        Section::make('Dynamic')->schema(static fn (): array => [Select::make('invalid')->searchOptionsUsing(static fn (): array => [])]),
     ])])->register();
 
     $this->withoutExceptionHandling()->get('/admin/settings');
-})->throws(LogicException::class, 'A select must configure searchUsing() and optionLabelUsing() together');
+})->throws(LogicException::class, 'A select must configure searchOptionsUsing() and resolveOptionsUsing() together');
 
 it('protects search methods with field and ancestor visibility and disabling', function (bool $hidden, bool $disabled, bool $ancestor, int $status): void {
-    $select = Select::make('owner')->searchUsing(static fn (): array => ['1' => 'Ada'])->optionLabelUsing(static fn (): string => 'Ada');
+    $select = Select::make('owner')->searchOptionsUsing(static fn (): array => ['1' => 'Ada'])->resolveOptionsUsing(static fn (): array => ['1' => 'Ada']);
     $component = $ancestor ? Section::make('Container')->key('container')->schema([$select]) : $select;
     $component->hidden($hidden)->disabled($disabled);
     Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$component])])])->register();

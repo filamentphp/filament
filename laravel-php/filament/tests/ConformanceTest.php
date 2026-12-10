@@ -137,12 +137,12 @@ class ConformanceFixture
                     SelectOption::make('fr', 'France'), SelectOption::make('us', 'United States'), SelectOption::make('de', 'Germany')->disabled(),
                 ]),
                 Select::make('tags')->multiple()->options(['a' => 'A', 'b' => 'B']),
-                Select::make('owner')->searchUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->get('country') ?? '-')])
-                    ->optionLabelUsing(static fn (string $value): string => 'User ' . $value),
-                Select::make('reviewers')->multiple()->searchUsing(static fn (): array => [])
-                    ->optionLabelUsing(static fn (string $value): string => 'User ' . $value),
-                Select::make('secret')->hidden()->searchUsing(static fn (): array => ['1' => 'One'])
-                    ->optionLabelUsing(static fn (string $value): string => $value),
+                Select::make('owner')->searchOptionsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->get('country') ?? '-')])
+                    ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
+                Select::make('reviewers')->multiple()->searchOptionsUsing(static fn (): array => [])
+                    ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
+                Select::make('secret')->hidden()->searchOptionsUsing(static fn (): array => ['1' => 'One'])
+                    ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, $value), $values)),
                 TextInput::make('city')->live()->afterStateUpdated(static fn (Context $context) => $context->set('summary', 'Lives in ' . $context->getString('city'))),
                 TextInput::make('summary'),
                 Repeater::make('members')->schema([TextInput::make('name')->required()]),
@@ -194,7 +194,7 @@ class ConformanceFixture
                 Repeater::make('members')->maxItems(2)->schema([TextInput::make('name')]),
                 Repeater::make('notes')->schema([TextInput::make('text')]),
             ]),
-        ]), static::combinationsPage(), static::selectsPage(), static::fillCallbacksPage(),
+        ]), static::combinationsPage(), static::selectsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
@@ -296,9 +296,7 @@ class ConformanceFixture
     protected static function regressionsPage(): Page
     {
         $options = [SelectOption::make('0', 'Zero'), SelectOption::make('00', 'Double zero'), SelectOption::make('01', 'Leading one'), SelectOption::make('1', 'One')];
-        $label = static fn (string $value): ?string => match ($value) {
-            '0' => 'Zero', '00' => 'Double zero', '01' => 'Leading one', '1' => 'One', default => null,
-        };
+        $resolve = static fn (): array => $options;
         $owners = static function (string $key, array $order): Form {
             $schema = [TextInput::make('mode')->default('a')->live(), TextInput::make('shared_extra')->default('prefix')];
             foreach ($order as $owner) {
@@ -346,8 +344,8 @@ class ConformanceFixture
             static::recordingForm('identities', [
                 Select::make('single')->options($options)->live(),
                 Select::make('multiple')->multiple()->options($options),
-                Select::make('remote')->searchUsing(static fn (): array => $options)->optionLabelUsing($label),
-                Select::make('remotes')->multiple()->searchUsing(static fn (): array => $options)->optionLabelUsing($label),
+                Select::make('remote')->searchOptionsUsing(static fn (): array => $options)->resolveOptionsUsing($resolve),
+                Select::make('remotes')->multiple()->searchOptionsUsing(static fn (): array => $options)->resolveOptionsUsing($resolve),
             ])->fillUsing(static fn (): array => ['single' => '0', 'multiple' => ['0', '00', '01', '1'], 'remote' => '00', 'remotes' => ['0', '00', '01', '1']]),
             $submissionOwners('excluded', ['omitted', 'kept']),
             $submissionOwners('excluded_reversed', ['kept', 'omitted']),
@@ -518,6 +516,56 @@ class ConformanceFixture
         ])]);
     }
 
+    protected static function optionPredicatesPage(): Page
+    {
+        $options = [SelectOption::make('a', 'Alpha'), SelectOption::make('b', 'Beta'), SelectOption::make('x', 'Explicit')->disabled()];
+        $disable = static function (Context $context, string $value, string $label): bool {
+            if (in_array($value, ['x', 'extra'], true) || $context->getString('mode') === 'predicate-error') {
+                throw new RuntimeException('Predicate failed.');
+            }
+            $disabled = $context->getString('mode') === 'block' && $value === 'b' && $label === 'Beta';
+            $context->set('mode', 'mutated');
+
+            return $disabled;
+        };
+        $source = static function (Context $context) use ($options): array {
+            $context->set('mode', 'mutated');
+
+            return $options;
+        };
+        $remote = static fn (string $name): Select => Select::make($name)
+            ->searchOptionsUsing($source)
+            ->resolveOptionsUsing(static function (Context $context) use ($options): array {
+                $mode = $context->getString('mode');
+                $context->set('mode', 'mutated');
+
+                return match ($mode) {
+                    'error' => throw new RuntimeException('Resolver failed.'),
+                    'conflict' => [SelectOption::make('a', 'Alpha'), SelectOption::make('a', 'Alpha')->disabled()],
+                    'conflict-label' => [SelectOption::make('a', 'Alpha'), SelectOption::make('a', 'Changed')],
+                    'explicit' => [SelectOption::make('b', 'Beta')->disabled()],
+                    'identities' => ['0' => 'Zero', '00' => 'Leading zero', '1' => 'One', '01' => 'Leading one'],
+                    'aliases' => ['0' => 'Zero', '1' => 'One'],
+                    default => [$options[2], $options[1], $options[0], $options[0], SelectOption::make('extra', 'Unrequested')],
+                };
+            })->disableOptionWhen($disable);
+
+        return Page::make('option-predicates')->schema([static::recordingForm('choices', [
+            TextInput::make('mode')->live(),
+            Select::make('fixed')->options($options)
+                ->disableOptionWhen(static fn (): never => throw new RuntimeException('Replaced predicate ran.'))->disableOptionWhen($disable),
+            Select::make('callback')->multiple()->options($source)->disableOptionWhen($disable),
+            Select::make('expression')->options(Expression::when(Expression::state('mode')->is('empty'), then: [], otherwise: $options))->disableOptionWhen($disable),
+            $remote('remote'),
+            $remote('remotes')->multiple(),
+            Repeater::make('rows')->schema([
+                TextInput::make('mode')->live(),
+                Select::make('local')->options($options)->disableOptionWhen($disable),
+                $remote('remote'),
+            ]),
+        ])]);
+    }
+
     protected static function combinationsPage(): Page
     {
         $log = static fn (string $name): Closure => static fn (Context $context) => $context->set('/log', $context->getString('/log') . $name . ' ');
@@ -586,8 +634,8 @@ class ConformanceFixture
                     Section::make('Meta')->statePath('meta')->schema([TextInput::make('b')->live()->rendersOnly(['note'])]),
                 ]),
                 Select::make('owner')->key('finder')->live()->rendersOnlyItself()
-                    ->searchUsing(static fn (Context $context, string $search): array => ['1' => $search . ' for ' . $context->getString('title')])
-                    ->optionLabelUsing(static fn (string $value): string => 'Owner ' . $value),
+                    ->searchOptionsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' for ' . $context->getString('title')])
+                    ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Owner ' . $value), $values)),
                 Section::make('Twins')->schema(static fn (Context $context): array => $context->getString('dup') === 'yes'
                     ? [TextInput::make('twin'), TextInput::make('twin')] : [TextInput::make('twin')]),
             ]),
@@ -661,11 +709,13 @@ class ConformanceFixture
                     Select::make('city')->options(static fn (Context $context): array => match ($context->getString('country')) {
                         'fr' => ['paris' => 'Paris'], 'gb' => ['london' => 'London'], default => [],
                     }),
-                    Select::make('owner')->searchUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->getString('country') ?: '-')])
-                        ->optionLabelUsing(static fn (string $value): string => 'Owner ' . $value),
+                    Select::make('owner')->searchOptionsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->getString('country') ?: '-')])
+                        ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Owner ' . $value), $values)),
                 ]),
-                Select::make('people')->multiple()->searchUsing(static fn (): array => [])->optionLabelUsing(static function (string $value) use (&$labels): string {
-                    return 'Person ' . $value . ', call ' . ++$labels;
+                Select::make('people')->multiple()->searchOptionsUsing(static fn (): array => [])->resolveOptionsUsing(static function (array $values) use (&$labels): array {
+                    $call = ++$labels;
+
+                    return array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Person ' . $value . ', call ' . $call), $values);
                 }),
                 Text::make(static function () use (&$labels): string {
                     return $labels . ' labels';
@@ -838,8 +888,9 @@ class ConformanceFixture
             Form::make('data')->schema([$snapshot()]),
             Form::make('methods')->binding($existing)->schema([
                 TextInput::make('headline'), $probe(), Text::make(static fn (Context $context): string => $description($context) . '|' . $context->getString('headline')),
-                Select::make('lookup')->searchUsing(static fn (Context $context): array => ['0' => $description($context)])
-                    ->optionLabelUsing(static fn (Context $context, string $value): ?string => $value === '0' ? $description($context) : null),
+                Select::make('lookup')->searchOptionsUsing(static fn (Context $context): array => ['0' => $description($context)])
+                    ->resolveOptionsUsing(static fn (Context $context): array => ['0' => $description($context)])
+                    ->disableOptionWhen(static fn (Context $context, string $value, string $label): bool => $value !== '0' || $label !== $description($context)),
                 Section::make('Selected')->key('selected')->binding(Binding::model(ConformancePost::class)
                     ->recordUsing(static fn (Context $context): ConformancePost => new ConformancePost($context->getString('headline'), 'Selected')))->schema([$snapshot()]),
             ]),

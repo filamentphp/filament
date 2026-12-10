@@ -255,14 +255,15 @@ func searchPeople(_ *filament.Context, search string) ([]filament.SelectOption, 
 	return matches, nil
 }
 
-func personLabel(_ *filament.Context, id string) (string, bool, error) {
+func resolvePeople(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+	var matches []filament.SelectOption
 	for _, person := range people {
-		if person.Value == id {
-			return person.Label, true, nil
+		if slices.Contains(values, person.Value) {
+			matches = append(matches, person)
 		}
 	}
 
-	return "", false, nil
+	return matches, nil
 }
 
 func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testing.T) {
@@ -271,8 +272,8 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 			return map[string]any{"owner": "3", "reviewers": []any{"1", "9"}}, nil
 		}).
 		Schema([]filament.Component{
-			filament.NewSelect("owner").SearchUsing(searchPeople).OptionLabelUsing(personLabel),
-			filament.NewSelect("reviewers").Multiple(true).SearchUsing(searchPeople).OptionLabelUsing(personLabel),
+			filament.NewSelect("owner").SearchOptionsUsing(searchPeople).ResolveOptionsUsing(resolvePeople),
+			filament.NewSelect("reviewers").Multiple(true).SearchOptionsUsing(searchPeople).ResolveOptionsUsing(resolvePeople),
 		}))
 
 	client.Get(editPage).
@@ -292,19 +293,50 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 	assertErrors(t, submit(client, map[string]any{"owner": "9", "reviewers": []string{"1", "9"}}), "owner", "reviewers")
 }
 
-func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T) {
+func TestARemoteResolverCannotMutateTheExpectedIDsOrTheirOrder(t *testing.T) {
+	var resolved []string
+	var submitted map[string]any
+	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewSelect("owners").Multiple(true).SearchOptionsUsing(searchPeople).
+			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+				values[0] = "injected"
+				return []filament.SelectOption{filament.NewSelectOption("01", "Leading one"), filament.NewSelectOption("1", "One"), filament.NewSelectOption("injected", "Unrequested")}, nil
+			}).DisableOptionWhen(func(_ *filament.Context, value, label string) (bool, error) {
+			resolved = append(resolved, value)
+			return false, nil
+		}),
+	}))
+	assertSubmitted(t, submit(client, map[string]any{"owners": []string{"1", "01"}}))
+	assertJSONEqual(t, submitted, map[string]any{"owners": []string{"1", "01"}})
+	if diff := gocmp.Diff([]string{"1", "01"}, resolved); diff != "" {
+		t.Fatalf("predicate values (-want +got):\n%s", diff)
+	}
+}
+
+func TestAMultipleSelectBoundsResolutionBatches(t *testing.T) {
 	lookups := 0
 
 	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
 		filament.NewSelect("owners").
 			Multiple(true).
-			SearchUsing(searchPeople).
-			OptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
+			SearchOptionsUsing(searchPeople).
+			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
 				lookups++
-
-				return "Person " + value, value != "nope", nil
+				options := []filament.SelectOption{}
+				for _, value := range values {
+					if value != "nope" {
+						options = append(options, filament.NewSelectOption(value, "Person "+value))
+					}
+				}
+				return options, nil
 			}),
 	}))
+
+	client.Get(editPage).AssertOK()
+	assertSubmitted(t, submit(client, map[string]any{"owners": []string{}}))
+	if lookups != 0 {
+		t.Fatalf("empty selections ran %d resolvers, want none", lookups)
+	}
 
 	// laravel-go allows 1000 fields in a request.
 	duplicates := make([]string, 500)
@@ -325,8 +357,8 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 
 	assertErrors(t, submit(client, map[string]any{"owners": values}), "owners")
 
-	if lookups != 2 {
-		t.Fatalf("an invalid value looked up %d labels, want 2", lookups)
+	if lookups != 1 {
+		t.Fatalf("an invalid batch ran %d resolvers, want 1", lookups)
 	}
 
 	// It accepts as many values as it labels when it renders, and more fail
@@ -340,8 +372,8 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 	assertSubmitted(t, submit(client, map[string]any{"owners": values[:100]}))
 	assertErrors(t, submit(client, map[string]any{"owners": values}), "owners")
 
-	if lookups != 100 {
-		t.Fatalf("100 and 101 values looked up %d labels, want 100", lookups)
+	if lookups != 1 {
+		t.Fatalf("100 and 101 values ran %d resolvers, want 1", lookups)
 	}
 
 	// Rendering labels each value the browser holds once, and only the first
@@ -356,8 +388,8 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 
 	client.PostJSON(methodsURL, update("owners", map[string]any{"owners": repeated})).AssertOK()
 
-	if lookups != 100 {
-		t.Fatalf("rendering looked up %d labels, want 100", lookups)
+	if lookups != 1 {
+		t.Fatalf("rendering ran %d resolvers, want 1", lookups)
 	}
 
 	assertSubmitted(t, submit(client, map[string]any{"owners": []string{"1", "2"}}))
