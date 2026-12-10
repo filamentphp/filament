@@ -6,6 +6,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Auth\MultiFactor\Email\Contracts\HasEmailAuthentication;
 use Filament\Auth\MultiFactor\Email\EmailAuthentication;
+use Filament\Auth\MultiFactor\MultiFactorLoginWindow;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\OneTimeCodeInput;
 use Filament\Notifications\Notification;
@@ -102,6 +103,8 @@ class SetUpEmailAuthenticationAction
                 DB::transaction(function () use ($user): void {
                     $user->toggleEmailAuthentication(true);
                 });
+
+                app(MultiFactorLoginWindow::class)->revokeForUser($user);
 
                 Notification::make()
                     ->title(__('filament-panels::auth/multi-factor/email/actions/set-up.notifications.enabled.title'))

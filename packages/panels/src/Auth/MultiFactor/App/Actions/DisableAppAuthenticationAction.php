@@ -7,6 +7,7 @@ use Filament\Actions\Action;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
+use Filament\Auth\MultiFactor\MultiFactorLoginWindow;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\OneTimeCodeInput;
 use Filament\Forms\Components\TextInput;
@@ -17,6 +18,7 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsIconAlias;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -133,6 +135,10 @@ class DisableAppAuthenticationAction
                         $appAuthentication->saveRecoveryCodes($user, null);
                     }
                 });
+
+                if ($user instanceof Authenticatable) {
+                    app(MultiFactorLoginWindow::class)->revokeForUser($user);
+                }
 
                 Notification::make()
                     ->title(__('filament-panels::auth/multi-factor/app/actions/disable.notifications.disabled.title'))
