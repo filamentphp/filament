@@ -212,7 +212,7 @@ class SupportServiceProvider extends PackageServiceProvider
             return "<?php echo \Filament\Support\Facades\FilamentAsset::renderStyles({$expression}) ?>";
         });
 
-        Blade::extend(fn ($view) => preg_replace('/\s*@trim\s*/m', '', $view));
+        Blade::extend(static fn ($view) => preg_replace('/\s*@trim\s*/m', '', $view));
 
         // When updating this macro, also update the corresponding method in `Filament\Support\View\ComponentAttributeBag`.
         ComponentAttributeBag::macro('color', function (string | HasColor $component, string | array | null $color): ComponentAttributeBag {
