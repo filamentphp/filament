@@ -47,6 +47,7 @@ use Filament\Tests\Fixtures\Pages\FileUploadPasteBrowserTest;
 use Filament\Tests\Fixtures\Pages\FiltersModalBrowserTest;
 use Filament\Tests\Fixtures\Pages\FiltersResetActionBrowserTest;
 use Filament\Tests\Fixtures\Pages\FormButtonBrowserTest;
+use Filament\Tests\Fixtures\Pages\GroupSummariesInHeaderBrowserTest;
 use Filament\Tests\Fixtures\Pages\IconBrowserTest;
 use Filament\Tests\Fixtures\Pages\IndistinctStateBrowserTest;
 use Filament\Tests\Fixtures\Pages\IndividualColumnSearchBrowserTest;
@@ -188,6 +189,7 @@ class AdminPanelProvider extends PanelProvider
                 FiltersModalBrowserTest::class,
                 FiltersResetActionBrowserTest::class,
                 FormButtonBrowserTest::class,
+                GroupSummariesInHeaderBrowserTest::class,
                 IconBrowserTest::class,
                 IndistinctStateBrowserTest::class,
                 IndividualColumnSearchBrowserTest::class,
