@@ -1,18 +1,18 @@
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::Context;
 use crate::forms::FormState;
 use crate::panel::MethodRequest;
-use crate::schema::{Component, Node};
+use crate::schema::Node;
 use crate::tree::{self, Mode};
+use crate::{Context, Schema};
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
 #[derive(Clone, Debug)]
 pub struct Page {
     slug: String,
     title: String,
-    schema: Vec<Component>,
+    schema: Schema,
 }
 
 impl Page {
@@ -24,7 +24,7 @@ impl Page {
         Self {
             title: slug.clone(),
             slug,
-            schema: Vec::new(),
+            schema: Schema::default(),
         }
     }
 
@@ -38,8 +38,8 @@ impl Page {
     /// Sets the components that make up the page's content. Components of different types need
     /// `.into()`.
     #[must_use]
-    pub fn schema(mut self, schema: impl IntoIterator<Item = impl Into<Component>>) -> Self {
-        self.schema = schema.into_iter().map(Into::into).collect();
+    pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
+        self.schema = schema.into();
         self
     }
 
@@ -53,12 +53,13 @@ impl Page {
 
     pub(crate) async fn props(&self, url: &str, context: &Context) -> laravel::Result<PageProps> {
         let empty = FormState::default();
-        let tree = tree::resolve(&self.schema, &[], &[], Mode::Live { context, state: &empty }).await?;
+        let tree = tree::resolve(&self.schema.components, &[], &[], Mode::Live { context, state: &empty }).await?;
 
         Ok(PageProps {
             title: self.title.clone(),
             methods_url: url.to_owned(),
             schema: tree.render_all(&tree.roots, context, &empty).await?,
+            schema_columns: self.schema.wire_columns(),
         })
     }
 
@@ -68,7 +69,7 @@ impl Page {
     /// which a request or a partial render couldn't tell apart. Components that only a
     /// `schema()` callback returns aren't checked.
     pub(crate) async fn problems(&self) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema, &[], &[], Mode::Static).await?;
+        let tree = tree::resolve(&self.schema.components, &[], &[], Mode::Static).await?;
         let mut problems = Vec::new();
 
         for entry in &tree.entries {
@@ -111,7 +112,7 @@ impl Page {
     pub(crate) async fn call(&self, context: Context, request: MethodRequest) -> laravel::Result<Option<Value>> {
         let empty = FormState::default();
         let tree = tree::resolve(
-            &self.schema,
+            &self.schema.components,
             &[],
             &[],
             Mode::Live {
@@ -184,4 +185,6 @@ pub(crate) struct PageProps {
     title: String,
     methods_url: String,
     schema: Vec<Node>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schema_columns: Option<usize>,
 }

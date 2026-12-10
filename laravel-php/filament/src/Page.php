@@ -12,8 +12,8 @@ class Page
 {
     protected ?string $title = null;
 
-    /** @var list<Component> */
-    protected array $schema = [];
+    /** @var list<Component> | Schema */
+    protected array | Schema $schema = [];
 
     public function __construct(protected ?string $slug = null) {}
 
@@ -39,18 +39,17 @@ class Page
         return $this->slug ?? Str::kebab(class_basename(static::class));
     }
 
-    /** @param list<Component> $components */
-    public function schema(array $components): static
+    /** @param list<Component> | Schema $components */
+    public function schema(array | Schema $components): static
     {
-        $this->schema = $components;
+        $this->schema = Schema::from($components);
 
         return $this;
     }
 
-    /** @return list<Component> */
-    public function getSchema(): array
+    public function getSchema(): Schema
     {
-        return $this->schema;
+        return Schema::from($this->schema);
     }
 
     public function validate(): void
@@ -92,13 +91,16 @@ class Page
         return ['result' => $method->call($here, $request['arguments'], $entry->component)];
     }
 
-    /** @return array{title: string, methodsUrl: string, schema: list<array<string, mixed>>} */
+    /** @return array{title: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaColumns?: int} */
     public function getProps(Context $context, string $url): array
     {
+        $schema = $this->getSchema();
+
         return [
             'title' => $this->getTitle(),
             'methodsUrl' => $url,
-            'schema' => Schema::render($this->getSchema(), $context),
+            'schema' => Schema::render($schema, $context),
+            ...($schema->getColumns() === 1 ? [] : ['schemaColumns' => $schema->getColumns()]),
         ];
     }
 }

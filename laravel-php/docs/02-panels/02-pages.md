@@ -34,6 +34,7 @@ Extend `Page` and override its getters to define a page in its own PHP class. Ro
 namespace App\Filament\Pages;
 
 use Filament\Page;
+use Filament\Schema;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
 
@@ -49,14 +50,15 @@ class Settings extends Page
         return 'Site settings';
     }
 
-    public function getSchema(): array
+    public function getSchema(): Schema
     {
-        return [
-            Section::make('Workspace')
-                ->schema([
-                    Text::make('Configure your workspace.'),
-                ]),
-        ];
+        return Schema::make()
+            ->components([
+                Section::make('Workspace')
+                    ->schema([
+                        Text::make('Configure your workspace.'),
+                    ]),
+            ]);
     }
 }
 ```
@@ -78,6 +80,8 @@ Panel::make('admin')
 ```
 
 Filament resolves page classes through Laravel's container. You can also pass `Settings::make()` or an instance you resolved yourself. An overridden getter controls its value; the fluent setter supplies the default only when you use the base getter or call `parent::getTitle()` or `parent::getSchema()` from your override.
+
+Return a `Schema` to configure the page's immediate layout, for example `Schema::make()->columns(2)->components([...])`. The fluent `schema()` setter accepts either a `Schema` or an array, which uses the default one-column layout. See [configuring the layout](../03-schemas/01-overview.md#configuring-the-layout).
 
 Without a slug argument or a `getSlug()` override, the slug is the kebab-case class name: `SiteSettings` becomes `site-settings`. The default title is the resolved slug. You can override only the getters you need and keep the fluent setters for the rest.
 

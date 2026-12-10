@@ -102,6 +102,7 @@ Filament's Livewire-based and Inertia-based implementations share familiar conce
 | Actions | Provide schema placement and UI configuration. Support shared application behavior without requiring it for UI-only actions. |
 | Custom persistence in actions and pages | Allow flexible persistence, with a shared home for behavior needed by all interfaces. |
 | Model-aware forms, tables, and infolists | Support model integration and independent use. |
+| [UI schemas](schemas-and-components.md#schemas) | Own component composition and immediate layout, without taking over form state, execution or persistence. |
 | Validation configured on UI fields | Attach validation to the component, including support for frontend feedback. API and agent inputs may use different representations and rules. |
 | Pages and server-configured UI | Compose UI through schemas. Reads and actions own behavior shared with other interfaces; pages establish their destination, access, and context. |
 | Nested resources | Require parent-record context across interfaces, independently of relation managers or related pages. |

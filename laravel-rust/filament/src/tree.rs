@@ -20,7 +20,7 @@ use crate::forms::get_path;
 use crate::forms::{
     AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component, item_keys, keyed_items,
 };
-use crate::schema::{Component, Inner, Method, Node, NodeProps};
+use crate::schema::{Component, CustomComponent, Inner, Method, Node, NodeProps};
 
 /// How a walk finds the components inside others.
 #[derive(Clone, Copy)]
@@ -57,6 +57,8 @@ pub(crate) struct Entry {
     pub(crate) location: String,
     pub(crate) parent: Option<usize>,
     pub(crate) children: Vec<usize>,
+    /// Presentation resolved together with these children, never by rendering them again.
+    pub(crate) schema_columns: Option<usize>,
     /// Whether the components inside it come from a `schema()` callback.
     pub(crate) dynamic: bool,
 }
@@ -83,6 +85,7 @@ impl Entry {
             location,
             parent,
             children: Vec::new(),
+            schema_columns: None,
             dynamic: false,
         }
     }
@@ -695,6 +698,7 @@ impl Tree {
                     expressions: props.expressions,
                     props: props.values,
                     schema: self.render_all(&entry.children, context, state).await?,
+                    schema_columns: entry.schema_columns,
                 });
             };
 
@@ -715,6 +719,7 @@ impl Tree {
                             props: Map::new(),
                             expressions: Map::new(),
                             schema: Vec::new(),
+                            schema_columns: None,
                         });
                     }
 
@@ -734,6 +739,7 @@ impl Tree {
                         props,
                         expressions,
                         schema: self.render_all(&entry.children, context, state).await?,
+                        schema_columns: entry.schema_columns,
                     })
                 }
                 Inner::Form(form) => {
@@ -994,35 +1000,7 @@ fn walk<'f>(
 
             match &*component.0 {
                 Inner::Node(node) => {
-                    let key = node.key.as_deref().filter(|key| !key.is_empty());
-                    let state_path = node.state_path.as_deref().filter(|path| !path.is_empty());
-                    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
-                    let inner_state = state_path.map_or_else(|| state.to_vec(), |path| with(state, path));
-                    let absolute = key.map(|_| inner_keys.join("."));
-                    let path = state_path.map(|_| inner_state.join("."));
-                    let index = push(
-                        entries,
-                        Entry {
-                            key: absolute,
-                            path,
-                            dynamic: node.schema.value().is_none(),
-                            ..here
-                        },
-                    );
-
-                    match (node.schema.value(), mode) {
-                        (Some(schema), _) => {
-                            walk(entries, schema, &inner_keys, &inner_state, Some(index), mode).await?;
-                        }
-                        (None, Mode::Live { context, state: values }) => {
-                            let schema = node
-                                .schema
-                                .resolve_in(&context.at(state).with_binding(entries[index].binding.clone()), values)
-                                .await?;
-                            walk(entries, &schema, &inner_keys, &inner_state, Some(index), mode).await?;
-                        }
-                        (None, Mode::Static) => {}
-                    }
+                    walk_node(entries, node, here, keys, state, mode).await?;
                 }
                 Inner::Form(form) => {
                     let key = Some(form.key.as_str()).filter(|key| !key.is_empty());
@@ -1031,7 +1009,7 @@ fn walk<'f>(
                     let index = push(entries, Entry { key: absolute, ..here });
 
                     if matches!(mode, Mode::Static) {
-                        walk(entries, &form.schema, &inner_keys, &[], Some(index), mode).await?;
+                        walk(entries, &form.schema.components, &inner_keys, &[], Some(index), mode).await?;
                     }
                 }
                 Inner::Field(field) => {
@@ -1055,6 +1033,51 @@ fn walk<'f>(
 
         Ok(())
     })
+}
+
+async fn walk_node(
+    entries: &mut Vec<Entry>,
+    node: &CustomComponent,
+    here: Entry,
+    keys: &[String],
+    state: &[String],
+    mode: Mode<'_>,
+) -> laravel::Result<()> {
+    let key = node.key.as_deref().filter(|key| !key.is_empty());
+    let state_path = node.state_path.as_deref().filter(|path| !path.is_empty());
+    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
+    let inner_state = state_path.map_or_else(|| state.to_vec(), |path| with(state, path));
+    let absolute = key.map(|_| inner_keys.join("."));
+    let path = state_path.map(|_| inner_state.join("."));
+    let index = push(
+        entries,
+        Entry {
+            key: absolute,
+            path,
+            dynamic: node.schema.value().is_none(),
+            ..here
+        },
+    );
+
+    let schema = match (node.schema.value(), mode) {
+        (Some(schema), _) => schema.clone(),
+        (None, Mode::Live { context, state: values }) => {
+            node.schema
+                .resolve_in(&context.at(state).with_binding(entries[index].binding.clone()), values)
+                .await?
+        }
+        (None, Mode::Static) => return Ok(()),
+    };
+    entries[index].schema_columns = schema.wire_columns();
+    walk(
+        entries,
+        &schema.components,
+        &inner_keys,
+        &inner_state,
+        Some(index),
+        mode,
+    )
+    .await
 }
 
 async fn walk_items(
@@ -1102,10 +1125,19 @@ async fn walk_items(
                 item: Some(item.clone()),
                 key: Some(item_keys.join(".")),
                 path: Some(item_state.join(".")),
+                schema_columns: schema.wire_columns(),
                 ..Entry::new(None, keys, state, format!("{location}/{item}"), Some(index))
             },
         );
-        walk(entries, schema, &item_keys, &item_state, Some(item_index), mode).await?;
+        walk(
+            entries,
+            &schema.components,
+            &item_keys,
+            &item_state,
+            Some(item_index),
+            mode,
+        )
+        .await?;
     }
     Ok(())
 }

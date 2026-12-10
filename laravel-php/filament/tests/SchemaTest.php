@@ -1,8 +1,11 @@
 <?php
 
 use Filament\Context;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
@@ -109,6 +112,46 @@ it('rejects duplicate keys from request-dependent schemas', function (): void {
         ->toThrow(LogicException::class, 'More than one component has the key [same].');
 });
 
+it('snapshots schema configuration without changing component keys', function (): void {
+    $schema = Schema::make()->columns(2)->components([Text::make('Original')->key('content')]);
+    $first = Section::make('First')->key('first')->schema($schema);
+    $second = Section::make('Second')->key('second')->schema($schema);
+    $schema->columns(3)->components([Text::make('Changed')]);
+    $first->getSchema()->columns(4)->components([]);
+
+    Panel::make('admin')->pages([Page::make('layout')->schema([$first, $second])])->register();
+    $response = $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk();
+
+    foreach ([0 => 'first', 1 => 'second'] as $index => $key) {
+        $response->assertJsonPath("props.page.schema.{$index}.schemaColumns", 2)
+            ->assertJsonPath("props.page.schema.{$index}.schema.0.key", $key . '.content')
+            ->assertJsonPath("props.page.schema.{$index}.schema.0.props.content", 'Original');
+    }
+});
+
+it('replaces schema values and callbacks without running replaced callbacks', function (): void {
+    Panel::make('admin')->pages([Page::make('layout')->schema([
+        Section::make('Fixed')->schema(static fn (): never => throw new RuntimeException('Replaced callback'))
+            ->schema(Schema::make()->columns(2)->components([Text::make('Fixed')])),
+        Section::make('Dynamic')->schema(Schema::make()->columns(4))
+            ->schema(static fn (): Schema => Schema::make()->columns(3)->components([Text::make('Dynamic')])),
+    ])])->register();
+
+    $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schemaColumns', 2)
+        ->assertJsonPath('props.page.schema.1.schemaColumns', 3);
+});
+
+it('rejects non-positive schema columns', function (int $columns): void {
+    expect(fn () => Schema::make()->columns($columns))->toThrow(LogicException::class);
+})->with([0, -1]);
+
+it('keeps form and repeater root schemas fixed', function (): void {
+    foreach ([Form::make('settings'), Repeater::make('members')] as $component) {
+        expect(fn () => $component->schema(static fn (): Schema => Schema::make()))->toThrow(LogicException::class);
+    }
+});
+
 class StatusCard extends Component
 {
     public function getType(): string
@@ -124,11 +167,11 @@ class StatusCard extends Component
 
 class DuplicateKeysPage extends Page
 {
-    public function getSchema(): array
+    public function getSchema(): Schema
     {
-        return [
+        return Schema::make()->components([
             Text::make('First')->key('settings.name'),
             Text::make('Second')->key('settings.name'),
-        ];
+        ]);
     }
 }

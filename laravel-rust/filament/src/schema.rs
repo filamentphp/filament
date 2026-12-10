@@ -21,6 +21,95 @@ use crate::{Binding, Context};
 pub use section::Section;
 pub use text::Text;
 
+/// A reusable collection of components and its presentation, without a key or state scope.
+#[derive(Clone, Debug)]
+pub struct Schema {
+    pub(crate) components: Arc<Vec<Component>>,
+    pub(crate) columns: usize,
+}
+
+impl Schema {
+    /// Creates a one-column schema. Components of different types need `.into()`.
+    #[must_use]
+    pub fn new(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
+        Self {
+            components: Arc::new(components.into_iter().map(Into::into).collect()),
+            columns: 1,
+        }
+    }
+
+    /// Sets the number of columns on large screens; smaller screens keep one column.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `count` is zero.
+    #[must_use]
+    pub fn columns(mut self, count: usize) -> Self {
+        assert!(count > 0, "schema columns must be positive");
+        self.columns = count;
+        self
+    }
+
+    pub(crate) fn wire_columns(&self) -> Option<usize> {
+        (self.columns > 1).then_some(self.columns)
+    }
+}
+
+impl Default for Schema {
+    fn default() -> Self {
+        Self::new(Vec::<Component>::new())
+    }
+}
+
+impl<ComponentType: Into<Component>> From<Vec<ComponentType>> for Schema {
+    fn from(components: Vec<ComponentType>) -> Self {
+        Self::new(components)
+    }
+}
+
+impl<ComponentType: Into<Component>, const N: usize> From<[ComponentType; N]> for Schema {
+    fn from(components: [ComponentType; N]) -> Self {
+        Self::new(components)
+    }
+}
+
+/// A fixed schema or a server callback accepted by component `schema()` builders.
+/// `Kind` is inferred; browser expressions aren't accepted.
+#[derive(Clone, Debug)]
+pub struct ComponentSchema<Kind>(pub(crate) Prop<Schema>, PhantomData<fn() -> Kind>);
+
+impl<Components: Into<Schema>> From<Components> for ComponentSchema<()> {
+    fn from(components: Components) -> Self {
+        Self(Prop::fixed(components.into()), PhantomData)
+    }
+}
+
+impl<Callback, CallbackFuture> From<Callback> for ComponentSchema<(CallbackFuture, Vec<Component>)>
+where
+    Callback: Fn(Context) -> CallbackFuture + Send + Sync + 'static,
+    CallbackFuture: Future<Output = laravel::Result<Vec<Component>>> + Send + 'static,
+{
+    fn from(callback: Callback) -> Self {
+        Self(
+            Prop::from(move |context| {
+                let future = callback(context);
+                async move { future.await.map(Into::into) }
+            }),
+            PhantomData,
+        )
+    }
+}
+
+impl<Callback, CallbackFuture> From<Callback> for ComponentSchema<(CallbackFuture, Schema)>
+where
+    Callback: Fn(Context) -> CallbackFuture + Send + Sync + 'static,
+    CallbackFuture: Future<Output = laravel::Result<Schema>> + Send + 'static,
+{
+    fn from(callback: Callback) -> Self {
+        Self(Prop::from(callback), PhantomData)
+    }
+}
+
 /// Adds the builders that every component shares, which
 /// [`CustomComponent`](crate::schema::CustomComponent) has, to `$type`: `key()`, `state_path()`,
 /// `schema()`, `after_state_updated()`, `hidden()`, `visible()` and
@@ -102,10 +191,7 @@ macro_rules! component_builders {
             /// works them out from the [`Context`]($crate::Context), as
             /// [`CustomComponent::schema`]($crate::schema::CustomComponent::schema) describes.
             #[must_use]
-            pub fn schema(
-                mut self,
-                components: impl Into<$crate::props::Prop<Vec<$crate::schema::Component>>>,
-            ) -> Self {
+            pub fn schema<Kind>(mut self, components: impl Into<$crate::schema::ComponentSchema<Kind>>) -> Self {
                 self.component = self.component.schema(components);
                 self
             }
@@ -182,7 +268,7 @@ pub struct CustomComponent {
     /// The state path the components inside it nest their state under.
     pub(crate) state_path: Option<String>,
     pub(crate) props: NodeProps,
-    pub(crate) schema: Prop<Vec<Component>>,
+    pub(crate) schema: Prop<Schema>,
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
     /// Whether it's hidden, with everything inside it.
@@ -224,7 +310,7 @@ impl CustomComponent {
             key: None,
             state_path: None,
             props: props.into().0,
-            schema: Prop::fixed(Vec::new()),
+            schema: Prop::fixed(Schema::default()),
             methods: BTreeMap::new(),
             after_state_updated: None,
             hidden: Prop::fixed(false),
@@ -397,8 +483,8 @@ impl CustomComponent {
         self
     }
 
-    /// Sets the components inside this one: an array, a vector, or a closure that returns
-    /// `Vec<Component>` from the [`Context`] each time the form renders, submits or runs a
+    /// Sets the components inside this one: an array, a vector, a [`Schema`], or a closure that returns
+    /// `Vec<Component>` or [`Schema`] from the [`Context`] each time the form renders, submits or runs a
     /// method, such as different fields for each type of account. Components of different
     /// types need `.into()`. Make the fields the closure reads `live()` to show the change at once.
     ///
@@ -410,8 +496,8 @@ impl CustomComponent {
     /// submit the values of its fields and call their methods. Decide what the user may change from
     /// [`Context::request`], such as their permissions, never from the form's state alone.
     #[must_use]
-    pub fn schema(mut self, components: impl Into<Prop<Vec<Component>>>) -> Self {
-        self.schema = components.into();
+    pub fn schema<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.schema = components.into().0;
         self
     }
 }
@@ -602,4 +688,6 @@ pub(crate) struct Node {
     pub(crate) expressions: Map<String, Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) schema: Vec<Node>,
+    #[serde(rename = "schemaColumns", skip_serializing_if = "Option::is_none")]
+    pub(crate) schema_columns: Option<usize>,
 }

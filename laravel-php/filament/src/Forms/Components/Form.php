@@ -9,6 +9,7 @@ use Filament\Forms\Concerns\HasItemLimit;
 use Filament\Forms\Items;
 use Filament\Forms\State;
 use Filament\Persistence;
+use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Schema\ResolvedComponent;
 use Filament\Schema\Tree;
@@ -82,7 +83,7 @@ class Form extends Component
         return $this->getPersistence()?->bindContext($context, $address) ?? parent::bindContext($context, $address);
     }
 
-    public function schema(array | Closure $components): static
+    public function schema(array | Schema | Closure $components): static
     {
         if ($components instanceof Closure) {
             throw new LogicException('A form schema must be fixed. Put dynamic components in a section.');
@@ -118,7 +119,7 @@ class Form extends Component
         return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItems($context), $isBrowserInput);
     }
 
-    /** @return array{props: array{state: object, submitActionLabel: string}, schema: list<array<string, mixed>>} */
+    /** @return array{props: array{state: object, submitActionLabel: string}, schema: list<array<string, mixed>>, schemaColumns?: int} */
     public function render(Context $context, string $key, bool $isDisabled = false): array
     {
         $context = $this->bindContext($context->at(new State)->withBindingScope(null), $key);
@@ -130,6 +131,7 @@ class Form extends Component
         return [
             'props' => ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label],
             'schema' => $tree->render($context, $state),
+            ...($this->getSchema()->getColumns() === 1 ? [] : ['schemaColumns' => $this->getSchema()->getColumns()]),
         ];
     }
 

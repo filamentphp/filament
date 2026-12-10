@@ -76,15 +76,17 @@ type Field interface {
 	// sentence about it, which the panel's startup check reports. None by
 	// default.
 	Problems() []string
-	// ItemSchema returns the components inside each of the field's items,
+	// ItemSchema returns the fixed presentation schema inside each item,
 	// for a field whose value is a list of items, such as a [Repeater], or
-	// nil, as by default. The form then holds its value as [Items], fills
+	// nil, as by default. A non-nil empty schema still holds a collection.
+	// Filament snapshots its configuration when resolving the tree, without
+	// cloning its components. The form then holds its value as [Items], fills
 	// them from a list or a map, sends the browser the item keys in order at
 	// the field's state path and each item's values under
 	// `<state path>.<item key>`, renders a `repeater-item` node for each, and
 	// submits them as a list; BrowserState, DefaultState and SubmittedState
 	// aren't called.
-	ItemSchema() []Component
+	ItemSchema() *Schema
 	// ItemProps returns the props of one item's `repeater-item` node besides
 	// its `item` key, for a field with an ItemSchema, as a map whose [Prop]
 	// values the browser follows as Props' do. ctx is inside the item, so
@@ -582,7 +584,7 @@ func (f *FieldBase[Self]) ValidateState(_ *Context, value any, field ResolvedFie
 func (f *FieldBase[Self]) Problems() []string { return nil }
 
 // ItemSchema returns nil: by default a field holds one value, not items.
-func (f *FieldBase[Self]) ItemSchema() []Component { return nil }
+func (f *FieldBase[Self]) ItemSchema() *Schema { return nil }
 
 // ItemProps returns no props for a field's items, as fields do by default.
 func (f *FieldBase[Self]) ItemProps(*Context) (map[string]any, error) { return nil, nil }
@@ -697,6 +699,16 @@ func (f *fieldSettings) rendersOnly(ctx *Context) ([]string, error) {
 type formField struct {
 	Field
 	*fieldSettings
+	itemSchema    *Schema
+	itemsResolved bool
+}
+
+func (f *formField) ItemSchema() *Schema {
+	if f.itemsResolved {
+		return f.itemSchema
+	}
+
+	return f.Field.ItemSchema()
 }
 
 func (f *formField) ItemIdentity() string {

@@ -87,9 +87,10 @@ type entry struct {
 	path string
 	// location is where it is among the components, such as `0/2/k3f9/1`,
 	// which finds it again in a tree resolved after the values change.
-	location string
-	parent   int
-	children []int
+	location      string
+	parent        int
+	children      []int
+	schemaColumns int
 	// dynamic is whether the components inside it come from a
 	// [ComponentBase.Schema] callback.
 	dynamic      bool
@@ -103,7 +104,7 @@ func (e *entry) form() *Form {
 	return form
 }
 
-func (e *entry) itemSchema() []Component {
+func (e *entry) itemSchema() *Schema {
 	if e.field != nil {
 		return e.field.ItemSchema()
 	}
@@ -309,14 +310,17 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				}
 			}
 		case Field:
-			here.field = &formField{Field: component, fieldSettings: component.base()}
+			itemSchema := component.ItemSchema()
+			if itemSchema != nil {
+				itemSchema = itemSchema.snapshot()
+			}
+			here.field = &formField{Field: component, fieldSettings: component.base(), itemSchema: itemSchema, itemsResolved: true}
 			fieldKeys := with(keys, component.base().fieldKey())
 			fieldState := with(statePath, component.base().name)
 			here.key = strings.Join(fieldKeys, ".")
 			here.path = strings.Join(fieldState, ".")
 			index := t.push(here)
 
-			itemSchema := component.ItemSchema()
 			if itemSchema == nil {
 				continue
 			}
@@ -351,17 +355,18 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				}
 				t.entries[index].itemBindings[item] = itemBinding
 				itemIndex := t.push(entry{
-					item:      item,
-					key:       strings.Join(itemKeys, "."),
-					keys:      fieldKeys,
-					container: fieldState,
-					path:      strings.Join(itemState, "."),
-					location:  location + "/" + item,
-					parent:    index,
-					binding:   itemBinding,
+					item:          item,
+					key:           strings.Join(itemKeys, "."),
+					keys:          fieldKeys,
+					container:     fieldState,
+					path:          strings.Join(itemState, "."),
+					location:      location + "/" + item,
+					parent:        index,
+					binding:       itemBinding,
+					schemaColumns: itemSchema.wireColumns(),
 				})
 
-				if err := t.walk(itemSchema, itemKeys, itemState, itemIndex, itemMode); err != nil {
+				if err := t.walk(itemSchema.children(), itemKeys, itemState, itemIndex, itemMode); err != nil {
 					return err
 				}
 			}
@@ -409,7 +414,9 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				}
 			}
 
-			if err := t.walk(children, innerKeys, innerState, index, childMode); err != nil {
+			children = children.snapshot()
+			t.entries[index].schemaColumns = children.wireColumns()
+			if err := t.walk(children.children(), innerKeys, innerState, index, childMode); err != nil {
 				return err
 			}
 		}
@@ -829,6 +836,9 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 				continue
 			}
 			field := &persistenceField{Field: entry.field.Field, settings: *entry.field.fieldSettings}
+			if schema := entry.field.ItemSchema(); schema != nil {
+				field.schema = schema.snapshot()
+			}
 			if relationship := field.settings.relationship; relationship != nil {
 				local := *relationship
 				local.source = t.contextFor(ctx, index, copyState(state))
@@ -876,7 +886,7 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 			if err != nil {
 				return nil, err
 			}
-			local.schema = fixed(schema)
+			local.schema = fixed(NewSchema(schema))
 			components = append(components, &persistenceGroup{componentSettings: local})
 		}
 	}

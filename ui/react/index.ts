@@ -13,6 +13,7 @@ export type {
     Panel,
     SchemaComponent,
     SchemaComponentProps,
+    SchemaColumns,
     SectionProps,
     SelectFieldProps,
     SelectOption,

@@ -14,6 +14,7 @@ use Filament\Forms\SelectOption;
 use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Schema;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
 use Illuminate\Http\Request;
@@ -60,7 +61,7 @@ class FilamentServiceProvider extends ServiceProvider
 
                                         $request->session()->put('site-settings', $data);
                                     })
-                                    ->schema([
+                                    ->schema(Schema::make()->columns(2)->components([
                                         TextInput::make('site_name')
                                             ->required()
                                             ->maxLength(80)
@@ -93,7 +94,7 @@ class FilamentServiceProvider extends ServiceProvider
                                             ->label('Support phone')
                                             ->required()
                                             ->visible(Expression::state('support_email')->isBlank()),
-                                    ]),
+                                    ])),
                             ]),
                     ]),
                 Page::make('publishing')
@@ -168,10 +169,10 @@ class FilamentServiceProvider extends ServiceProvider
                                                 Repeater::make('members')
                                                     ->addActionLabel('Add member')
                                                     ->maxItems(20)
-                                                    ->schema([
+                                                    ->schema(Schema::make()->columns(2)->components([
                                                         TextInput::make('name')->label('Member name')->required()->maxLength(80),
                                                         Select::make('role')->required()->default('member')->options(['member' => 'Member', 'lead' => 'Team lead']),
-                                                    ]),
+                                                    ])),
                                             ]),
                                     ]),
                             ]),

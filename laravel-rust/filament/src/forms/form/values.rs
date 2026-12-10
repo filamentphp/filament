@@ -37,7 +37,7 @@ impl Form {
             let loaded = if convert {
                 match &self.persistence {
                     Some(persistence) => {
-                        (persistence.load)(context.with_state(values.clone()), self.schema.to_vec()).await?
+                        (persistence.load)(context.with_state(values.clone()), self.schema.clone()).await?
                     }
                     None => Value::Null,
                 }
@@ -151,7 +151,7 @@ impl Form {
     pub(crate) async fn initial_state(&self, context: &Context, key: &str) -> laravel::Result<FormState> {
         let loaded = match (&self.persistence, &self.fill_using) {
             (Some(persistence), _) => {
-                Some((persistence.load)(context.with_state(Map::new()), self.schema.to_vec()).await?)
+                Some((persistence.load)(context.with_state(Map::new()), self.schema.clone()).await?)
             }
             (_, Some(fill)) => Some(fill(context.with_state(Map::new())).await?),
             _ => None,

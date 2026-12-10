@@ -1,13 +1,11 @@
 package filament
 
-import "slices"
-
 // componentSettings are what every component that isn't a field or a form
 // may have, which the page reads to walk, render and address it.
 type componentSettings struct {
 	key                   string
 	statePath             string
-	schema                Prop[[]Component]
+	schema                Prop[*Schema]
 	afterUpdated          func(ctx *Context) error
 	hidden                Prop[bool]
 	disabled              Prop[bool]
@@ -81,8 +79,9 @@ func (c *ComponentBase[Self]) StatePath(path string) Self {
 	return c.self
 }
 
-// Schema sets the components inside the component: a slice or a callback
-// that works them out from ctx each time the form renders, submits or runs
+// Schema sets the components inside the component: a slice, a [Schema], or
+// a callback returning either that works them out from ctx when the form
+// renders, submits or runs
 // a method, such as different fields for each type of account. Make the
 // fields it reads Live to show the change at once. A field that appears
 // starts with its default, and one that disappears leaves the form's state,
@@ -92,9 +91,8 @@ func (c *ComponentBase[Self]) StatePath(path string) Self {
 // branches appear, submit the values of its fields and call their methods.
 // Decide what the user may change from the request, such as their
 // permissions, never from the form's state alone.
-func (c *ComponentBase[Self]) Schema[V []Component | func(ctx *Context) ([]Component, error)](schema V) Self {
-	c.schema = NewProp[[]Component](schema)
-	c.schema.value = slices.Clone(c.schema.value)
+func (c *ComponentBase[Self]) Schema[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](schema V) Self {
+	c.schema = schemaSetting(schema)
 
 	return c.self
 }

@@ -11,6 +11,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Persistence;
 use Filament\Persistence\Operation;
+use Filament\Schema;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
 use Illuminate\Http\Request;
@@ -23,9 +24,9 @@ class Projects extends Page
         return 'Projects';
     }
 
-    public function getSchema(): array
+    public function getSchema(): Schema
     {
-        return [Section::make('Your project')
+        return Schema::make()->components([Section::make('Your project')
             ->description('Create a project and its tasks. Changes are saved to the database for this browser session.')
             ->schema(static function (Request $request): array {
                 $owner = $request->session()->get('project-owner');
@@ -59,6 +60,6 @@ class Projects extends Page
                         ]),
                     Text::make(static fn (?Project $record): string => $record === null ? 'No project saved yet.' : 'Editing project ' . $record->id),
                 ])];
-            })];
+            })]);
     }
 }

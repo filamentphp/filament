@@ -4,7 +4,7 @@ mod common;
 
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
 use filament::schema::{Component, CustomComponent, Section};
-use filament::{Context, Page, Panel};
+use filament::{Context, Page, Panel, Schema};
 use serde::de::IgnoredAny;
 use serde_json::json;
 
@@ -43,6 +43,53 @@ async fn a_well_configured_panel_boots() {
     .boot()
     .await
     .expect("booting succeeds");
+}
+
+#[test]
+#[should_panic(expected = "schema columns must be positive")]
+fn schema_columns_must_be_positive() {
+    let _ = Schema::default().columns(0);
+}
+
+#[laravel::test]
+async fn schema_values_and_typed_shorthand_boot_without_running_schema_callbacks() {
+    let fields = Schema::new([TextInput::new("name")]).columns(2);
+    let dynamic = Section::new("Dynamic")
+        .schema([TextInput::new("replaced")])
+        .schema(|_: Context| async {
+            Err::<Schema, _>(laravel::Error::msg("schema callbacks must not execute at startup"))
+        });
+    let vector_dynamic = CustomComponent::new("card", ()).schema(|_: Context| async {
+        Err::<Vec<Component>, _>(laravel::Error::msg(
+            "vector schema callbacks must not execute at startup",
+        ))
+    });
+    common::configure([Panel::new("admin").pages([
+        Page::new("settings").schema(
+            Schema::new([
+                Component::from(Form::new("first").schema(fields.clone())),
+                Form::new("second")
+                    .schema(vec![
+                        Component::from(Repeater::new("items").schema(fields)),
+                        dynamic.into(),
+                        vector_dynamic.into(),
+                        Section::new("Fixed again")
+                            .schema(|_: Context| async {
+                                Err::<Schema, _>(laravel::Error::msg("replaced callbacks must not execute"))
+                            })
+                            .schema(vec![TextInput::new("fixed")])
+                            .into(),
+                    ])
+                    .into(),
+            ])
+            .columns(2),
+        ),
+        Page::new("vector").schema(vec![Form::new("third").schema([TextInput::new("name")])]),
+    ])])
+    .create()
+    .boot()
+    .await
+    .expect("fixed schema wrappers preserve startup traversal and callbacks stay lazy");
 }
 
 #[laravel::test]

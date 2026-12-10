@@ -88,17 +88,17 @@ class Persistence
     }
 
     /**
-     * @param  list<Component> | Component  $schema
+     * @param  list<Component> | Schema | Component  $schema
      *
      * @internal
      */
-    public function withSchema(array | Component $schema): static
+    public function withSchema(array | Schema | Component $schema): static
     {
         if ($this->recordUsing !== null) {
             $this->getBinding();
         }
         $mapping = clone $this;
-        $mapping->schema = $schema;
+        $mapping->schema = $schema instanceof Schema ? $schema->getComponents() : $schema;
 
         return $mapping;
     }
@@ -539,10 +539,10 @@ class Persistence
     }
 
     /**
-     * @param  list<Component> | null  $schema
+     * @param  list<Component> | Schema | null  $schema
      * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, condition: Closure(): bool}>}
      */
-    protected function mapping(?Context $context = null, ?Model $loading = null, ?array $schema = null, string $container = '', bool $insideAttributeCollection = false, bool $reconstruct = false, bool $hidden = false, bool $disabled = false): array
+    protected function mapping(?Context $context = null, ?Model $loading = null, array | Schema | null $schema = null, string $container = '', bool $insideAttributeCollection = false, bool $reconstruct = false, bool $hidden = false, bool $disabled = false): array
     {
         $attributes = [];
         $relationships = [];
@@ -566,7 +566,7 @@ class Persistence
                 $schema = $this->schema;
             }
         }
-        foreach ($schema as $component) {
+        foreach (($schema instanceof Schema ? $schema->getComponents() : $schema) as $component) {
             if ($component instanceof Form) {
                 continue;
             }

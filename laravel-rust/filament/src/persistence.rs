@@ -10,9 +10,8 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::forms::CallbackFuture;
-use crate::schema::Component;
 use crate::tree::Tree;
-use crate::{Binding, Context};
+use crate::{Binding, Context, Schema};
 
 #[cfg(feature = "database")]
 pub use model::{Operation, Persistence, Relationship};
@@ -23,7 +22,7 @@ type Save = dyn Fn(Context, Arc<Tree>, HashSet<usize>, HashMap<usize, bool>) -> 
 pub(crate) struct PersistentForm {
     pub binding: Binding,
     pub check: Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>,
-    pub load: Arc<dyn Fn(Context, Vec<Component>) -> CallbackFuture<Value> + Send + Sync>,
+    pub load: Arc<dyn Fn(Context, Schema) -> CallbackFuture<Value> + Send + Sync>,
     pub save: Arc<Save>,
 }
 

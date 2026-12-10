@@ -150,7 +150,9 @@ func (r *Rating) Problems() []string {
 
 ## Holding a list of items
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `ItemSchema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultMaxItems` items. You may change that using the `MaxItems()` method every field has, such as in its constructor. It accepts a fixed number too. Its callback doesn't receive the form's state, so the user can't raise the limit.
+A field whose value is a list of items, as a [repeater](repeater)'s is, implements `ItemSchema() *filament.Schema` to return the fixed presentation schema inside each item. Return `nil` for a scalar field, or a non-nil `filament.NewSchema(nil)` for a collection with no child components. You may configure [columns](../schemas/overview#setting-columns) on the returned schema; they arrange each item's children, not the item list. Filament snapshots the configuration when resolving it, without cloning its components or attaching request state to it.
+
+The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultMaxItems` items. You may change that using the `MaxItems()` method every field has, such as in its constructor. It accepts a fixed number too. Its callback doesn't receive the form's state, so the user can't raise the limit.
 
 <DynamicSetting language="go" methods="MaxItems()" expressions="none" />
 

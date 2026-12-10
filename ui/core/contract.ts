@@ -15,6 +15,13 @@ export interface NavigationItem {
     active: boolean
 }
 
+/**
+ * The number of columns from the large breakpoint, with one below it.
+ * @minimum 1
+ * @asType integer
+ */
+export type SchemaColumns = number
+
 /** The panel page being shown, sent as the `page` prop. */
 export interface Page {
     title: string
@@ -32,6 +39,8 @@ export interface Page {
      */
     methodsUrl: string
     schema: SchemaComponent[]
+    /** The immediate schema's columns; omitted means one. */
+    schemaColumns?: SchemaColumns
 }
 
 /**
@@ -76,6 +85,7 @@ export type BuiltInSchemaComponent = {
          */
         expressions?: Record<string, Expression>
         schema?: SchemaComponent[]
+        schemaColumns?: SchemaColumns
     }
 }[keyof SchemaComponentProps]
 
@@ -92,6 +102,7 @@ export interface CustomSchemaComponent {
     props: Record<string, unknown>
     expressions?: Record<string, Expression>
     schema?: SchemaComponent[]
+    schemaColumns?: SchemaColumns
 }
 
 /**

@@ -85,7 +85,12 @@ export function Form({
     state,
     submitActionLabel,
     schema: initialSchema,
-}: FormProps & { componentKey: string; schema: SchemaComponent[] }) {
+    columns = 1,
+}: FormProps & {
+    componentKey: string
+    schema: SchemaComponent[]
+    columns?: number
+}) {
     const methodsUrl = useContext(MethodsUrlContext)
     const element = useRef<HTMLFormElement>(null)
     const [values, setValuesState] = useState(state)
@@ -262,7 +267,7 @@ export function Form({
                         .finally(() => setSaving(false))
                 }}
             >
-                <Schema schema={schema} />
+                <Schema schema={schema} columns={columns} />
                 <div className="fi-sc-actions">
                     {/* Not `disabled`, which would drop focus from the button while it saves. */}
                     <button

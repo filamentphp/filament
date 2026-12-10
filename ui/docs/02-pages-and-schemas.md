@@ -13,6 +13,8 @@ Every panel page renders the Inertia page `filament/Page`, which [`createPageRes
 - `panel` is the panel the page belongs to: its `id`, `path`, `brandName`, and its `navigation`, a list of `{ label, url, active }`.
 - `page` is the page itself: its `title`, its `schema`, and the `methodsUrl` its components call [methods](custom-components#calling-methods-on-the-server) through.
 
+The page and visible component nodes may also send `schemaColumns`, a positive integer configuring their immediate child grid. Omitted means one column. The configured count applies from 64rem; smaller viewports use one column. Nested schemas default independently. A repeater's template columns appear on its generated `repeater-item` nodes, so they arrange fields within each item rather than the item list.
+
 Always use the server-advertised `page.methodsUrl`, which targets the page's POST route and preserves its query context. The same path's GET route renders the page. Do not substitute `window.location` or append `/methods`. Send form values and method arguments only in the JSON body, with `Accept: application/json` and the CSRF token, as the shared method client does. Do not send `X-Inertia`: method calls return JSON rather than an Inertia page, and a JSON method request carrying that header fails with `400`.
 
 ### Resolving Filament's pages
@@ -37,6 +39,8 @@ Each panel page loads its panel's theme instead of your app's CSS, so a visit th
 A page's `schema` is a tree of nodes. Each node has a `type`, which selects the React component that renders it, such as `section`, `form`, `text-input` or a [custom component](custom-components)'s own. It also has the props of that component, the component's absolute `key` when it has one, and the nodes of the components inside it. The schema renders each node with the component registered for its `type`, as [rendering a component](custom-components#rendering-a-component) explains.
 
 `SchemaComponentProps` maps each built-in `type` to its props, such as `SectionProps`, `TextInputFieldProps` and `SelectFieldProps`. A hidden component renders nothing, but keeps its place, so it shows there again.
+
+When rendering a schema directly, pass its count as `<Schema schema={nodes} columns={columns} />`. A replacement node without `schemaColumns` resets its child layout to one column. Form root columns remain fixed while full updates, partial updates and successful submissions replace its child nodes; those responses do not create a new form or layout boundary.
 
 ### Keys and state paths
 

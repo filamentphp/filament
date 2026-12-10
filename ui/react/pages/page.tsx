@@ -13,7 +13,7 @@ export default function Page({ panel, page }: PageProps) {
     return (
         <PanelLayout panel={panel} heading={page.title}>
             <MethodsUrlContext.Provider value={page.methodsUrl}>
-                <Schema schema={page.schema} />
+                <Schema schema={page.schema} columns={page.schemaColumns} />
             </MethodsUrlContext.Provider>
         </PanelLayout>
     )

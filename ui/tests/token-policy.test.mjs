@@ -38,6 +38,10 @@ const densityConsumers = new Map([
 ])
 const palette = /^--(?:gray|primary|danger|success|warning|info)-\d+$/
 const numericAlias = /(?:^|-)fi-(?:\d+(?:-\d+)*|half)(?:$|--)/
+// Component configuration supplied inline by React, not global theme tokens.
+const componentProperties = new Map([
+    ['schema.css', new Set(['--fi-sc-columns'])],
+])
 const aliasNamespaces = [
     [
         /^(?:-)?(?:[pm][xysetrbl]?|gap(?:-[xy])?|space-[xy]|size|(?:min-|max-)?[wh]|inset(?:-[xy])?|top|right|bottom|left|start|end|translate-[xy])$/,
@@ -123,7 +127,8 @@ function checkTokenPolicy(files, guide) {
             for (const reference of references(value)) {
                 if (
                     (reference.startsWith('--fi-') &&
-                        !defaults.has(reference)) ||
+                        !defaults.has(reference) &&
+                        !componentProperties.get(file)?.has(reference)) ||
                     (palette.test(reference) && !dependencies.has(reference)) ||
                     (/^--\w+-fi(?:-|$)/.test(reference) &&
                         !aliases.has(reference))
@@ -396,6 +401,21 @@ const fixtureGuide = [...fixture['tokens.css'].matchAll(/(--fi-[\w-]+):/g)]
 
 test('the checker permits structural constants, native foundations and reserved modal roles', () => {
     assert.deepEqual(checkTokenPolicy(fixture, fixtureGuide), [])
+})
+
+test('the checker keeps per-component configuration inside its owning stylesheet', () => {
+    const columns =
+        '.fi-sc { grid-template-columns: repeat(var(--fi-sc-columns, 1), minmax(0, 1fr)); }'
+    assert.deepEqual(
+        checkTokenPolicy({ ...fixture, 'schema.css': columns }, fixtureGuide),
+        [],
+    )
+    assert.ok(
+        checkTokenPolicy(
+            { ...fixture, 'other.css': columns },
+            fixtureGuide,
+        ).some((error) => error.startsWith('undefined:')),
+    )
 })
 
 for (const [name, file, addition, expected] of [

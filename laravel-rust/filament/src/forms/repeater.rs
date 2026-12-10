@@ -1,14 +1,13 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use laravel::str;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{BoxFuture, DEFAULT_MAX_ITEMS, Field, FieldBase, Limit, ResolvedField, join};
-use crate::Context;
 use crate::props::{Prop, Props};
-use crate::schema::{Component, Method};
+use crate::schema::Method;
+use crate::{Context, Schema};
 
 /// Where a [`Repeater`]'s add button sits under its items.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,7 +42,7 @@ impl From<Alignment> for Prop<Alignment> {
 #[derive(Clone, Debug)]
 pub struct Repeater {
     pub(super) field: FieldBase,
-    pub(crate) schema: Arc<Vec<Component>>,
+    pub(crate) schema: Schema,
     add_action_label: Prop<String>,
     add_between_action_label: Prop<String>,
     add_action_alignment: Prop<Alignment>,
@@ -70,7 +69,7 @@ impl Repeater {
     pub fn new(name: impl Into<super::FieldName>) -> Self {
         Self {
             field: FieldBase::new("repeater", name),
-            schema: Arc::default(),
+            schema: Schema::default(),
             add_action_label: Prop::fixed(String::new()),
             add_between_action_label: Prop::fixed(String::new()),
             add_action_alignment: Prop::fixed(Alignment::Start),
@@ -85,8 +84,8 @@ impl Repeater {
 
     /// Sets the components inside each item. Components of different types need `.into()`.
     #[must_use]
-    pub fn schema(mut self, schema: impl IntoIterator<Item = impl Into<Component>>) -> Self {
-        self.schema = Arc::new(schema.into_iter().map(Into::into).collect());
+    pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
+        self.schema = schema.into();
         self
     }
 
@@ -233,7 +232,7 @@ impl Field for Repeater {
         ])
     }
 
-    fn item_schema(&self) -> Option<&[Component]> {
+    fn item_schema(&self) -> Option<&Schema> {
         Some(&self.schema)
     }
 

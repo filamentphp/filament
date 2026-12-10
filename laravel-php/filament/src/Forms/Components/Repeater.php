@@ -8,6 +8,7 @@ use Filament\Expression;
 use Filament\Forms\Alignment;
 use Filament\Forms\Items;
 use Filament\Persistence;
+use Filament\Schema;
 use Filament\Schema\Method;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -69,7 +70,7 @@ class Repeater extends Field
         }
     }
 
-    public function schema(array | Closure $components): static
+    public function schema(array | Schema | Closure $components): static
     {
         if ($components instanceof Closure) {
             throw new LogicException('A repeater schema must be fixed. Put dynamic components in a section.');
@@ -78,7 +79,7 @@ class Repeater extends Field
         return parent::schema($components);
     }
 
-    public function getItemSchema(): ?array
+    public function getItemSchema(): ?Schema
     {
         return $this->getSchema();
     }

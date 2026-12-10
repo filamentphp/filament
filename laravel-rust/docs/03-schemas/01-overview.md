@@ -38,6 +38,26 @@ Section::new("General").schema([
 ])
 ```
 
+## Setting columns
+
+Pass a `Schema` to any `schema()` method to configure its presentation. `Schema::new()` takes a collection of components, and `columns()` takes a positive integer, defaulting to one:
+
+```rust
+use filament::Schema;
+use filament::forms::TextInput;
+use filament::schema::Section;
+
+Section::new("Address")
+    .schema(Schema::new([
+        TextInput::new("city"),
+        TextInput::new("country"),
+    ]).columns(2))
+```
+
+Columns apply at viewport widths of 64rem and above; narrower screens use one column. Arrays and vectors remain shorthand for a one-column schema. Columns arrange immediate children; nested schemas configure their layout independently. On a repeater, columns arrange the fields inside each item, not the list of items.
+
+A `Schema` is reusable configuration: clone it when using the same collection in several places. It doesn't introduce a key, state path, binding, execution boundary or persistence scope. Each form still owns its state and persistence independently.
+
 ## Keys
 
 A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components#adding-methods) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:
@@ -157,7 +177,7 @@ A form nested inside an expression-disabled section does not follow that outer e
 
 ## Working out components from the form's state
 
-The same `schema()` method accepts an array, a vector, or a closure that returns `Vec<Component>`. Use a closure to work out the components inside a section or custom component from the form's state, such as different fields for each type of account:
+The same `schema()` method on a section or custom component accepts an array, a vector, a `Schema`, or an async closure that returns `Vec<Component>` or `Schema`. It doesn't accept expressions. Use a closure to work out the components inside a section or custom component from the form's state, such as different fields for each type of account:
 
 ```rust
 use filament::Context;
@@ -183,7 +203,9 @@ Section::new("Billing")
 
 Make the fields it reads [`live()`](../forms/live-updates) to show the change at once.
 
-The last `schema()` call replaces the previous configuration, including when you switch between fixed components and closures. Page, form and repeater schemas accept fixed components only; use a section inside them for request-dependent children.
+Return a `Schema` instead of the vector to set columns along with its components, such as `Ok(Schema::new(fields).columns(2))` after importing `filament::Schema`.
+
+The last `schema()` call replaces the previous configuration, including when you switch between fixed components and closures. Replaced callbacks never run. Page, form and repeater schemas accept fixed arrays, vectors or `Schema` values only; use a section inside them for request-dependent children. Callbacks aren't run during startup checks.
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />
 

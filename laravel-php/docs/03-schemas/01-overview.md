@@ -23,6 +23,30 @@ Sections accept `heading()` and nullable `description()` settings; an empty desc
 
 Schema components live in `Filament\Schema\Components`; form components and their field base class live in `Filament\Forms\Components`. Non-component helpers keep their own namespaces, such as `Filament\Forms\Get`, `Filament\Forms\State` and `Filament\Forms\SelectOption`.
 
+## Configuring the layout
+
+Pass a `Schema` instead of an array to configure its components and columns together:
+
+```php
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Schema;
+
+Form::make('settings')
+    ->schema(
+        Schema::make()
+            ->columns(2)
+            ->components([
+                TextInput::make('site_name'),
+                TextInput::make('support_email')->email(),
+            ]),
+    );
+```
+
+`columns()` takes a positive integer. The schema uses that many columns at viewport widths of 64rem and above, and one column below. The default is one column at every width. Columns arrange only immediate children: a page's columns arrange its sections or forms, a section's columns arrange its content, and a repeater's columns arrange the fields inside each item. Inner schemas have their own layout and do not inherit the outer column count.
+
+Use `Schema` with page, form, repeater, section and custom-component `schema()` setters. Arrays remain shorthand for a default-layout schema. A schema adds no component key, state path, model binding or persistence boundary; form initialization, validation and submission still belong to the form. Setters copy the schema's configuration and component list, but do not clone the components themselves, so changing the original schema's columns or list later does not reconfigure its owners.
+
 ## Resolving settings from the request
 
 Content, headings, descriptions, visibility and child schemas may use callbacks. Request only the arguments you need, in any order. Filament injects the current `Context`, native Laravel `Request` and component by type or by the names `$context`, `$request` and `$component`. Other class dependencies resolve through Laravel's container:
@@ -100,7 +124,7 @@ Duplicate keys in a dynamic schema fail the request. Page and form schemas stay 
 
 <DynamicSetting language="php" methods="schema()" expressions="none" />
 
-This support applies to sections and custom components. Page, form and repeater schemas accept fixed arrays only.
+This support applies to sections and custom components. Their callbacks may return a `Schema`, including its layout configuration, or an array. `Schema` itself contains fixed components, not a callback. Page, form and repeater schemas accept only fixed arrays or `Schema` objects.
 
 ## Building custom components
 
@@ -127,6 +151,8 @@ class StatusCard extends Component
 Resolve your component through Laravel's container, for example `app(StatusCard::class)->key('status')`, then add it to a schema. Register its React renderer through the [shared frontend component registry](../../../ui/docs/02-pages-and-schemas.md).
 
 Override `validate(): void` to reject invalid static configuration with a `LogicException`. Filament calls it at startup for fixed schemas and when resolving request-dependent children. Do not evaluate request callbacks in this method.
+
+For a custom collection field, return `?Filament\Schema` from `getItemSchema()`: `null` means a scalar field, while a `Schema`, including an empty one, describes the components and layout inside each item. Filament applies its columns to the generated item, not to the list of items.
 
 ### Adding server methods
 

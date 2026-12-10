@@ -8,6 +8,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
 use Filament\Forms\Items;
 use Filament\Forms\State;
+use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -28,10 +29,10 @@ class Tree
         return $this->itemCount;
     }
 
-    /** @param list<Component> $components */
-    public function __construct(array $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false, protected int $maxItems = 500, protected bool $isBrowserInput = false)
+    /** @param list<Component> | Schema $components */
+    public function __construct(array | Schema $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false, protected int $maxItems = 500, protected bool $isBrowserInput = false)
     {
-        $this->resolve($components, $context, $state, $root, '', [], '');
+        $this->resolve(Schema::from($components)->getComponents(), $context, $state, $root, '', [], '');
         $keys = [];
 
         foreach ($this->entries as $entry) {
@@ -115,7 +116,8 @@ class Tree
             }
 
             $children = $component->getSchema($entry->isServerHidden($context, $state) ? null : $entry->context($context, $state));
-            $this->resolve($children, $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location);
+            $entry->schemaColumns = $children->getColumns();
+            $this->resolve($children->getComponents(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location);
         }
     }
 
@@ -256,6 +258,9 @@ class Tree
         $node['props'] = (object) $props;
         if ($expressions !== []) {
             $node['expressions'] = (object) $expressions;
+        }
+        if ($entry->schemaColumns !== 1) {
+            $node['schemaColumns'] = $entry->schemaColumns;
         }
         $children = $this->render($context, $state, $entry);
 

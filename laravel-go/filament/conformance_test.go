@@ -541,6 +541,7 @@ func conformanceFixture() *filament.Panel {
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
+		schemaLayoutConformancePage(),
 		filament.NewPage("protected-defaults").Schema([]filament.Component{recordingConformanceForm("form",
 			filament.NewRepeater("items").Schema([]filament.Component{
 				filament.NewTextInput("kind").Disabled(true).Default("K").SubmittedWhenDisabled(true),
@@ -1213,7 +1214,7 @@ func (*conformanceChecklist) Props(*filament.Context, filament.ResolvedField) (a
 	return map[string]any{}, nil
 }
 
-func (c *conformanceChecklist) ItemSchema() []filament.Component { return c.schema }
+func (c *conformanceChecklist) ItemSchema() *filament.Schema { return filament.NewSchema(c.schema) }
 
 func (*conformanceChecklist) ItemProps(ctx *filament.Context) (map[string]any, error) {
 	return map[string]any{"done": ctx.String("entry") == "done"}, nil

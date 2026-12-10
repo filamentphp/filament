@@ -9,11 +9,57 @@ use LogicException;
 
 class Schema
 {
+    /** @var list<Component> */
+    protected array $components = [];
+
+    protected int $columns = 1;
+
+    public static function make(): static
+    {
+        return app(static::class);
+    }
+
+    /** @param list<Component> $components */
+    public function components(array $components): static
+    {
+        $this->components = $components;
+
+        return $this;
+    }
+
+    /** @return list<Component> */
+    public function getComponents(): array
+    {
+        return $this->components;
+    }
+
+    public function columns(int $columns): static
+    {
+        if ($columns < 1) {
+            throw new LogicException('A schema must have at least one column.');
+        }
+
+        $this->columns = $columns;
+
+        return $this;
+    }
+
+    public function getColumns(): int
+    {
+        return $this->columns;
+    }
+
+    /** @param list<Component> | self $schema */
+    public static function from(array | self $schema): self
+    {
+        return $schema instanceof self ? clone $schema : static::make()->components($schema);
+    }
+
     /**
-     * @param  list<Component>  $components
+     * @param  list<Component> | self  $components
      * @return list<array<string, mixed>>
      */
-    public static function render(array $components, Context $context): array
+    public static function render(array | self $components, Context $context): array
     {
         return (new Tree($components, $context, $context->state))->render($context, $context->state);
     }
@@ -21,12 +67,12 @@ class Schema
     /**
      * Checks static schemas without evaluating request callbacks.
      *
-     * @param  list<Component>  $components
+     * @param  list<Component> | self  $components
      */
-    public static function validate(array $components): void
+    public static function validate(array | self $components): void
     {
         $keys = [];
-        static::validateComponents($components, '', $keys);
+        static::validateComponents(static::from($components)->getComponents(), '', $keys);
     }
 
     /**
@@ -40,9 +86,9 @@ class Schema
             $key = static::absoluteKey($parentKey, $component->getKey());
             static::checkKey($component->getKey() !== null && $component->getKey() !== '' ? $key : '', $keys);
             if ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
-                static::validateComponents($schema, $key . '.*', $keys);
+                static::validateComponents($schema->getComponents(), $key . '.*', $keys);
             } else {
-                static::validateComponents($component->getSchema(), $key, $keys);
+                static::validateComponents($component->getSchema()->getComponents(), $key, $keys);
             }
         }
     }

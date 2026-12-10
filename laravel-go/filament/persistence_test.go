@@ -363,7 +363,7 @@ func newPersistenceCollection(name string, schema []filament.Component) *persist
 	return field
 }
 
-func (p *persistenceCollection) ItemSchema() []filament.Component { return p.schema }
+func (p *persistenceCollection) ItemSchema() *filament.Schema { return filament.NewSchema(p.schema) }
 func (p *persistenceCollection) Props(*filament.Context, filament.ResolvedField) (any, error) {
 	return map[string]any{}, nil
 }

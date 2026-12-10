@@ -12,6 +12,8 @@ class ResolvedComponent
 {
     public ?BindingScope $binding = null;
 
+    public int $schemaColumns = 1;
+
     /** @var array<string, BindingScope | null> */
     public array $itemBindings = [];
 

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use filament::forms::{BoxFuture, Field, FieldBase, Form, ResolvedField, Select, TextInput};
 use filament::props::{Prop, Props};
 use filament::schema::{Component, Method};
-use filament::{Context, Page, Panel};
+use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
@@ -322,7 +322,7 @@ async fn converting_values_a_hook_set_reads_the_fields_before_already_converted(
 #[derive(Clone, Debug)]
 struct Tasks {
     field: FieldBase,
-    schema: Vec<Component>,
+    schema: Schema,
 }
 
 filament::field_builders!(Tasks);
@@ -340,7 +340,7 @@ impl Field for Tasks {
         Box::pin(async { Ok(Props::new()) })
     }
 
-    fn item_schema(&self) -> Option<&[Component]> {
+    fn item_schema(&self) -> Option<&Schema> {
         Some(&self.schema)
     }
 
@@ -353,7 +353,7 @@ impl Field for Tasks {
 async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
     let tasks = Tasks {
         field: FieldBase::new("tasks", "tasks"),
-        schema: vec![TextInput::new("title").into(), TextInput::new("done").into()],
+        schema: Schema::new([TextInput::new("title"), TextInput::new("done")]).columns(2),
     };
     let app = common::form_app(
         Submitted::default()
@@ -367,6 +367,8 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
     app.get(PAGE)
         .await
         .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.0.schemaColumns", 2)
+        .equals("page.schema.0.schema.0.schema.1.schemaColumns", 2)
         .equals(
             "page.schema.0.schema.0.schema.0.props",
             json!({ "item": "0", "done": true }),
@@ -375,4 +377,24 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
             "page.schema.0.schema.0.schema.1.props",
             json!({ "item": "1", "done": false }),
         );
+}
+
+#[laravel::test]
+async fn an_empty_custom_item_schema_still_submits_a_collection() {
+    let submitted = Submitted::default();
+    let tasks = Tasks {
+        field: FieldBase::new("tasks", "tasks"),
+        schema: Schema::default().columns(2),
+    };
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema([Component::from(tasks), TextInput::new("note").into()]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "tasks": ["first", "second"], "note": "Keep" })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "tasks": [{}, {}], "note": "Keep" })));
 }

@@ -19,6 +19,7 @@ import (
 type Form struct {
 	key               string
 	schema            []Component
+	schemaColumns     int
 	submitActionLabel Prop[string]
 	fillUsing         func(ctx *Context) (any, error)
 	submitUsing       func(ctx *Context) error
@@ -68,8 +69,9 @@ func (f *Form) bound(ctx context.Context, key string) (*Context, error) {
 }
 
 // Schema sets the fields and other components inside the form.
-func (f *Form) Schema(components []Component) *Form {
-	f.schema = slices.Clone(components)
+func (f *Form) Schema[V []Component | *Schema](components V) *Form {
+	schema := fixedSchema(components)
+	f.schema, f.schemaColumns = schema.components, schema.wireColumns()
 
 	return f
 }
@@ -220,7 +222,7 @@ func (f *Form) render(ctx context.Context, key string) (wireNode, error) {
 		return wireNode{}, err
 	}
 
-	return wireNode{Type: "form", Key: key, Props: formProps{State: held, SubmitActionLabel: submitActionLabel}, Schema: children}, nil
+	return wireNode{Type: "form", Key: key, Props: formProps{State: held, SubmitActionLabel: submitActionLabel}, Schema: children, SchemaColumns: f.schemaColumns}, nil
 }
 
 // handleSubmit validates state and passes the values of the enabled, visible

@@ -21,9 +21,45 @@ Filament provides these components:
 - Text shows a paragraph, with `NewText("...")`. Change it with `Content()`. It has the `Key()`, `Hidden()` and `Visible()` methods a section has.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
-You may also build your own [custom components](custom-components). Every component implements the `Component` interface, which `Schema()` methods accept.
+You may also build your own [custom components](custom-components).
 
 <DynamicSetting language="go" methods="Content()" expressions="browser" />
+
+## Mixing component types
+
+Every component implements the `Component` interface, which `Schema()` methods accept. Use a `[]filament.Component` slice to mix component types without conversions:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSection("General").
+	Schema([]filament.Component{
+		filament.NewTextInput("site_name"),
+		filament.NewSelect("country").Options([]filament.SelectOption{
+			filament.NewSelectOption("gb", "United Kingdom"),
+		}),
+	})
+```
+
+## Setting columns
+
+Pass a `*Schema` to any `Schema()` method to configure its presentation. `NewSchema()` takes a component slice, and `Columns()` takes a positive integer, defaulting to one:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSection("Contact").
+	Schema(filament.NewSchema([]filament.Component{
+		filament.NewTextInput("first_name"),
+		filament.NewTextInput("last_name"),
+	}).Columns(2))
+```
+
+Columns apply at viewport widths of 64rem and above; narrower screens use one column. Component slices remain shorthand for a one-column schema. Columns arrange immediate children; nested schemas configure their layout independently. On a repeater, columns arrange the fields inside each item, not the list of items. `Columns()` panics for zero or negative counts.
+
+A `Schema` is reusable configuration. Assigning it snapshots its columns and component slice, so later calls to `Components()` or `Columns()` don't change earlier assignments. Resolving a callback snapshots its returned configuration too. Components themselves are shared, not cloned. Configure them before serving requests, and don't mutate shared configuration from request callbacks.
+
+A `Schema` doesn't introduce a key, state path, binding, execution boundary or persistence scope. Each form still owns its state and persistence independently.
 
 ## Keys
 
@@ -169,7 +205,9 @@ filament.NewSection("Billing").
 
 Make the fields it reads [`Live()`](../forms/live-updates) to show the change at once.
 
-The last `Schema()` call replaces the previous configuration, including when you switch between slices and callbacks. Page, form and repeater schemas accept fixed component slices only; use a section inside them for request-dependent children.
+Return a `*Schema` instead of a slice to set columns along with its components, such as `return filament.NewSchema(fields).Columns(2), nil`. Section and custom-component schemas accept slices, `*Schema` values, or callbacks returning either, never expressions.
+
+The last `Schema()` call replaces the previous configuration, including when you switch between fixed components and callbacks. Replaced callbacks never run. Page, form and repeater schemas accept fixed component slices or `*Schema` values only; use a section inside them for request-dependent children. Callbacks aren't run during startup checks.
 
 <DynamicSetting language="go" methods="Schema()" expressions="none" />
 

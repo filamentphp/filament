@@ -29,12 +29,15 @@ Keep each component's React component in its own file, such as `resources/js/fil
 
 ## Rendering a component
 
-Each registered function renders one node. It receives four arguments:
+Each registered function renders one node. It receives five arguments:
 
 1. The node's `props`.
 2. Its child components, already rendered, as `children`.
 3. The child nodes themselves, as `schema`.
 4. The node's absolute `key`, or `''` when it has none.
+5. The immediate child schema's `columns`, normalized to one when omitted.
+
+Rendered `children` already include their layout. If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} columns={columns} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
 
 ```tsx
 import type { ReactNode } from 'react'

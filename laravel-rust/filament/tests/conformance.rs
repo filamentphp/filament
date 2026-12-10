@@ -25,7 +25,7 @@ use filament::forms::{
 };
 use filament::props::Props;
 use filament::schema::{Component, CustomComponent, Section, Text};
-use filament::{Context, Page, Panel};
+use filament::{Context, Page, Panel, Schema};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
@@ -52,7 +52,9 @@ fn fixture() -> Panel {
             Component::from(
                 Section::new("Profile")
                     .description("Who you are")
-                    .schema(|_| async { Err(laravel::Error::msg("the replaced schema callback ran")) })
+                    .schema(|_| async {
+                        Err::<Vec<Component>, _>(laravel::Error::msg("the replaced schema callback ran"))
+                    })
                     .schema([
                         Component::from(
                             TextInput::new("name")
@@ -139,7 +141,7 @@ fn fixture() -> Panel {
     let expressions = expressions();
 
     Panel::new("admin").pages([
-        Page::new("conformance").title("Conformance").schema(
+        Page::new("conformance").title("Conformance").schema(Schema::new(
             [
                 Component::from(Text::new("Fill in the form.")),
                 form.into(),
@@ -148,8 +150,9 @@ fn fixture() -> Panel {
             ]
             .into_iter()
             .chain(area_forms()),
-        ),
+        )),
         combinations(),
+        schema_layout(),
         binding::page(),
         persistence::page(),
         record_items(),
@@ -218,6 +221,62 @@ fn fixture() -> Panel {
                 .into(),
         ]),
     ])
+}
+
+fn schema_layout() -> Page {
+    Page::new("schema-layout").title("schema-layout").schema(
+        Schema::new([
+            Component::from(Section::new("Empty").key("empty").schema(Schema::default().columns(4))),
+            Section::new("Hidden")
+                .key("hidden")
+                .hidden(true)
+                .schema(Schema::new([Text::new("Never sent")]).columns(4))
+                .into(),
+            Form::new("layout")
+                .fill_using(|_| async { Ok(json!({ "contacts": { "i1": {} } })) })
+                .schema(
+                    Schema::new([
+                        Component::from(
+                            TextInput::new("mode")
+                                .default("wide")
+                                .live(true)
+                                .renders_only(["details"]),
+                        ),
+                        Section::new("Details")
+                            .key("details")
+                            .schema(|context: Context| async move {
+                                Ok(Schema::new([
+                                    TextInput::new("first").default("Ada"),
+                                    TextInput::new("last").default("Lovelace"),
+                                ])
+                                .columns(
+                                    if context.get_string("mode").as_deref() == Some("wide") {
+                                        3
+                                    } else {
+                                        1
+                                    },
+                                ))
+                            })
+                            .into(),
+                        Repeater::new("contacts")
+                            .schema(
+                                Schema::new([
+                                    TextInput::new("city").default("York"),
+                                    TextInput::new("country").default("GB"),
+                                ])
+                                .columns(2),
+                            )
+                            .into(),
+                    ])
+                    .columns(2),
+                )
+                .into(),
+            Form::new("other")
+                .schema([TextInput::new("first").default("Separate")])
+                .into(),
+        ])
+        .columns(2),
+    )
 }
 
 /// Selects with fixed messages, callback messages, and expression messages.
@@ -1670,7 +1729,7 @@ impl Field for Stars {
 #[derive(Clone, Debug)]
 struct Checklist {
     field: FieldBase,
-    schema: Vec<Component>,
+    schema: Schema,
 }
 
 filament::field_builders!(Checklist);
@@ -1679,7 +1738,7 @@ impl Checklist {
     fn new(name: &str, schema: Vec<Component>) -> Self {
         Self {
             field: FieldBase::new("checklist", name),
-            schema,
+            schema: schema.into(),
         }
     }
 }
@@ -1697,7 +1756,7 @@ impl Field for Checklist {
         Box::pin(async { Ok(Props::new()) })
     }
 
-    fn item_schema(&self) -> Option<&[Component]> {
+    fn item_schema(&self) -> Option<&Schema> {
         Some(&self.schema)
     }
 

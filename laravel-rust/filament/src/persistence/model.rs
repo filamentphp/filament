@@ -17,9 +17,9 @@ use serde_json::{Map, Value};
 use super::PersistentForm;
 use crate::forms::{CallbackFuture, FormState, RESOLVE_LIMIT, get_path, set_path, submitted_anyway};
 use crate::props::Prop;
-use crate::schema::{Component, Inner};
+use crate::schema::Inner;
 use crate::tree::{self, Mode, Tree};
-use crate::{Binding, Context};
+use crate::{Binding, Context, Schema};
 
 type Authorize = Arc<dyn Fn(Context, Operation) -> CallbackFuture<()> + Send + Sync>;
 type Resolve<M> = Arc<dyn Fn(Context) -> CallbackFuture<M> + Send + Sync>;
@@ -103,7 +103,7 @@ pub struct Persistence<M: Model> {
     related: Vec<Related<M>>,
     save: Option<Save<M>>,
     after_save: Option<AfterSave>,
-    schema: Prop<Vec<Component>>,
+    schema: Prop<Schema>,
     schema_ascend: usize,
     source: Option<Source>,
     plans: Vec<Plan>,
@@ -122,7 +122,7 @@ impl<M: Model> Persistence<M> {
             related: Vec::new(),
             save: None,
             after_save: None,
-            schema: Prop::fixed(Vec::new()),
+            schema: Prop::fixed(Schema::default()),
             schema_ascend: 0,
             source: None,
             plans: Vec::new(),
@@ -711,7 +711,7 @@ impl<M: Model> Persistence<M> {
             let owner = context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
             let components = self.schema.resolve(&owner).await?;
             let tree = tree::resolve(
-                &components,
+                &components.components,
                 &[],
                 container,
                 Mode::Live {
@@ -768,7 +768,13 @@ impl<M: Model> Persistence<M> {
             let owner = context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
             let components = self.schema.resolve(&owner).await?;
             let state = FormState::new((*values).clone());
-            let tree = tree::resolve(&components, &[], container, Mode::Live { context, state: &state }).await?;
+            let tree = tree::resolve(
+                &components.components,
+                &[],
+                container,
+                Mode::Live { context, state: &state },
+            )
+            .await?;
             Plan::check_paths(&tree)?;
             let mut submitted = HashSet::new();
             if writing {
@@ -882,8 +888,7 @@ struct MappedColumn<M, T> {
 }
 
 type AttributeFactory<M> = Arc<dyn Fn(String) -> Arc<dyn Attribute<M>> + Send + Sync>;
-type RelatedFactory<M> =
-    Arc<dyn Fn(String, Prop<Vec<Component>>, Vec<Plan>, Option<Source>) -> Related<M> + Send + Sync>;
+type RelatedFactory<M> = Arc<dyn Fn(String, Prop<Schema>, Vec<Plan>, Option<Source>) -> Related<M> + Send + Sync>;
 
 #[derive(Clone)]
 struct Source {
@@ -957,10 +962,10 @@ impl Plan {
                     Some(Inner::Field(field)) => (
                         field.base().attribute.as_ref(),
                         field.base().relationship.as_ref(),
-                        Prop::fixed(field.item_schema().unwrap_or_default().to_vec()),
+                        Prop::fixed(field.item_schema().cloned().unwrap_or_default()),
                         true,
                     ),
-                    _ => (None, None, Prop::fixed(Vec::new()), false),
+                    _ => (None, None, Prop::fixed(Schema::default()), false),
                 };
             if let Some(relationship) = relationship {
                 if !collection && submitted.is_some() && !conditions.contains_key(index) {
@@ -1019,7 +1024,7 @@ struct Planned {
     path: String,
     condition: bool,
     attribute: Option<ColumnBinding>,
-    relationship: Option<(RelationshipBinding, Prop<Vec<Component>>, Vec<Plan>)>,
+    relationship: Option<(RelationshipBinding, Prop<Schema>, Vec<Plan>)>,
 }
 
 type ReadColumn = Arc<dyn Fn(&Context) -> laravel::Result<Option<Value>> + Send + Sync>;

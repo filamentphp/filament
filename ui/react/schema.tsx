@@ -1,4 +1,4 @@
-import { Fragment, useContext } from 'react'
+import { type CSSProperties, Fragment, useContext } from 'react'
 
 import type {
     FormValue,
@@ -24,8 +24,14 @@ registerBuiltIns({
         <Section {...props}>{children}</Section>
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
-    form: (props: SchemaComponentProps['form'], _children, schema, key) => (
-        <Form {...props} componentKey={key} schema={schema} />
+    form: (
+        props: SchemaComponentProps['form'],
+        _children,
+        schema,
+        key,
+        columns,
+    ) => (
+        <Form {...props} componentKey={key} schema={schema} columns={columns} />
     ),
     'text-input': (props: SchemaComponentProps['text-input']) => (
         <TextInputField {...props} />
@@ -59,12 +65,21 @@ const noValues: Record<string, FormValue> = {}
  * their expressions to the values of the form around them that the server
  * shows.
  */
-export function Schema({ schema }: { schema: SchemaComponent[] }) {
+export function Schema({
+    schema,
+    columns = 1,
+}: {
+    schema: SchemaComponent[]
+    columns?: number
+}) {
     const values = useContext(FormContext)?.shownValues ?? noValues
     const keys = renderKeys(schema)
 
     return (
-        <div className="fi-sc">
+        <div
+            className="fi-sc"
+            style={{ '--fi-sc-columns': columns } as CSSProperties}
+        >
             {schema.map((component, index) => {
                 const render = components.get(component.type) as
                     ComponentRenderer<unknown> | undefined
@@ -104,10 +119,14 @@ export function Schema({ schema }: { schema: SchemaComponent[] }) {
                         {render(
                             props,
                             component.schema && (
-                                <Schema schema={component.schema} />
+                                <Schema
+                                    schema={component.schema}
+                                    columns={component.schemaColumns}
+                                />
                             ),
                             component.schema ?? [],
                             component.key ?? '',
+                            component.schemaColumns ?? 1,
                         )}
                     </Fragment>
                 )

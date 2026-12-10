@@ -704,9 +704,11 @@ func (p *persistenceGroup) componentBase() *componentSettings { return &p.compon
 type persistenceField struct {
 	Field
 	settings fieldSettings
+	schema   *Schema
 }
 
 func (p *persistenceField) base() *fieldSettings { return &p.settings }
+func (p *persistenceField) ItemSchema() *Schema  { return p.schema }
 
 func (p *Persistence[T]) scoped(ctx *Context, record *T, index int) *Context {
 	if p.source == nil {
@@ -756,7 +758,7 @@ func persistenceContainer(path string) []string {
 
 func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
 	if field.relationship != nil {
-		value, present, err := field.relationship.load(ctx, field.ItemSchema())
+		value, present, err := field.relationship.load(ctx, field.ItemSchema().snapshot().children())
 		if err != nil || !present {
 			return nil, present, err
 		}
@@ -826,7 +828,8 @@ func (p *Persistence[T]) configured(ctx *Context, record *T, values *FormState) 
 				settings := field.base()
 				path = join(container, settings.name)
 				relationship = settings.relationship
-				children = field.ItemSchema()
+				itemSchema := field.ItemSchema()
+				children = itemSchema.snapshot().children()
 				if relationship == nil {
 					attribute := persistenceAttribute{path: path, column: cmp.Or(settings.attribute, settings.name)}
 					if p.deleting || p.reconstruct {
@@ -916,7 +919,7 @@ func (p *Persistence[T]) configured(ctx *Context, record *T, values *FormState) 
 					}
 					continue
 				}
-				if children == nil {
+				if itemSchema == nil {
 					return errors.New("filament: a collection relationship requires an item schema")
 				}
 			} else if settings := settingsOf(component); settings != nil {
@@ -925,7 +928,8 @@ func (p *Persistence[T]) configured(ctx *Context, record *T, values *FormState) 
 				}
 				relationship = settings.relationship
 				conditionSetting = settings.relationshipCondition
-				children, _ = settings.schema.Value()
+				schema, _ := settings.schema.Value()
+				children = schema.snapshot().children()
 				if settings.schema.dynamic() {
 					dynamic = settings
 				}
@@ -945,7 +949,7 @@ func (p *Persistence[T]) configured(ctx *Context, record *T, values *FormState) 
 					if container != "" {
 						callbackContainer = persistenceContainer(join(base, container))
 					}
-					wrapper := &persistenceGroup{componentSettings: componentSettings{schema: NewProp[[]Component](func(here *Context) ([]Component, error) {
+					wrapper := &persistenceGroup{componentSettings: componentSettings{schema: schemaSetting(func(here *Context) (*Schema, error) {
 						return callback.resolve(at(here, where{container: callbackContainer}, here.State), here.State)
 					})}}
 					children = []Component{wrapper}
@@ -957,10 +961,12 @@ func (p *Persistence[T]) configured(ctx *Context, record *T, values *FormState) 
 					} else {
 						levels = ctx.where.container
 					}
-					children, err = dynamic.schema.resolve(at(ctx, where{container: levels}, state), state)
+					var schema *Schema
+					schema, err = dynamic.schema.resolve(at(ctx, where{container: levels}, state), state)
 					if err != nil {
 						return err
 					}
+					children = schema.snapshot().children()
 				}
 			}
 			if relationship != nil {

@@ -15,6 +15,7 @@ use Filament\Forms\State;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence;
+use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
@@ -263,6 +264,7 @@ class ConformanceFixture
                 ]),
             ]),
             static::repeaterOperationsPage(),
+            static::schemaLayoutPage(),
         ]);
     }
 
@@ -976,13 +978,32 @@ class ConformanceFixture
         ]);
     }
 
+    protected static function schemaLayoutPage(): Page
+    {
+        return Page::make('schema-layout')->schema(Schema::make()->columns(2)->components([
+            Section::make('Empty')->key('empty')->schema(Schema::make()->columns(4)),
+            Section::make('Hidden')->key('hidden')->hidden()->schema(Schema::make()->columns(4)->components([Text::make('Never sent')])),
+            Form::make('layout')->fillUsing(static fn (): array => ['contacts' => ['i1' => []]])
+                ->schema(Schema::make()->columns(2)->components([
+                    TextInput::make('mode')->default('wide')->live()->rendersOnly(['details']),
+                    Section::make('Details')->key('details')->schema(static fn (Context $context): Schema => Schema::make()
+                        ->columns($context->getString('mode') === 'wide' ? 3 : 1)
+                        ->components([TextInput::make('first')->default('Ada'), TextInput::make('last')->default('Lovelace')])),
+                    Repeater::make('contacts')->schema(Schema::make()->columns(2)->components([
+                        TextInput::make('city')->default('York'), TextInput::make('country')->default('GB'),
+                    ])),
+                ])),
+            Form::make('other')->schema([TextInput::make('first')->default('Separate')]),
+        ]));
+    }
+
     /**
-     * @param  list<Component>  $components
+     * @param  list<Component> | Schema  $components
      * @param  array<string, mixed>  $data
      */
-    protected static function encodeEmptyItems(array $components, Context $context, array &$data, string $container = ''): void
+    protected static function encodeEmptyItems(array | Schema $components, Context $context, array &$data, string $container = ''): void
     {
-        foreach ($components as $component) {
+        foreach (Schema::from($components)->getComponents() as $component) {
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
             if ($component instanceof Field) {
                 if (($schema = $component->getItemSchema()) === null) {
@@ -1106,7 +1127,7 @@ class ConformanceChecklist extends Field
         return 'checklist';
     }
 
-    public function getItemSchema(): ?array
+    public function getItemSchema(): ?Schema
     {
         return $this->getSchema();
     }

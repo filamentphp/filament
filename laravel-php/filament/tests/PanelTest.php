@@ -6,6 +6,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Schema;
 use Filament\Schema\Components\Text;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
@@ -187,6 +188,7 @@ it('accepts page classes and instances and uses their overridden getters', funct
     foreach (['admin', 'app'] as $panel) {
         $this->get("/{$panel}/settings", ['X-Inertia' => 'true'])->assertOk()
             ->assertJsonPath('props.page.title', 'Site settings')
+            ->assertJsonPath('props.page.schemaColumns', 2)
             ->assertJsonCount(1, 'props.page.schema')
             ->assertJsonPath('props.page.schema.0.props.content', 'Configure your workspace.')
             ->assertJsonPath('props.panel.navigation.0.label', 'Site settings');
@@ -271,9 +273,9 @@ class Settings extends Page
         return 'Site settings';
     }
 
-    public function getSchema(): array
+    public function getSchema(): Schema
     {
-        return [Text::make('Configure your workspace.')];
+        return Schema::make()->columns(2)->components([Text::make('Configure your workspace.')]);
     }
 }
 
@@ -284,8 +286,8 @@ class Reports extends Page
         return 'weekly-reports';
     }
 
-    public function getSchema(): array
+    public function getSchema(): Schema
     {
-        return [Text::make(static fn (Context $context): string => $context->request->header('X-Content', 'Ready'))];
+        return Schema::make()->components([Text::make(static fn (Context $context): string => $context->request->header('X-Content', 'Ready'))]);
     }
 }

@@ -2,11 +2,14 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::props::{Prop, Props};
 use filament::schema::{Component, CustomComponent, Section, Text};
-use filament::{Context, Page, Panel};
+use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 use serde_json::Map;
@@ -540,6 +543,27 @@ async fn a_schema_callback_changes_the_fields_with_the_forms_state() {
         .json(common::submit(json!({ "type": "company" })))
         .await
         .assert_errors(&["company_name"]);
+}
+
+#[laravel::test]
+async fn rendering_reuses_the_schema_resolved_for_the_request() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let resolved = Arc::clone(&calls);
+    let schema = Schema::new([Text::new("Inside")]).columns(2);
+    let app = app(vec![
+        Section::new("Details")
+            .schema(move |_: Context| {
+                resolved.fetch_add(1, Ordering::SeqCst);
+                let schema = schema.clone();
+                async move { Ok(schema) }
+            })
+            .into(),
+    ]);
+
+    app.get("/admin/home").await.assert_ok();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    app.get("/admin/home").await.assert_ok();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
 #[laravel::test]

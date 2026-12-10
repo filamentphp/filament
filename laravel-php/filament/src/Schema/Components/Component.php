@@ -8,6 +8,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Persistence;
+use Filament\Schema;
 use Filament\Schema\Method;
 use LogicException;
 
@@ -66,8 +67,8 @@ abstract class Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isHidden = false;
 
-    /** @var list<Component> | Closure(mixed ...): list<Component> */
-    protected array | Closure $schema = [];
+    /** @var list<Component> | Schema | Closure(mixed ...): (list<Component> | Schema) */
+    protected array | Schema | Closure $schema = [];
 
     protected ?string $statePath = null;
 
@@ -209,22 +210,21 @@ abstract class Component
         return $this->isHidden instanceof Expression ? $this->isHidden : null;
     }
 
-    /** @param list<Component> | Closure $components */
-    public function schema(array | Closure $components): static
+    /** @param list<Component> | Schema | Closure $components */
+    public function schema(array | Schema | Closure $components): static
     {
-        $this->schema = $components;
+        $this->schema = $components instanceof Closure ? $components : Schema::from($components);
 
         return $this;
     }
 
-    /** @return list<Component> */
-    public function getSchema(?Context $context = null): array
+    public function getSchema(?Context $context = null): Schema
     {
         if ($this->schema instanceof Closure) {
-            return $context === null ? [] : $this->evaluate($this->schema, $context);
+            return $context === null ? Schema::make() : Schema::from($this->evaluate($this->schema, $context));
         }
 
-        return $this->schema;
+        return Schema::from($this->schema);
     }
 
     /**

@@ -2,16 +2,16 @@ package filament
 
 import (
 	"context"
-	"slices"
 	"strings"
 )
 
 // Page is a page of a panel, served at the panel's path followed by its slug,
 // such as /admin/settings.
 type Page struct {
-	slug   string
-	title  string
-	schema []Component
+	slug          string
+	title         string
+	schema        []Component
+	schemaColumns int
 }
 
 // NewPage returns a page with this slug, which is also its title until
@@ -29,16 +29,18 @@ func (p *Page) Title(title string) *Page {
 }
 
 // Schema sets the components that make up the page's content.
-func (p *Page) Schema(components []Component) *Page {
-	p.schema = slices.Clone(components)
+func (p *Page) Schema[V []Component | *Schema](components V) *Page {
+	schema := fixedSchema(components)
+	p.schema, p.schemaColumns = schema.components, schema.wireColumns()
 
 	return p
 }
 
 type pageProps struct {
-	Title      string     `json:"title"`
-	MethodsURL string     `json:"methodsUrl"`
-	Schema     []wireNode `json:"schema"`
+	Title         string     `json:"title"`
+	MethodsURL    string     `json:"methodsUrl"`
+	Schema        []wireNode `json:"schema"`
+	SchemaColumns int        `json:"schemaColumns,omitzero"`
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
@@ -51,7 +53,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 
 	schema, err := resolved.renderRoots(ctx, NewFormState(nil))
 
-	return pageProps{Title: p.title, MethodsURL: url, Schema: schema}, err
+	return pageProps{Title: p.title, MethodsURL: url, Schema: schema, SchemaColumns: p.schemaColumns}, err
 }
 
 // methodResponse is what a component's method sends back, as

@@ -16,6 +16,7 @@ pub use binding::Binding;
 pub use context::Context;
 pub use page::Page;
 pub use panel::Panel;
+pub use schema::Schema;
 
 /// What [`field_builders!`] expands to, which isn't part of the API.
 #[doc(hidden)]

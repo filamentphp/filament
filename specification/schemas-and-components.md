@@ -10,6 +10,8 @@ Schemas compose Filament's UI. This document covers their composition, extensibi
 
 A **schema** composes the UI from layout components, editable fields, read-only entries, tables, and action controls. These components can appear together. Shared application behavior remains in [reads](reading-data.md) and [actions](actions.md).
 
+A schema configures the layout of its immediate components, including responsive columns, without introducing a form-state, binding, execution or persistence boundary. Nested schemas configure their layout independently. A repeated item's schema arranges the components inside that item, not the list of items.
+
 A table retains its own configuration and behavior when used as a schema component. An action's UI representation participates in schema composition without making its shared execution depend on a schema.
 
 Forms and infolists are uses of this composition system, rather than incompatible systems with separate sets of permitted components. For example, one schema may combine delivery-address fields, a read-only payment summary, and a refund action.

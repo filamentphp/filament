@@ -36,7 +36,7 @@ const (
 type Repeater struct {
 	FieldBase[*Repeater]
 
-	schema                []Component
+	schema                *Schema
 	addActionLabel        Prop[string]
 	addBetweenActionLabel Prop[string]
 	addActionAlignment    Prop[Alignment]
@@ -60,7 +60,7 @@ const (
 // [Repeater.Label] sets one, its label comes from the name.
 func NewRepeater(name string) *Repeater {
 	repeater := &Repeater{
-		schema:             []Component{},
+		schema:             NewSchema(nil),
 		addActionAlignment: fixed(AlignmentStart),
 		addable:            fixed(true),
 		deletable:          fixed(true),
@@ -73,8 +73,8 @@ func NewRepeater(name string) *Repeater {
 }
 
 // Schema sets the components inside each item.
-func (r *Repeater) Schema(components []Component) *Repeater {
-	r.schema = append([]Component{}, components...)
+func (r *Repeater) Schema[V []Component | *Schema](components V) *Repeater {
+	r.schema = fixedSchema(components)
 
 	return r
 }
@@ -154,9 +154,9 @@ func (r *Repeater) Reorderable[V bool | func(ctx *Context) (bool, error) | Expre
 	return r
 }
 
-// ItemSchema returns the components inside each item, none until
-// Schema sets them.
-func (r *Repeater) ItemSchema() []Component { return r.schema }
+// ItemSchema returns the presentation schema inside each item, empty until
+// Schema sets it.
+func (r *Repeater) ItemSchema() *Schema { return r.schema }
 
 // RecordIdentity carries each item's untrusted _record selector for an owned
 // collection mapping. It does not load or save records. Record copying is disabled.

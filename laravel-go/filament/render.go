@@ -16,13 +16,14 @@ import (
 // changes the form and those of its props, by name, and the components
 // inside it.
 type wireNode struct {
-	Type        string                     `json:"type"`
-	Key         string                     `json:"key,omitempty"`
-	Hidden      bool                       `json:"hidden,omitzero"`
-	HiddenWhen  *expressionNode            `json:"hiddenWhen,omitempty"`
-	Props       any                        `json:"props"`
-	Expressions map[string]*expressionNode `json:"expressions,omitempty"`
-	Schema      []wireNode                 `json:"schema,omitempty"`
+	Type          string                     `json:"type"`
+	Key           string                     `json:"key,omitempty"`
+	Hidden        bool                       `json:"hidden,omitzero"`
+	HiddenWhen    *expressionNode            `json:"hiddenWhen,omitempty"`
+	Props         any                        `json:"props"`
+	Expressions   map[string]*expressionNode `json:"expressions,omitempty"`
+	Schema        []wireNode                 `json:"schema,omitempty"`
+	SchemaColumns int                        `json:"schemaColumns,omitzero"`
 }
 
 // hiddenNode is a hidden component as the frontend receives it: in its
@@ -173,6 +174,8 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 	if node.Hidden {
 		return node, nil
 	}
+
+	node.SchemaColumns = entry.schemaColumns
 
 	children, err := t.renderAll(ctx, entry.children, state)
 	if err != nil {

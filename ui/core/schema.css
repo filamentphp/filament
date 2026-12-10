@@ -2,4 +2,8 @@
     @apply gap-fi-schema grid;
 
     grid-template-columns: minmax(0, 1fr);
+
+    @media (width >= 64rem) {
+        grid-template-columns: repeat(var(--fi-sc-columns, 1), minmax(0, 1fr));
+    }
 }

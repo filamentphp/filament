@@ -6,6 +6,7 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Concerns\HasItemLimit;
+use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Illuminate\Support\Str;
 use LogicException;
@@ -30,8 +31,7 @@ abstract class Field extends Component
         return $this->attribute ?? $this->getName();
     }
 
-    /** @return list<Component> | null */
-    public function getItemSchema(): ?array
+    public function getItemSchema(): ?Schema
     {
         return null;
     }

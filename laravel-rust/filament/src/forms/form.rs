@@ -21,7 +21,7 @@ use crate::persistence::PersistentForm;
 use crate::props::Prop;
 use crate::schema::{Component, Inner, Method, Node};
 use crate::tree::{self, Mode, Tree};
-use crate::{Binding, Context};
+use crate::{Binding, Context, Schema};
 use hooks::{Changed, last_changes};
 use values::inside;
 
@@ -51,7 +51,7 @@ const SUBMIT: &str = "submit";
 #[derive(Clone)]
 pub struct Form {
     pub(crate) key: String,
-    pub(crate) schema: Arc<Vec<Component>>,
+    pub(crate) schema: Schema,
     submit_action_label: Prop<String>,
     pub(crate) max_items: Limit,
     fill_using: Option<FillUsingFn>,
@@ -67,7 +67,7 @@ impl Form {
     pub fn new(key: impl Into<String>) -> Self {
         Self {
             key: key.into(),
-            schema: Arc::default(),
+            schema: Schema::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
             max_items: Limit::from(DEFAULT_FORM_MAX_ITEMS),
             fill_using: None,
@@ -115,8 +115,8 @@ impl Form {
     /// Sets the fields and other components inside the form. Components of different types need
     /// `.into()`.
     #[must_use]
-    pub fn schema(mut self, schema: impl IntoIterator<Item = impl Into<Component>>) -> Self {
-        self.schema = Arc::new(schema.into_iter().map(Into::into).collect());
+    pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
+        self.schema = schema.into();
         self
     }
 
@@ -206,7 +206,15 @@ impl Form {
             return Ok(tree);
         }
 
-        let tree = Arc::new(tree::resolve(&self.schema, &levels(key), &[], Mode::Live { context, state }).await?);
+        let tree = Arc::new(
+            tree::resolve(
+                &self.schema.components,
+                &levels(key),
+                &[],
+                Mode::Live { context, state },
+            )
+            .await?,
+        );
 
         if let Some(repeated) = tree.duplicate_keys().first() {
             return Err(laravel::Error::msg(format!(
@@ -243,6 +251,7 @@ impl Form {
                 ),
             ]),
             schema: tree.render_all(&tree.roots, context, &state).await?,
+            schema_columns: self.schema.wire_columns(),
         })
     }
 
@@ -845,7 +854,7 @@ impl Form {
     /// `field "owner": ...`. `key` is the form's absolute key. Components that only a
     /// `schema()` callback returns aren't checked, and a repeater's items show as `*`.
     pub(crate) async fn problems(&self, key: &str) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema, &levels(key), &[], Mode::Static).await?;
+        let tree = tree::resolve(&self.schema.components, &levels(key), &[], Mode::Static).await?;
         let keys: Vec<&str> = tree.entries.iter().filter_map(|entry| entry.key.as_deref()).collect();
         let fields: Vec<_> = tree.fields().collect();
         let mut problems = Vec::new();

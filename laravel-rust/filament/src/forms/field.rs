@@ -11,7 +11,7 @@ use super::{
     skeleton,
 };
 use crate::props::{Prop, Props};
-use crate::schema::{Component, Inner, Method, Node};
+use crate::schema::{Component, Inner, Method, Node, Schema};
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Binding, Context};
 
@@ -166,7 +166,9 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// and each item's values under `<state path>.<item key>`, renders a `repeater-item` node
     /// for each item, and submits them as a list. [`Field::browser_state`],
     /// [`Field::default_state`] and [`Field::submitted_state`] aren't called.
-    fn item_schema(&self) -> Option<&[Component]> {
+    /// Return `Some` even for an empty schema to keep collection semantics. Its columns
+    /// configure each item's children, not the list of items.
+    fn item_schema(&self) -> Option<&Schema> {
         None
     }
 
@@ -656,6 +658,7 @@ impl dyn Field {
             props: Map::new(),
             expressions: Map::new(),
             schema: Vec::new(),
+            schema_columns: None,
         };
 
         if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
