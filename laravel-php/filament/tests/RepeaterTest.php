@@ -352,6 +352,9 @@ it('checks empty fixed item schemas at startup without running dynamic schemas',
     expect(fn () => Schema::validate([$repeater]))->toThrow(LogicException::class, 'members.*.name');
     Schema::validate([Repeater::make('members')->schema(static fn (): never => throw new RuntimeException('Startup ran an item callback'))]);
     expect(fn () => Schema::validate([Repeater::make('members')->default([['name' => 'Ada']])]))->toThrow(LogicException::class, 'Repeater defaults are not supported');
+    expect(fn () => Schema::validate([Repeater::make('emails')->simple(TextInput::make('email'))->recordIdentity()]))->toThrow(LogicException::class, 'has simple() with relationship() or recordIdentity()');
+    Schema::validate([Repeater::make('emails')->simple(TextInput::make('email'))->recordIdentity()->schema([TextInput::make('email')])]);
+    Schema::validate([Repeater::make('emails')->simple(TextInput::make('email'))->recordIdentity()->schema(static fn (): never => throw new RuntimeException('Startup ran an item callback'))]);
     Schema::validate([Repeater::make('members')->schema([Section::make('Details')->schema(static fn (): never => throw new RuntimeException('Startup ran a callback'))])]);
 });
 

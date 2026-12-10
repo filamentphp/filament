@@ -49,6 +49,16 @@ abstract class Field extends Component
         return [];
     }
 
+    /**
+     * The name of the one field each item holds, for a field with an item schema whose value is a flat list of that
+     * field's values, such as a simple repeater, or `null` for a list of arrays. The form fills each item from one
+     * value, holding it under this name, and submits each item as its value.
+     */
+    public function getSimpleItem(): ?string
+    {
+        return null;
+    }
+
     public function getItemIdentity(): ?string
     {
         return ($this->getRelationship() !== null && $this->getItemSchema() !== null) ? '_record' : null;
@@ -199,7 +209,12 @@ abstract class Field extends Component
 
     public function fillValue(Context $context, mixed $value): mixed
     {
-        return $this->toBrowser($context, $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['value' => $value]));
+        $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['value' => $value]);
+        if (($name = $this->getSimpleItem()) !== null && is_array($value)) {
+            $value = array_map(static fn (mixed $item): array => [$name => $item], $value);
+        }
+
+        return $this->toBrowser($context, $value);
     }
 
     /** @param bool | Expression<bool> | Closure $condition */

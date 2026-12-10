@@ -17,6 +17,8 @@ class Repeater extends Field
 {
     protected bool $hasRecordIdentity = false;
 
+    protected ?string $simpleItem = null;
+
     /** @param bool | Expression<bool> | Closure $condition */
     public function relationship(?string $name = null, ?ModelPersistence $persistence = null, bool | Expression | Closure $condition = true): static
     {
@@ -69,6 +71,35 @@ class Repeater extends Field
         if ($this->default !== null) {
             throw new LogicException('Repeater defaults are not supported. Use fillUsing() to supply items.');
         }
+
+        if ($this->simpleItem !== null && $this->getItemIdentity() !== null) {
+            throw new LogicException("Repeater [{$this->getName()}] has simple() with relationship() or recordIdentity(), which need items that are arrays.");
+        }
+    }
+
+    public function schema(array | Schema | Closure $components): static
+    {
+        $this->simpleItem = null;
+
+        return parent::schema($components);
+    }
+
+    /**
+     * Makes each item hold only `$field`, shown on one line without its label, so the repeater's value is a flat list
+     * of the field's values. Inside an item, the value is still under the field's name, so hooks set the items as
+     * arrays such as `[['email' => 'dan@example.com']]`. It replaces `schema()`.
+     */
+    public function simple(Field $field): static
+    {
+        $this->schema([$field]);
+        $this->simpleItem = $field->getName();
+
+        return $this;
+    }
+
+    public function getSimpleItem(): ?string
+    {
+        return $this->simpleItem;
     }
 
     public function getItemSchema(?Context $context = null): ?Schema
@@ -170,6 +201,7 @@ class Repeater extends Field
             'addBetween' => $this->evaluateBoolean($this->canAddBetween, $context, 'addBetween'),
             'addBetweenActionLabel' => $this->getLabelProp($context, 'addBetweenActionLabel', $this->addBetweenActionLabel, 'Insert between'),
             'addActionAlignment' => $alignment instanceof Alignment ? $alignment->value : $alignment,
+            'simple' => $this->simpleItem !== null,
         ];
     }
 

@@ -835,7 +835,12 @@ class Form extends Component
         foreach (array_reverse($collections) as $entry) {
             /** @var Field $field */
             $field = $entry->component;
-            $values->set($entry->path, $field->submitValue($entry->context($context, $state), array_values(Items::keyed($values->get($entry->path)))));
+            $items = array_values(Items::keyed($values->get($entry->path)));
+            // A simple repeater's items each become the value of the one field they hold.
+            if (($name = $field->getSimpleItem()) !== null) {
+                $items = array_map(static fn (array $item): mixed => $item[$name] ?? null, $items);
+            }
+            $values->set($entry->path, $field->submitValue($entry->context($context, $state), $items));
         }
 
         try {
