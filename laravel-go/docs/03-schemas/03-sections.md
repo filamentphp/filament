@@ -38,7 +38,9 @@ filament.NewSection("Billing").
     HeadingLevel(filament.HeadingLevelH3)
 ```
 
-The setting also takes a callback returning a `HeadingLevel` or an [expression](expressions). Choose heading levels appropriate to your page; sections do not infer levels from nesting. Unsupported levels return a rendering error.
+<DynamicSetting language="go" methods="HeadingLevel()" expressions="browser" />
+
+Choose heading levels appropriate to your page; sections do not infer levels from nesting. Unsupported levels return a rendering error.
 
 ## Rendering a headerless card
 
@@ -66,7 +68,9 @@ filament.NewSection("Billing").
     Schema([]filament.Component{filament.NewTextInput("billing_email").Email()})
 ```
 
-The setting also takes a callback or an [expression](expressions); `Aside(false)` restores the standard card. Without header content, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
+<DynamicSetting language="go" methods="Aside()" expressions="browser" />
+
+Use `Aside(false)` to restore the standard card. Without header content, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
 
 ## Giving a section a key
 

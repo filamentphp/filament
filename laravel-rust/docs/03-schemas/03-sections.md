@@ -39,7 +39,9 @@ Section::new("Billing")
     .heading_level(HeadingLevel::H3)
 ```
 
-The setting also takes a closure returning a `HeadingLevel` or an [expression](expressions). Choose heading levels appropriate to your page; sections do not infer levels from nesting.
+<DynamicSetting language="rust" methods="heading_level()" expressions="browser" />
+
+Choose heading levels appropriate to your page; sections do not infer levels from nesting.
 
 ## Rendering a headerless card
 
@@ -69,7 +71,9 @@ Section::new("Billing")
     .schema([TextInput::new("billing_email").email()])
 ```
 
-The setting also takes a closure or an [expression](expressions); `aside(false)` restores the standard card. Without header content, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
+<DynamicSetting language="rust" methods="aside()" expressions="browser" />
+
+Use `aside(false)` to restore the standard card. Without header content, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
 
 ## Giving a section a key
 

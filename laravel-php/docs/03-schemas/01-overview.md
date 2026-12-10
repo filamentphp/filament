@@ -35,7 +35,9 @@ Section::make('Billing')
     ->headingLevel(HeadingLevel::H3);
 ```
 
-The `headingLevel()` setting also takes a callback returning a `HeadingLevel` or an [expression](02-expressions.md). Sections do not infer heading levels from nesting. Unsupported expression results raise a configuration error on the server.
+<DynamicSetting language="php" methods="headingLevel()" expressions="browser" />
+
+Sections do not infer heading levels from nesting. Unsupported expression results raise a configuration error on the server.
 
 Use `aside()` or `aside(true)` to place the heading and description beside the content card when the section's available width is at least `64rem` (1024px at the default root font size). Below that width they stack above the card, preserving reading order. This uses a container query, so a section inside a narrow column stays stacked even on a wide screen:
 
@@ -51,7 +53,9 @@ Section::make('Billing')
     ]);
 ```
 
-The setting also accepts a callback or an expression; `aside(false)` restores a standard card. It does not configure columns inside the section.
+<DynamicSetting language="php" methods="aside()" expressions="browser" />
+
+Use `aside(false)` to restore a standard card. This setting does not configure columns inside the section.
 
 Use `Section::make()` or an empty heading for a headerless card. A description can appear on its own; when both heading and description are empty or whitespace, the header is omitted. The card and its fields remain visible and participate in the form normally. An aside section without header content renders as a headerless card. Changing presentation does not clear child field values.
 
