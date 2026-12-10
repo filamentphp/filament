@@ -1,5 +1,5 @@
 {
-    "description": "Defaults for new protected repeater fields read restored siblings, never forged browser values, and refresh after hooks. Top-level protected defaults follow the same rule.",
+    "description": "Defaults for new protected repeater fields read restored siblings, never forged browser values, and refresh after hooks. Top-level protected defaults follow the same rule, and so do defaults of editable fields the browser omits. A default computed in an earlier pass, before a field became protected, never survives into the settled pass. Editable defaults that a protected default reads are recomputed from restored values too.",
     "steps": [
         {
             "request": {
@@ -9,7 +9,9 @@
                     "component": "form",
                     "method": "afterStateUpdated",
                     "state": {
-                        "items": ["n1"],
+                        "items": [
+                            "n1"
+                        ],
                         "items.n1.kind": "forged",
                         "plan": "forged"
                     }
@@ -35,7 +37,9 @@
                     "component": "form",
                     "method": "submit",
                     "state": {
-                        "items": ["n1"],
+                        "items": [
+                            "n1"
+                        ],
                         "items.n1.kind": "forged",
                         "plan": "forged"
                     }
@@ -70,8 +74,15 @@
                 "json": {
                     "component": "hooks",
                     "method": "afterStateUpdated",
-                    "updated": ["category"],
-                    "state": { "category": "typed", "items": ["n1"] }
+                    "updated": [
+                        "category"
+                    ],
+                    "state": {
+                        "category": "typed",
+                        "items": [
+                            "n1"
+                        ]
+                    }
                 }
             },
             "response": {
@@ -82,6 +93,365 @@
                         "$etc": true,
                         "category": "hooked",
                         "items.n1.code": "from-hooked"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "editable",
+                    "method": "afterStateUpdated",
+                    "state": {
+                        "plan": "forged",
+                        "tier": "forged"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "badge": "badge-gold",
+                        "summary": "summary-free"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "editable",
+                    "method": "submit",
+                    "state": {
+                        "plan": "forged",
+                        "tier": "forged"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "badge: \"badge-gold\", summary: \"summary-free\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "settled-sibling",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "trigger"
+                    ],
+                    "state": {
+                        "a": "forged",
+                        "b": "forged",
+                        "trigger": "go",
+                        "items": [
+                            "n1"
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "seen": "x-from-server"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "settled-sibling",
+                    "method": "submit",
+                    "updated": [
+                        "trigger"
+                    ],
+                    "state": {
+                        "a": "forged",
+                        "b": "forged",
+                        "trigger": "go",
+                        "items": [
+                            "n1"
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "a: \"real\", b: \"server\", items.0.x: \"x-from-server\", seen: \"x-from-server\", trigger: \"go\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "settled-alone",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "trigger"
+                    ],
+                    "state": {
+                        "a": "forged",
+                        "b": "forged",
+                        "trigger": "go",
+                        "items": [
+                            "n1"
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "seen": "x-from-server"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "settled-alone",
+                    "method": "submit",
+                    "updated": [
+                        "trigger"
+                    ],
+                    "state": {
+                        "a": "forged",
+                        "b": "forged",
+                        "trigger": "go",
+                        "items": [
+                            "n1"
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "a: \"real\", b: \"server\", items.0.x: \"x-from-server\", seen: \"x-from-server\", trigger: \"go\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "settled-helper",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "trigger"
+                    ],
+                    "state": {
+                        "a": "forged",
+                        "b": "forged",
+                        "trigger": "go",
+                        "items": [
+                            "n1"
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "seen": "x-from-server"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "settled-helper",
+                    "method": "submit",
+                    "updated": [
+                        "trigger"
+                    ],
+                    "state": {
+                        "a": "forged",
+                        "b": "forged",
+                        "trigger": "go",
+                        "items": [
+                            "n1"
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "a: \"real\", b: \"server\", helper: \"server\", items.0.x: \"x-from-server\", seen: \"x-from-server\", trigger: \"go\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "settled-label",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "trigger"
+                    ],
+                    "state": {
+                        "plan": "forged",
+                        "trigger": "go",
+                        "items": [
+                            "n1"
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "seen": "code-label-real"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "settled-label",
+                    "method": "submit",
+                    "updated": [
+                        "trigger"
+                    ],
+                    "state": {
+                        "plan": "forged",
+                        "trigger": "go",
+                        "items": [
+                            "n1"
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "items.0.code: \"code-label-real\", items.0.label: \"label-real\", plan: \"real\", seen: \"code-label-real\", trigger: \"go\""
+                                }
+                            }
+                        ]
                     }
                 }
             }

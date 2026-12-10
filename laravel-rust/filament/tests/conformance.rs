@@ -219,6 +219,57 @@ fn fixture() -> Panel {
                         .into(),
                 ])
                 .into(),
+            Component::from(recording(
+                "editable",
+                vec![
+                    TextInput::new("plan").disabled(true).default("free").into(),
+                    TextInput::new("tier").hidden(true).default("gold").into(),
+                    TextInput::new("summary")
+                        .default(|context: Context| async move {
+                            Ok(format!("summary-{}", context.get_string("plan").unwrap_or_default()))
+                        })
+                        .into(),
+                    TextInput::new("badge")
+                        .default(|context: Context| async move {
+                            Ok(format!("badge-{}", context.get_string("tier").unwrap_or_default()))
+                        })
+                        .into(),
+                ],
+            )),
+            Component::from(settled_defaults("settled-sibling", true, false)),
+            Component::from(settled_defaults("settled-alone", false, false)),
+            Component::from(settled_defaults("settled-helper", false, true)),
+            Component::from(
+                recording(
+                    "settled-label",
+                    vec![
+                        TextInput::new("plan").hidden(true).submitted_when_hidden(true).into(),
+                        Repeater::new("items")
+                            .schema([
+                                Component::from(TextInput::new("label").default(|context: Context| async move {
+                                    Ok(format!("label-{}", context.get_string("../../plan").unwrap_or_default()))
+                                })),
+                                TextInput::new("code")
+                                    .disabled(true)
+                                    .submitted_when_disabled(true)
+                                    .default(|context: Context| async move {
+                                        Ok(format!("code-{}", context.get_string("label").unwrap_or_default()))
+                                    })
+                                    .into(),
+                            ])
+                            .into(),
+                        TextInput::new("trigger")
+                            .after_state_updated(|context: Context| async move {
+                                let seen = context.get_string("items.n1.code").unwrap_or_default();
+                                context.set("seen", seen);
+                                Ok(())
+                            })
+                            .into(),
+                        TextInput::new("seen").into(),
+                    ],
+                )
+                .fill_using(|_| async { Ok(json!({ "plan": "real" })) }),
+            ),
         ]),
     ])
 }
@@ -919,6 +970,53 @@ fn lock_resolution() -> Component {
     )
     .fill_using(|_| async { Ok(json!({"plan": "pro", "nickname": "old"})) })
     .into()
+}
+
+/// `b` is protected only once `a` holds its server value, so `x`'s default must come from the settled pass.
+fn settled_defaults(key: &str, hidden_sibling: bool, via_helper: bool) -> Form {
+    let source = if via_helper { "../../helper" } else { "../../b" };
+    let x = TextInput::new("x")
+        .submitted_when_disabled(true)
+        .default(move |context: Context| async move {
+            Ok(format!("x-from-{}", context.get_string(source).unwrap_or_default()))
+        });
+    let items: Vec<Component> = if hidden_sibling {
+        vec![
+            TextInput::new("y").hidden(true).into(),
+            x.disabled(|context: Context| async move { Ok(context.get_string("../../a").as_deref() == Some("real")) })
+                .into(),
+        ]
+    } else {
+        vec![x.disabled(true).into()]
+    };
+
+    let mut schema: Vec<Component> = vec![
+        TextInput::new("a").hidden(true).submitted_when_hidden(true).into(),
+        TextInput::new("b")
+            .disabled(|context: Context| async move { Ok(context.get_string("a").as_deref() == Some("real")) })
+            .submitted_when_disabled(true)
+            .into(),
+    ];
+    if via_helper {
+        schema.push(
+            TextInput::new("helper")
+                .default(|context: Context| async move { Ok(context.get_string("b").unwrap_or_default()) })
+                .into(),
+        );
+    }
+    schema.extend::<[Component; 3]>([
+        Repeater::new("items").schema(items).into(),
+            TextInput::new("trigger")
+                .after_state_updated(|context: Context| async move {
+                    let seen = context.get_string("items.n1.x").unwrap_or_default();
+                    context.set("seen", seen);
+                    Ok(())
+                })
+                .into(),
+            TextInput::new("seen").into(),
+    ]);
+
+    recording(key, schema).fill_using(|_| async { Ok(json!({ "a": "real", "b": "server" })) })
 }
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text

@@ -5,9 +5,9 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::forms::{Form, Select, TextInput};
+use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::schema::Component;
-use filament::{Page, Panel};
+use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::Serialize;
 
@@ -163,6 +163,47 @@ async fn a_request_fills_the_form_once_however_many_times_it_needs_the_initial_v
         .await
         .assert_ok();
     assert_eq!(fills.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn a_protected_default_reads_editable_defaults_from_restored_values_not_forged_ones() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "plan": "real" })) })
+            .schema([
+                Component::from(TextInput::new("plan").hidden(true).submitted_when_hidden(true)),
+                Repeater::new("items")
+                    .schema([
+                        Component::from(TextInput::new("label").default(|context: Context| async move {
+                            Ok(format!("label-{}", context.get_string("../../plan").unwrap_or_default()))
+                        })),
+                        TextInput::new("code")
+                            .disabled(true)
+                            .submitted_when_disabled(true)
+                            .default(|context: Context| async move {
+                                Ok(format!("code-{}", context.get_string("label").unwrap_or_default()))
+                            })
+                            .into(),
+                    ])
+                    .into(),
+                TextInput::new("trigger")
+                    .after_state_updated(|context: Context| async move {
+                        context.set("seen", context.get_string("items.n1.code").unwrap_or_default());
+                        Ok(())
+                    })
+                    .into(),
+                TextInput::new("seen").into(),
+            ]),
+    );
+    // The browser forges `plan` and omits `label`, so the pass's first `label` default reads the forgery.
+    let forged = json!({ "plan": "forged", "items": ["n1"], "trigger": "go" });
+
+    let response = app.post(METHODS).json(common::update("trigger", &forged)).await;
+    assert_eq!(response.assert_ok().json()["state"]["seen"], "code-label-real");
+    app.post(METHODS).json(common::submit(forged)).await.assert_submitted();
+    assert_eq!(submitted.get().expect("submitted")["items"][0]["code"], "code-label-real");
 }
 
 #[laravel::test]

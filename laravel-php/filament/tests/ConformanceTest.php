@@ -211,7 +211,21 @@ class ConformanceFixture
                 Repeater::make('items')->schema([
                     TextInput::make('code')->disabled()->default(static fn (Context $context): string => 'from-' . $context->getString('/category')),
                 ]),
-            ])]),
+            ]), static::recordingForm('editable', [
+                TextInput::make('plan')->disabled()->default('free'),
+                TextInput::make('tier')->hidden()->default('gold'),
+                TextInput::make('summary')->default(static fn (Context $context): string => 'summary-' . $context->getString('plan')),
+                TextInput::make('badge')->default(static fn (Context $context): string => 'badge-' . $context->getString('tier')),
+            ]), static::settledDefaultsForm('settled-sibling', hiddenSibling: true), static::settledDefaultsForm('settled-alone', hiddenSibling: false), static::settledDefaultsForm('settled-helper', hiddenSibling: false, viaHelper: true),
+            static::recordingForm('settled-label', [
+                TextInput::make('plan')->hidden()->submittedWhenHidden(),
+                Repeater::make('items')->schema([
+                    TextInput::make('label')->default(static fn (Context $context): string => 'label-' . $context->getString('../../plan')),
+                    TextInput::make('code')->disabled()->submittedWhenDisabled()->default(static fn (Context $context): string => 'code-' . $context->getString('label')),
+                ]),
+                TextInput::make('trigger')->afterStateUpdated(static fn (Context $context) => $context->set('seen', $context->getString('items.n1.code'))),
+                TextInput::make('seen'),
+            ])->fillUsing(static fn (): array => ['plan' => 'real'])]),
             Page::make('expression-basics')->schema([static::recordingForm('form', [
                 TextInput::make('mode'),
                 TextInput::make('secret')->default('server-only')->hidden(),
@@ -948,6 +962,25 @@ class ConformanceFixture
                 TextInput::make('touched'),
             ])->fillUsing($rows('A', 'B', 'C')),
         ]);
+    }
+
+    /** `b` is protected only once `a` holds its server value, so `x`'s default must come from the settled pass. */
+    protected static function settledDefaultsForm(string $key, bool $hiddenSibling, bool $viaHelper = false): Form
+    {
+        $source = $viaHelper ? '../../helper' : '../../b';
+
+        return static::recordingForm($key, [
+            TextInput::make('a')->hidden()->submittedWhenHidden(),
+            TextInput::make('b')->disabled(static fn (Context $context): bool => $context->get('a') === 'real')->submittedWhenDisabled(),
+            ...($viaHelper ? [TextInput::make('helper')->default(static fn (Context $context): string => $context->getString('b'))] : []),
+            Repeater::make('items')->schema([
+                ...($hiddenSibling ? [TextInput::make('y')->hidden()] : []),
+                TextInput::make('x')->disabled($hiddenSibling ? static fn (Context $context): bool => $context->get('../../a') === 'real' : true)->submittedWhenDisabled()
+                    ->default(static fn (Context $context): string => 'x-from-' . $context->getString($source)),
+            ]),
+            TextInput::make('trigger')->afterStateUpdated(static fn (Context $context) => $context->set('seen', $context->getString('items.n1.x'))),
+            TextInput::make('seen'),
+        ])->fillUsing(static fn (): array => ['a' => 'real', 'b' => 'server']);
     }
 
     protected static function recordingForm(string $key, array $components): Form

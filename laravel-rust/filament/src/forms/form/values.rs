@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use laravel::validation::InvalidInput;
@@ -186,6 +186,10 @@ impl Form {
     /// as the user changes the form. Keys that aren't the fields' are dropped. Which fields there
     /// are, and which hold the server's values, is worked out from these values, so this repeats
     /// until they settle.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each pass restores, defaults and locks protected values against that pass's tree"
+    )]
     pub(crate) async fn submitted_state(
         &self,
         context: &Context,
@@ -199,6 +203,8 @@ impl Form {
         let mut locked: BTreeMap<String, Value> = BTreeMap::new();
         let mut initial = None;
         let mut defaulted = Map::new();
+        // The protected paths that `defaulted` was filled for.
+        let mut defaulted_for: Option<BTreeSet<String>> = None;
 
         for _ in 0..RESOLVE_LIMIT {
             let mut values = Map::new();
@@ -253,7 +259,13 @@ impl Form {
                 }
             }
 
-            if found.len() == locked.len() && found.iter().all(|path| locked.contains_key(*path)) {
+            // A default computed while other paths were protected read values that may since
+            // have become the server's, so it can't settle this pass.
+            let protecting: BTreeSet<String> = found.iter().map(|path| (*path).to_owned()).collect();
+            if defaulted_for.as_ref().is_some_and(|paths| *paths != protecting) {
+                defaulted.clear();
+                defaulted_for = None;
+            } else if found.len() == locked.len() && found.iter().all(|path| locked.contains_key(*path)) {
                 return Ok(FormState::new(collect(&tree, &values)));
             }
 
@@ -297,12 +309,22 @@ impl Form {
 
             // Defaults may replace browser items or introduce server children. Cache whole
             // filled subtrees, then lock only fields in the resulting schema, without
-            // applying their fill callbacks again on this or a later resolution pass.
+            // applying their fill callbacks again while the same paths stay protected.
             let current = if missing.is_empty() {
                 current
             } else {
-                self.fill_protected_defaults(context, key, &current, &mut restored, &mut defaulted, &missing)
+                // The pass defaulted the values the browser omitted before restoring the server's,
+                // so only sent and restored values are reused; the rest are defaulted again.
+                let reused = |path: &str| input.contains_key(path) || within(path, &restored_roots);
+                let defaults = self
+                    .fill_protected_defaults(context, key, &current, &restored, reused, &missing)
                     .await?;
+                for path in &missing {
+                    let value = get_path(&defaults, path).cloned().unwrap_or(Value::Null);
+                    set_path(&mut defaulted, path, value.clone());
+                    set_path(&mut restored, path, value);
+                }
+                defaulted_for = Some(protecting.clone());
                 self.tree(context, key, &FormState::new(restored.clone())).await?
             };
             locked = protected_values(&current, context, &restored, initial, &defaulted).await?;
@@ -318,19 +340,20 @@ impl Form {
     }
 
     /// Fills missing protected roots together, excluding their subtrees so a parent's fill
-    /// callback supplies its children's raw values, and caches the filled subtrees for later passes.
+    /// callback supplies its children's raw values. Values in `restored` that `reused` rejects
+    /// are defaulted again. Returns the filled values, which the caller caches for later passes.
     async fn fill_protected_defaults(
         &self,
         context: &Context,
         key: &str,
         tree: &Tree,
-        restored: &mut Map<String, Value>,
-        defaulted: &mut Map<String, Value>,
+        restored: &Map<String, Value>,
+        reused: impl Fn(&str) -> bool,
         missing: &HashSet<String>,
-    ) -> laravel::Result<()> {
+    ) -> laravel::Result<Map<String, Value>> {
         let mut defaults = Map::new();
         for (_, field, path) in tree.fields() {
-            if within(path, missing) {
+            if within(path, missing) || !reused(path) {
                 continue;
             }
             let value = get_path(restored, path).cloned().unwrap_or(Value::Null);
@@ -343,13 +366,8 @@ impl Form {
         }
         self.fill_missing(context, key, &mut defaults, false, None, |_, _| None)
             .await?;
-        for path in missing {
-            let value = get_path(&defaults, path).cloned().unwrap_or(Value::Null);
-            set_path(defaulted, path, value.clone());
-            set_path(restored, path, value);
-        }
 
-        Ok(())
+        Ok(defaults)
     }
 
     /// Gives each field without a value in `state` its default, such as those of a repeater's

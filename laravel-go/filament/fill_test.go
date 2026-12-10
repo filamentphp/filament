@@ -63,6 +63,57 @@ func TestFieldsWithoutAFilledValueUseTheirDefaults(t *testing.T) {
 		Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", defaults)
 }
 
+func TestProtectedItemDefaultsReadTheSettledProtectedValuesBeforeHooks(t *testing.T) {
+	for _, method := range []string{"afterStateUpdated", "submit"} {
+		t.Run(method, func(t *testing.T) {
+			var submitted map[string]any
+
+			client := newPage(t, recordingForm(&submitted).
+				FillUsing(func(*filament.Context) (any, error) {
+					return map[string]any{"gate": "ready", "plan": "server"}, nil
+				}).Schema([]filament.Component{
+					filament.NewTextInput("gate").Hidden(true).SubmittedWhenHidden(true),
+					filament.NewTextInput("plan").SubmittedWhenDisabled(true).Disabled(func(ctx *filament.Context) (bool, error) {
+						return ctx.String("gate") == "ready", nil
+					}),
+					filament.NewTextInput("helper").Default(func(ctx *filament.Context) (string, error) {
+						return ctx.String("plan"), nil
+					}),
+					filament.NewRepeater("items").Schema([]filament.Component{
+						filament.NewTextInput("code").Disabled(true).SubmittedWhenDisabled(true).
+							Default(func(ctx *filament.Context) (string, error) {
+								return "from-" + ctx.String("../../helper"), nil
+							}).FillUsing(func(_ *filament.Context, value any) (any, error) {
+								return value.(string) + "-filled", nil
+							}),
+					}),
+					filament.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
+						ctx.Set("seen", ctx.String("items.n1.code"))
+
+						return nil
+					}),
+					filament.NewTextInput("seen"),
+				}))
+
+			response := client.PostJSON(methodsURL, map[string]any{
+				"component": "form",
+				"method":    method,
+				"updated":   []string{"trigger"},
+				"state":     map[string]any{"gate": "forged", "plan": "forged", "trigger": "go", "items": []string{"n1"}},
+			}).AssertOK().
+				AssertJSONPath("state", map[string]any{"helper": "server", "items.n1.code": "from-server-filled", "seen": "from-server-filled"})
+
+			if method == "submit" {
+				assertSubmitted(t, response)
+				assertJSONEqual(t, submitted, map[string]any{
+					"gate": "ready", "plan": "server", "helper": "server", "trigger": "go", "seen": "from-server-filled",
+					"items": []any{map[string]any{"code": "from-server-filled"}},
+				})
+			}
+		})
+	}
+}
+
 func TestAFilledNullStaysNullExceptForAMultipleSelect(t *testing.T) {
 	client := newPage(t, fillForm(func(*filament.Context) (any, error) {
 		return map[string]any{"name": nil, "status": nil, "tags": nil}, nil

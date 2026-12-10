@@ -334,14 +334,13 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 		// holds them, and their values.
 		locked []lockedValue
 	)
-	defaulted := NewFormState(nil)
 
 	for range resolveLimit {
 		values := NewFormState(nil)
 
-		lockedAt := make(map[string]any, len(locked))
+		lockedAt := make(map[string]lockedValue, len(locked))
 		for _, at := range locked {
-			lockedAt[at.path] = at.value
+			lockedAt[at.path] = at
 		}
 
 		var total *int
@@ -355,8 +354,13 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 		// an item only takes it in an item the repeater still has, and a
 		// repeater's items are placed before their fields'.
 		resolved, err := f.fillMissing(ctx, key, values, false, total, func(_ *Context, field *formField, path string) (any, bool) {
-			if value, isLocked := lockedAt[path]; isLocked {
-				return cloneValue(value), true
+			if at, isLocked := lockedAt[path]; isLocked {
+				// Defaults must read this pass's earlier fields, including
+				// omitted editable defaults that depend on restored values.
+				if at.defaulted {
+					return nil, false
+				}
+				return cloneValue(at.value), true
 			}
 
 			value, ok := input[path]
@@ -440,9 +444,6 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 			if err != nil {
 				return nil, err
 			}
-			if !ok {
-				value, ok = getPath(defaulted, path)
-			}
 			field := resolved.entries[resolved.fieldsAt(path)[0]].field
 			if ok {
 				restored.Set(path, cloneValue(value))
@@ -468,39 +469,12 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 				missing[path] = true
 			}
 		}
-		if len(missing) > 0 {
-			// Fill all missing protected subtrees together, preserving their
-			// transformed child sources without one full fill per locked path.
-			defaults := NewFormState(nil)
-			for _, index := range current.fields() {
-				entry := &current.entries[index]
-				if insidePaths(entry.path, missing) {
-					continue
-				}
-				value, _ := getPath(restored, entry.path)
-				if entry.field.ItemSchema() != nil {
-					value = entry.field.itemSkeleton(value)
-				}
-				defaults.Set(entry.path, cloneValue(value))
-			}
-			if _, err := f.fillMissing(ctx, key, defaults, false, nil, func(*Context, *formField, string) (any, bool) { return nil, false }); err != nil {
-				return nil, err
-			}
-			for _, path := range now {
-				if value, ok := getPath(defaults, path); missing[path] && ok {
-					restored.Set(path, cloneValue(value))
-					defaulted.Set(path, cloneValue(value))
-				}
-			}
-			current, err = f.tree(ctx, key, restored)
-			if err != nil {
-				return nil, err
-			}
-		}
+		// The next pass fills fallback defaults together, after restoring
+		// their sources, instead of computing values it would discard.
 		for _, path := range now {
 			if len(current.fieldsAt(path)) > 0 {
 				value, _ := getPath(restored, path)
-				locked = append(locked, lockedValue{path: path, value: value})
+				locked = append(locked, lockedValue{path: path, value: value, defaulted: missing[path]})
 			}
 		}
 	}
@@ -556,8 +530,9 @@ func initialValue(resolved *tree, initial, state *FormState, path string) (any, 
 // lockedValue is the state path of a field the user can't change, and the
 // value it holds instead of the browser's.
 type lockedValue struct {
-	path  string
-	value any
+	path      string
+	value     any
+	defaulted bool
 }
 
 // filled returns the form's initial values, as [Form.initialState] returns
