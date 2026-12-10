@@ -121,6 +121,8 @@ Submitting runs the hooks of any changes not yet sent, validates the values and 
 
 An empty text input and an empty single select submit `null`, so ordinary scalar fields in the handler's type need a pointer unless they're required. A disabled or hidden field isn't submitted, so its field in the type needs a pointer, or the `omitempty` or `omitzero` tag option. Otherwise, the request fails with a `500` that names the field, since the type doesn't fit the form. It fails the same way when a value doesn't fit its field. Besides pointers, interfaces such as `any` and types with their own `UnmarshalJSON` other than `time.Time` can accept `null`.
 
+Field names bind case-insensitively, and unknown members are ignored, as in `encoding/json`. If several member names match one field, each value must independently satisfy its required-field, `null` and shape rules, even when merging those values could produce a valid final object.
+
 ### Returning validation errors from the submit handler
 
 Any other error fails the request. Return a `*web.InputError` to show messages under fields, by state path, as validation messages do:
@@ -398,7 +400,10 @@ filament.NewTextInput("company_name").
 	SubmittedWhenHidden(true)
 ```
 
-A field hidden by a fixed value or a callback submits its initial value, as a disabled field does, and callbacks read that value too. Only a field that an expression hides keeps the browser's value, since the user can show it again, so that value is validated.
+A field hidden by a fixed value or a callback submits its initial value, as a disabled field does. Hooks and submit handlers read the restored values after protection settles. Only a field that an expression hides keeps the browser's value, since the user can show it again, so that value is validated.
+
+> [!WARNING]
+> While Filament resolves the schema and which fields are protected, callbacks such as `Schema()`, `Hidden()`, `Disabled()`, defaults and options may temporarily read browser-supplied values for hidden or disabled fields. Filament discards provisional output and restores protected values before running hooks and submit handlers. Keep these callbacks free of side effects, and never make access decisions from state alone. Use authorized subjects and request-based authorization checks instead.
 
 An expression reads a field hidden by a fixed value or a callback as `nil`, in the browser and on the server, since the browser never gets its value; read its value in a callback instead.
 

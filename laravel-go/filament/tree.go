@@ -551,7 +551,9 @@ func (t *tree) hiddenByCallback(ctx context.Context, index int, state *FormState
 
 	// The withheld paths depend on this callback, so the Expressions it evaluates
 	// read every value, without the tree, and can't come back here.
-	value, err := hidden.resolve(at(ctx, where{container: entry.container, path: entry.path}, state), state)
+	here := t.contextFor(ctx, index, state)
+	here.where.tree = nil
+	value, err := hidden.resolve(here, state)
 	if err == nil && remembered {
 		t.hiddenUsing[index] = value
 	}
@@ -641,7 +643,7 @@ func (t *tree) own(ctx context.Context, index int, state *FormState) (ownFlags, 
 		return flags, nil
 	}
 
-	around := at(ctx, where{container: entry.container, path: entry.path, tree: t}, state)
+	around := t.contextFor(ctx, index, state)
 
 	var (
 		flags ownFlags
@@ -835,13 +837,13 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 			if !submitted[index] {
 				continue
 			}
-			field := &persistenceField{Field: entry.field.Field, settings: *entry.field.fieldSettings}
+			field := &persistenceField{Field: entry.field.Field, settings: *entry.field.fieldSettings, source: t.contextFor(ctx, index, copyState(state))}
 			if schema := entry.field.ItemSchema(); schema != nil {
 				field.schema = schema.snapshot()
 			}
 			if relationship := field.settings.relationship; relationship != nil {
 				local := *relationship
-				local.source = t.contextFor(ctx, index, copyState(state))
+				local.source = field.source
 				local.itemSchemas = make([][]Component, 0, len(entry.children))
 				local.itemSelectors = make([]any, 0, len(entry.children))
 				for _, item := range entry.children {
@@ -878,7 +880,7 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 				if !condition || relationship.excluded {
 					// Removal reconstructs the original child schema independently of
 					// write conditions and participation, including owned descendants.
-					components = append(components, &persistenceGroup{componentSettings: local})
+					components = append(components, &persistenceGroup{componentSettings: local, source: t.contextFor(ctx, index, copyState(state))})
 					continue
 				}
 			}
@@ -887,7 +889,7 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 				return nil, err
 			}
 			local.schema = fixed(NewSchema(schema))
-			components = append(components, &persistenceGroup{componentSettings: local})
+			components = append(components, &persistenceGroup{componentSettings: local, source: t.contextFor(ctx, index, copyState(state))})
 		}
 	}
 	return components, nil

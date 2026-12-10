@@ -394,3 +394,31 @@ func TestAHookThatReplacesItsOwnComponentWithOneWithoutAHookStillBubblesOutwards
 
 	assertJSONEqual(t, runs, []string{"company", "outer"})
 }
+
+func TestAHookAddedToALaterUpdatedFieldStillRuns(t *testing.T) {
+	var ran []string
+	client := newRawInputPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewTextInput("title").AfterStateUpdated(func(ctx *filament.Context) error {
+			ran = append(ran, "title")
+			ctx.Set("mode", "on")
+			return nil
+		}),
+		filament.NewTextInput("mode").Default("off"),
+		filament.NewSection("Dynamic").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			extra := filament.NewTextInput("extra")
+			if ctx.String("mode") == "on" {
+				extra.AfterStateUpdated(func(*filament.Context) error {
+					ran = append(ran, "extra")
+					return nil
+				})
+			}
+			return []filament.Component{extra}, nil
+		}),
+	}))
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form", "method": "afterStateUpdated",
+		"state":   map[string]any{"title": "changed", "mode": "off", "extra": "value"},
+		"updated": []string{"title", "mode", "extra"},
+	}).AssertOK()
+	assertJSONEqual(t, ran, []string{"title", "extra"})
+}

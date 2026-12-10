@@ -1,12 +1,14 @@
 package filament
 
 import (
+	"cmp"
 	"encoding/json"
 	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
@@ -79,10 +81,9 @@ func NewMethod[Arguments, Result any](method func(ctx *Context, arguments Argume
 			return nil, err
 		}
 
-		// What didn't fit stays in the log, since it describes the method's
-		// types.
 		if err := json.Unmarshal(raw, &arguments); err != nil {
-			slog.DebugContext(ctx, "A component method's arguments are invalid.", "error", err)
+			// Native and custom decoder errors can contain browser values.
+			slog.DebugContext(ctx, "A component method's arguments are invalid.")
 
 			return nil, invalidArguments("arguments", "The arguments are invalid.")
 		}
@@ -128,49 +129,122 @@ func missingArgument(input map[string]any, arguments reflect.Type) string {
 	if arguments.Kind() != reflect.Struct {
 		return ""
 	}
+	if arguments != reflect.TypeFor[time.Time]() && reflect.PointerTo(arguments).Implements(reflect.TypeFor[json.Unmarshaler]()) {
+		return ""
+	}
 
-	for field := range arguments.Fields() {
-		tag := field.Tag.Get("json")
-		name, options, _ := strings.Cut(tag, ",")
-
-		if name == "-" && options == "" {
-			continue
+	fields := argumentFields(arguments)
+	exact := make(map[string]int, len(fields))
+	for index, field := range fields {
+		exact[field.name] = index
+	}
+	given := make([]bool, len(fields))
+	invalid := make([]bool, len(fields))
+	for key, value := range input {
+		index, found := exact[key]
+		if !found {
+			index = slices.IndexFunc(fields, func(field argumentField) bool { return strings.EqualFold(key, field.name) })
 		}
-
-		if field.Anonymous && name == "" && field.Type.Kind() == reflect.Struct {
-			if missing := missingArgument(input, field.Type); missing != "" {
-				return missing
+		if index >= 0 {
+			given[index] = true
+			// Every contribution must fit, even when decoding later merges or replaces it.
+			if !fits(value, fields[index].field.Type) {
+				invalid[index] = true
 			}
-
-			continue
 		}
+	}
 
-		if !field.IsExported() {
-			continue
+	for index, field := range fields {
+		if invalid[index] {
+			return field.name
 		}
-
-		if name == "" {
-			name = field.Name
-		}
-
-		value, given := argument(input, name)
-
-		if !given {
-			if field.Type.Kind() == reflect.Pointer || slices.ContainsFunc(strings.Split(options, ","), func(option string) bool {
+		if !given[index] {
+			_, options, _ := strings.Cut(field.field.Tag.Get("json"), ",")
+			if field.optional || field.field.Type.Kind() == reflect.Pointer || slices.ContainsFunc(strings.Split(options, ","), func(option string) bool {
 				return option == "omitempty" || option == "omitzero"
 			}) {
 				continue
 			}
-
-			return name
-		}
-
-		if !fits(value, field.Type) {
-			return name
+			return field.name
 		}
 	}
 
 	return ""
+}
+
+type argumentField struct {
+	name     string
+	field    reflect.StructField
+	tagged   bool
+	optional bool
+}
+
+// Match encoding/json's promoted fields, tag dominance and first folded match.
+// Reflection's visible fields alone do not account for JSON tag dominance.
+func argumentFields(arguments reflect.Type) []argumentField {
+	var fields []argumentField
+	var visit func(reflect.Type, []int, []reflect.Type, bool)
+	visit = func(arguments reflect.Type, prefix []int, parents []reflect.Type, optional bool) {
+		if slices.Contains(parents, arguments) {
+			return
+		}
+		parents = append(slices.Clip(parents), arguments)
+		for field := range arguments.Fields() {
+			target := field.Type
+			if target.Kind() == reflect.Pointer {
+				target = target.Elem()
+			}
+			if !field.IsExported() && (!field.Anonymous || target.Kind() != reflect.Struct) {
+				continue
+			}
+			tag := field.Tag.Get("json")
+			if tag == "-" {
+				continue
+			}
+			name, _, _ := strings.Cut(tag, ",")
+			for _, character := range name {
+				if !unicode.IsLetter(character) && !unicode.IsDigit(character) && !strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", character) {
+					name = ""
+					break
+				}
+			}
+			field.Index = append(slices.Clip(prefix), field.Index...)
+			if field.Anonymous && name == "" && target.Kind() == reflect.Struct {
+				visit(target, field.Index, parents, optional || field.Type.Kind() == reflect.Pointer)
+				continue
+			}
+			fields = append(fields, argumentField{name: cmp.Or(name, field.Name), field: field, tagged: name != "", optional: optional})
+		}
+	}
+	visit(arguments, nil, nil, false)
+	slices.SortFunc(fields, func(left, right argumentField) int {
+		if order := strings.Compare(left.name, right.name); order != 0 {
+			return order
+		}
+		if order := cmp.Compare(len(left.field.Index), len(right.field.Index)); order != 0 {
+			return order
+		}
+		if left.tagged != right.tagged {
+			if left.tagged {
+				return -1
+			}
+			return 1
+		}
+		return slices.Compare(left.field.Index, right.field.Index)
+	})
+	selected := fields[:0]
+	for len(fields) > 0 {
+		end := 1
+		for end < len(fields) && fields[end].name == fields[0].name {
+			end++
+		}
+		if end == 1 || len(fields[0].field.Index) != len(fields[1].field.Index) || fields[0].tagged != fields[1].tagged {
+			selected = append(selected, fields[0])
+		}
+		fields = fields[end:]
+	}
+	slices.SortFunc(selected, func(left, right argumentField) int { return slices.Compare(left.field.Index, right.field.Index) })
+	return selected
 }
 
 // fits reports whether value, which encoding/json decoded into the type
@@ -222,18 +296,6 @@ func fits(value any, typ reflect.Type) bool {
 	}
 
 	return true
-}
-
-// argument returns the value input holds for the field name, matching names
-// whatever their case, as encoding/json does.
-func argument(input map[string]any, name string) (any, bool) {
-	for key, value := range input {
-		if strings.EqualFold(key, name) {
-			return value, true
-		}
-	}
-
-	return nil, false
 }
 
 // invalidArguments is the 422 for a method's arguments that don't fit it.

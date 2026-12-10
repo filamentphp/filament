@@ -394,3 +394,70 @@ func TestTwoComponentsASchemaCallbackReturnsWithOneKeyFailTheRequest(t *testing.
 
 	submit(client, map[string]any{}).AssertInternalServerError()
 }
+
+func TestVisibilityAndWriteGuardsUseTheirOwnSubject(t *testing.T) {
+	for _, disabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("disabled=%v", disabled), func(t *testing.T) {
+			bound := filament.NewSubject[subjectPost]().ResolveUsing(func(*filament.Context) (*subjectPost, error) {
+				return &subjectPost{ID: "private"}, nil
+			})
+			condition := func(ctx *filament.Context) (bool, error) {
+				post, err := ctx.Subject[subjectPost]()
+				return post != nil && post.ID == "private", err
+			}
+			section := filament.NewSection("Private").Key("private").Subject(bound).Schema([]filament.Component{
+				filament.NewTextInput("secret").Default("sensitive-value"),
+				filament.NewRepeater("rows"),
+			})
+			if disabled {
+				section.Disabled(condition)
+			} else {
+				section.Hidden(condition)
+			}
+			client := newRawInputPage(t, filament.NewForm("form").Schema([]filament.Component{section}))
+			response := client.PostJSON(methodsURL, call("form.private.rows", "add", map[string]any{}, map[string]any{"secret": "forged", "rows": []string{}}))
+			if disabled {
+				response.AssertForbidden()
+			} else {
+				client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.state.secret")
+				response.AssertNotFound()
+			}
+		})
+	}
+}
+
+func TestSubjectScopesStayLocalToVisibilityAndDisabledCallbacks(t *testing.T) {
+	bind := func(id string) *filament.Subject {
+		return filament.NewSubject[subjectPost]().ResolveUsing(func(*filament.Context) (*subjectPost, error) {
+			return &subjectPost{ID: id}, nil
+		})
+	}
+	input := func(name, expected string) *filament.TextInput {
+		check := func(ctx *filament.Context) (bool, error) {
+			post, err := ctx.Subject[subjectPost]()
+			if err != nil {
+				return false, err
+			}
+			actual := "none"
+			if post != nil {
+				actual = post.ID
+			}
+			if actual != expected {
+				t.Errorf("%s subject = %q, want %q", name, actual, expected)
+			}
+			return false, nil
+		}
+		return filament.NewTextInput(name).Hidden(check).Disabled(check)
+	}
+	client := newRawInputPage(t, filament.NewForm("form").Subject(bind("root")).Schema([]filament.Component{
+		filament.NewSection("Outer").Subject(bind("outer")).Schema([]filament.Component{
+			filament.NewSection("Inner").Subject(bind("inner")).Schema([]filament.Component{input("inner", "inner")}),
+			input("outer", "outer"),
+		}),
+		filament.NewSection("Sibling").Subject(bind("sibling")).Schema([]filament.Component{input("sibling", "sibling")}),
+		filament.NewSection("Cleared").Subject(nil).Schema([]filament.Component{input("cleared", "none")}),
+		input("root", "root"),
+	}))
+	client.Get(editPage).AssertOK()
+	client.PostJSON(methodsURL, call("form", "afterStateUpdated", nil, nil)).AssertOK()
+}

@@ -13,12 +13,17 @@ import (
 // values, or that aren't in the form, are skipped. The hooks of the
 // components around them run once these did, with [Form.runBubbled].
 func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[string]any) error {
+	var resolved *tree
+
 	for _, path := range updated {
-		// The hooks before may have changed which fields there are.
-		resolved, err := f.tree(ctx, key, ctx.State)
-		if err != nil {
-			return err
+		// Only a hook can change the schema while these paths are processed.
+		if resolved == nil {
+			var err error
+			if resolved, err = f.tree(ctx, key, ctx.State); err != nil {
+				return err
+			}
 		}
+		ran := false
 
 		// Fields that share the state path each run their own hook.
 		for _, index := range resolved.fieldsAt(path) {
@@ -56,7 +61,11 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 				// The hook changed the state in place, so the next field's
 				// hidden and disabled are worked out again.
 				resolved.forget()
+				ran = true
 			}
+		}
+		if ran {
+			resolved = nil
 		}
 	}
 

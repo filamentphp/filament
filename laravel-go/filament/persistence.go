@@ -697,7 +697,10 @@ func newRelationship[Parent, Related any](name string, policies []*ModelPersiste
 	}
 }
 
-type persistenceGroup struct{ componentSettings }
+type persistenceGroup struct {
+	componentSettings
+	source *Context
+}
 
 func (p *persistenceGroup) Node() Node                        { return Node{} }
 func (p *persistenceGroup) componentBase() *componentSettings { return &p.componentSettings }
@@ -706,6 +709,7 @@ type persistenceField struct {
 	Field
 	settings fieldSettings
 	schema   *Schema
+	source   *Context
 }
 
 func (p *persistenceField) base() *fieldSettings { return &p.settings }
@@ -814,11 +818,38 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 			}
 		}
 	}
-	var walk func([]Component, string) error
-	walk = func(components []Component, container string) error {
-		for _, component := range components {
+	var walk func(*Context, []Component, string, string) error
+	walk = func(parent *Context, components []Component, container, location string) error {
+		for index, component := range components {
 			if _, ok := component.(*Form); ok {
 				continue
+			}
+			address := location + "/" + strconv.Itoa(index)
+			setting := subjectSetting{}
+			if field, ok := component.(Field); ok {
+				setting = field.base().subject
+			} else if settings := settingsOf(component); settings != nil {
+				setting = settings.subject
+			}
+			// Callback subjects are passive: the enclosing policy still owns
+			// the record and every attribute and relationship written below.
+			scoped := at(parent, where{container: persistenceContainer(join(base, container)), tree: ctx.where.tree}, state)
+			var source *Context
+			switch component := component.(type) {
+			case *persistenceGroup:
+				source = component.source
+			case *persistenceField:
+				source = component.source
+			}
+			if source != nil {
+				// Submission snapshots retain the subject resolved before helper
+				// projection and field transformations changed the state.
+				scoped.subject = source.subject
+				setting = subjectSetting{}
+			}
+			scoped, err := setting.context(scoped, address)
+			if err != nil {
+				return err
 			}
 			var relationship *relationshipSetting
 			var children []Component
@@ -839,7 +870,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 							fieldContainer = join(base, container)
 						}
 						fieldPath := join(base, path)
-						here := at(ctx, where{container: persistenceContainer(fieldContainer), path: fieldPath, tree: ctx.where.tree}, state)
+						here := at(scoped, where{container: persistenceContainer(fieldContainer), path: fieldPath, tree: ctx.where.tree}, state)
 						column, columnError := persistenceColumn[T](attribute.column)
 						if _, present := getPath(state, fieldPath); !present || nativePaths[fieldPath] {
 							// Only reconstructed values need filling; existing browser or
@@ -886,7 +917,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 							if container != "" {
 								fieldContainer = join(base, container)
 							}
-							here := at(ctx, where{container: persistenceContainer(fieldContainer), path: join(base, path)}, state)
+							here := at(scoped, where{container: persistenceContainer(fieldContainer), path: join(base, path)}, state)
 							submitted, resolveError := settings.submitted.resolve(here, state)
 							if resolveError != nil {
 								return resolveError
@@ -963,7 +994,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 						levels = ctx.where.container
 					}
 					var schema *Schema
-					schema, err = dynamic.schema.resolve(at(ctx, where{container: levels}, state), state)
+					schema, err = dynamic.schema.resolve(at(scoped, where{container: levels}, state), state)
 					if err != nil {
 						return err
 					}
@@ -980,7 +1011,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 					if container != "" {
 						containerPath = join(base, container)
 					}
-					source = at(ctx, where{container: persistenceContainer(containerPath), path: join(base, path)}, state)
+					source = at(scoped, where{container: persistenceContainer(containerPath), path: join(base, path)}, state)
 				}
 				condition := true
 				if _, present := getPath(values, path); present && !loading && !p.deleting {
@@ -1016,13 +1047,15 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 						state.Set(join(base, path), value)
 					}
 				}
-			} else if err := walk(children, path); err != nil {
+			} else if err := walk(scoped, children, path, address); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	if err := walk(p.schema, ""); err != nil {
+	// Each configured owner has its own scope, including same-path rows in
+	// separate forms. Type-only subjects otherwise memoize without a parent check.
+	if err := walk(ctx, p.schema, "", fmt.Sprintf("%p/%s/persistence", ctx.subject, base)); err != nil {
 		return nil, err
 	}
 	if p.reconstruct && !p.deleting {

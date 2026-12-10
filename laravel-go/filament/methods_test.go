@@ -1,7 +1,10 @@
 package filament_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -595,12 +598,77 @@ type shapedBase struct {
 	Item string `json:"item"`
 }
 
+type untaggedArgument struct {
+	Item string
+}
+
+type taggedArgument struct {
+	Number int `json:"Item"`
+}
+
+type aliasedArguments struct {
+	Count int            `json:"count"`
+	Names []string       `json:"names"`
+	Items map[string]int `json:"items,omitempty"`
+	Since struct {
+		At json.Number `json:"at"`
+	} `json:"since"`
+}
+
+type rejectedArgument string
+
+func (*rejectedArgument) UnmarshalJSON(raw []byte) error {
+	return fmt.Errorf("custom decoder rejected %s", raw)
+}
+
+type argumentDecoder struct {
+	Internal string `json:"internal"`
+}
+
+func (*argumentDecoder) UnmarshalJSON([]byte) error { return nil }
+
+// Exported so `encoding/json` can allocate the embedded pointer.
+type OptionalArgumentGroup struct {
+	Note string `json:"note"`
+}
+
 func (*shaped) Node() filament.Node {
 	return filament.Node{Type: "shaped", Props: map[string]any{}}
 }
 
 func (*shaped) Methods() map[string]filament.Method {
 	return map[string]filament.Method{
+		"aliases": filament.NewMethod(func(_ *filament.Context, arguments aliasedArguments) (aliasedArguments, error) {
+			return arguments, nil
+		}),
+		"case": filament.NewMethod(func(_ *filament.Context, arguments struct {
+			Upper string `json:"WORD"`
+			Lower int    `json:"word"`
+		}) (string, error) {
+			return fmt.Sprintf("%s:%d", arguments.Upper, arguments.Lower), nil
+		}),
+		"dominance": filament.NewMethod(func(_ *filament.Context, arguments struct {
+			untaggedArgument
+			taggedArgument
+			shapedBase
+			Item int `json:"item"`
+		}) (string, error) {
+			return fmt.Sprintf("%d:%d", arguments.Number, arguments.Item), nil
+		}),
+		"custom": filament.NewMethod(func(_ *filament.Context, _ struct {
+			Value rejectedArgument `json:"value"`
+		}) (any, error) {
+			return nil, nil
+		}),
+		"decoded": filament.NewMethod(func(_ *filament.Context, _ struct{ *argumentDecoder }) (string, error) {
+			return "decoded", nil
+		}),
+		"optional": filament.NewMethod(func(_ *filament.Context, arguments struct {
+			Count int `json:"count"`
+			*OptionalArgumentGroup
+		}) (bool, error) {
+			return arguments.OptionalArgumentGroup != nil, nil
+		}),
 		"echo": filament.NewMethod(func(_ *filament.Context, arguments struct {
 			shapedBase
 			Note  *string `json:"note"`
@@ -654,5 +722,124 @@ func TestAMethodNeedsEachRequiredArgumentAsEncodingJSONNamesIt(t *testing.T) {
 		{"base": map[string]any{"item": "a"}, "items": []any{}, "when": nil},
 	} {
 		nest(arguments).AssertUnprocessable().AssertJSONPath("errors.arguments.0", "The arguments are invalid.")
+	}
+}
+
+func TestInvalidMethodArgumentValuesStayOutOfDebugLogs(t *testing.T) {
+	client := newPage(t, newShaped())
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	for _, test := range []struct {
+		method    string
+		arguments map[string]any
+	}{
+		{"aliases", map[string]any{"count": 3, "names": []string{}, "since": map[string]any{"at": "private-sentinel"}}},
+		{"custom", map[string]any{"value": "private-sentinel"}},
+	} {
+		output.Reset()
+		client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": test.method, "arguments": test.arguments}).
+			AssertUnprocessable().AssertJSONPath("errors.arguments.0", "The arguments are invalid.")
+		if !strings.Contains(output.String(), "A component method's arguments are invalid.") {
+			t.Fatal("the invalid argument event was not logged")
+		}
+		if strings.Contains(output.String(), "private-sentinel") {
+			t.Errorf("the debug log contains the argument value: %s", output.String())
+		}
+	}
+}
+
+func TestEveryArgumentAliasMustIndependentlyFitItsNativeField(t *testing.T) {
+	client := newPage(t, newShaped())
+	for _, test := range []struct {
+		arguments string
+		valid     bool
+	}{
+		{`{"COUNT":3,"since":{"AT":1},"names":[],"unknown":null}`, true},
+		{`{"count":3,"since":{"at":1},"NAMES":["a"],"names":[]}`, true},
+		{`{"count":3,"since":{"at":1},"NAMES":[],"names":null}`, false},
+		{`{"count":3,"since":{"at":1},"NAMES":null,"names":[]}`, false},
+		{`{"COUNT":3,"count":null,"since":{"at":1},"names":[]}`, false},
+		{`{"count":3,"SINCE":{},"since":{"at":1},"names":[]}`, false},
+		{`{"count":3,"since":{"at":1},"names":[],"ITEMS":{"left":null},"items":{"right":2}}`, false},
+	} {
+		t.Run(test.arguments, func(t *testing.T) {
+			for range 12 {
+				response := client.WithHeader("Accept", "application/json").PostBody(methodsURL, "application/json", []byte(`{"component":"shaped","method":"aliases","arguments":`+test.arguments+`}`))
+				if test.valid {
+					response.AssertOK().AssertJSONPath("result.count", 3).AssertJSONPath("result.names", []any{})
+				} else {
+					response.AssertUnprocessable().AssertJSONPath("errors.arguments.0", "The arguments are invalid.")
+				}
+			}
+		})
+	}
+	client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": "case", "arguments": map[string]any{"WORD": "upper", "word": 7}}).
+		AssertOK().AssertExactJSON(map[string]any{"result": "upper:7"})
+	client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": "case", "arguments": map[string]any{"WoRd": "folded", "word": 9}}).
+		AssertOK().AssertExactJSON(map[string]any{"result": "folded:9"})
+	client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": "dominance", "arguments": map[string]any{"Item": 4, "item": 8}}).
+		AssertOK().AssertExactJSON(map[string]any{"result": "4:8"})
+	client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": "decoded", "arguments": map[string]any{}}).
+		AssertOK().AssertExactJSON(map[string]any{"result": "decoded"})
+	client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": "optional", "arguments": map[string]any{"count": 3}}).
+		AssertOK().AssertExactJSON(map[string]any{"result": false})
+	client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": "optional", "arguments": map[string]any{"count": 3, "note": "present"}}).
+		AssertOK().AssertExactJSON(map[string]any{"result": true})
+	client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": "optional", "arguments": map[string]any{"count": 3, "note": nil}}).
+		AssertUnprocessable()
+}
+
+func TestTypedSubmissionsValidateEveryBoundAlias(t *testing.T) {
+	invalid := false
+	submissions := 0
+	client := newRawInputPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewTextInput("names").SubmitUsing(func(*filament.Context, any) (any, error) { return []string{}, nil }),
+		filament.NewTextInput("NAMES").SubmitUsing(func(*filament.Context, any) (any, error) {
+			if invalid {
+				return nil, nil
+			}
+			return []string{"earlier"}, nil
+		}),
+	}).SubmitUsing(func(_ *filament.Context, arguments struct {
+		Names []string `json:"names"`
+	}) error {
+		submissions++
+		assertJSONEqual(t, arguments.Names, []string{})
+		return nil
+	}))
+	assertSubmitted(t, submit(client, map[string]any{}))
+	invalid = true
+	for range 12 {
+		submit(client, map[string]any{}).AssertInternalServerError()
+	}
+	if submissions != 1 {
+		t.Fatalf("got %d submissions, want only the valid one", submissions)
+	}
+}
+
+func TestTypedSubmissionsKeepOptionalEmbeddingsAndCustomDecoders(t *testing.T) {
+	submissions := 0
+	optional := newRawInputPage(t, filament.NewForm("form").Schema([]filament.Component{filament.NewTextInput("title")}).
+		SubmitUsing(func(_ *filament.Context, arguments struct {
+			Title string `json:"title"`
+			*OptionalArgumentGroup
+		}) error {
+			submissions++
+			if arguments.Title != "Submitted" || arguments.OptionalArgumentGroup != nil {
+				t.Errorf("got %v, want Submitted with no optional group", arguments)
+			}
+			return nil
+		}))
+	assertSubmitted(t, submit(optional, map[string]any{"title": "Submitted"}))
+	custom := newRawInputPage(t, filament.NewForm("form").SubmitUsing(func(_ *filament.Context, _ struct{ *argumentDecoder }) error {
+		submissions++
+		return nil
+	}))
+	assertSubmitted(t, submit(custom, map[string]any{}))
+	if submissions != 2 {
+		t.Fatalf("got %d submissions, want 2", submissions)
 	}
 }
