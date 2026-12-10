@@ -213,6 +213,49 @@ func TestTextCanBeKeyedHiddenAndShownByAnExpression(t *testing.T) {
 		AssertProp("page.schema.0.schema.2", map[string]any{"type": "text", "hidden": true, "props": map[string]any{}})
 }
 
+func TestTextRejectsUnsupportedStylingWithTheValueInTheError(t *testing.T) {
+	ctx := &filament.Context{Context: context.Background(), State: filament.NewFormState(nil)}
+	for _, test := range []struct {
+		name  string
+		want  string
+		texts []*filament.Text
+	}{
+		{
+			name: "color", want: `filament: unsupported text color ["brand"]`,
+			texts: []*filament.Text{
+				filament.NewText("Invalid").Color(filament.Color("brand")),
+				filament.NewText("Invalid").Color(func(*filament.Context) (filament.Color, error) { return filament.Color("brand"), nil }),
+				filament.NewText("Invalid").Color(filament.When(filament.Value(true).Is(true), filament.Color("brand"), filament.ColorSuccess)),
+			},
+		},
+		{
+			name: "size", want: `filament: unsupported text size ["huge"]`,
+			texts: []*filament.Text{
+				filament.NewText("Invalid").Size(filament.TextSize("huge")),
+				filament.NewText("Invalid").Size(func(*filament.Context) (filament.TextSize, error) { return filament.TextSize("huge"), nil }),
+				filament.NewText("Invalid").Size(filament.When(filament.Value(true).Is(true), filament.TextSize("huge"), filament.TextSizeLg)),
+			},
+		},
+		{
+			name: "weight", want: `filament: unsupported text weight ["heavy"]`,
+			texts: []*filament.Text{
+				filament.NewText("Invalid").Weight(filament.TextWeight("heavy")),
+				filament.NewText("Invalid").Weight(func(*filament.Context) (filament.TextWeight, error) { return filament.TextWeight("heavy"), nil }),
+				filament.NewText("Invalid").Weight(filament.When(filament.Value(true).Is(true), filament.TextWeight("heavy"), filament.TextWeightBold)),
+			},
+		},
+	} {
+		for index, text := range test.texts {
+			t.Run(fmt.Sprintf("%s/%s", test.name, []string{"fixed", "callback", "expression"}[index]), func(t *testing.T) {
+				if _, err := text.Render(ctx); err == nil || err.Error() != test.want {
+					t.Fatalf("got %v, want %s", err, test.want)
+				}
+				newPage(t, text).Get(editPage).AssertInternalServerError()
+			})
+		}
+	}
+}
+
 func TestARendererErrorFailsThePage(t *testing.T) {
 	client := newPage(t, greeting{})
 

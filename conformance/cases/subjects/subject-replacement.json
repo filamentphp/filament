@@ -21,7 +21,13 @@
                             "$any",
                             {
                                 "type": "text",
-                                "props": { "content": "created:Created", "color": "gray", "size": null, "weight": null, "badge": false }
+                                "props": {
+                                    "content": "created:Created",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                }
                             }
                         ]
                     }
@@ -66,14 +72,26 @@
                             "$any",
                             {
                                 "type": "text",
-                                "props": { "content": "0:Updated", "color": "gray", "size": null, "weight": null, "badge": false }
+                                "props": {
+                                    "content": "0:Updated",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                }
                             },
                             {
                                 "$etc": true,
                                 "schema": [
                                     {
                                         "type": "text",
-                                        "props": { "content": "0:Updated", "color": "gray", "size": null, "weight": null, "badge": false }
+                                        "props": {
+                                            "content": "0:Updated",
+                                            "color": "gray",
+                                            "size": null,
+                                            "weight": null,
+                                            "badge": false
+                                        }
                                     }
                                 ]
                             },
@@ -82,7 +100,13 @@
                                 "schema": [
                                     {
                                         "type": "text",
-                                        "props": { "content": "type-only", "color": "gray", "size": null, "weight": null, "badge": false }
+                                        "props": {
+                                            "content": "type-only",
+                                            "color": "gray",
+                                            "size": null,
+                                            "weight": null,
+                                            "badge": false
+                                        }
                                     }
                                 ]
                             },
@@ -91,7 +115,13 @@
                                 "schema": [
                                     {
                                         "type": "text",
-                                        "props": { "content": "data-only", "color": "gray", "size": null, "weight": null, "badge": false }
+                                        "props": {
+                                            "content": "data-only",
+                                            "color": "gray",
+                                            "size": null,
+                                            "weight": null,
+                                            "badge": false
+                                        }
                                     }
                                 ]
                             },
@@ -149,7 +179,13 @@
                         "$any",
                         {
                             "type": "text",
-                            "props": { "content": "0:Original", "color": "gray", "size": null, "weight": null, "badge": false }
+                            "props": {
+                                "content": "0:Original",
+                                "color": "gray",
+                                "size": null,
+                                "weight": null,
+                                "badge": false
+                            }
                         },
                         "$any",
                         "$any",

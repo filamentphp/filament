@@ -55,7 +55,11 @@
                                 "type": "text",
                                 "key": "choices.received",
                                 "props": {
-                                    "content": "callback: [], expression: null, fixed: null, mode: \"identities\", remote: \"01\", remotes.0: \"01\", remotes.1: \"1\", remotes.2: \"00\", remotes.3: \"0\", rows: []"
+                                    "content": "callback: [], expression: null, fixed: null, mode: \"identities\", remote: \"01\", remotes.0: \"01\", remotes.1: \"1\", remotes.2: \"00\", remotes.3: \"0\", rows: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
                                 }
                             }
                         ]
@@ -516,7 +520,11 @@
                                 "type": "text",
                                 "key": "choices.received",
                                 "props": {
-                                    "content": "callback.0: \"b\", callback.1: \"a\", expression: \"b\", fixed: \"b\", mode: \"allow\", remote: \"b\", remotes.0: \"b\", remotes.1: \"a\", rows: []"
+                                    "content": "callback.0: \"b\", callback.1: \"a\", expression: \"b\", fixed: \"b\", mode: \"allow\", remote: \"b\", remotes.0: \"b\", remotes.1: \"a\", rows: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
                                 }
                             }
                         ]
@@ -559,7 +567,11 @@
                                 "type": "text",
                                 "key": "choices.received",
                                 "props": {
-                                    "content": "callback: [], expression: null, fixed: null, mode: \"block\", remote: null, remotes: [], rows: []"
+                                    "content": "callback: [], expression: null, fixed: null, mode: \"block\", remote: null, remotes: [], rows: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
                                 }
                             }
                         ]

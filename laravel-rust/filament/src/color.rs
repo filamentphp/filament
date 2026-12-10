@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::forms::Prop;
+use crate::props::Prop;
 
 /// A semantic color from the theme's palettes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

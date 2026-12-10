@@ -19,6 +19,8 @@ Section::make('Welcome')
 
 Sections accept `heading()` and nullable `description()` settings; an empty description is sent as `null`. Text accepts `content()`. Content is plain text and is escaped by React, not rendered as HTML.
 
+Schema components live in `Filament\Schema\Components`; form components and their field base class live in `Filament\Forms\Components`. Non-component helpers keep their own namespaces, such as `Filament\Forms\Get`, `Filament\Forms\State` and `Filament\Forms\SelectOption`.
+
 <DynamicSetting language="php" methods="heading() description() content()" expressions="browser" />
 
 ## Coloring text
@@ -77,8 +79,6 @@ Text::make('Published')
 Badges use the shared badge typography unless you set `size()` or `weight()`. Gray badges use the theme's neutral badge colors. A badge is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
 
 The `badge()` setting defaults to `false` and accepts a boolean, a callback or an expression. Pass `false` to return to ordinary text. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
-
-Schema components live in `Filament\Schema\Components`; form components and their field base class live in `Filament\Forms\Components`. Non-component helpers keep their own namespaces, such as `Filament\Forms\Get`, `Filament\Forms\State` and `Filament\Forms\SelectOption`.
 
 ## Configuring the layout
 

@@ -144,7 +144,7 @@ Load Inter separately. For component-only imports, keep your application's body 
 
 Caption, body, title, brand and heading sizes default to Tailwind's `--text-xs`, `--text-sm`, `--text-base`, `--text-lg` and `--text-2xl` respectively. Tight body shares the body size. Line heights remain lengths in `rem`: body defaults to `1.5rem` (24px at a 16px root), tight body to `1.25rem` (20px). They don't follow Tailwind's paired unitless line-height ratios. Set length-valued line-height roles explicitly when your font or size changes need different proportions.
 
-`--font-weight-normal`, `--font-weight-medium` and `--font-weight-semibold` control normal text, labels/buttons and emphasized text respectively. `--fi-letter-spacing-body` controls normal text tracking, `--fi-letter-spacing-title` section headings and the brand, and `--fi-letter-spacing-heading` page headings.
+`--font-weight-normal`, `--font-weight-medium` and `--font-weight-semibold` control normal text, labels/buttons and emphasized text respectively. Text configured with `bold` follows `--font-weight-bold`, falling back to `700`. `--fi-letter-spacing-body` controls normal text tracking, `--fi-letter-spacing-title` section headings and the brand, and `--fi-letter-spacing-heading` page headings.
 
 ### Setting density, shape and elevation
 
@@ -201,6 +201,8 @@ Use `--fi-divider-color` for section and input-affix separators, and `--fi-divid
 Surface and control edges use `--fi-surface-ring-color`, `--fi-control-ring-color` and `--fi-control-hover-ring-color`. Disabled fields use `--fi-control-disabled-bg` for their background. The default edges, dividers, `--fi-hover-fill`, `--fi-track-fill` and `--fi-selected-fill` use translucent neutrals so they adapt to their surface. `--fi-raised-bg` separates an active item from its track. Selected labels stay neutral; `--fi-selected-indicator-color` accents their indicator.
 
 Use `--fi-text-color` for content, `--fi-label-color` for labels, `--fi-muted-color` for supporting text and icons, and `--fi-placeholder-color` for placeholders. Focus uses `--fi-focus-ring-color` and `--fi-focus-halo-color`; invalid fields use `--fi-danger-ring-color` and `--fi-danger-halo-color` alongside `--fi-danger-text-color`.
+
+Schema text uses `--fi-sc-text-color`; colored badges also use `--fi-sc-badge-bg` and `--fi-sc-badge-ring-color`. Its `fi-color-*` hooks select light and dark values from the configured semantic palette. Override these roles on the text hook when you need a component-specific treatment. Gray text and badges retain the shared neutral text and badge appearance.
 
 Filament UI's colors are CSS variables with shades from `50` to `950`:
 

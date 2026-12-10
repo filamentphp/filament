@@ -92,15 +92,15 @@ class Text extends Component
         $weight = $context->prop('weight', $this->weight, $this);
 
         if (! in_array($color, ['gray', 'primary', 'success', 'info', 'warning', 'danger'], true)) {
-            throw new LogicException('Unsupported text color.');
+            throw new LogicException(sprintf('Unsupported text color [%s].', var_export($color, true)));
         }
 
         if (! in_array($size, [null, 'xs', 'sm', 'md', 'lg', 'xl'], true)) {
-            throw new LogicException('Unsupported text size.');
+            throw new LogicException(sprintf('Unsupported text size [%s].', var_export($size, true)));
         }
 
         if (! in_array($weight, [null, 'normal', 'medium', 'semibold', 'bold'], true)) {
-            throw new LogicException('Unsupported text weight.');
+            throw new LogicException(sprintf('Unsupported text weight [%s].', var_export($weight, true)));
         }
 
         return [

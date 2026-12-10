@@ -32,7 +32,7 @@ const schema: SchemaComponent[] = [
     {
         type: 'form',
         key: 'publication',
-        props: { state: { status: 'draft' }, submitLabel: 'Save' },
+        props: { state: { status: 'draft' }, submitActionLabel: 'Save' },
         schema: [
             {
                 type: 'text-input',

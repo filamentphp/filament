@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Context;
+use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Page;
 use Filament\Panel;
@@ -110,15 +111,20 @@ it('replaces `Text` styling callbacks and clears optional typography', function 
         ->assertJsonPath('props.page.schema.2.props.badge', true);
 });
 
-it('rejects unsupported `Text` styling', function (string $setting, string $value): void {
+it('includes rejected `Text` styling values in errors', function (string $setting, string $value, string $source): void {
+    $configuration = match ($source) {
+        'fixed' => $value,
+        'callback' => static fn (): string => $value,
+        'expression' => Expression::when(Expression::value(true)->is(true), then: $value, otherwise: 'unused'),
+    };
     Panel::make('admin')->pages([
-        Page::make('dashboard')->schema([Text::make('Invalid')->{$setting}($value)]),
+        Page::make('dashboard')->schema([Text::make('Invalid')->{$setting}($configuration)]),
     ])->register();
     $this->withoutExceptionHandling();
 
     expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
-        ->toThrow(LogicException::class, "Unsupported text {$setting}.");
-})->with([['color', 'red'], ['size', 'huge'], ['weight', 'heavy']]);
+        ->toThrow(LogicException::class, "Unsupported text {$setting} ['{$value}'].");
+})->with([['color', 'red'], ['size', 'huge'], ['weight', 'heavy']])->with(['fixed', 'callback', 'expression']);
 
 it('rejects duplicate static keys without running request callbacks', function (): void {
     expect(fn () => Panel::make('admin')->pages([

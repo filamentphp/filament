@@ -1,5 +1,7 @@
 package filament
 
+import "fmt"
+
 // TextSize is a schema text's font size.
 type TextSize string
 
@@ -102,15 +104,43 @@ func (t *Text) Node() Node {
 
 // Render returns the text with its content for the request and the form's
 // state in ctx.
-func (t *Text) Render(*Context) (Node, error) {
+func (t *Text) Render(ctx *Context) (Node, error) {
+	color, err := t.color.Resolve(ctx)
+	if err != nil {
+		return Node{}, err
+	}
+	switch color {
+	case ColorGray, ColorPrimary, ColorSuccess, ColorInfo, ColorWarning, ColorDanger:
+	default:
+		return Node{}, fmt.Errorf("filament: unsupported text color [%q]", color)
+	}
+
 	props := map[string]any{
-		"content": t.content, "color": t.color, "size": nil, "weight": nil, "badge": t.badge,
+		"content": t.content, "color": ResolvedProp(color, t.color), "size": nil, "weight": nil, "badge": t.badge,
 	}
 	if t.size != nil {
-		props["size"] = *t.size
+		size, err := t.size.Resolve(ctx)
+		if err != nil {
+			return Node{}, err
+		}
+		switch size {
+		case TextSizeXs, TextSizeSm, TextSizeMd, TextSizeLg, TextSizeXl:
+		default:
+			return Node{}, fmt.Errorf("filament: unsupported text size [%q]", size)
+		}
+		props["size"] = ResolvedProp(size, *t.size)
 	}
 	if t.weight != nil {
-		props["weight"] = *t.weight
+		weight, err := t.weight.Resolve(ctx)
+		if err != nil {
+			return Node{}, err
+		}
+		switch weight {
+		case TextWeightNormal, TextWeightMedium, TextWeightSemibold, TextWeightBold:
+		default:
+			return Node{}, fmt.Errorf("filament: unsupported text weight [%q]", weight)
+		}
+		props["weight"] = ResolvedProp(weight, *t.weight)
 	}
 
 	return Node{Type: "text", Props: props}, nil
