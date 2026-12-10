@@ -69,7 +69,7 @@ class Entry extends Component
         $name ??= static::getDefaultName();
 
         if (blank($name)) {
-            throw new LogicException("Entry of class [$entryClass] must have a unique name, passed to the [make()] method.");
+            throw new LogicException("Entry of class [{$entryClass}] must have a unique name, passed to the [make()] method.");
         }
 
         $static = app($entryClass, ['name' => $name]);

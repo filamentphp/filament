@@ -134,6 +134,7 @@ foreach ($plugins as $plugin) {
 
     try {
         $versions = $GLOBALS['FILAMENT_UPGRADE_PACKAGIST']['versions'][$plugin]['stable'] ?? null;
+
         if ($versions === null) {
             $json = @file_get_contents($url);
 
@@ -170,6 +171,7 @@ foreach ($plugins as $plugin) {
 
         if ($compatibility === null) {
             $devVersions = $GLOBALS['FILAMENT_UPGRADE_PACKAGIST']['versions'][$plugin]['dev'] ?? null;
+
             if ($devVersions === null) {
                 $devUrl = "https://repo.packagist.org/p2/{$plugin}~dev.json";
                 $devJson = @file_get_contents($devUrl);

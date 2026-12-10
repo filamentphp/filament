@@ -78,7 +78,7 @@ class Field extends Component implements Contracts\HasValidationRules
         $name ??= static::getDefaultName();
 
         if ($name === null) {
-            throw new InvalidArgumentException("Field of class [$fieldClass] must have a unique name, passed to the [make()] method.");
+            throw new InvalidArgumentException("Field of class [{$fieldClass}] must have a unique name, passed to the [make()] method.");
         }
 
         $static = app($fieldClass, ['name' => $name]);

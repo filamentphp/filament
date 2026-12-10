@@ -182,11 +182,11 @@ describe('authentication flow', function (): void {
         $livewire
             ->callAction(
                 TestAction::make('resend')
-                    ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm')
+                    ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm'),
             )->assertNotified(
                 FilamentNotification::make()
                     ->title(__('filament-panels::auth/multi-factor/email/provider.login_form.code.actions.resend.notifications.resent.title'))
-                    ->success()
+                    ->success(),
             );
 
         Notification::assertSentTimes(VerifyEmailAuthentication::class, 2);
@@ -215,7 +215,7 @@ describe('authentication flow', function (): void {
 
         $livewire->callAction(
             TestAction::make('resend')
-                ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm')
+                ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm'),
         );
 
         Notification::assertSentTimes(VerifyEmailAuthentication::class, 1);
@@ -253,7 +253,7 @@ describe('authentication flow', function (): void {
 
         $livewire->callAction(
             TestAction::make('resend')
-                ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm')
+                ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm'),
         );
 
         Notification::assertSentTimes(VerifyEmailAuthentication::class, 1);
@@ -282,11 +282,11 @@ describe('authentication flow', function (): void {
         $livewire
             ->callAction(
                 TestAction::make('resend')
-                    ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm')
+                    ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm'),
             )->assertNotified(
                 FilamentNotification::make()
                     ->title(__('filament-panels::auth/multi-factor/email/provider.login_form.code.actions.resend.notifications.resent.title'))
-                    ->success()
+                    ->success(),
             );
 
         Notification::assertSentTimes(VerifyEmailAuthentication::class, 2);
@@ -294,11 +294,11 @@ describe('authentication flow', function (): void {
         $livewire
             ->callAction(
                 TestAction::make('resend')
-                    ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm')
+                    ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm'),
             )->assertNotified(
                 FilamentNotification::make()
                     ->title(__('filament-panels::auth/multi-factor/email/provider.login_form.code.actions.resend.notifications.throttled.title'))
-                    ->danger()
+                    ->danger(),
             );
 
         Notification::assertSentTimes(VerifyEmailAuthentication::class, 2);
@@ -308,11 +308,11 @@ describe('authentication flow', function (): void {
         $livewire
             ->callAction(
                 TestAction::make('resend')
-                    ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm')
+                    ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm'),
             )->assertNotified(
                 FilamentNotification::make()
                     ->title(__('filament-panels::auth/multi-factor/email/provider.login_form.code.actions.resend.notifications.resent.title'))
-                    ->success()
+                    ->success(),
             );
 
         Notification::assertSentTimes(VerifyEmailAuthentication::class, 3);
@@ -903,7 +903,7 @@ describe('failure cases', function (): void {
 
         $attackerLogin->callAction(
             TestAction::make('resend')
-                ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm')
+                ->schemaComponent("{$emailAuthentication->getId()}.code", schema: 'multiFactorChallengeForm'),
         );
 
         expect($issuedCodes)->toBe(['000001', '000002']);

@@ -51,7 +51,7 @@ class SimpleMethodChangesRector extends AbstractRector
             $panelParam = new Param(
                 var: new Variable('panel'),
                 type: new Node\NullableType(new FullyQualified('Filament\\Panel')),
-                default: new Node\Expr\ConstFetch(new Node\Name('null'))
+                default: new Node\Expr\ConstFetch(new Node\Name('null')),
             );
 
             foreach ($node->getParams() as $param) {

@@ -24,6 +24,7 @@ it('discovers only public instance methods with `Exposed` independently of Blade
         ? new class extends ExposedMethodsChild {}
     : new class extends ExposedMethodsChild {};
     $manager = app(ComponentManager::class);
+
     if ($bladeFirst) {
         $manager->extractPublicMethods($component);
     }

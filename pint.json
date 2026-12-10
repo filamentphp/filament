@@ -1,16 +1,48 @@
 {
     "preset": "laravel",
     "rules": {
-        "blank_line_before_statement": true,
+        "blank_line_before_statement": {
+            "statements": [
+                "break",
+                "continue",
+                "declare",
+                "do",
+                "for",
+                "foreach",
+                "if",
+                "return",
+                "switch",
+                "throw",
+                "try",
+                "while"
+            ]
+        },
         "concat_space": {
             "spacing": "one"
         },
+        "explicit_string_variable": true,
         "fully_qualified_strict_types": {
             "import_symbols": true
         },
         "global_namespace_import": true,
         "method_argument_space": true,
+        "no_superfluous_elseif": true,
+        "no_useless_else": true,
+        "ordered_types": {
+            "null_adjustment": "always_last",
+            "sort_algorithm": "none"
+        },
         "single_trait_insert_per_statement": true,
+        "trailing_comma_in_multiline": {
+            "after_heredoc": true,
+            "elements": [
+                "arguments",
+                "array_destructuring",
+                "arrays",
+                "match",
+                "parameters"
+            ]
+        },
         "types_spaces": {
             "space": "single"
         }

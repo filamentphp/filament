@@ -358,7 +358,7 @@ trait CanSearchRecords
         // So, we iterate through it deeply:
         $iterator = new RecursiveIteratorIterator(
             new RecursiveArrayIterator($this->tableColumnSearches), /** @phpstan-ignore argument.type */
-            RecursiveIteratorIterator::SELF_FIRST
+            RecursiveIteratorIterator::SELF_FIRST,
         );
 
         $searches = [];

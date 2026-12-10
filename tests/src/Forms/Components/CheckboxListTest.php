@@ -781,6 +781,7 @@ describe('eager loading', function (): void {
         livewire(RepeaterWithCheckboxListBelongsToManyRelationship::class, ['record' => $company->fresh()])
             ->assertSchemaStateSet(function (array $state) use ($users): array {
                 expect($state['teams'])->toHaveCount(2);
+
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
                         ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
@@ -796,6 +797,7 @@ describe('eager loading', function (): void {
         livewire(RepeaterWithCheckboxListBelongsToManyRelationshipEagerLoaded::class, ['record' => $company->fresh()])
             ->assertSchemaStateSet(function (array $state) use ($users): array {
                 expect($state['teams'])->toHaveCount(2);
+
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
                         ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());

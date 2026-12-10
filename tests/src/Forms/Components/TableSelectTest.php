@@ -161,6 +161,7 @@ describe('eager loading', function (): void {
         livewire(RepeaterWithTableSelectBelongsToManyRelationship::class, ['record' => $company->fresh()])
             ->assertSchemaStateSet(function (array $state) use ($users): array {
                 expect($state['teams'])->toHaveCount(2);
+
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
                         ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
@@ -176,6 +177,7 @@ describe('eager loading', function (): void {
         livewire(RepeaterWithTableSelectBelongsToManyRelationshipEagerLoaded::class, ['record' => $company->fresh()])
             ->assertSchemaStateSet(function (array $state) use ($users): array {
                 expect($state['teams'])->toHaveCount(2);
+
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
                         ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
@@ -335,6 +337,7 @@ describe('saving relationships', function (): void {
             ->call('save');
 
         expect($existingPost->fresh()->author_id)->toBeNull();
+
         foreach ($orphanPosts as $post) {
             expect($post->fresh()->author_id)->toBe($user->id);
         }

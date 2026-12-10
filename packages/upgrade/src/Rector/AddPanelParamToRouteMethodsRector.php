@@ -24,7 +24,7 @@ use Symplify\RuleDocGenerator\ValueObject\RuleDefinition;
 class AddPanelParamToRouteMethodsRector extends AbstractRector
 {
     public function __construct(
-        protected BetterNodeFinder $betterNodeFinder
+        protected BetterNodeFinder $betterNodeFinder,
     ) {}
 
     public function getRuleDefinition(): RuleDefinition
@@ -34,13 +34,13 @@ class AddPanelParamToRouteMethodsRector extends AbstractRector
             [
                 new CodeSample(
                     'Page::getRoutePath();',
-                    'Page::getRoutePath(Filament\Facades\Filament::getCurrentOrDefaultPanel());'
+                    'Page::getRoutePath(Filament\Facades\Filament::getCurrentOrDefaultPanel());',
                 ),
                 new CodeSample(
                     'Page::prependClusterSlug($slug);',
-                    'Page::prependClusterSlug(Filament\Facades\Filament::getCurrentOrDefaultPanel(), $slug);'
+                    'Page::prependClusterSlug(Filament\Facades\Filament::getCurrentOrDefaultPanel(), $slug);',
                 ),
-            ]
+            ],
         );
     }
 

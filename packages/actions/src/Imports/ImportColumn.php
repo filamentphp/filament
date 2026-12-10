@@ -105,7 +105,7 @@ class ImportColumn extends Component
         $name ??= static::getDefaultName();
 
         if (blank($name)) {
-            throw new InvalidArgumentException("Import column of class [$importColumnClass] must have a unique name, passed to the [make()] method.");
+            throw new InvalidArgumentException("Import column of class [{$importColumnClass}] must have a unique name, passed to the [make()] method.");
         }
 
         $static = app($importColumnClass, ['name' => $name]);
@@ -735,7 +735,7 @@ class ImportColumn extends Component
         }
 
         if (! is_a($enum, BackedEnum::class, allow_string: true)) {
-            throw new InvalidArgumentException("Enum [$enum] must be a backed enum.");
+            throw new InvalidArgumentException("Enum [{$enum}] must be a backed enum.");
         }
 
         return $enum;

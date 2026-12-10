@@ -465,7 +465,7 @@ class TextColumn extends Column implements HasEmbeddedView
                             ->when($lineClamp, fn (ComponentAttributeBag $attributes) => $attributes->style([
                                 "--line-clamp: {$lineClamp}",
                             ]))
-                            ->color(ItemComponent::class, $color)
+                            ->color(ItemComponent::class, $color),
                     ),
                 'contentAttributes' => ($isBadge || $isCopyable || filled($tooltip))
                     ? (new FilamentComponentAttributeBag)

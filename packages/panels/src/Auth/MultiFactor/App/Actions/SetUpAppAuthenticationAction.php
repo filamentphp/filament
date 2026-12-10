@@ -185,7 +185,7 @@ class SetUpAppAuthenticationAction
                                     ->extraAttributes(['download' => 'recovery-codes.txt'])
                                     ->toHtml() .
                                 ' ' .
-                                __('filament-panels::auth/multi-factor/recovery-codes-modal-content.actions.2')
+                                __('filament-panels::auth/multi-factor/recovery-codes-modal-content.actions.2'),
                             );
                         }),
                     ])

@@ -43,7 +43,7 @@ class TestsSummaries
             Assert::assertEqualsCanonicalizing(
                 $state,
                 $actualState,
-                "Failed asserting that summarizer [$summarizerId], for column [{$columnName}], on the [{$livewireClass}] component, is set.",
+                "Failed asserting that summarizer [{$summarizerId}], for column [{$columnName}], on the [{$livewireClass}] component, is set.",
             );
 
             return $this;
@@ -77,7 +77,7 @@ class TestsSummaries
             Assert::assertNotEqualsCanonicalizing(
                 $state,
                 $actualState,
-                "Failed asserting that summarizer [$summarizerId], for column [{$columnName}], on the [{$livewireClass}] component, is not set.",
+                "Failed asserting that summarizer [{$summarizerId}], for column [{$columnName}], on the [{$livewireClass}] component, is not set.",
             );
 
             return $this;

@@ -135,6 +135,7 @@ trait CanGeneratePaginationHtml
             <?php if (count($pageOptions) > 1) { ?>
                 <div class="fi-pagination-records-per-page-select-ctn">
                     <?php ob_start();
+
                 foreach ($this->iterateRenderLoop($pageOptions) as $option) { ?><option value="<?= e($option) ?>"><?= e($option === 'all' ? __('filament::components/pagination.fields.records_per_page.options.all') : $option) ?></option><?php } $optionsHtml = ob_get_clean(); ?>
                     <label class="fi-pagination-records-per-page-select fi-compact">
                         <?= $this->generateInputWrapperHtml(slot: new HtmlString($this->generateInputSelectHtml(slot: new ComponentSlot($optionsHtml), attributes: new ComponentAttributeBag(['wire:model.live' => e($currentPageOptionProperty)])))) ?>
@@ -159,18 +160,22 @@ trait CanGeneratePaginationHtml
                         }
                         echo $this->generatePaginationItemHtml(attributes: new ComponentAttributeBag(['rel' => 'prev', 'wire:click' => e($previousAction), 'wire:key' => e($livewireId . '.pagination.previous')]), ariaLabel: __('filament::components/pagination.actions.previous.label'), icon: $isRtl ? Heroicon::ChevronRight : Heroicon::ChevronLeft, iconAlias: $isRtl ? [SupportIconAlias::PAGINATION_PREVIOUS_BUTTON_RTL, SupportIconAlias::PAGINATION_PREVIOUS_BUTTON] : SupportIconAlias::PAGINATION_PREVIOUS_BUTTON, loadingTargets: $loadingTargets);
                     }
+
                 foreach ($this->iterateRenderLoop(data_get($paginator->render(), 'elements')) as $element) {
                     if (is_string($element)) {
                         echo $this->generatePaginationItemHtml(disabled: true, label: $element);
                     }
+
                     if (is_array($element)) {
                         foreach ($this->iterateRenderLoop($element) as $page => $url) {
                             echo $this->generatePaginationItemHtml(attributes: new ComponentAttributeBag(['wire:click' => e("gotoPage({$page}, '{$pageName}')"), 'wire:key' => e("{$livewireId}.pagination.{$pageName}.{$page}")]), active: $page === $currentPage, ariaLabel: trans_choice('filament::components/pagination.actions.go_to_page.label', $page, ['page' => Number::format($page)]), label: $page, loadingTargets: $loadingTargets);
                         }
                     }
                 }
+
                 if ($hasMorePages) {
                     echo $this->generatePaginationItemHtml(attributes: new ComponentAttributeBag(['rel' => 'next', 'wire:click' => e($nextAction), 'wire:key' => e($livewireId . '.pagination.next')]), ariaLabel: __('filament::components/pagination.actions.next.label'), icon: $isRtl ? Heroicon::ChevronLeft : Heroicon::ChevronRight, iconAlias: $isRtl ? [SupportIconAlias::PAGINATION_NEXT_BUTTON_RTL, SupportIconAlias::PAGINATION_NEXT_BUTTON] : SupportIconAlias::PAGINATION_NEXT_BUTTON, loadingTargets: $loadingTargets);
+
                     if ($extremeLinks) {
                         echo $this->generatePaginationItemHtml(attributes: new ComponentAttributeBag(['rel' => 'last', 'wire:click' => e("gotoPage({$paginator->lastPage()}, '{$pageName}')"), 'wire:key' => e($livewireId . '.pagination.last')]), ariaLabel: __('filament::components/pagination.actions.last.label'), icon: $isRtl ? Heroicon::ChevronDoubleLeft : Heroicon::ChevronDoubleRight, iconAlias: $isRtl ? SupportIconAlias::PAGINATION_LAST_BUTTON_RTL : SupportIconAlias::PAGINATION_LAST_BUTTON, loadingTargets: $loadingTargets);
                     }

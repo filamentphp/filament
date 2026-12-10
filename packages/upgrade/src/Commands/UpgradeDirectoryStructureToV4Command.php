@@ -76,6 +76,7 @@ class UpgradeDirectoryStructureToV4Command extends Command
         }
 
         $panels = Filament::getPanels();
+
         foreach ($panels as $panel) {
             $resources = $panel->getResources();
 
@@ -234,6 +235,7 @@ class UpgradeDirectoryStructureToV4Command extends Command
         $files = $this->findPhpFiles($resourceDirectory);
 
         $relatedFiles = [];
+
         foreach ($files as $file) {
             if (basename($file) === $resourceBaseName . '.php') {
                 continue;
@@ -250,6 +252,7 @@ class UpgradeDirectoryStructureToV4Command extends Command
             $relativePath = str_replace($resourceDirectory, '', $file);
 
             $resourceDirectoryPattern = DIRECTORY_SEPARATOR . $resourceBaseName . DIRECTORY_SEPARATOR;
+
             if (str_starts_with($relativePath, $resourceDirectoryPattern)) {
                 $relativePath = substr($relativePath, strlen($resourceDirectoryPattern));
                 $relativePath = DIRECTORY_SEPARATOR . $relativePath;

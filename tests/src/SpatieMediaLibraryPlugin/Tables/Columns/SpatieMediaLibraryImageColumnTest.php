@@ -105,7 +105,7 @@ describe('media filter', function (): void {
     it('can filter a media collection with `filterMedia()`', function (): void {
         $column = SpatieMediaLibraryImageColumn::make('media')
             ->filterMediaUsing(static fn (Collection $media): Collection => $media->filter(
-                static fn ($item): bool => $item['type'] === 'image'
+                static fn ($item): bool => $item['type'] === 'image',
             ));
 
         $media = new Collection([

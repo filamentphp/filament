@@ -528,7 +528,7 @@ class TestsActions
             foreach (Arr::wrap($values) as $value) {
                 Assert::assertStringContainsString(
                     $escape ? e($value) : $value,
-                    $html
+                    $html,
                 );
             }
 
@@ -549,7 +549,7 @@ class TestsActions
             foreach (Arr::wrap($values) as $value) {
                 Assert::assertStringNotContainsString(
                     $escape ? e($value) : $value,
-                    $html
+                    $html,
                 );
             }
 
@@ -570,7 +570,7 @@ class TestsActions
             foreach (Arr::wrap($values) as $value) {
                 Assert::assertStringContainsString(
                     $value,
-                    $html
+                    $html,
                 );
             }
 
@@ -591,7 +591,7 @@ class TestsActions
             foreach (Arr::wrap($values) as $value) {
                 Assert::assertStringNotContainsString(
                     $value,
-                    $html
+                    $html,
                 );
             }
 

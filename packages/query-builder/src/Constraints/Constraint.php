@@ -64,7 +64,7 @@ class Constraint extends Component
         $name ??= static::getDefaultName();
 
         if (blank($name)) {
-            throw new LogicException("Constraint of class [$constraintClass] must have a unique name, passed to the [make()] method.");
+            throw new LogicException("Constraint of class [{$constraintClass}] must have a unique name, passed to the [make()] method.");
         }
 
         $static = app($constraintClass, ['name' => $name]);

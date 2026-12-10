@@ -158,7 +158,7 @@ trait CanExportRecords
                                     ->default(
                                         $shouldEnableVisibleTableColumnsByDefault
                                             ? (in_array($column->getName(), $visibleTableColumnNames) && $column->isEnabledByDefault())
-                                            : $column->isEnabledByDefault()
+                                            : $column->isEnabledByDefault(),
                                     )
                                     ->live()
                                     ->grow(false),

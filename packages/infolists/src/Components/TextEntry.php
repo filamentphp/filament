@@ -364,7 +364,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                             ->when($lineClamp, fn (ComponentAttributeBag $attributes) => $attributes->style([
                                 "--line-clamp: {$lineClamp}",
                             ]))
-                            ->color(ItemComponent::class, $color)
+                            ->color(ItemComponent::class, $color),
                     ),
                 'contentAttributes' => ($isBadge || $isCopyable || filled($tooltip))
                     ? (new FilamentComponentAttributeBag)
@@ -403,7 +403,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                                     'fi-badge',
                                     ($size instanceof TextSize) ? "fi-size-{$size->value}" : $size,
                                 ])
-                                ->color(BadgeComponent::class, $color ?? 'primary')
+                                ->color(BadgeComponent::class, $color ?? 'primary'),
                         )
                     : null,
                 'iconAfterHtml' => ($iconPosition === IconPosition::After) ? $iconHtml : '',

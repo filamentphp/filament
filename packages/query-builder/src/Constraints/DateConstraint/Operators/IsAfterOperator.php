@@ -125,7 +125,7 @@ class IsAfterOperator extends Operator
                         collect(DateUnit::cases())
                             ->reject(fn (DateUnit $unit): bool => (! $hasTime) && $unit->isTimeUnit())
                             ->mapWithKeys(fn (DateUnit $unit): array => [$unit->value => $unit->getLabel()])
-                            ->all()
+                            ->all(),
                     )
                     ->default(DateUnit::Day->value)
                     ->required(),

@@ -3506,6 +3506,7 @@ describe('`saveUploadedFile()` branches', function (): void {
     it('rejects custom file names outside the configured `directory()` before storing or moving', function (bool $moveFiles) use ($makeField, $makeTemporaryUploadedFile): void {
         $file = $makeTemporaryUploadedFile();
         $diskName = $moveFiles ? 'tmp-for-tests' : 'public';
+
         if (! $moveFiles) {
             Storage::fake($diskName);
         }
@@ -3529,6 +3530,7 @@ describe('`saveUploadedFile()` branches', function (): void {
     it('stores custom file names and normalized descendants beneath `directory()`', function (bool $moveFiles, bool $isRemote, ?string $directory, string $fileName, string $expectedPath) use ($makeField, $makeTemporaryUploadedFile): void {
         $file = $makeTemporaryUploadedFile(content: 'New document', isRemote: $isRemote);
         $diskName = $moveFiles ? 'tmp-for-tests' : 'public';
+
         if (! $moveFiles) {
             Storage::set($diskName, $isRemote ? FakeS3Disk::make() : Storage::fake($diskName));
         }
