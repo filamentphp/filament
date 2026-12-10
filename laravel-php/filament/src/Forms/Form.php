@@ -652,6 +652,8 @@ class Form extends Component
         $fields = [];
         $skipped = [];
         $excluded = [];
+        $leftOut = [];
+        $unvalidated = [];
 
         foreach ($tree->fields() as $entry) {
             /** @var Field $field */
@@ -679,6 +681,17 @@ class Form extends Component
                 continue;
             }
 
+            // A field left out of the submission, by itself or with a field around it, may opt out of validation, and so do the fields inside one that does.
+            $isLeftOut = array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => isset($leftOut[$ancestor->location])) || ! $field->isSubmitted($here);
+
+            if ($isLeftOut) {
+                $leftOut[$entry->location] = true;
+            }
+
+            if (array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => isset($unvalidated[$ancestor->location])) || ($isLeftOut && ! $field->isValidated($here))) {
+                $unvalidated[$entry->location] = true;
+            }
+
             $value = $field->toSubmitted($here, $state->get($entry->path));
             $validationValues->set($entry->path, $value);
             $fields[] = [$entry, $value];
@@ -689,16 +702,19 @@ class Form extends Component
             $field = $entry->component;
             $here = $entry->context($context, $state);
 
-            if (! isset($locked[$entry->path])) {
-                $data = $validationValues->all();
-                Arr::set($data, $entry->path, $value);
-                $validator = Validator::make($data, [$entry->path => ['bail', ...$field->getRules($here)]], $field->getValidationMessages($here), [$entry->path => $field->getValidationAttribute($here)]);
+            if (! isset($locked[$entry->path]) && ! isset($unvalidated[$entry->location])) {
+                // Validate against the field's container, so rule field names resolve relative to it, as `Get` does.
+                $name = $entry->container === '' ? $entry->path : substr($entry->path, strlen($entry->container) + 1);
+                $data = $entry->container === '' ? $validationValues->all() : $validationValues->get($entry->container);
+                $data = is_array($data) ? $data : [];
+                Arr::set($data, $name, $value);
+                $validator = Validator::make($data, [$name => ['bail', ...$field->getRules($here)]], $field->getValidationMessages($here), [$name => $field->getValidationAttribute($here)]);
 
                 // Let Laravel expand conditional rules before moving exclusions ahead of required/type checks.
                 $exclusions = [];
                 $rules = [];
 
-                foreach (Arr::wrap($validator->getRules()[$entry->path]) as $rule) {
+                foreach (Arr::wrap($validator->getRules()[$name]) as $rule) {
                     if (is_string($rule) && in_array(ValidationRuleParser::parse($rule)[0], ['Exclude', 'ExcludeIf', 'ExcludeUnless', 'ExcludeWith', 'ExcludeWithout'], true)) {
                         $exclusions[] = $rule;
                     } else {
@@ -707,16 +723,16 @@ class Form extends Component
                 }
 
                 if ($exclusions !== []) {
-                    $validator->setRules([$entry->path => [...$exclusions, ...$rules]]);
+                    $validator->setRules([$name => [...$exclusions, ...$rules]]);
                 }
 
                 if ($validator->fails()) {
-                    $errors[$entry->path] = $validator->errors()->first($entry->path);
+                    $errors[$entry->path] = $validator->errors()->first($name);
 
                     continue;
                 }
 
-                if (! Arr::has($validator->validated(), $entry->path)) {
+                if (! Arr::has($validator->validated(), $name)) {
                     $excluded[$entry->location] = true;
 
                     continue;

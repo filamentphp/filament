@@ -89,11 +89,43 @@ TextInput::make('role')
 
 `validationMessages()` accepts an array keyed by Laravel rule name and `validationAttribute()` overrides the attribute name in validation messages without changing the visible label. Both also accept callbacks. Passing `null` to `validationAttribute()` restores the inferred attribute. Calling `rules()` or `validationMessages()` again replaces the previous custom configuration; built-in constraints remain.
 
-Cross-field rules such as `same:contact.email` and `required_if:plan,team` use absolute dot paths within the current form, following Laravel's conventions. This differs from relative paths read by `Get`. Rules see declared fields before submission transforms, including fields marked `submitted(false)`. Server-hidden and disabled fields contribute their protected server values, but do not run their own validation. Expression-hidden fields retain browser values. Undeclared browser fields and other forms' values are unavailable.
+Cross-field rules such as `same:email` and `required_if:plan,team` name other fields relative to the field's container, as `Get` does: the [repeater](04-repeater.md) item the field is in, a section with a `statePath()`, or otherwise the form. Inside a repeater item, `same:email` compares with that item's `email`, not a form-level `email`:
+
+```php
+use Filament\Laravel\Forms\Repeater;
+use Filament\Laravel\Forms\TextInput;
+
+Repeater::make('members')
+    ->schema([
+        TextInput::make('email'),
+        TextInput::make('confirm_email')
+            ->rules(['same:email'])
+            ->validationMessages(['same' => 'The emails must match.']),
+    ]);
+```
+
+Rule names can't reach a field outside the container, such as with `../` or a leading `/`. Read it with `Get` in a `rules()` callback instead, for example `static fn (Get $get): array => $get('../plan') === 'team' ? ['required'] : []`. Errors still appear under the field's full state path. Within the container, a nested repeater's value is an array keyed by item key, not a list.
+
+Rules see declared fields before submission transforms, including fields marked `submitted(false)`. Server-hidden and disabled fields contribute their protected server values, but do not run their own validation. Expression-hidden fields retain browser values. Undeclared browser fields and other forms' values are unavailable.
 
 Laravel exclusion rules run first, so they can omit even a required field. Required and field-type checks run next, followed by your remaining custom rules in array order and the field's other built-in constraints. Exclusion rules omit a field from the submit handler and skip its submission transform. They do not remove it from the rendered form. Validation stops after the first failed rule on each field; errors prevent every submission transform and the submit handler from running. A Laravel validation closure belongs inside the rules array; a top-level `rules()` callback configures the rules and uses Filament's argument injection.
 
 Scope database rules such as `Rule::exists()` and `Rule::unique()` to records the current user may access. Validation does not authorize a write, and form state is untrusted until validated.
+
+### Skipping validation of a field that isn't submitted
+
+A field with `submitted(false)` still validates. Pass `false` to `validated()` to skip all its validation, built-in constraints and `rules()` alike:
+
+```php
+use Filament\Laravel\Forms\TextInput;
+
+TextInput::make('token')
+    ->submitted(false)
+    ->validated(false)
+    ->rules(['min:10']);
+```
+
+`validated()` also accepts a callback or an [expression](../03-schemas/02-expressions.md), which the server evaluates. It has no effect on a field that is submitted, which always validates. Hidden and disabled fields that don't opt in to submitting never validate, so they don't need it. A repeater that skips validation skips the fields inside its items too.
 
 ## Disabling and hiding fields
 
@@ -123,7 +155,7 @@ Fields fill in schema order. A callback reading a sibling sees its transformed v
 
 ## Changing submitted values
 
-`submitted(false)` excludes a field from the handler's array while still validating it. A field's `submitUsing()` transforms its value only after every field validates, for example to hash a password:
+`submitted(false)` excludes a field from the handler's array while still validating it, unless it also has [`validated(false)`](#skipping-validation-of-a-field-that-isnt-submitted). A field's `submitUsing()` transforms its value only after every field validates, for example to hash a password:
 
 ```php
 use Filament\Laravel\Context;

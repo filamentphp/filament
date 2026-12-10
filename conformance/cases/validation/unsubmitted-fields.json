@@ -1,0 +1,81 @@
+{
+    "description": "A field with `submitted(false)` still runs its rules unless it has `validated(false)`, and neither reaches the submit handler. Rules don't run on an empty optional field.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/validation",
+                "json": {
+                    "component": "validation",
+                    "method": "submit",
+                    "state": {
+                        "username": "ada",
+                        "nickname": "n",
+                        "plan": "",
+                        "seats": "",
+                        "members": [],
+                        "code": "ok",
+                        "token": "short",
+                        "pin": "12",
+                        "lead": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": { "pin": "The pin field must be at least 4 characters." }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/validation",
+                "json": {
+                    "component": "validation",
+                    "method": "submit",
+                    "state": {
+                        "username": "ada",
+                        "nickname": "n",
+                        "plan": "",
+                        "seats": "",
+                        "members": [],
+                        "code": "",
+                        "token": "short",
+                        "pin": "1234",
+                        "lead": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "validation.received",
+                                "props": {
+                                    "content": "code: null, lead: null, members: [], nickname: \"n\", plan: null, seats: null, username: \"ada\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

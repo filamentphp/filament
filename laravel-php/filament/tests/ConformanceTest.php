@@ -6,6 +6,7 @@ use Filament\Laravel\Expression;
 use Filament\Laravel\Forms\Alignment;
 use Filament\Laravel\Forms\Field;
 use Filament\Laravel\Forms\Form;
+use Filament\Laravel\Forms\Get;
 use Filament\Laravel\Forms\Live;
 use Filament\Laravel\Forms\Repeater;
 use Filament\Laravel\Forms\Select;
@@ -248,7 +249,7 @@ class ConformanceFixture
                 ['_record' => 7, 'body' => 'First', 'parts' => [['_record' => 21, 'body' => 'Nested']]],
                 ['_record' => 13, 'body' => 'Second', 'parts' => []],
             ]])]),
-            static::regressionsPage(),
+            static::regressionsPage(), static::validationPage(),
             Page::make('text-inputs')->schema([
                 static::recordingForm('suggestions', [
                     TextInput::make('manufacturer')->datalist(['BMW', 'Ford', 'Toyota'])->live(),
@@ -264,6 +265,33 @@ class ConformanceFixture
             ]),
             static::repeaterOperationsPage(),
         ]);
+    }
+
+    protected static function validationPage(): Page
+    {
+        return Page::make('validation')->schema([static::recordingForm('validation', [
+            TextInput::make('username')->required()->maxLength(20)->rules(['alpha_dash'])
+                ->validationMessages(['alpha_dash' => 'Use letters, numbers, dashes or underscores.'])
+                ->validationAttribute('login name'),
+            TextInput::make('nickname')->required()->validationAttribute('handle')
+                ->validationMessages(['required' => 'We need your :attribute.']),
+            TextInput::make('plan'),
+            TextInput::make('seats')->rules(static fn (Get $get): array => $get('plan') === 'team' ? ['required'] : []),
+            Repeater::make('members')->schema([
+                TextInput::make('email'),
+                TextInput::make('confirm_email')->rules(['same:email'])->validationMessages(['same' => 'The emails must match.']),
+            ]),
+            TextInput::make('code')->label('Code')->rules([
+                static function (string $attribute, mixed $value, Closure $fail): void {
+                    if ($value === 'admin') {
+                        $fail(":attribute can't be admin.");
+                    }
+                },
+            ]),
+            TextInput::make('token')->submitted(false)->validated(false)->rules(['min:10']),
+            TextInput::make('pin')->submitted(false)->rules(['min:4']),
+            TextInput::make('lead')->rules(['same:members.k1.email'])->validationMessages(['same' => 'The lead must match the first member.']),
+        ])]);
     }
 
     protected static function regressionsPage(): Page
@@ -292,8 +320,8 @@ class ConformanceFixture
             foreach ($order as $owner) {
                 $name = $owner === 'kept' ? 'value' : 'excluded_value';
                 $schema[] = Repeater::make('groups')->key($owner)->submitted($owner === 'kept')->schema([
-                    TextInput::make($name),
-                    Repeater::make('members')->schema([TextInput::make($name)]),
+                    TextInput::make($name)->rules(['min:3']),
+                    Repeater::make('members')->schema([TextInput::make($name)->rules(['min:3'])]),
                 ]);
             }
 

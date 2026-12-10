@@ -1,0 +1,90 @@
+{
+    "description": "A rule inside a repeater item reads that item's siblings, not the form root's fields with the same name, and a `rules()` callback works out conditional rules from the form's state.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/validation",
+                "json": {
+                    "component": "validation",
+                    "method": "submit",
+                    "state": {
+                        "username": "ada",
+                        "nickname": "n",
+                        "plan": "team",
+                        "seats": "",
+                        "members": ["k1", "k2"],
+                        "members.k1.email": "a@example.com",
+                        "members.k1.confirm_email": "a@example.com",
+                        "members.k2.email": "b@example.com",
+                        "members.k2.confirm_email": "a@example.com",
+                        "code": "ok",
+                        "token": "",
+                        "pin": "",
+                        "lead": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "seats": "The seats field is required.",
+                        "members.k2.confirm_email": "The emails must match."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/validation",
+                "json": {
+                    "component": "validation",
+                    "method": "submit",
+                    "state": {
+                        "username": "ada",
+                        "nickname": "n",
+                        "plan": "free",
+                        "seats": "",
+                        "members": ["k1"],
+                        "members.k1.email": "a@example.com",
+                        "members.k1.confirm_email": "a@example.com",
+                        "code": "ok",
+                        "token": "",
+                        "pin": "",
+                        "lead": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "validation.received",
+                                "props": {
+                                    "content": "code: \"ok\", lead: null, members.0.confirm_email: \"a@example.com\", members.0.email: \"a@example.com\", nickname: \"n\", plan: \"free\", seats: null, username: \"ada\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -3,6 +3,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use laravel::validation::Rule;
 use serde_json::{Map, Value, json};
 
 use super::{
@@ -245,6 +246,14 @@ pub struct FieldBase {
     /// The most items given to `max_items()`, or `None` for [`DEFAULT_MAX_ITEMS`].
     #[doc(hidden)]
     pub max_items: Option<Limit>,
+    #[doc(hidden)]
+    pub rules: Prop<Vec<Rule>>,
+    #[doc(hidden)]
+    pub validation_attribute: Prop<String>,
+    #[doc(hidden)]
+    pub validation_messages: Prop<BTreeMap<String, String>>,
+    #[doc(hidden)]
+    pub validated: Prop<bool>,
 }
 
 impl FieldBase {
@@ -278,6 +287,10 @@ impl FieldBase {
             renders_only_itself: Prop::fixed(false),
             renders_only: Prop::fixed(Vec::new()),
             max_items: None,
+            rules: Prop::fixed(Vec::new()),
+            validation_attribute: Prop::fixed(String::new()),
+            validation_messages: Prop::fixed(BTreeMap::new()),
+            validated: Prop::fixed(true),
         }
     }
 
@@ -361,6 +374,10 @@ pub struct ResolvedField {
     pub(crate) required: bool,
     pub(crate) disabled: bool,
     pub(crate) hidden: bool,
+    /// The field's `validation_attribute()`, worked out only while the form validates.
+    pub(crate) validation_attribute: Option<String>,
+    /// The field's `validation_messages()`, worked out only while the form validates.
+    pub(crate) validation_messages: BTreeMap<String, String>,
 }
 
 impl ResolvedField {
@@ -389,11 +406,16 @@ impl ResolvedField {
         self.disabled
     }
 
-    /// How validation messages name the field: its label with the first letter lowercased,
-    /// as in "The site name field is required.", unless the second is uppercase too, so an
-    /// acronym such as "URL" or "VAT number" keeps its case.
+    /// How validation messages name the field. While the form validates, it's the field's
+    /// `validation_attribute()` when that isn't blank. Otherwise it's the label with the first
+    /// letter lowercased, as in "The site name field is required.", unless the second is
+    /// uppercase too, so an acronym such as "URL" or "VAT number" keeps its case.
     #[must_use]
     pub fn validation_label(&self) -> String {
+        if let Some(attribute) = &self.validation_attribute {
+            return attribute.clone();
+        }
+
         let mut characters = self.label.chars();
 
         match (characters.next(), characters.next()) {
@@ -407,10 +429,23 @@ impl ResolvedField {
 
     /// "The … field is required." when the field is required and `value` is blank: `null`, a
     /// text of only whitespace, or an empty list or object, as Laravel's `required` rule says.
+    /// Unless the field's `validation_messages()` override it, under the `required` key.
     #[must_use]
     pub fn required_error(&self, value: &Value) -> Option<String> {
         (self.required && crate::expression::blank(value))
-            .then(|| format!("The {} field is required.", self.validation_label()))
+            .then(|| self.validation_message("required", "The :attribute field is required."))
+    }
+
+    /// The message for the failed constraint `rule`, such as `required` or `max_length`: the
+    /// field's `validation_messages()` override for it, or `default` without one or when it's
+    /// blank. `:attribute` in the message becomes [`ResolvedField::validation_label`].
+    #[must_use]
+    pub fn validation_message(&self, rule: &str, default: &str) -> String {
+        self.validation_messages
+            .get(rule)
+            .map(|message| message.replace(":attribute", &self.validation_label()))
+            .filter(|message| !message.trim().is_empty())
+            .unwrap_or_else(|| default.replace(":attribute", &self.validation_label()))
     }
 }
 
@@ -476,7 +511,42 @@ impl dyn Field {
             required: base.required.resolve_in(context, state).await?,
             disabled: inherited.disabled || own.disabled,
             hidden: inherited.hidden || own.hidden,
+            validation_attribute: None,
+            validation_messages: BTreeMap::new(),
         })
+    }
+
+    /// `resolved` with the field's `validation_attribute()` and `validation_messages()` worked
+    /// out, for validating its value.
+    pub(crate) async fn for_validation(
+        &self,
+        context: &Context,
+        state: &FormState,
+        resolved: &ResolvedField,
+    ) -> laravel::Result<ResolvedField> {
+        let base = self.base();
+        let attribute = base.validation_attribute.resolve_in(context, state).await?;
+
+        Ok(ResolvedField {
+            validation_attribute: Some(attribute).filter(|attribute| !attribute.trim().is_empty()),
+            validation_messages: base.validation_messages.resolve_in(context, state).await?,
+            ..resolved.clone()
+        })
+    }
+
+    /// Whether the field validates while it's left out of the submission.
+    pub(crate) async fn is_validated(&self, context: &Context, state: &FormState) -> laravel::Result<bool> {
+        self.base().validated.resolve_in(context, state).await
+    }
+
+    /// Whether the field may have rules from `rules()`, which a fixed empty list rules out.
+    pub(crate) fn has_rules(&self) -> bool {
+        self.base().rules.value().is_none_or(|rules| !rules.is_empty())
+    }
+
+    /// The field's rules from `rules()`, for its place in `context` and `state`.
+    pub(crate) async fn rules(&self, context: &Context, state: &FormState) -> laravel::Result<Vec<Rule>> {
+        self.base().rules.resolve_in(context, state).await
     }
 
     pub(crate) async fn is_submitted(&self, context: &Context, state: &FormState) -> laravel::Result<bool> {
@@ -561,10 +631,9 @@ impl dyn Field {
         resolved: &ResolvedField,
     ) -> laravel::Result<Option<String>> {
         if self.item_schema().is_some() && !value.is_object() {
-            return Ok(Some(format!(
-                "The {} field must be a list.",
-                resolved.validation_label()
-            )));
+            return Ok(Some(
+                resolved.validation_message("list", "The :attribute field must be a list."),
+            ));
         }
 
         self.validate_state(&context.with_state(state.snapshot()), value, resolved)

@@ -4,13 +4,15 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"go.laravel.com/validation"
 )
 
 // Field is a component whose value its form holds, validates and submits.
@@ -126,6 +128,8 @@ type ResolvedField struct {
 	required   bool
 	disabled   bool
 	hidden     bool
+	attribute  string
+	messages   map[string]string
 }
 
 // StatePath returns the field's state path in its form, such as
@@ -141,13 +145,34 @@ func (r ResolvedField) IsRequired() bool { return r.required }
 // IsDisabled reports whether the user can't change the field.
 func (r ResolvedField) IsDisabled() bool { return r.disabled }
 
-// ValidationLabel returns how validation messages name the field: its label with
-// the first letter lowercased, as in "The site name field is required.", unless
-// the second is uppercase too, so an acronym such as "URL" or "VAT number" keeps
-// its case.
-func (r ResolvedField) ValidationLabel() string { return validationLabel(r.label) }
+// ValidationLabel returns how validation messages name the field: the
+// field's [FieldBase.ValidationAttribute] when it has one, otherwise its label
+// with the first letter lowercased, as in "The site name field is required.",
+// unless the second is uppercase too, so an acronym such as "URL" or "VAT
+// number" keeps its case.
+func (r ResolvedField) ValidationLabel() string {
+	return cmp.Or(r.attribute, validationLabel(r.label))
+}
 
-// RequiredError returns "The … field is required." when the field is
+// ValidationMessage returns the message for the built-in constraint named
+// constraint, such as "required" or "max_length": the one
+// [FieldBase.ValidationMessages] sets for it, or fallback, with each
+// `:attribute` replaced by [ResolvedField.ValidationLabel]. An empty message,
+// or one of only whitespace, keeps fallback, since "" means the value is
+// valid. A custom field's ValidateState returns it for its own constraints,
+// so apps can override their messages, such as
+// field.ValidationMessage("between", "The :attribute field must be between 1 and 5 stars.").
+func (r ResolvedField) ValidationMessage(constraint, fallback string) string {
+	message := strings.ReplaceAll(r.messages[constraint], ":attribute", r.ValidationLabel())
+	if strings.TrimSpace(message) == "" {
+		return strings.ReplaceAll(fallback, ":attribute", r.ValidationLabel())
+	}
+
+	return message
+}
+
+// RequiredError returns "The … field is required.", or the message
+// [FieldBase.ValidationMessages] sets for "required", when the field is
 // required and value is blank: nil, a text of only whitespace, or an empty
 // list or map, as Laravel's `required` rule says, and "" otherwise.
 func (r ResolvedField) RequiredError(value any) string {
@@ -159,7 +184,7 @@ func (r ResolvedField) RequiredError(value any) string {
 		return ""
 	}
 
-	return fmt.Sprintf("The %s field is required.", r.ValidationLabel())
+	return r.ValidationMessage("required", "The :attribute field is required.")
 }
 
 // fieldSettings is what every field has, whatever its type, which
@@ -176,6 +201,10 @@ type fieldSettings struct {
 	submitted         Prop[bool]
 	submittedHidden   Prop[bool]
 	submittedDisabled Prop[bool]
+	rules             Prop[[]validation.Rule]
+	attributeName     Prop[string]
+	messages          Prop[map[string]string]
+	validated         Prop[bool]
 	fillUsing         func(ctx *Context, value any) (any, error)
 	submitUsing       func(ctx *Context, value any) (any, error)
 	afterUpdated      func(ctx *Context) error
@@ -203,7 +232,7 @@ type FieldBase[Self any] struct {
 // type is kind, such as "rating", for the form value name. Until Label
 // sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
-	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), maxItems: fixed(DefaultMaxItems)}}
+	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), maxItems: fixed(DefaultMaxItems)}}
 }
 
 // Binding replaces the inherited model and record for this field and its
@@ -318,7 +347,8 @@ func (f *FieldBase[Self]) SubmitUsing(submitUsing func(ctx *Context, value any) 
 
 // Submitted sets whether the submit handler receives the field's value, as
 // Required takes it, such as false to keep an empty password from replacing
-// the current one. A field that isn't submitted still validates.
+// the current one. A field that isn't submitted still validates, unless
+// Validated(false) skips it.
 func (f *FieldBase[Self]) Submitted[V bool | func(ctx *Context) (bool, error) | Expression[bool]](submitted V) Self {
 	f.submitted = NewProp[bool](submitted)
 
@@ -348,6 +378,80 @@ func (f *FieldBase[Self]) SubmittedWhenHidden[V bool | func(ctx *Context) (bool,
 // repeater, that opts in, every field opts in.
 func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (bool, error) | Expression[bool]](submitted V) Self {
 	f.submittedDisabled = NewProp[bool](submitted)
+
+	return f.self
+}
+
+// Rules adds Laravel Go validation rules, such as rule.AlphaDash or
+// rule.Unique("users", "email"), which the form checks on the server when it
+// submits, once the field's built-in checks, such as Required and a text
+// input's MaxLength, pass. It takes the rules, or a callback that works them
+// out from ctx each time the form submits, such as to require the field only
+// while another one has a value. Calling it again replaces the rules.
+//
+// The rules check the field's value, after its SubmittedState conversion,
+// within its container: the repeater item, the component with a state path,
+// or the form around it, keyed by the field's name. So
+// [validation.Field.Other] reads a sibling by its name, as [Context.Get]
+// does. Validation stops at the field's first failing rule, and messages name
+// the field as [ResolvedField.ValidationLabel] does. A rule that returns an
+// error other than a [validation.Failure] fails the request with it.
+//
+// The container holds only the values of the form, not Go fields, so rules
+// that point at another field of a struct, such as rule.Same(&form.Email),
+// can't be used; compare with Other in a rule.Func instead.
+func (f *FieldBase[Self]) Rules[V []validation.Rule | func(ctx *Context) ([]validation.Rule, error)](rules V) Self {
+	f.rules = NewProp[[]validation.Rule](rules)
+	if fixedRules, ok := any(rules).([]validation.Rule); ok {
+		f.rules = fixed(slices.Clone(fixedRules))
+	}
+
+	return f.self
+}
+
+// ValidationAttribute sets how validation messages name the field, such as
+// "login name", instead of its lowercased label, in Filament's built-in
+// messages and those of its [FieldBase.Rules] alike, without changing the
+// label shown. It takes a string, a callback that works it out from ctx, or
+// an [Expression], which the server works out from the submitted state, such
+// as When(State("is_company").IsTrue(), "company name", "full name"). An
+// empty one names the field by its label.
+func (f *FieldBase[Self]) ValidationAttribute[V string | func(ctx *Context) (string, error) | Expression[string]](attribute V) Self {
+	f.attributeName = NewProp[string](attribute)
+
+	return f.self
+}
+
+// ValidationMessages replaces the messages of the field's built-in checks, by
+// the name of the constraint, after the Laravel rule it mirrors: "required",
+// a text input's "string", "max_length", "email", "url" and "tel", a
+// select's "in" and "max_items", and "list" for a field with items, such as
+// a repeater, whose value isn't a list. A custom field names its own with
+// [ResolvedField.ValidationMessage]. Each `:attribute` becomes the field's
+// name, as [ResolvedField.ValidationLabel] gives it. An empty message, or one
+// of only whitespace, keeps the built-in one. It takes the messages, a
+// callback that works them out from ctx, or an [Expression], which the server
+// works out from the submitted state. Calling it again replaces them.
+//
+// Rules added with [FieldBase.Rules] carry their own messages, such as
+// rule.Message(rule.AlphaDash, "Use letters, numbers, dashes or underscores.").
+func (f *FieldBase[Self]) ValidationMessages[V map[string]string | func(ctx *Context) (map[string]string, error) | Expression[map[string]string]](messages V) Self {
+	f.messages = NewProp[map[string]string](messages)
+	if fixedMessages, ok := any(messages).(map[string]string); ok {
+		f.messages = fixed(maps.Clone(fixedMessages))
+	}
+
+	return f.self
+}
+
+// Validated sets whether a field that Submitted leaves out of the submission,
+// by itself or with a field around it, such as a repeater, is validated, as
+// Required takes it. It is by default, so a confirmation field can check its
+// value. False skips its built-in checks and its [FieldBase.Rules], and those
+// of the fields inside it. A submitted field is always validated, and one
+// hidden or disabled without opting in to submitting never is.
+func (f *FieldBase[Self]) Validated[V bool | func(ctx *Context) (bool, error) | Expression[bool]](validated V) Self {
+	f.validated = NewProp[bool](validated)
 
 	return f.self
 }
@@ -715,7 +819,7 @@ func (f *formField) flat(value any) any {
 func (f *formField) validate(ctx context.Context, value any, state *FormState, resolved ResolvedField) (string, error) {
 	if f.ItemSchema() != nil {
 		if _, ok := value.(Items); !ok {
-			return fmt.Sprintf("The %s field must be a list.", resolved.ValidationLabel()), nil
+			return resolved.ValidationMessage("list", "The :attribute field must be a list."), nil
 		}
 	}
 

@@ -12,6 +12,7 @@ mod persistence;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
+use std::future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -26,7 +27,7 @@ use filament_laravel::schema::{Component, CustomComponent, Section, Text};
 use filament_laravel::{Context, Page, Panel};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel::validation::InvalidInput;
+use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -142,6 +143,7 @@ fn fixture() -> Panel {
         fill_callbacks::error_page(),
         expression_basics(),
         Page::new("lock-resolution").schema([lock_resolution()]),
+        Page::new("validation").schema([validation()]),
         expression_reads(),
         regressions_page(),
         Page::new("protected-defaults").schema([
@@ -313,8 +315,10 @@ fn regressions_page() -> Page {
                     .key(owner)
                     .submitted(owner == "kept")
                     .schema([
-                        Component::from(TextInput::new(name)),
-                        Repeater::new("members").schema([TextInput::new(name)]).into(),
+                        Component::from(TextInput::new(name).rules([Rule::min_length(3)])),
+                        Repeater::new("members")
+                            .schema([TextInput::new(name).rules([Rule::min_length(3)])])
+                            .into(),
                     ])
                     .into(),
             );
@@ -648,6 +652,71 @@ fn lifecycle() -> Form {
                 .with("trace", values["trace"].as_str().expect("trace"))
                 .into())
         })
+}
+
+/// Application rules beside built-in validation: custom messages and attributes, a conditional
+/// rule, a sibling inside a repeater item, a custom rule, and fields left out of the submission.
+fn validation() -> Form {
+    recording(
+        "validation",
+        vec![
+            TextInput::new("username")
+                .required(true)
+                .max_length(20)
+                .rules([Rule::alpha_dash().message("Use letters, numbers, dashes or underscores.")])
+                .validation_attribute("login name")
+                .into(),
+            TextInput::new("nickname")
+                .required(true)
+                .validation_attribute("handle")
+                .validation_messages([("required", "We need your :attribute.")])
+                .into(),
+            TextInput::new("plan").into(),
+            TextInput::new("seats")
+                .rules(|context: Context| async move {
+                    Ok(if context.get_string("plan").as_deref() == Some("team") {
+                        vec![Rule::required()]
+                    } else {
+                        Vec::new()
+                    })
+                })
+                .into(),
+            Repeater::new("members")
+                .schema([
+                    TextInput::new("email"),
+                    TextInput::new("confirm_email").rules([Rule::same("email").message("The emails must match.")]),
+                ])
+                .into(),
+            TextInput::new("code")
+                .rules([Rule::custom(NotAdmin)])
+                .label("Code")
+                .into(),
+            TextInput::new("token")
+                .submitted(false)
+                .validated(false)
+                .rules([Rule::min_length(10)])
+                .into(),
+            TextInput::new("pin")
+                .submitted(false)
+                .rules([Rule::min_length(4)])
+                .into(),
+            TextInput::new("lead")
+                .rules([Rule::same("members.k1.email").message("The lead must match the first member.")])
+                .into(),
+        ],
+    )
+}
+
+/// Rejects the value `admin`.
+struct NotAdmin;
+
+impl ValidationRule for NotAdmin {
+    fn validate(&self, field: &RuleField<'_>) -> impl Future<Output = Result<(), RuleError>> + Send {
+        future::ready(match field.value.and_then(|value| value.as_str()) {
+            Some("admin") => Err(field.reject(":attribute can't be admin.")),
+            _ => Ok(()),
+        })
+    }
 }
 
 fn lock_resolution() -> Component {

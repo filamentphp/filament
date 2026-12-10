@@ -1,0 +1,63 @@
+{
+    "description": "Native rules retain each owner's field values when repeaters share a state path, including nested items, regardless of whether the unsubmitted owner comes first or last. The shared-visible-owners case covers valid submissions with both orders.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "excluded",
+                    "method": "submit",
+                    "state": {
+                        "groups_extra": "prefix",
+                        "groups": ["g"],
+                        "groups.g.value": "x",
+                        "groups.g.excluded_value": "omitted",
+                        "groups.g.members": ["m"],
+                        "groups.g.members.m.value": "y",
+                        "groups.g.members.m.excluded_value": "omitted"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "groups.g.value": "The value field must be at least 3 characters.",
+                        "groups.g.members.m.value": "The value field must be at least 3 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "excluded_reversed",
+                    "method": "submit",
+                    "state": {
+                        "groups_extra": "prefix",
+                        "groups": ["g"],
+                        "groups.g.value": "x",
+                        "groups.g.excluded_value": "omitted",
+                        "groups.g.members": ["m"],
+                        "groups.g.members.m.value": "y",
+                        "groups.g.members.m.excluded_value": "omitted"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "groups.g.value": "The value field must be at least 3 characters.",
+                        "groups.g.members.m.value": "The value field must be at least 3 characters."
+                    }
+                }
+            }
+        }
+    ]
+}
