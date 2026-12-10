@@ -188,7 +188,7 @@ describe('saving profile', function (): void {
     it('does not keep attributes on the user that were not saved', function (): void {
         $oldName = $this->user->name;
 
-        User::updating(static fn () => throw ValidationException::withMessages(['data.name' => 'Rejected.']));
+        User::updating(static fn (): never => throw ValidationException::withMessages(['data.name' => 'Rejected.']));
 
         livewire(EditProfile::class)
             ->fillForm([

@@ -129,7 +129,7 @@ describe('`Average` summarizer', function (): void {
 
     it('rejects SQL Server `distinct()` combined with unions or `having()` in a summary query', function (string $method, bool | array $distinct): void {
         $connection = app(SqlServerConnection::class, [
-            'pdo' => static fn () => throw new RuntimeException('No database connection is needed to reject this query.'),
+            'pdo' => static fn (): never => throw new RuntimeException('No database connection is needed to reject this query.'),
         ]);
         $query = $connection->query()->from('amounts')
             ->beforeQuery(static fn (Builder $query): Builder => $query->distinct($distinct));

@@ -1112,8 +1112,8 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
         Post::factory()->count(5)->create();
 
         $allPosts = Post::with('author')->get();
-        $matchingPosts = $allPosts->filter(fn ($post) => str_contains($post->author->name ?? '', 'John'));
-        $nonMatchingPosts = $allPosts->reject(fn ($post) => str_contains($post->author->name ?? '', 'John'));
+        $matchingPosts = $allPosts->filter(fn ($post): bool => str_contains($post->author->name ?? '', 'John'));
+        $nonMatchingPosts = $allPosts->reject(fn ($post): bool => str_contains($post->author->name ?? '', 'John'));
 
         livewire(PostsQueryBuilderTable::class)
             ->assertCanSeeTableRecords($allPosts)
@@ -1162,8 +1162,8 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
         Post::factory()->count(5)->create();
 
         $allPosts = Post::all();
-        $matchingPosts = $allPosts->filter(fn ($post) => in_array($post->author_id, [$firstAuthor->id, $secondAuthor->id]));
-        $nonMatchingPosts = $allPosts->reject(fn ($post) => in_array($post->author_id, [$firstAuthor->id, $secondAuthor->id]));
+        $matchingPosts = $allPosts->filter(fn ($post): bool => in_array($post->author_id, [$firstAuthor->id, $secondAuthor->id]));
+        $nonMatchingPosts = $allPosts->reject(fn ($post): bool => in_array($post->author_id, [$firstAuthor->id, $secondAuthor->id]));
 
         livewire(PostsQueryBuilderTable::class)
             ->assertCanSeeTableRecords($allPosts)

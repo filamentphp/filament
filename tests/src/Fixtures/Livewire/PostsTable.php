@@ -409,7 +409,7 @@ class PostsTable extends Component implements HasActions, HasSchemas, Tables\Con
                 BulkAction::make('exists'),
                 BulkAction::make('existsInOrder'),
                 BulkAction::make('individuallyAuthorized')
-                    ->authorizeIndividualRecords(fn (Post $record) => in_array($record->getKey(), static::$authorizedRecordKeys, true))
+                    ->authorizeIndividualRecords(fn (Post $record): bool => in_array($record->getKey(), static::$authorizedRecordKeys, true))
                     ->action(fn (Collection $records) => $this->dispatch('individually-authorized-processed', keys: $records->pluck('id')->all())),
             ])
             ->emptyStateActions([

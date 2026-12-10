@@ -483,7 +483,7 @@ describe('rendering', function (): void {
             ->state(array_fill(0, $imageCount, 'https://example.com/avatar.jpg'))
             ->limit(3)
             ->limitedRemainingText($showRemainingCount)
-            ->limitedRemainingTextTooltip(static fn () => throw new RuntimeException('The hidden count tooltip must not be evaluated.'));
+            ->limitedRemainingTextTooltip(static fn (): never => throw new RuntimeException('The hidden count tooltip must not be evaluated.'));
 
         expect($entry->toHtml())->not->toContain('+2');
     })->with([[3, true], [5, false]]);

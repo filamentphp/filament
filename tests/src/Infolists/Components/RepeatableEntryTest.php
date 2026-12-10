@@ -474,7 +474,7 @@ describe('processing item limits', function (): void {
         $entry = RepeatableEntry::make('items')
             ->state($state)
             ->maxItemsForProcessing(2)
-            ->schema(static fn () => throw new RuntimeException('Item schemas must not be evaluated.'));
+            ->schema(static fn (): never => throw new RuntimeException('Item schemas must not be evaluated.'));
 
         Schema::make(Livewire::make())->components([$entry])->getComponents();
 

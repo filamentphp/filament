@@ -61,7 +61,7 @@ it('does not keep attributes on the tenant that were not saved', function (Closu
         ->isDirty()->toBeFalse()
         ->and($tenant->fresh()->name)->toBe('Original name');
 })->with([
-    'model event throws a validation exception' => static fn () => throw ValidationException::withMessages(['data.name' => 'Rejected.']),
+    'model event throws a validation exception' => static fn (): never => throw ValidationException::withMessages(['data.name' => 'Rejected.']),
     'model event cancels the update' => static fn (): bool => false,
 ]);
 

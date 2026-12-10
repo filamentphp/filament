@@ -110,7 +110,7 @@ it('rolls back rows and counters on a persistence exception before retrying the 
         ['title' => 'Last', 'content' => 'secret-last'],
     ], ['title' => 'title', 'content' => 'content'], ['mask' => true]));
     $event = 'eloquent.creating: ' . FailedImportRow::class;
-    Event::listen($event, static fn () => throw new RuntimeException('Failed row storage unavailable.'));
+    Event::listen($event, static fn (): never => throw new RuntimeException('Failed row storage unavailable.'));
 
     try {
         expect(fn () => unserialize($payload)->handle())->toThrow(RuntimeException::class, 'Failed row storage unavailable.');
