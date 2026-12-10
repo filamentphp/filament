@@ -252,6 +252,62 @@ it('keeps chart alternatives accessible when changing filters', function (): voi
     $page->inDarkMode()->assertNoAccessibilityIssues();
 });
 
+it('updates chart configuration independently of its data', function (): void {
+    Artisan::call('filament:assets');
+    $this->actingAs(User::factory()->create());
+
+    $page = visit('/chart-widget-browser-test', ['reducedMotion' => 'reduce']);
+
+    $getChartColors = <<<'JS'
+        () => {
+            const canvas = document.querySelector('[role="img"] canvas');
+            const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+            const colors = { green: false, red: false, blue: false };
+
+            for (let index = 0; index < pixels.length; index += 4) {
+                const [red, green, blue, alpha] = pixels.slice(index, index + 4);
+
+                if (alpha < 100) {
+                    continue;
+                }
+
+                colors.green ||= (green > red * 1.4) && (green > blue * 1.2);
+                colors.red ||= (red > green * 1.4) && (red > blue * 1.2);
+                colors.blue ||= (blue > red * 1.4) && (blue > green * 1.4);
+            }
+
+            return colors;
+        }
+        JS;
+
+    $page->assertScript($getChartColors, ['green' => true, 'red' => false, 'blue' => false]);
+
+    foreach ([
+        '2023' => ['green' => false, 'red' => true, 'blue' => false],
+        'options' => ['green' => false, 'red' => false, 'blue' => true],
+        'raw-options' => ['green' => false, 'red' => true, 'blue' => false],
+        'updated-raw-options' => ['green' => false, 'red' => false, 'blue' => true],
+        '2024' => ['green' => true, 'red' => false, 'blue' => false],
+    ] as $filter => $colors) {
+        $page->select('select[aria-label]', (string) $filter)
+            ->assertScript($getChartColors, $colors);
+    }
+
+    $page->select('select[aria-label]', 'bar')
+        ->assertAttribute('[data-chart-type]', 'data-chart-type', 'bar')
+        ->assertScript($getChartColors, ['green' => true, 'red' => false, 'blue' => false]);
+
+    $page->select('select[aria-label]', 'short')
+        ->assertAttribute('[data-chart-type]', 'data-chart-type', 'line')
+        ->assertScript('() => document.querySelector("[role=img] canvas").getBoundingClientRect().height <= 150', true)
+        ->assertScript($getChartColors, ['green' => true, 'red' => false, 'blue' => false]);
+
+    $page->select('select[aria-label]', '2024')
+        ->assertScript('() => document.querySelector("[role=img] canvas").getBoundingClientRect().height > 150', true)
+        ->assertScript($getChartColors, ['green' => true, 'red' => false, 'blue' => false])
+        ->assertNoJavaScriptErrors();
+});
+
 class TestChartWidgetDefault extends ChartWidget
 {
     use ChartWidget\Concerns\HasFiltersForm;

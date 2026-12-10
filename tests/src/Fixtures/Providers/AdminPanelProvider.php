@@ -77,6 +77,7 @@ use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
 use Filament\Tests\Fixtures\Pages\Settings;
 use Filament\Tests\Fixtures\Pages\SliderBrowserTest;
 use Filament\Tests\Fixtures\Pages\StatsOverviewWidgetBrowserTest;
+use Filament\Tests\Fixtures\Pages\StatsOverviewWidgetTrendBrowserTest;
 use Filament\Tests\Fixtures\Pages\TableActionGroupsBrowserTest;
 use Filament\Tests\Fixtures\Pages\TableQuerySelectionBrowserTest;
 use Filament\Tests\Fixtures\Pages\TableRenderHooksBrowserTest;
@@ -102,6 +103,7 @@ use Filament\Tests\Fixtures\Resources\Tickets\TicketResource;
 use Filament\Tests\Fixtures\Resources\Users\Resources\UserPostResource;
 use Filament\Tests\Fixtures\Resources\Users\UserResource;
 use Filament\Tests\Fixtures\Widgets\ChartWidgetWithAssistiveContent;
+use Filament\Tests\Fixtures\Widgets\StatsOverviewWidgetWithTrend;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -212,6 +214,7 @@ class AdminPanelProvider extends PanelProvider
                 Settings::class,
                 SliderBrowserTest::class,
                 StatsOverviewWidgetBrowserTest::class,
+                StatsOverviewWidgetTrendBrowserTest::class,
                 TableActionGroupsBrowserTest::class,
                 TableQuerySelectionBrowserTest::class,
                 TableRenderHooksBrowserTest::class,
@@ -234,6 +237,7 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->livewireComponents([
                 ChartWidgetWithAssistiveContent::class,
+                StatsOverviewWidgetWithTrend::class,
             ])
             ->middleware([
                 EncryptCookies::class,

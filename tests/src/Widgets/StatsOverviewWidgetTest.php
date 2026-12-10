@@ -208,6 +208,59 @@ it('renders accessible charts in light and dark modes', function (): void {
         ->assertNoAccessibilityIssues();
 });
 
+it('repaints the chart in the new `chartColor()` after a re-render', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $page = visit('/stats-overview-widget-trend-browser-test');
+
+    $page
+        ->assertVisible('[data-testid="trend-stat"] canvas')
+        ->assertVisible('[data-testid="palette-trend-stat"] canvas');
+
+    // Inspect the painted canvas, since updating the wrapper alone does not repaint the chart.
+    $getChartColors = <<<'JS'
+        () => Array.from(document.querySelectorAll('[data-testid="trend-stat"] canvas, [data-testid="palette-trend-stat"] canvas'), (canvas) => {
+            const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+            let hasGreen = false;
+            let hasRed = false;
+
+            for (let index = 0; index < pixels.length; index += 4) {
+                const [red, green, blue, alpha] = pixels.slice(index, index + 4);
+
+                if (alpha < 100) {
+                    continue;
+                }
+
+                hasGreen ||= (green > red * 1.4) && (green > blue * 1.2);
+                hasRed ||= (red > green * 1.4) && (red > blue * 1.2);
+            }
+
+            return { green: hasGreen, red: hasRed };
+        })
+        JS;
+
+    $page->assertScript($getChartColors, [
+        ['green' => true, 'red' => false],
+        ['green' => true, 'red' => false],
+    ]);
+
+    $page->click('[data-testid="is-falling"]');
+
+    $page->assertScript($getChartColors, [
+        ['green' => false, 'red' => true],
+        ['green' => false, 'red' => true],
+    ]);
+
+    $page->click('[data-testid="is-falling"]');
+
+    $page
+        ->assertScript($getChartColors, [
+            ['green' => true, 'red' => false],
+            ['green' => true, 'red' => false],
+        ])
+        ->assertNoSmoke();
+});
+
 class TestStatsOverviewWidgetDefault extends StatsOverviewWidget
 {
     protected function getStats(): array
