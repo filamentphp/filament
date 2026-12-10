@@ -7,7 +7,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Rules\SelectValue;
 use Filament\Forms\SelectOption;
-use Filament\Method;
+use Filament\Schema\Method;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use stdClass;

@@ -7,8 +7,8 @@ use Filament\Binding;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
-use Filament\Method;
 use Filament\Persistence;
+use Filament\Schema\Method;
 use LogicException;
 
 abstract class Component

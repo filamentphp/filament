@@ -1,8 +1,9 @@
 <?php
 
-namespace Filament;
+namespace Filament\Schema;
 
 use Closure;
+use Filament\Context;
 use Filament\Schema\Components\Component;
 
 class Method

@@ -5,11 +5,11 @@ use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
-use Filament\Method;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\Method;
 use Illuminate\Validation\ValidationException;
 
 class BoundArticle

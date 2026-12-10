@@ -116,7 +116,7 @@ Register named methods with `methods()`. Reading methods get an isolated state c
 
 ```php
 use Filament\Context;
-use Filament\Method;
+use Filament\Schema\Method;
 
 app(StatusCard::class)
     ->key('status')

@@ -7,8 +7,8 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Alignment;
 use Filament\Forms\Items;
-use Filament\Method;
 use Filament\Persistence;
+use Filament\Schema\Method;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
