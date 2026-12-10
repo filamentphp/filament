@@ -137,7 +137,7 @@ Browsers decide how suggestions look and which of them match what the user has t
 `readOnly()` lets the user focus and copy the value without changing it. It accepts a boolean, a callback or an [expression](../03-schemas/02-expressions.md):
 
 ```php
-use Filament\Laravel\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 
 TextInput::make('reference')
     ->readOnly();
@@ -150,7 +150,7 @@ A read-only input isn't [disabled](01-overview.md#disabling-and-hiding-fields): 
 `autocomplete()` tells browsers and password managers what to fill in, with an [HTML `autocomplete` token](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/autocomplete) such as `email`, `one-time-code` or `new-password`. `true` sends `on`, `false` sends `off`, and `null` leaves it to the browser; password managers may ignore `off`. `autocapitalize()` accepts `none`, `sentences`, `words` or `characters`, and `inputMode()` accepts `none`, `text`, `decimal`, `numeric`, `tel`, `search`, `email` or `url`. Each also accepts a callback or an expression, and `null` leaves the setting to the browser:
 
 ```php
-use Filament\Laravel\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 
 TextInput::make('postcode')
     ->autocomplete(false)

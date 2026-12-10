@@ -29,7 +29,10 @@
                                     "$etc": true,
                                     "type": "repeater-item",
                                     "key": "customs.checks.c",
-                                    "props": { "item": "c", "done": true }
+                                    "props": {
+                                        "item": "c",
+                                        "done": true
+                                    }
                                 }
                             ]
                         },
@@ -94,7 +97,8 @@
                                                 },
                                                 "most": 5,
                                                 "name": "score",
-                                                "required": true
+                                                "required": true,
+                                                "autofocus": false
                                             },
                                             "type": "stars"
                                         },
@@ -116,7 +120,12 @@
                                                 "required": false,
                                                 "revealable": false,
                                                 "suffix": null,
-                                                "type": "text"
+                                                "type": "text",
+                                                "autofocus": false,
+                                                "readOnly": false,
+                                                "autocomplete": null,
+                                                "autocapitalize": null,
+                                                "inputMode": null
                                             },
                                             "type": "text-input"
                                         },
@@ -128,7 +137,8 @@
                                                 "label": "Checks",
                                                 "live": null,
                                                 "name": "checks",
-                                                "required": false
+                                                "required": false,
+                                                "autofocus": false
                                             },
                                             "type": "checklist"
                                         },
@@ -146,7 +156,8 @@
                                                 "live": null,
                                                 "name": "rows",
                                                 "reorderable": true,
-                                                "required": false
+                                                "required": false,
+                                                "autofocus": false
                                             },
                                             "type": "repeater"
                                         },
@@ -172,7 +183,12 @@
                                                         "required": false,
                                                         "revealable": false,
                                                         "suffix": null,
-                                                        "type": "text"
+                                                        "type": "text",
+                                                        "autofocus": false,
+                                                        "readOnly": false,
+                                                        "autocomplete": null,
+                                                        "autocapitalize": null,
+                                                        "inputMode": null
                                                     },
                                                     "type": "text-input"
                                                 }

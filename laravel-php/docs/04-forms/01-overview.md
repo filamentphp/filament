@@ -167,7 +167,7 @@ Keep protection callbacks consistent when a protected value resets to its server
 `autofocus()` moves focus to a field when its form first renders. Every field has it, and it accepts a boolean, a callback or an expression. Only the first field on the page that asks takes focus, and only when nothing else has it, so a later render never moves the user's focus. Moving focus on load can disorient screen reader users, so use it on pages whose main purpose is the form.
 
 ```php
-use Filament\Laravel\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 
 TextInput::make('site_name')
     ->autofocus();

@@ -62,7 +62,12 @@
                                                 "required": false,
                                                 "revealable": false,
                                                 "suffix": null,
-                                                "type": "text"
+                                                "type": "text",
+                                                "autofocus": false,
+                                                "readOnly": false,
+                                                "autocomplete": null,
+                                                "autocapitalize": null,
+                                                "inputMode": null
                                             },
                                             "type": "text-input"
                                         },
@@ -226,7 +231,12 @@
                                                 "required": false,
                                                 "revealable": false,
                                                 "suffix": null,
-                                                "type": "text"
+                                                "type": "text",
+                                                "autofocus": false,
+                                                "readOnly": false,
+                                                "autocomplete": null,
+                                                "autocapitalize": null,
+                                                "inputMode": null
                                             },
                                             "type": "text-input"
                                         },
@@ -292,7 +302,8 @@
                                                 "searchPlaceholder": null,
                                                 "searchInputLabel": null,
                                                 "removeOptionActionLabel": null,
-                                                "clearActionLabel": null
+                                                "clearActionLabel": null,
+                                                "autofocus": false
                                             },
                                             "type": "select"
                                         },
@@ -368,7 +379,8 @@
                                                 "searchPlaceholder": null,
                                                 "searchInputLabel": null,
                                                 "removeOptionActionLabel": null,
-                                                "clearActionLabel": null
+                                                "clearActionLabel": null,
+                                                "autofocus": false
                                             },
                                             "type": "select"
                                         },
@@ -437,7 +449,8 @@
                                                 "live": null,
                                                 "name": "rows",
                                                 "reorderable": true,
-                                                "required": false
+                                                "required": false,
+                                                "autofocus": false
                                             },
                                             "type": "repeater"
                                         },
@@ -509,7 +522,12 @@
                                                 "required": false,
                                                 "revealable": false,
                                                 "suffix": null,
-                                                "type": "text"
+                                                "type": "text",
+                                                "autofocus": false,
+                                                "readOnly": false,
+                                                "autocomplete": null,
+                                                "autocapitalize": null,
+                                                "inputMode": null
                                             },
                                             "type": "text-input"
                                         },
@@ -541,7 +559,12 @@
                                                 "required": false,
                                                 "revealable": false,
                                                 "suffix": null,
-                                                "type": "text"
+                                                "type": "text",
+                                                "autofocus": false,
+                                                "readOnly": false,
+                                                "autocomplete": null,
+                                                "autocapitalize": null,
+                                                "inputMode": null
                                             },
                                             "type": "text-input"
                                         },
@@ -566,7 +589,12 @@
                                                 "required": false,
                                                 "revealable": false,
                                                 "suffix": null,
-                                                "type": "text"
+                                                "type": "text",
+                                                "autofocus": false,
+                                                "readOnly": false,
+                                                "autocomplete": null,
+                                                "autocapitalize": null,
+                                                "inputMode": null
                                             },
                                             "type": "text-input"
                                         },
@@ -600,7 +628,12 @@
                                                 "required": true,
                                                 "revealable": false,
                                                 "suffix": null,
-                                                "type": "text"
+                                                "type": "text",
+                                                "autofocus": false,
+                                                "readOnly": false,
+                                                "autocomplete": null,
+                                                "autocapitalize": null,
+                                                "inputMode": null
                                             },
                                             "type": "text-input"
                                         },

@@ -5,7 +5,9 @@
             "request": {
                 "method": "GET",
                 "path": "/admin/selects",
-                "headers": { "X-Inertia": "true" }
+                "headers": {
+                    "X-Inertia": "true"
+                }
             },
             "response": {
                 "status": 200,
@@ -52,7 +54,8 @@
                                                 "searchPlaceholder": null,
                                                 "searchInputLabel": null,
                                                 "removeOptionActionLabel": null,
-                                                "clearActionLabel": null
+                                                "clearActionLabel": null,
+                                                "autofocus": false
                                             }
                                         },
                                         {
@@ -97,8 +100,12 @@
                                             "expressions": {
                                                 "clearable": {
                                                     "eq": [
-                                                        { "state": "mode" },
-                                                        { "value": "pt" }
+                                                        {
+                                                            "state": "mode"
+                                                        },
+                                                        {
+                                                            "value": "pt"
+                                                        }
                                                     ]
                                                 },
                                                 "noSearchResultsMessage": {
@@ -116,7 +123,9 @@
                                                         {
                                                             "value": "Nenhuma opção."
                                                         },
-                                                        { "value": "" }
+                                                        {
+                                                            "value": ""
+                                                        }
                                                     ]
                                                 },
                                                 "searchResultsMessage": {
@@ -138,7 +147,9 @@
                                                                 "other": ":count resultados"
                                                             }
                                                         },
-                                                        { "value": {} }
+                                                        {
+                                                            "value": {}
+                                                        }
                                                     ]
                                                 }
                                             },
