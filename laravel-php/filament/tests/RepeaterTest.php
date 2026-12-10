@@ -390,3 +390,14 @@ it('bounds protected default filling across browser input and restoration withou
     expect($response->json('state')['members.item100.code'])->toBe('filled:default');
     expect($response->json('state')['members.item100.parts.0.name'])->toBe('filled:Server');
 });
+
+it('fills a simple repeater from an object of values', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')
+            ->fillUsing(static fn (): array => ['tags' => (object) ['first' => 'news', 'second' => 'php']])
+            ->schema([Repeater::make('tags')->simple(TextInput::make('tag'))]),
+    ])])->register();
+
+    expect($this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state'))
+        ->toBe(['tags' => ['first', 'second'], 'tags.first.tag' => 'news', 'tags.second.tag' => 'php']);
+});

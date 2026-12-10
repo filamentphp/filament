@@ -10,6 +10,7 @@ use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Illuminate\Support\Str;
 use LogicException;
+use stdClass;
 
 abstract class Field extends Component
 {
@@ -210,6 +211,7 @@ abstract class Field extends Component
     public function fillValue(Context $context, mixed $value): mixed
     {
         $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['value' => $value]);
+        $value = $value instanceof stdClass ? (array) $value : $value;
         if (($name = $this->getSimpleItem()) !== null && is_array($value)) {
             $value = array_map(static fn (mixed $item): array => [$name => $item], $value);
         }
