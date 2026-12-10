@@ -23,6 +23,29 @@
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
 }
 
+/* A simple item holds one field, on one line with its actions, labelled
+   only for assistive technology. */
+.fi-fo-repeater-item[data-simple] {
+    @apply gap-fi-action flex items-start p-0;
+
+    outline: none;
+
+    & > .fi-sc {
+        @apply min-w-0 flex-1;
+    }
+
+    /* Level with the control, even when a message shows under it. */
+    & > .fi-fo-repeater-item-actions {
+        @apply items-center;
+
+        min-height: var(--fi-control-min-height);
+    }
+
+    & > .fi-sc > .fi-fo-field > .fi-fo-field-label {
+        @apply sr-only;
+    }
+}
+
 .fi-fo-repeater-item-actions {
     @apply gap-fi-action flex justify-end;
 }

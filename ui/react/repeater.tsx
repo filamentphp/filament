@@ -28,6 +28,7 @@ interface RepeaterContextValue {
     reorderable: boolean
     addBetween: boolean
     addBetweenActionLabel: string
+    simple: boolean
     /** Runs one of the repeater's writing methods through the form. */
     run: (
         method: string,
@@ -64,6 +65,7 @@ export function RepeaterField({
     addBetween,
     addBetweenActionLabel,
     addActionAlignment,
+    simple,
     children,
 }: RepeaterFieldProps & { componentKey: string; children?: ReactNode }) {
     const field = useField({ name, live })
@@ -196,6 +198,7 @@ export function RepeaterField({
                     reorderable,
                     addBetween,
                     addBetweenActionLabel,
+                    simple,
                     run,
                     elements,
                 }}
@@ -255,6 +258,7 @@ export function RepeaterItem({
         reorderable,
         addBetween,
         addBetweenActionLabel,
+        simple,
         run,
         elements,
     } = repeater
@@ -311,6 +315,27 @@ export function RepeaterItem({
             : []),
     ]
     const next = items[index + 1]
+    const toolbar = !disabled && actions.length > 0 && (
+        <Toolbar
+            className="fi-fo-repeater-item-actions"
+            aria-label={`Actions for ${position}`}
+        >
+            {/* The move buttons stay at the ends, so focus stays on one when
+            its item reaches the end. */}
+            {actions.map((action) => (
+                <ToolbarButton
+                    key={action.text}
+                    type="button"
+                    className="fi-fo-repeater-item-action"
+                    aria-label={`${action.text} ${position}`}
+                    disabled={busy || action.unavailable}
+                    onClick={action.onClick}
+                >
+                    {action.text}
+                </ToolbarButton>
+            ))}
+        </Toolbar>
+    )
 
     return (
         <>
@@ -325,29 +350,11 @@ export function RepeaterItem({
                     }
                 }}
                 className="fi-fo-repeater-item"
+                data-simple={simple || undefined}
             >
-                {!disabled && actions.length > 0 && (
-                    <Toolbar
-                        className="fi-fo-repeater-item-actions"
-                        aria-label={`Actions for ${position}`}
-                    >
-                        {/* The move buttons stay at the ends, so focus stays on
-                        one when its item reaches the end. */}
-                        {actions.map((action) => (
-                            <ToolbarButton
-                                key={action.text}
-                                type="button"
-                                className="fi-fo-repeater-item-action"
-                                aria-label={`${action.text} ${position}`}
-                                disabled={busy || action.unavailable}
-                                onClick={action.onClick}
-                            >
-                                {action.text}
-                            </ToolbarButton>
-                        ))}
-                    </Toolbar>
-                )}
+                {!simple && toolbar}
                 {children}
+                {simple && toolbar}
             </div>
             {!disabled && addable && addBetween && next !== undefined && (
                 <div className="fi-fo-repeater-add-between">
