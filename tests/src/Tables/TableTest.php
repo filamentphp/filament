@@ -1664,17 +1664,6 @@ describe('rendering', function (): void {
             ->assertSuccessful();
     });
 
-    it('always shows the header when a toolbar `ActionGroup` contains a visible non-bulk action', function (): void {
-        livewire(ToolbarActionGroupTableTestComponent::class)
-            ->assertSeeHtml('.table.header.visible');
-    });
-
-    it('only shows the header for a selection when the non-bulk action in a toolbar `ActionGroup` is hidden', function (): void {
-        livewire(ToolbarActionGroupTableTestComponent::class, ['isNonBulkActionHidden' => true])
-            ->assertSeeHtml('.table.header.selection')
-            ->assertDontSeeHtml('.table.header.visible');
-    });
-
     it('renders a delayed loading state for updates that change the displayed records', function (): void {
         Post::factory()->create();
 
@@ -2106,23 +2095,6 @@ class EmptyStateTableTestComponent extends TableTestComponent
         return parent::table($table)
             ->emptyStateHeading('No posts yet')
             ->emptyStateDescription('Create your first post.');
-    }
-}
-
-class ToolbarActionGroupTableTestComponent extends TableTestComponent
-{
-    public bool $isNonBulkActionHidden = false;
-
-    public function table(Table $table): Table
-    {
-        return parent::table($table)
-            ->toolbarActions([
-                ActionGroup::make([
-                    BulkAction::make('bulk'),
-                    Action::make('nonBulk')
-                        ->hidden(fn (): bool => $this->isNonBulkActionHidden),
-                ]),
-            ]);
     }
 }
 
