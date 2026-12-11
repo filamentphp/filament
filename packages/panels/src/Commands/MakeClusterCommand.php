@@ -182,7 +182,7 @@ class MakeClusterCommand extends Command
                 return array_filter($keyedNamespaces, fn (string $namespace): bool => str($namespace)->replace(['\\', '/'], '')->contains($search, ignoreCase: true));
             },
         );
-        $this->clustersDirectory = $directories[array_search($this->clustersNamespace, $namespaces)];
+        $this->clustersDirectory = $directories[array_search($this->clustersNamespace, $namespaces, true)];
     }
 
     protected function configureFqn(): void

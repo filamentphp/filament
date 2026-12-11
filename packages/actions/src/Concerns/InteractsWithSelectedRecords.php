@@ -101,7 +101,7 @@ trait InteractsWithSelectedRecords
                     $failureCountsByAuthorizationResponse[$responseKey] ??= 0;
                     $failureCountsByAuthorizationResponse[$responseKey]++;
                 } elseif (filled($responseMessage = $response->message())) {
-                    $responseKey = array_search($responseMessage, $authorizationResponses);
+                    $responseKey = array_search($responseMessage, $authorizationResponses, true);
 
                     if ($responseKey === false) {
                         $authorizationResponses[] = $responseMessage;

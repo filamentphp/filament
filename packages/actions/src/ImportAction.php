@@ -558,7 +558,7 @@ class ImportAction extends Action
 
         $delimiterCounts = Info::getDelimiterStats($reader, delimiters: [',', ';', '|', "\t"], limit: 10);
 
-        return array_search(max($delimiterCounts), $delimiterCounts);
+        return array_search(max($delimiterCounts), $delimiterCounts, true);
     }
 
     /**

@@ -111,8 +111,8 @@ describe('`configureUsing()`', function (): void {
         expect($order)->toContain('setUp');
 
         // Important should come last
-        $importantIndex = array_search('important', $order);
-        $normalIndex = array_search('normal', $order);
+        $importantIndex = array_search('important', $order, true);
+        $normalIndex = array_search('normal', $order, true);
         expect($importantIndex)->toBeGreaterThan($normalIndex);
     });
 });

@@ -267,8 +267,8 @@ describe('registration and ordering', function (): void {
             ->values()
             ->all();
 
-        $usersPosition = array_search('User Management', $groupLabels);
-        $settingsPosition = array_search('System Settings', $groupLabels);
+        $usersPosition = array_search('User Management', $groupLabels, true);
+        $settingsPosition = array_search('System Settings', $groupLabels, true);
 
         expect($usersPosition)->not->toBeFalse();
         expect($settingsPosition)->not->toBeFalse();
