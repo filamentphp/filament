@@ -686,7 +686,7 @@ describe('typed accessors', function (): void {
                     ->statePath('empty')
                     ->default(''),
                 $placeholder = Placeholder::make('result')
-                    ->content(fn (Get $get): ?string => ! $get->date('empty', isNullable: true) instanceof CarbonInterface ? 'null' : 'not-null'),
+                    ->content(fn (Get $get): ?string => $get->date('empty', isNullable: true) instanceof CarbonInterface ? 'not-null' : 'null'),
             ])
             ->fill();
 
@@ -716,7 +716,7 @@ describe('typed accessors', function (): void {
                     ->statePath('empty')
                     ->default(''),
                 $placeholder = Placeholder::make('result')
-                    ->content(fn (Get $get): string => ! $get->enum('empty', GetTestStatus::class, isNullable: true) instanceof BackedEnum ? 'null' : 'not-null'),
+                    ->content(fn (Get $get): string => $get->enum('empty', GetTestStatus::class, isNullable: true) instanceof BackedEnum ? 'not-null' : 'null'),
             ])
             ->fill();
 
