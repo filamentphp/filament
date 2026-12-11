@@ -59,4 +59,4 @@ Page::new("settings")
     ])
 ```
 
-The page has no component key or methods. Its schema is the root for its components' [keys](../schemas/overview#keys).
+The page has no component key or methods. Its schema is the root for its components' [keys](../schemas/overview#setting-component-keys).

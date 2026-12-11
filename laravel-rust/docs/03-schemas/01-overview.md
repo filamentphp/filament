@@ -130,7 +130,7 @@ Columns apply at viewport widths of 64rem and above; narrower screens use one co
 
 A `Schema` is reusable: clone it to use the same components in several places. It does not add a key, state path or subject. Each form still owns its state and persistence independently.
 
-## Keys
+## Setting component keys
 
 A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components#adding-methods) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:
 
@@ -152,7 +152,7 @@ Form::new("settings")
 
 Two components with the same absolute key couldn't be told apart, so the panel reports them when the app starts.
 
-## State paths
+## Nesting state
 
 A field's state path says where its value lives in its form's state. It's the field's name, after the state paths of the components around it, and starts again at each form:
 

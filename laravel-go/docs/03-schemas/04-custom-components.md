@@ -110,8 +110,8 @@ NewCard().
 
 `ComponentBase` gives it every other method a section has too:
 
-- `Key()` sets its [key](overview#keys), which its [methods](#adding-methods) need.
-- `StatePath()` [nests the state](overview#state-paths) of the fields inside it.
+- `Key()` sets its [key](overview#setting-component-keys), which its [methods](#adding-methods) need.
+- `StatePath()` [nests the state](overview#nesting-state) of the fields inside it.
 - `AfterStateUpdated()` runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside it changes.
 
 A component that only shows content doesn't need to embed it.
@@ -131,7 +131,7 @@ NewCard().
 
 ## Adding methods
 
-Implement `MethodComponent` to expose server methods to your React component. Embed [`ComponentBase`](#holding-other-components) and set a [key](overview#keys) so requests can address it. `Methods()` returns named handlers created with `NewMethod()`. Each receives the `Context` and typed JSON arguments, and returns a JSON-compatible result:
+Implement `MethodComponent` to expose server methods to your React component. Embed [`ComponentBase`](#holding-other-components) and set a [key](overview#setting-component-keys) so requests can address it. `Methods()` returns named handlers created with `NewMethod()`. Each receives the `Context` and typed JSON arguments, and returns a JSON-compatible result:
 
 ```go
 import (

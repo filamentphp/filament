@@ -6,7 +6,7 @@ title: Installation
 
 This guide installs Filament's Go module and React components into an existing [Laravel Go](https://laravel.com/go) app, then creates a panel.
 
-## Requirements
+## Checking the requirements
 
 Filament for Laravel Go needs:
 

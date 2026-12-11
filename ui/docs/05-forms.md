@@ -106,6 +106,8 @@ The form shows a message when a request fails:
 
 A live update fails after 30 seconds without a response, so a later change can send it again. A submit and a writing method have no timeout, since the server may still be saving.
 
+If a server response cannot be applied, the form shows a reload message and blocks further writes. The server has already processed that request, so retrying against the old displayed schema would be unsafe.
+
 ## Keeping values out of URLs
 
 The form never puts its values in URLs: every request is a `POST` with a JSON body, sent with the `XSRF-TOKEN` cookie as the `X-XSRF-TOKEN` header. The server treats everything the browser sends as unvalidated.

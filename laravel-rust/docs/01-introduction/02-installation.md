@@ -137,7 +137,7 @@ pub fn panel() -> Panel {
 }
 ```
 
-Refer to your app's module as `crate::filament`; the dependency is imported as `filament`. With several panels, give each its own module, such as `src/filament/admin.rs`, with its pages in `src/filament/admin/pages/`, and keep code that the panels share, such as custom components, directly in `src/filament/`.
+Declare `pub mod filament;` in `src/lib.rs`. Refer to your app's module as `crate::filament`; the dependency is imported as `filament`. With several panels, give each its own module, such as `src/filament/admin.rs`, with its pages in `src/filament/admin/pages/`, and keep code that the panels share, such as custom components, directly in `src/filament/`.
 
 Register each panel as a service provider in `src/app.rs`:
 
