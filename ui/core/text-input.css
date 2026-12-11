@@ -85,7 +85,8 @@
     border-inline-start: var(--fi-border-width) solid var(--fi-divider-color);
 }
 
-.fi-input-wrp-reveal-btn {
+.fi-input-wrp-reveal-btn,
+.fi-input-wrp-copy-btn {
     @apply rounded-fi me-1 flex items-center self-center px-2 py-0;
 
     min-height: calc(
@@ -105,9 +106,28 @@
         outline-offset: var(--fi-focus-offset);
     }
 
-    &[data-disabled] {
+    &[data-disabled],
+    &:disabled,
+    &[aria-disabled='true'] {
         cursor: default;
         opacity: var(--fi-opacity-disabled);
+    }
+}
+
+.fi-input-wrp-copy-btn {
+    @apply text-fi-tight shrink-0;
+
+    font: inherit;
+    font-size: var(--fi-font-size-body);
+}
+
+.fi-clipboard-feedback {
+    @apply text-fi-tight text-fi-muted;
+
+    overflow-wrap: anywhere;
+
+    &:empty {
+        @apply sr-only;
     }
 }
 

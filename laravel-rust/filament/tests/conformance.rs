@@ -1031,6 +1031,67 @@ fn text_inputs() -> Page {
     };
 
     Page::new("text-inputs").schema([
+        Form::new("clipboard")
+            .schema([
+                Component::from(TextInput::new("mode").live(true)),
+                TextInput::new("defaults").into(),
+                TextInput::new("fixed")
+                    .copyable(true)
+                    .copy_message("Reference copied")
+                    .copy_message_duration(3500.5)
+                    .into(),
+                TextInput::new("callback")
+                    .copyable(|context: Context| async move {
+                        Ok(context.get_string("mode").as_deref() == Some("enabled"))
+                    })
+                    .copy_message(|context: Context| async move {
+                        Ok(
+                            if context.get_string("mode").as_deref() == Some("enabled") {
+                                "Ready"
+                            } else {
+                                "Waiting"
+                            }
+                            .to_owned(),
+                        )
+                    })
+                    .copy_message_duration(|context: Context| async move {
+                        Ok(
+                            if context.get_string("mode").as_deref() == Some("enabled") {
+                                3000.0
+                            } else {
+                                1000.0
+                            },
+                        )
+                    })
+                    .into(),
+                TextInput::new("expression")
+                    .copyable(state("mode").is("enabled"))
+                    .copy_message(when(state("mode").is("enabled"), "Ready", "Waiting"))
+                    .copy_message_duration(when(state("mode").is("enabled"), 3000.0, 1000.0))
+                    .into(),
+                TextInput::new("reset")
+                    .copyable(|_: Context| async {
+                        Err(laravel::Error::msg("replaced clipboard callback ran"))
+                    })
+                    .copy_message(|_: Context| async {
+                        Err(laravel::Error::msg("replaced message callback ran"))
+                    })
+                    .copy_message_duration(|_: Context| async {
+                        Err(laravel::Error::msg("replaced duration callback ran"))
+                    })
+                    .copyable(true)
+                    .copy_message("Copied!")
+                    .copy_message_duration(2000)
+                    .into(),
+                TextInput::new("disabled")
+                    .copyable(true)
+                    .copy_message("Kept")
+                    .copy_message_duration(4000)
+                    .copyable(false)
+                    .disabled(true)
+                    .into(),
+            ])
+            .into(),
         Component::from(recording(
             "suggestions",
             vec![

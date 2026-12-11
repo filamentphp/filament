@@ -940,6 +940,18 @@
                     "type": "boolean",
                     "description": "Whether a `password` input has a button that reveals and hides what the user types, which a disabled field disables."
                 },
+                "copyable": {
+                    "type": "boolean",
+                    "description": "Enables copying the displayed text, excluding affixes; concealed passwords cannot be copied."
+                },
+                "copyMessage": {
+                    "type": "string",
+                    "description": "Local success feedback, `Copied!` by default."
+                },
+                "copyMessageDuration": {
+                    "type": "number",
+                    "description": "Success feedback duration in milliseconds, 2000 by default; nonpositive values use the default."
+                },
                 "minValue": {
                     "type": [
                         "number",

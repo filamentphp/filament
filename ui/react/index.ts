@@ -26,6 +26,7 @@ export type {
 } from '../core/contract'
 export { Select, type SelectProps } from './select'
 export { useComponentMethod, useField } from './component-methods'
+export { useClipboard } from './clipboard'
 export { type ComponentRenderer, registerComponents } from './components'
 export { evaluate } from '../core/expression'
 export { Schema } from './schema'

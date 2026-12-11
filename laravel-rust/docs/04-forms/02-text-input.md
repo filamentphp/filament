@@ -151,6 +151,25 @@ A typed number snaps to the nearest step when the user leaves the input. A step 
 
 <DynamicSetting language="rust" methods="step()" expressions="browser" />
 
+## Copying the input value
+
+Use `copyable(true)` to show a copy button. Copying requires a secure context, such as HTTPS, and a user gesture with browser Clipboard API support. Enable it only for values the user may copy: it copies the input's currently displayed DOM text, without prefix or suffix text, not a value fetched from the server. Read-only inputs can be copied; disabled inputs and concealed passwords cannot. A password must first be revealed using `revealable(true)`.
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("reference")
+    .copyable(true)
+    .copy_message("Reference copied")
+    .copy_message_duration(3000)
+```
+
+Copying is off by default. The success message defaults to `Copied!` and remains visible for `2000` milliseconds. It is announced politely to assistive technology. If copying is unavailable or fails, the field shows guidance to copy manually; it does not report success. Copying does not call a server action, retrieve another value or send a notification.
+
+<DynamicSetting language="rust" methods="copyable() copy_message() copy_message_duration()" expressions="browser" />
+
+Each setter replaces only its own setting. For example, `copyable(false)` disables copying without resetting the message or duration; a later `copyable(true)` uses those settings again. Replaced callbacks do not run. Duration callbacks and expressions return `f64` milliseconds.
+
 ## Setting the default value
 
 You may set the value the input starts with when the form has none, using the `default()` method:

@@ -280,6 +280,12 @@ export interface TextInputFieldProps extends FieldProps {
      * user types, which a disabled field disables.
      */
     revealable: boolean
+    /** Enables copying the displayed text, excluding affixes; concealed passwords cannot be copied. */
+    copyable?: boolean
+    /** Local success feedback, `Copied!` by default. */
+    copyMessage?: string
+    /** Success feedback duration in milliseconds, 2000 by default; nonpositive values use the default. */
+    copyMessageDuration?: number
     /** The lowest number a `numeric` or `integer` input accepts, or `null` for none. */
     minValue: number | null
     /** The highest number a `numeric` or `integer` input accepts, or `null` for none. */

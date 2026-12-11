@@ -64,24 +64,27 @@ var telCheck = rule.Regex(`^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$`)
 type TextInput struct {
 	FieldBase[*TextInput]
 
-	inputType   Prop[InputType]
-	value       Prop[string]
-	placeholder Prop[string]
-	prefix      Prop[string]
-	suffix      Prop[string]
-	maxLength   Prop[int]
-	datalist    Prop[[]string]
-	revealable  Prop[bool]
-	minValue    Prop[*float64]
-	maxValue    Prop[*float64]
-	step        Prop[float64]
+	inputType           Prop[InputType]
+	value               Prop[string]
+	placeholder         Prop[string]
+	prefix              Prop[string]
+	suffix              Prop[string]
+	maxLength           Prop[int]
+	datalist            Prop[[]string]
+	revealable          Prop[bool]
+	copyable            Prop[bool]
+	copyMessage         Prop[string]
+	copyMessageDuration Prop[float64]
+	minValue            Prop[*float64]
+	maxValue            Prop[*float64]
+	step                Prop[float64]
 }
 
 // NewTextInput returns a text input for the form value name. Until
 // [TextInput.Label] sets one, its label comes from the name: `site_name`
 // is labelled "Site name".
 func NewTextInput(name string) *TextInput {
-	input := &TextInput{inputType: fixed(InputTypeText), step: fixed(1.0)}
+	input := &TextInput{inputType: fixed(InputTypeText), step: fixed(1.0), copyMessage: fixed("Copied!"), copyMessageDuration: fixed(2000.0)}
 	input.FieldBase = NewFieldBase(input, "text-input", name)
 
 	return input
@@ -123,6 +126,34 @@ func (t *TextInput) Password() *TextInput { return t.InputType(InputTypePassword
 // alone.
 func (t *TextInput) Revealable[V bool | func(ctx *Context) (bool, error) | Expression[bool]](revealable V) *TextInput {
 	t.revealable = NewProp[bool](revealable)
+
+	return t
+}
+
+// Copyable enables copying the displayed input text, excluding affixes.
+// Disabled inputs and concealed passwords cannot be copied; read-only inputs can.
+func (t *TextInput) Copyable[V bool | func(ctx *Context) (bool, error) | Expression[bool]](copyable V) *TextInput {
+	t.copyable = NewProp[bool](copyable)
+
+	return t
+}
+
+// CopyMessage sets the visible, politely announced success message, "Copied!" by default.
+func (t *TextInput) CopyMessage[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *TextInput {
+	t.copyMessage = NewProp[string](message)
+
+	return t
+}
+
+// CopyMessageDuration sets how long the success message remains visible in
+// milliseconds, 2000 by default: a number, a callback, or an [Expression].
+func (t *TextInput) CopyMessageDuration[V int | float64 | func(ctx *Context) (float64, error) | Expression[float64]](duration V) *TextInput {
+	switch duration := any(duration).(type) {
+	case int:
+		t.copyMessageDuration = fixed(float64(duration))
+	default:
+		t.copyMessageDuration = NewProp[float64](duration)
+	}
 
 	return t
 }
@@ -364,16 +395,19 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 // its state.
 func (t *TextInput) Props(*Context, ResolvedField) (any, error) {
 	return map[string]any{
-		"type":        MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
-		"placeholder": MapProp(t.placeholder, textOrNull),
-		"prefix":      MapProp(t.prefix, textOrNull),
-		"suffix":      MapProp(t.suffix, textOrNull),
-		"maxLength":   MapProp(t.maxLength, positiveOrNull),
-		"datalist":    MapProp(t.datalist, listOrEmpty),
-		"revealable":  t.revealable,
-		"minValue":    t.minValue,
-		"maxValue":    t.maxValue,
-		"step":        MapProp(t.step, func(step float64) any { return stepOrOne(step) }),
+		"type":                MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
+		"placeholder":         MapProp(t.placeholder, textOrNull),
+		"prefix":              MapProp(t.prefix, textOrNull),
+		"suffix":              MapProp(t.suffix, textOrNull),
+		"maxLength":           MapProp(t.maxLength, positiveOrNull),
+		"datalist":            MapProp(t.datalist, listOrEmpty),
+		"revealable":          t.revealable,
+		"copyable":            t.copyable,
+		"copyMessage":         t.copyMessage,
+		"copyMessageDuration": t.copyMessageDuration,
+		"minValue":            t.minValue,
+		"maxValue":            t.maxValue,
+		"step":                MapProp(t.step, func(step float64) any { return stepOrOne(step) }),
 	}, nil
 }
 
