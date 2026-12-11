@@ -53,7 +53,7 @@ trait HasResourcesLocation
         if ($this->option('resource-namespace')) {
             return [
                 (string) $this->option('resource-namespace'),
-                $directories[array_search($this->option('resource-namespace'), $namespaces)],
+                $directories[array_search($this->option('resource-namespace'), $namespaces, true)],
             ];
         }
 
@@ -75,7 +75,7 @@ trait HasResourcesLocation
                     return array_filter($keyedNamespaces, fn (string $namespace): bool => str($namespace)->replace(['\\', '/'], '')->contains($search, ignoreCase: true));
                 },
             ),
-            $directories[array_search($namespace, $namespaces)],
+            $directories[array_search($namespace, $namespaces, true)],
         ];
     }
 }

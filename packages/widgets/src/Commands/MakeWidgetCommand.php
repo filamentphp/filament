@@ -357,7 +357,7 @@ class MakeWidgetCommand extends Command
                 return array_filter($keyedNamespaces, fn (string $namespace): bool => str($namespace)->replace(['\\', '/'], '')->contains($search, ignoreCase: true));
             },
         );
-        $this->widgetsDirectory = $directories[array_search($this->widgetsNamespace, $namespaces)];
+        $this->widgetsDirectory = $directories[array_search($this->widgetsNamespace, $namespaces, true)];
     }
 
     protected function configureLocation(): void
