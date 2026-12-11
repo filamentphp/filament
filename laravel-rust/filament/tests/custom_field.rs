@@ -398,3 +398,61 @@ async fn an_empty_custom_item_schema_still_submits_a_collection() {
         .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "tasks": [{}, {}], "note": "Keep" })));
 }
+
+/// A field whose value is a flat list of tags, each item holding one `tag`.
+#[derive(Clone, Debug)]
+struct Tags {
+    field: FieldBase,
+    schema: Prop<Schema>,
+}
+
+filament::field_builders!(Tags);
+
+impl Field for Tags {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+
+    fn item_schema(&self) -> Option<&Prop<Schema>> {
+        Some(&self.schema)
+    }
+
+    fn simple_item(&self) -> Option<&str> {
+        Some("tag")
+    }
+}
+
+#[laravel::test]
+async fn a_custom_field_with_simple_items_fills_and_submits_a_flat_list() {
+    let tags = Tags {
+        field: FieldBase::new("tags", "tags"),
+        schema: Prop::fixed(Schema::new([TextInput::new("tag")])),
+    };
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "tags": ["news", "rust"] })) })
+            .schema([Component::from(tags)]),
+    );
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.props.state",
+        json!({ "tags": ["0", "1"], "tags.0.tag": "news", "tags.1.tag": "rust" }),
+    );
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "tags": ["1", "0"], "tags.0.tag": "news", "tags.1.tag": "go" }),
+        ))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "tags": ["go", "news"] })));
+}

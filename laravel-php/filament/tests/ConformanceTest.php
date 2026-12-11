@@ -283,7 +283,15 @@ class ConformanceFixture
             ]),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
+            Page::make('repeater-simple-invalid')->schema([
+                Form::make('form')->schema([
+                    Section::make('Dynamic')->schema(static fn (): array => [
+                        Repeater::make('items')->simple(TextInput::make('value'))->recordIdentity(),
+                    ]),
+                ]),
+            ]),
             static::dynamicItemsPage(),
+            static::repeaterSimplePage(),
             static::sectionSlotsPage(),
             Page::make('text-colors')->schema([static::textColors()]),
         ]);
@@ -1048,6 +1056,37 @@ class ConformanceFixture
             TextInput::make('trigger')->afterStateUpdated(static fn (Context $context) => $context->set('seen', $context->getString('items.n1.x'))),
             TextInput::make('seen'),
         ])->fillUsing(static fn (): array => ['a' => 'real', 'b' => 'server']);
+    }
+
+    /** Simple repeaters, each item holding one field: a text input, simple repeaters inside one, a custom field, and one whose items a hook sets. */
+    protected static function repeaterSimplePage(): Page
+    {
+        return Page::make('repeater-simple')->schema([
+            static::recordingForm('emails', [
+                Repeater::make('emails')->simple(TextInput::make('email')->email()->required())->maxItems(3),
+            ])->fillUsing(static fn (): array => ['emails' => ['dan@example.com', 'ryan@example.com']]),
+            static::recordingForm('matrix', [
+                Repeater::make('rows')->simple(Repeater::make('cells')->simple(TextInput::make('cell'))),
+            ])->fillUsing(static fn (): array => ['rows' => [['a', 'b'], ['c']]]),
+            static::recordingForm('ratings', [
+                Repeater::make('ratings')->simple(ConformanceStars::make('stars')),
+            ])->fillUsing(static fn (): array => ['ratings' => [4, 5]]),
+            static::recordingForm('hooked', [
+                TextInput::make('seed')->live()->afterStateUpdated(static fn (Context $context) => $context->set('tags', [['tag' => $context->get('seed')]])),
+                Repeater::make('tags')->simple(TextInput::make('tag')),
+            ]),
+            static::recordingForm('paths', [
+                Repeater::make('emails')->simple(TextInput::make('contact.email')),
+                Repeater::make('rows')->simple(Repeater::make('meta.cells')->simple(TextInput::make('value.cell'))),
+                Repeater::make('contacts')->simple(TextInput::make('obsolete'))->schema(static fn (): array => [TextInput::make('email')]),
+                Repeater::make('tags')->schema(static fn (): array => throw new RuntimeException('The replaced schema callback ran.'))->simple(TextInput::make('tag')),
+            ])->fillUsing(static fn (): array => [
+                'emails' => ['first@example.com', 'second@example.com'],
+                'rows' => [['north', 'east'], ['south']],
+                'contacts' => [['email' => 'alpha@example.com'], ['email' => 'beta@example.com']],
+                'tags' => ['red', 'blue'],
+            ]),
+        ]);
     }
 
     protected static function recordingForm(string $key, array $components): Form

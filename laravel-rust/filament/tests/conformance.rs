@@ -165,7 +165,17 @@ fn fixture() -> Panel {
         option_predicates(),
         text_inputs(),
         repeater_operations(),
+        repeater_simple(),
         sections(),
+        Page::new("repeater-simple-invalid").schema([Form::new("form").schema([Section::new("Dynamic").schema(
+            |_| async {
+                Ok(vec![Component::from(
+                    Repeater::new("items")
+                        .simple(TextInput::new("value"))
+                        .record_identity(true),
+                )])
+            },
+        )])]),
         fill_callbacks::page(),
         fill_callbacks::error_page(),
         expression_basics(),
@@ -743,6 +753,77 @@ fn repeater_operations() -> Page {
             async move { Ok(rows) }
         })
         .into(),
+    ])
+}
+
+/// Simple repeaters, each item holding one field: a text input, simple repeaters inside one, a
+/// custom field, and one whose items a hook sets.
+fn repeater_simple() -> Page {
+    Page::new("repeater-simple").schema([
+        recording(
+            "emails",
+            vec![
+                Repeater::new("emails")
+                    .simple(TextInput::new("email").email().required(true))
+                    .max_items(3)
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async { Ok(json!({ "emails": ["dan@example.com", "ryan@example.com"] })) }),
+        recording(
+            "matrix",
+            vec![
+                Repeater::new("rows")
+                    .simple(Repeater::new("cells").simple(TextInput::new("cell")))
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async { Ok(json!({ "rows": [["a", "b"], ["c"]] })) }),
+        recording(
+            "ratings",
+            vec![Repeater::new("ratings").simple(Stars::new("stars")).into()],
+        )
+        .fill_using(|_| async { Ok(json!({ "ratings": [4, 5] })) }),
+        recording(
+            "hooked",
+            vec![
+                TextInput::new("seed")
+                    .live(true)
+                    .after_state_updated(|context: Context| async move {
+                        context.set("tags", json!([{ "tag": context.get("seed") }]));
+                        Ok(())
+                    })
+                    .into(),
+                Repeater::new("tags").simple(TextInput::new("tag")).into(),
+            ],
+        ),
+        recording(
+            "paths",
+            vec![
+                Repeater::new("emails").simple(TextInput::new("contact.email")).into(),
+                Repeater::new("rows")
+                    .simple(Repeater::new("meta.cells").simple(TextInput::new("value.cell")))
+                    .into(),
+                Repeater::new("contacts")
+                    .simple(TextInput::new("obsolete"))
+                    .schema(|_| async { Ok(vec![Component::from(TextInput::new("email"))]) })
+                    .into(),
+                Repeater::new("tags")
+                    .schema(|_| async {
+                        Err::<Vec<Component>, _>(laravel::Error::msg("The replaced schema callback ran."))
+                    })
+                    .simple(TextInput::new("tag"))
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async {
+            Ok(json!({
+                "emails": ["first@example.com", "second@example.com"],
+                "rows": [["north", "east"], ["south"]],
+                "contacts": [{"email": "alpha@example.com"}, {"email": "beta@example.com"}],
+                "tags": ["red", "blue"]
+            }))
+        }),
     ])
 }
 

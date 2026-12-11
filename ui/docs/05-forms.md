@@ -77,7 +77,7 @@ An empty map, `null` or an omitted message keeps English text with English plura
 
 ## Changing a repeater's items
 
-A repeater's props say which changes the user can make to its items: `addable` and `reorderable` for the whole list, and `deletable` and `duplicable` on each `repeater-item`, where a missing prop allows the change. Hide the controls for changes they don't allow, but keep the fields inside the items editable. With `addBetween`, the repeater shows a button labelled `addBetweenActionLabel` between each pair of items, which calls `add` with `{ after: itemKey }`; `addActionAlignment` (`start`, `center` or `end`) places the add button. The server checks each change again, so a forged call changes nothing.
+A repeater's props say which changes the user can make to its items: `addable` and `reorderable` for the whole list, and `deletable` and `duplicable` on each `repeater-item`, where a missing prop allows the change. Hide the controls for changes they don't allow, but keep the fields inside the items editable. With `addBetween`, the repeater shows a button labelled `addBetweenActionLabel` between each pair of items, which calls `add` with `{ after: itemKey }`; `addActionAlignment` (`start`, `center` or `end`) places the add button. The server checks each change again, so a forged call changes nothing. With `simple`, each item holds one field: show it beside the item's buttons where space allows, and keep its label as its accessible name without showing it.
 
 ## Handling failed requests
 

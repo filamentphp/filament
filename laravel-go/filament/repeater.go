@@ -46,6 +46,9 @@ type Repeater struct {
 	duplicable            Prop[bool]
 	reorderable           Prop[bool]
 	recordIdentity        bool
+	// simpleItem is the name of the one field each item holds, while
+	// [Repeater.Simple] sets it.
+	simpleItem string
 }
 
 // The method names of a repeater, which change its items.
@@ -73,9 +76,25 @@ func NewRepeater(name string) *Repeater {
 }
 
 // Schema sets each item's components, fixed or resolved inside that item from
-// its current state. Callbacks never run during startup checks.
+// its current state. Callbacks never run during startup checks. It replaces
+// [Repeater.Simple].
 func (r *Repeater) Schema[V []Component | *Schema | func(*Context) ([]Component, error) | func(*Context) (*Schema, error)](components V) *Repeater {
 	r.schema = schemaSetting(components)
+	r.simpleItem = ""
+
+	return r
+}
+
+// Simple makes each item hold only field, shown beside its actions where
+// space allows without its label, so its value is a flat list of the field's values, such
+// as a list of email addresses. The form fills the items from that list and
+// submits them as one. Inside an item, the value is still under the field's
+// name, so ctx.Get("email") reads it and a hook sets the items as maps, such
+// as []any{map[string]any{"email": "dan@example.com"}}. It replaces
+// [Repeater.Schema].
+func (r *Repeater) Simple(field Field) *Repeater {
+	r.schema = fixed(NewSchema([]Component{field}))
+	r.simpleItem = field.base().name
 
 	return r
 }
@@ -158,6 +177,20 @@ func (r *Repeater) Reorderable[V bool | func(ctx *Context) (bool, error) | Expre
 // ItemSchema returns the presentation schema inside each item, empty until
 // Schema sets it.
 func (r *Repeater) ItemSchema() *Prop[*Schema] { return &r.schema }
+
+// SimpleItem returns the name of the one field each item holds, which
+// [Repeater.Simple] sets, or "".
+func (r *Repeater) SimpleItem() string { return r.simpleItem }
+
+// Problems reports a simple repeater that also maps records, whose items
+// need to be maps.
+func (r *Repeater) Problems() []string {
+	if r.simpleItem != "" && r.ItemIdentity() != "" {
+		return []string{"it has Simple with Relationship or RecordIdentity, which need items that are maps"}
+	}
+
+	return nil
+}
 
 // RecordIdentity carries each item's untrusted _record selector for an owned
 // collection mapping. It does not load or save records. Record copying is disabled.
@@ -315,6 +348,7 @@ func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
 		"addBetween":            r.addBetween,
 		"addBetweenActionLabel": OrIfBlank(r.addBetweenActionLabel, "Insert between"),
 		"addActionAlignment":    r.addActionAlignment,
+		"simple":                r.simpleItem != "",
 	}, nil
 }
 
