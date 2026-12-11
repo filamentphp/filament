@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'រៀបចំការផ្ទៀងផ្ទាត់ពីរជំហាន (2FA)',

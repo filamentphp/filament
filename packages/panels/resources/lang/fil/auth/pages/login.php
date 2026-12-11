@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'title' => 'Pag-login',
     'heading' => 'Mag-sign in',

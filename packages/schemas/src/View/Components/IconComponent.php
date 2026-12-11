@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Schemas\View\Components;
 
 use Filament\Support\View\Components\Contracts\HasColor;

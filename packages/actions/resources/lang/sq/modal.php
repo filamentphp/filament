@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'confirmation' => 'Jeni të sigurt që dëshironi ta bëni këtë?',

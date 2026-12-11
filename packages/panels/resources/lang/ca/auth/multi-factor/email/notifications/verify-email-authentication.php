@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'subject' => 'Aquí hi ha el teu codi d\'inici de sessió',

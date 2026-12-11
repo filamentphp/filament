@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'subject' => 'သင့်အီးမေးလ်လိပ်စာကို ပြောင်းလဲနေပါသည်',
     'lines' => [

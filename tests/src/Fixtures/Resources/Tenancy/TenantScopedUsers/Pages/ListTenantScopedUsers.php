@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Fixtures\Resources\Tenancy\TenantScopedUsers\Pages;
 
 use Filament\Actions\CreateAction;
