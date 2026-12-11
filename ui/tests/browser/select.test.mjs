@@ -218,8 +218,8 @@ test('ordered multiple `Select` defaults stay removed across reactive renders', 
     ).toHaveAttribute('placeholder', 'Choose topics')
 })
 
-test('schema-bound `Select` mode changes submit converted choices without restoring discarded values', async (context) => {
-    const page = await renderSelect(context, undefined, '/bound')
+test('a `Select` in a section header submits the new mode even while the header is hidden', async (context) => {
+    const page = await renderSelect(context, undefined, '/bound?header')
     const requests = []
     await page.route('http://select.test/bound', (route) => {
         const request = route.request().postDataJSON()
@@ -234,15 +234,19 @@ test('schema-bound `Select` mode changes submit converted choices without restor
         const response = page.waitForResponse('http://select.test/bound')
         await page.getByRole('button', { name: 'Save', exact: true }).click()
         await response
-        assert.deepEqual(requests.at(-1).state.topics, expected)
+        assert.deepEqual(requests.at(-1).state['header.topics'], expected)
         await expect(
             page.getByRole('button', { name: 'Save', exact: true }),
         ).not.toHaveAttribute('aria-disabled', 'true')
     }
 
     await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(2)
+    await expect(
+        page.locator('section header').getByRole('combobox'),
+    ).toHaveCount(1)
     await display.fill('off')
     await expect(control()).toHaveCount(0)
+    await expect(page.locator('section header')).toHaveCount(0)
     await mode.fill('single')
     await save('published')
     await display.fill('shown')
@@ -268,11 +272,19 @@ test('schema-bound `Select` mode changes submit converted choices without restor
     await save([])
 })
 
-test('hidden selects leave the values of visible fields at the same paths alone', async (context) => {
+test('hidden selects inside a custom layout leave visible fields at the same paths alone', async (context) => {
     const page = await renderSelect(context, undefined, '/bound?aliases')
     await page.route('http://select.test/bound', (route) =>
         route.fulfill({ json: { result: null } }),
     )
+
+    const topics = page.getByRole('combobox', { name: 'Topics', exact: true })
+    for (const label of ['Published', 'Draft']) {
+        await topics.fill(label)
+        await page.getByRole('option', { name: label, exact: true }).click()
+        await topics.press('Escape')
+    }
+    await page.getByRole('textbox', { name: 'Display' }).fill('shown')
 
     const request = page.waitForRequest('http://select.test/bound')
     await page.getByRole('button', { name: 'Save', exact: true }).click()

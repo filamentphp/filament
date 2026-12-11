@@ -19,8 +19,8 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
     columns: number,
     slots: Record<string, ReactNode>,
 ) => ReactNode) & {
-    /** Maintains field state, without rendering controls, while hidden by an expression. */
-    whenHidden?: (props: Props, key: string) => ReactNode
+    /** Binds the field's value to its props independently of its visible control. */
+    fieldState?: (props: Props, key: string, hidden: boolean) => ReactNode
 }
 
 /**

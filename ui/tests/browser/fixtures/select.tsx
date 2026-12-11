@@ -3,8 +3,15 @@ import { createRoot } from 'react-dom/client'
 
 import type { SchemaComponent } from '../../../core/contract'
 import { MethodsUrlContext } from '../../../react/call-method'
+import { registerComponents } from '../../../react/components'
 import { Schema } from '../../../react/schema'
 import { Select } from '../../../react/select'
+
+registerComponents({
+    'custom-layout': (_props, _children, schema, _key, columns) => (
+        <Schema schema={schema} columns={columns} />
+    ),
+})
 
 const options = [
     { value: 'draft', label: 'Draft' },
@@ -13,10 +20,13 @@ const options = [
 ]
 
 function BoundExample() {
-    const initiallyBlank = new URLSearchParams(location.search).has('blank')
-    const aliases = new URLSearchParams(location.search).has('aliases')
+    const query = new URLSearchParams(location.search)
+    const initiallyBlank = query.has('blank')
+    const aliases = query.has('aliases')
+    const inHeader = query.has('header')
+    const name = inHeader ? 'header.topics' : 'topics'
     const selectProps = {
-        name: 'topics',
+        name,
         label: 'Topics',
         options,
         multiple: true,
@@ -40,14 +50,37 @@ function BoundExample() {
         removeOptionActionLabel: null,
         clearActionLabel: null,
     }
-    const alternates: SchemaComponent = {
+    const topics: SchemaComponent = {
+        type: 'select',
+        key: inHeader ? 'form.section.header.topics' : 'form.topics',
+        hiddenWhen: { eq: [{ state: 'display' }, { value: 'off' }] },
+        props: selectProps,
+        expressions: {
+            multiple: { eq: [{ state: 'mode' }, { value: 'multiple' }] },
+        },
+    }
+    const header: SchemaComponent = {
         type: 'section',
-        props: { heading: 'Alternates', description: null },
-        hiddenWhen: { eq: [{ state: 'display' }, { value: 'shown' }] },
+        key: 'form.section',
+        props: { heading: '', description: null },
+        schema: [
+            {
+                type: 'slot',
+                key: 'form.section.header',
+                props: { slot: 'header' },
+                schema: [topics],
+            },
+        ],
+    }
+    const layout: SchemaComponent = {
+        type: 'custom-layout',
+        props: {},
+        hiddenWhen: { eq: [{ state: 'display' }, { value: 'closed' }] },
         schema: ['topics', 'mode'].map((name) => ({
             type: 'select',
             key: `form.alternate.${name}`,
             props: { ...selectProps, name, multiple: name === 'mode' },
+            hiddenWhen: { eq: [{ state: 'display' }, { value: 'shown' }] },
         })),
     }
 
@@ -61,10 +94,12 @@ function BoundExample() {
                         props: {
                             state: {
                                 mode: initiallyBlank ? 'single' : 'multiple',
-                                display: 'shown',
-                                topics: initiallyBlank
+                                display: aliases ? 'closed' : 'shown',
+                                [name]: initiallyBlank
                                     ? ''
-                                    : ['published', 'draft'],
+                                    : aliases
+                                      ? []
+                                      : ['published', 'draft'],
                             },
                             submitActionLabel: 'Save',
                         },
@@ -88,26 +123,8 @@ function BoundExample() {
                                     revealable: false,
                                 },
                             })),
-                            {
-                                type: 'select',
-                                key: 'form.topics',
-                                hiddenWhen: {
-                                    eq: [
-                                        { state: 'display' },
-                                        { value: 'off' },
-                                    ],
-                                },
-                                props: selectProps,
-                                expressions: {
-                                    multiple: {
-                                        eq: [
-                                            { state: 'mode' },
-                                            { value: 'multiple' },
-                                        ],
-                                    },
-                                },
-                            },
-                            ...(aliases ? [alternates] : []),
+                            inHeader ? header : topics,
+                            ...(aliases ? [layout] : []),
                         ],
                     },
                 ]}

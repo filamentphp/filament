@@ -37,6 +37,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 
 import type {
+    FormValue,
     SelectFieldProps,
     SelectOption,
     SelectPluralMessage,
@@ -434,52 +435,43 @@ function toSingle(value: string | string[] | null | undefined) {
     return Array.isArray(value) ? (value[0] ?? null) : value
 }
 
-/**
- * A select in a schema form, bound to the form value at the state path
- * `name`, and addressed by its absolute key `componentKey`. Its options come
- * from the server with each render, so they follow a live field.
- */
-export function SelectField({
-    componentKey,
-    hidden = false,
-    name,
-    placeholder,
-    helperText,
-    searchesServer,
-    options,
-    live,
-    ...props
-}: SelectFieldProps & { componentKey: string; hidden?: boolean }) {
-    const field = useField({ name, live })
-    const { call } = useComponentMethod(componentKey)
-    const held = field.value
-    // A select holds text, or a list of it when it's multiple.
-    const value = Array.isArray(held)
+/** A select holds text, or a list of it when it's multiple. */
+function selectedValue(held: FormValue) {
+    return Array.isArray(held)
         ? held.filter((item) => typeof item === 'string')
         : typeof held === 'string'
           ? held
           : null
-    // The value when new options arrive, which the user may have changed since.
-    const currentValue = useRef(value)
-    currentValue.current = value
+}
+
+/** Follows mode and option changes even when the layout unmounts the control. */
+export function SelectFieldState({
+    name,
+    live,
+    multiple,
+    options,
+    searchesServer,
+    disabled,
+    hidden,
+}: SelectFieldProps & { hidden: boolean }) {
+    const field = useField({ name, live })
+    const value = selectedValue(field.value)
+    const renderedMultiple = useRef(multiple)
     const optionValues = JSON.stringify(options.map((option) => option.value))
     const renderedOptions = useRef(optionValues)
-    const renderedMultiple = useRef(Boolean(props.multiple))
 
     useEffect(() => {
-        const multiple = Boolean(props.multiple)
         const changedMode = multiple !== renderedMultiple.current
         renderedMultiple.current = multiple
-        const chosen = currentValue.current
         if (
-            Array.isArray(chosen) !== multiple &&
-            (chosen !== null || changedMode)
+            Array.isArray(value) !== multiple &&
+            (value !== null || changedMode)
         ) {
             field.commit(
-                multiple ? (toList(chosen) ?? []) : (toSingle(chosen) ?? null),
+                multiple ? (toList(value) ?? []) : (toSingle(value) ?? null),
             )
         }
-    }, [props.multiple])
+    }, [multiple])
 
     // When the form renders again with other options, drop chosen values that
     // they don't include, as the user's own change, so the server hears of it.
@@ -490,13 +482,13 @@ export function SelectField({
             hidden ||
             optionValues === renderedOptions.current ||
             searchesServer ||
-            props.disabled
+            disabled
         ) {
             return
         }
 
         renderedOptions.current = optionValues
-        const chosen = [currentValue.current]
+        const chosen = [value]
             .flat()
             .filter((value): value is string => value !== null)
         const kept = chosen.filter((value) =>
@@ -507,10 +499,29 @@ export function SelectField({
             return
         }
 
-        field.commit(props.multiple ? kept : (kept[0] ?? null))
+        field.commit(multiple ? kept : (kept[0] ?? null))
     }, [optionValues, hidden])
 
-    if (hidden) return null
+    return null
+}
+
+/**
+ * A select in a schema form, bound to the form value at the state path
+ * `name`, and addressed by its absolute key `componentKey`. Its options come
+ * from the server with each render, so they follow a live field.
+ */
+export function SelectField({
+    componentKey,
+    name,
+    placeholder,
+    helperText,
+    searchesServer,
+    options,
+    live,
+    ...props
+}: SelectFieldProps & { componentKey: string }) {
+    const field = useField({ name, live })
+    const { call } = useComponentMethod(componentKey)
 
     return (
         <Select
@@ -522,7 +533,7 @@ export function SelectField({
             options={options}
             placeholder={placeholder || undefined}
             helperText={helperText ?? undefined}
-            value={value}
+            value={selectedValue(field.value)}
             onValueChange={field.commit}
             search={
                 searchesServer

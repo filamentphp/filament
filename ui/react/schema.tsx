@@ -15,7 +15,7 @@ import { Form, FormContext } from './form'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { fieldNames, renderKeys } from './schema-values'
 import { Section } from './section'
-import { SelectField } from './select'
+import { SelectField, SelectFieldState } from './select'
 import { Text } from './text'
 import { TextInputField } from './text-input'
 
@@ -54,10 +54,11 @@ registerBuiltIns({
             key: string,
         ) => <SelectField {...props} componentKey={key} />,
         {
-            whenHidden: (
+            fieldState: (
                 props: SchemaComponentProps['select'],
-                key: string,
-            ) => <SelectField {...props} componentKey={key} hidden />,
+                _key: string,
+                hidden: boolean,
+            ) => <SelectFieldState {...props} hidden={hidden} />,
         },
     ),
     repeater: (
@@ -78,6 +79,68 @@ registerBuiltIns({
 
 const noValues: Record<string, FormValue> = {}
 
+type RenderableComponent = Exclude<SchemaComponent, { hidden: true }>
+
+function resolvedProps(
+    component: RenderableComponent,
+    values: Record<string, FormValue>,
+) {
+    return component.expressions
+        ? {
+              ...component.props,
+              ...Object.fromEntries(
+                  Object.entries(component.expressions).map(
+                      ([name, expression]) => [
+                          name,
+                          evaluate(expression, values),
+                      ],
+                  ),
+              ),
+          }
+        : component.props
+}
+
+/** Keeps field bindings stable as a layout shows or hides its children and slots. */
+export function FieldStates({
+    schema,
+    values,
+}: {
+    schema: SchemaComponent[]
+    values: Record<string, FormValue>
+}) {
+    const visible = fieldNames(schema, values)
+    const states: ReactNode[] = []
+    const collect = (nodes: SchemaComponent[], parentHidden: boolean) => {
+        for (const node of nodes) {
+            if (node.hidden) continue
+
+            const hidden =
+                parentHidden ||
+                (node.hiddenWhen !== undefined &&
+                    evaluate(node.hiddenWhen, values) === true)
+            const name = 'name' in node.props ? node.props.name : undefined
+            if (typeof name === 'string' && (!hidden || !visible.has(name))) {
+                const render = components.get(node.type) as
+                    ComponentRenderer<unknown> | undefined
+                if (render?.fieldState) {
+                    states.push(
+                        <Fragment key={node.key ?? name}>
+                            {render.fieldState(
+                                resolvedProps(node, values),
+                                node.key ?? '',
+                                hidden,
+                            )}
+                        </Fragment>,
+                    )
+                }
+            }
+            if (node.schema) collect(node.schema, hidden)
+        }
+    }
+    collect(schema, false)
+    return states
+}
+
 /**
  * Renders the components of a schema that a Filament page sends, applying
  * their expressions to the values of the form around them that the server
@@ -90,31 +153,7 @@ export function Schema({
     schema: SchemaComponent[]
     columns?: number
 }) {
-    const form = useContext(FormContext)
-    return (
-        <SchemaNodes
-            schema={schema}
-            columns={columns}
-            visibleNames={
-                form ? fieldNames(schema, form.shownValues) : undefined
-            }
-        />
-    )
-}
-
-function SchemaNodes({
-    schema,
-    hidden = false,
-    columns = 1,
-    visibleNames,
-}: {
-    schema: SchemaComponent[]
-    hidden?: boolean
-    columns?: number
-    visibleNames?: Set<string>
-}) {
-    const form = useContext(FormContext)
-    const values = form?.shownValues ?? noValues
+    const values = useContext(FormContext)?.shownValues ?? noValues
     const keys = renderKeys(schema)
 
     const nodes = schema.map((component, index) => {
@@ -129,45 +168,12 @@ function SchemaNodes({
         }
 
         // A hidden component keeps its place, so it shows again in it.
-        if (component.hidden) {
-            return <Fragment key={keys[index]} />
-        }
-
-        const props = component.expressions
-            ? {
-                  ...component.props,
-                  ...Object.fromEntries(
-                      Object.entries(component.expressions).map(
-                          ([name, expression]) => [
-                              name,
-                              evaluate(expression, values),
-                          ],
-                      ),
-                  ),
-              }
-            : component.props
-
         if (
-            hidden ||
+            component.hidden ||
             (component.hiddenWhen &&
                 evaluate(component.hiddenWhen, values) === true)
         ) {
-            if (!visibleNames) return <Fragment key={keys[index]} />
-            const name = 'name' in props ? props.name : undefined
-            return (
-                <Fragment key={keys[index]}>
-                    {typeof name === 'string' &&
-                        !visibleNames.has(name) &&
-                        render.whenHidden?.(props, component.key ?? '')}
-                    {component.schema && (
-                        <SchemaNodes
-                            schema={component.schema}
-                            hidden
-                            visibleNames={visibleNames}
-                        />
-                    )}
-                </Fragment>
-            )
+            return <Fragment key={keys[index]} />
         }
 
         const body: SchemaComponent[] = []
@@ -185,12 +191,7 @@ function SchemaNodes({
                         ),
                 )
                 if (visible) {
-                    slots[child.props.slot] = (
-                        <SchemaNodes
-                            schema={[child]}
-                            visibleNames={visibleNames}
-                        />
-                    )
+                    slots[child.props.slot] = <Schema schema={[child]} />
                 }
             }
         }
@@ -198,10 +199,9 @@ function SchemaNodes({
         return (
             <Fragment key={keys[index]}>
                 {render(
-                    props,
+                    resolvedProps(component, values),
                     body.length > 0 && (
-                        <SchemaNodes
-                            visibleNames={visibleNames}
+                        <Schema
                             schema={body}
                             columns={component.schemaColumns}
                         />
@@ -214,9 +214,7 @@ function SchemaNodes({
             </Fragment>
         )
     })
-    return hidden ? (
-        <>{nodes}</>
-    ) : (
+    return (
         <div
             className="fi-sc"
             style={{ '--fi-sc-columns': columns } as CSSProperties}

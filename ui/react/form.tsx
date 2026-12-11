@@ -16,7 +16,7 @@ import type {
 import { callMethod, MethodsUrlContext } from './call-method'
 import { failureMessage, FormUpdates } from './form-updates'
 import { replaceNodes } from './replace-nodes'
-import { Schema } from './schema'
+import { FieldStates, Schema } from './schema'
 import { fieldNames, shownValues } from './schema-values'
 
 interface FormContextValue {
@@ -268,6 +268,7 @@ export function Form({
                 }}
             >
                 <Schema schema={schema} columns={columns} />
+                <FieldStates schema={schema} values={shown} />
                 <div className="fi-sc-actions">
                     {/* Not `disabled`, which would drop focus from the button while it saves. */}
                     <button
