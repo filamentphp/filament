@@ -85,6 +85,7 @@ class Schema
             $component->validate();
             $key = static::absoluteKey($parentKey, $component->getKey());
             static::checkKey($component->getKey() !== null && $component->getKey() !== '' ? $key : '', $keys);
+            static::validateComponents($component->getSlots(), $key, $keys);
 
             if ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
                 static::validateComponents($schema->getComponents(), $key . '.*', $keys);

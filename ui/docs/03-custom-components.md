@@ -29,13 +29,14 @@ Keep each component's React component in its own file, such as `resources/js/fil
 
 ## Rendering a component
 
-Each registered function renders one node. It receives five arguments:
+Each registered function renders one node. It receives six arguments:
 
 1. The node's `props`.
 2. Its child components, already rendered, as `children`.
 3. The child nodes themselves, as `schema`.
 4. The node's absolute `key`, or `''` when it has none.
 5. The immediate child schema's `columns`, normalized to one when omitted.
+6. Its named `slots`, a record of already-rendered content, separate from the body.
 
 Rendered `children` already include their layout. If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} columns={columns} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
 
@@ -54,6 +55,25 @@ export function Card({ title, children }: { title: string; children: ReactNode }
 // In `createPageResolver()`'s `components` option:
 // card: (props: { title: string }, children) => <Card {...props}>{children}</Card>
 ```
+
+### Rendering named slots
+
+Backend layout components configure named child schemas with `slot()` / `Slot()`. Sections use this same path for `header` and `footer`. A slot travels as a `type: 'slot'` node in its owner's `schema`, with `props.slot`, its absolute key, and its own `schema` and optional `schemaColumns`. Normal recursive state collection and partial replacement apply to it and its children.
+
+The registry separates these nodes from body `children` and raw body `schema`, then passes rendered content in the sixth argument. Empty or hidden content is absent. Render only positions your component supports:
+
+```tsx
+// In `createPageResolver()`'s `components` option:
+// card: (props, children, _schema, _key, _columns, slots) => (
+//     <article className="app-card">
+//         {slots.header}
+//         {children}
+//         {slots.footer}
+//     </article>
+// )
+```
+
+Slot children use the normal component registry, expressions and form context. A slot name adds a level to both component keys and field state paths; it does not create a new form. Keep form state, validation and persistence on the enclosing form. Do not put interactive schema content inside a heading or a paragraph.
 
 ### Following expressions
 

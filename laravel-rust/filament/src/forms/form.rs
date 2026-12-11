@@ -211,7 +211,12 @@ impl Form {
                 &self.schema.components,
                 &levels(key),
                 &[],
-                Mode::Live { context, state },
+                Mode::Live {
+                    context,
+                    state,
+                    discover_hidden_schemas: false,
+                    schemas_hidden: false,
+                },
             )
             .await?,
         );

@@ -264,6 +264,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 			return err
 		}
 		values.Set(entry.path, submittedValue)
+
 		return nil
 	}
 
@@ -273,6 +274,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 				return true
 			}
 		}
+
 		return false
 	}
 

@@ -27,6 +27,7 @@ type subjectProbe struct {
 func newSubjectProbe() *subjectProbe {
 	probe := &subjectProbe{}
 	probe.ComponentBase = filament.NewComponentBase(probe)
+
 	return probe.Key("probe")
 }
 
@@ -47,6 +48,7 @@ func (*subjectProbe) Methods() map[string]filament.Method {
 			if err := ctx.ReplaceSubject(&subjectPost{ID: "written", Title: "From a method"}); err != nil {
 				return "", err
 			}
+
 			return subjectDescription(ctx)
 		}),
 		"switch": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
@@ -58,6 +60,7 @@ func (*subjectProbe) Methods() map[string]filament.Method {
 			if err := ctx.ReplaceSubject(&subjectPost{ID: "written", Title: "From a method"}); err != nil {
 				return "", err
 			}
+
 			return subjectDescription(ctx)
 		}),
 		"overflow": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
@@ -154,6 +157,7 @@ func subjectConformancePage() *filament.Page {
 			if headline == "fail" {
 				var invalid validation.Errors
 				invalid.Add("headline", "Try another headline.")
+
 				return &web.InputError{Fields: invalid}
 			}
 			if _, leaked := input["locked"]; leaked {
@@ -175,7 +179,8 @@ func subjectConformancePage() *filament.Page {
 		Schema([]filament.Component{filament.NewTextInput("headline"), subjectSnapshot()}).
 		SubmitUsing(func(ctx *filament.Context, input struct {
 			Headline *string `json:"headline"`
-		}) error {
+		},
+		) error {
 			return ctx.ReplaceSubject(&subjectPost{ID: "created", Title: *input.Headline})
 		})
 
@@ -199,6 +204,7 @@ func subjectConformancePage() *filament.Page {
 		}),
 		filament.NewSection("Selected").Key("selected").Subject(selected).Schema([]filament.Component{subjectSnapshot()}),
 	})
+
 	return filament.NewPage("subjects").Schema([]filament.Component{
 		form, create, filament.NewForm("data").Schema([]filament.Component{subjectSnapshot()}), methods,
 		filament.NewForm("nested").MaxItems(1).Schema([]filament.Component{
@@ -215,6 +221,7 @@ func subjectConformancePage() *filament.Page {
 
 func subjectRoles() *filament.Form {
 	shared := filament.NewSubject[subjectPost]()
+
 	return filament.NewForm("roles").Schema([]filament.Component{
 		filament.NewTextInput("headline"),
 		filament.NewSection("Dynamic").Schema(func(ctx *filament.Context) ([]filament.Component, error) {

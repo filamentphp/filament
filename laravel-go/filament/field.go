@@ -604,6 +604,7 @@ func (f *FieldBase[Self]) ItemIdentity() string {
 	if f.relationship != nil {
 		return "_record"
 	}
+
 	return ""
 }
 
@@ -725,6 +726,7 @@ func (f *formField) ItemIdentity() string {
 	if f.relationship != nil {
 		return "_record"
 	}
+
 	return f.Field.ItemIdentity()
 }
 
@@ -751,6 +753,7 @@ func (f *formField) itemSkeleton(value any) Items {
 			items[index].Values[identity] = cloneValue(selectors[items[index].Key])
 		}
 	}
+
 	return items
 }
 

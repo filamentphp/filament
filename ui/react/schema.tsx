@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, useContext } from 'react'
+import { type CSSProperties, Fragment, type ReactNode, useContext } from 'react'
 
 import type {
     FormValue,
@@ -20,8 +20,18 @@ import { Text } from './text'
 import { TextInputField } from './text-input'
 
 registerBuiltIns({
-    section: (props: SchemaComponentProps['section'], children) => (
-        <Section {...props}>{children}</Section>
+    slot: (_props: SchemaComponentProps['slot'], children) => children,
+    section: (
+        props: SchemaComponentProps['section'],
+        children,
+        _schema,
+        _key,
+        _columns,
+        slots,
+    ) => (
+        <Section {...props} header={slots.header} footer={slots.footer}>
+            {children}
+        </Section>
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
     form: (
@@ -114,19 +124,45 @@ export function Schema({
                       }
                     : component.props
 
+                const body: SchemaComponent[] = []
+                const slots: Record<string, ReactNode> = Object.create(null)
+                for (const child of component.schema ?? []) {
+                    if (child.type !== 'slot') {
+                        body.push(child)
+                    } else if (
+                        !child.hidden &&
+                        typeof child.props.slot === 'string'
+                    ) {
+                        const visible = (child.schema ?? []).some(
+                            (node) =>
+                                !node.hidden &&
+                                !(
+                                    node.hiddenWhen &&
+                                    evaluate(node.hiddenWhen, values) === true
+                                ),
+                        )
+                        if (visible) {
+                            slots[child.props.slot] = (
+                                <Schema schema={[child]} />
+                            )
+                        }
+                    }
+                }
+
                 return (
                     <Fragment key={keys[index]}>
                         {render(
                             props,
-                            component.schema && (
+                            body.length > 0 && (
                                 <Schema
-                                    schema={component.schema}
+                                    schema={body}
                                     columns={component.schemaColumns}
                                 />
                             ),
-                            component.schema ?? [],
+                            body,
                             component.key ?? '',
                             component.schemaColumns ?? 1,
+                            slots,
                         )}
                     </Fragment>
                 )

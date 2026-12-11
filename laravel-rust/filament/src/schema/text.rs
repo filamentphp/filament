@@ -130,10 +130,11 @@ impl From<Text> for Component {
         } = text;
 
         assert!(
-            component
-                .schema
-                .value()
-                .is_some_and(|schema| schema.components.is_empty()),
+            component.slots.is_empty()
+                && component
+                    .schema
+                    .value()
+                    .is_some_and(|schema| schema.components.is_empty()),
             "text does not support child schemas"
         );
 

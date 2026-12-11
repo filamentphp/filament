@@ -150,6 +150,61 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "slot"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "props": {
+                            "type": "object",
+                            "properties": {
+                                "slot": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "slot"
+                            ],
+                            "additionalProperties": false,
+                            "description": "A named child schema. Its key and state scope include the slot name."
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        },
+                        "schemaColumns": {
+                            "$ref": "#/definitions/SchemaColumns"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "text"
                         },
                         "key": {
@@ -1270,6 +1325,7 @@
                     "not": {
                         "enum": [
                             "section",
+                            "slot",
                             "text",
                             "form",
                             "text-input",
@@ -1350,6 +1406,19 @@
                 "section": {
                     "$ref": "#/definitions/SectionProps"
                 },
+                "slot": {
+                    "type": "object",
+                    "properties": {
+                        "slot": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "slot"
+                    ],
+                    "additionalProperties": false,
+                    "description": "A named child schema. Its key and state scope include the slot name."
+                },
                 "text": {
                     "$ref": "#/definitions/TextProps"
                 },
@@ -1371,6 +1440,7 @@
             },
             "required": [
                 "section",
+                "slot",
                 "text",
                 "form",
                 "text-input",

@@ -20,6 +20,31 @@ func TestSchemaColumnsRejectNonPositiveCounts(t *testing.T) {
 	}
 }
 
+func TestSlotNamesRejectInvalidAddresses(t *testing.T) {
+	for _, name := range []string{"", "1header", "header.note", "../header", "héader"} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recovered := recover(); recovered == nil {
+					t.Fatal("got no panic for invalid slot name")
+				}
+			}()
+			filament.NewSection("Billing").Slot(name, []filament.Component{})
+		})
+	}
+}
+
+func TestSlotsRetainStartupChecksWithoutEvaluatingCallbacks(t *testing.T) {
+	section := filament.NewSection("Billing").Key("billing").
+		Header([]filament.Component{filament.NewText("First").Key("same"), filament.NewText("Second").Key("same")}).
+		Footer(func(*filament.Context) ([]filament.Component, error) {
+			t.Fatal("slot callback ran at startup")
+			return nil, nil
+		})
+	if err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{section}))); err == nil {
+		t.Fatal("got no startup error for duplicate slot child keys")
+	}
+}
+
 func TestTextRejectsChildrenAndSchemaCallbacksWithoutRunningThem(t *testing.T) {
 	for _, test := range []struct {
 		name      string
@@ -53,6 +78,9 @@ func TestTextRejectsChildrenAndSchemaCallbacksWithoutRunningThem(t *testing.T) {
 				t.Error("a text schema callback ran")
 				return nil, nil
 			})
+		}},
+		{"slot", func(text *filament.Text) {
+			text.Slot("header", []filament.Component{filament.NewTextInput("unseen")})
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

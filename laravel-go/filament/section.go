@@ -72,6 +72,16 @@ func (s *Section) Aside[V bool | func(ctx *Context) (bool, error) | Expression[b
 	return s
 }
 
+// Header sets schema content below the heading and description, inside the header.
+func (s *Section) Header[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](schema V) *Section {
+	return s.Slot("header", schema)
+}
+
+// Footer sets schema content below the section body.
+func (s *Section) Footer[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](schema V) *Section {
+	return s.Slot("footer", schema)
+}
+
 // Node returns the section's type.
 func (s *Section) Node() Node {
 	return Node{Type: "section"}

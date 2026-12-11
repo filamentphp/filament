@@ -29,6 +29,33 @@ func TestASectionHoldsComponents(t *testing.T) {
 	})
 }
 
+func TestDynamicSlotsDoNotRepeatAncestorVisibilityCallbacksPerItem(t *testing.T) {
+	counts := []int{}
+	for _, count := range []int{1, 100} {
+		calls := 0
+		rows := map[string]any{}
+		for index := range count {
+			rows[fmt.Sprintf("r%d", index)] = map[string]any{"label": "Row"}
+		}
+		client := newPage(t, filament.NewForm("form").
+			FillUsing(func(*filament.Context) (any, error) { return map[string]any{"rows": rows}, nil }).
+			Schema([]filament.Component{
+				filament.NewSection("Outer").
+					Hidden(func(*filament.Context) (bool, error) { calls++; return false, nil }).
+					Schema([]filament.Component{filament.NewRepeater("rows").Schema([]filament.Component{
+						filament.NewSection("Row").Header(func(*filament.Context) ([]filament.Component, error) {
+							return []filament.Component{filament.NewText("Summary")}, nil
+						}).Schema([]filament.Component{filament.NewTextInput("label")}),
+					})}),
+			}))
+		client.Get(editPage).AssertOK()
+		counts = append(counts, calls)
+	}
+	if counts[1] != counts[0] {
+		t.Fatalf("got %d visibility calls for 100 rows, want %d as for one row", counts[1], counts[0])
+	}
+}
+
 // badge is a custom component that renders the same way on every request.
 type badge struct{ label string }
 
@@ -488,8 +515,10 @@ func TestSubjectScopesStayLocalToVisibilityAndDisabledCallbacks(t *testing.T) {
 			if actual != expected {
 				t.Errorf("%s subject = %q, want %q", name, actual, expected)
 			}
+
 			return false, nil
 		}
+
 		return filament.NewTextInput(name).Hidden(check).Disabled(check)
 	}
 	client := newRawInputPage(t, filament.NewForm("form").Subject(bind("root")).Schema([]filament.Component{

@@ -67,6 +67,10 @@ test('`Section` renders semantic headings, description-only and headerless cards
         page.getByTestId('description-only').getByRole('heading'),
     ).toHaveCount(0)
     await expect(page.getByLabel('Reference', { exact: true })).toBeVisible()
+    const slotOnly = page.getByTestId('slot-only-header')
+    await expect(slotOnly.getByRole('heading')).toHaveCount(0)
+    await expect(slotOnly.getByLabel('Header without heading')).toBeVisible()
+    await expect(slotOnly.getByText('Prices exclude tax.')).toBeVisible()
 
     const associations = await page.locator('section').evaluateAll((sections) =>
         sections.flatMap((section) =>
@@ -99,7 +103,9 @@ test('`Section` expressions preserve child values and focus through aside, heade
     page.on('pageerror', (error) => errors.push(error.message))
     const presentation = page.getByLabel('Presentation', { exact: true })
     const email = page.getByLabel('Billing email', { exact: true })
+    const footer = page.getByLabel('Footer reference', { exact: true })
     await email.fill('edited@example.com')
+    await footer.fill('Finance')
 
     for (const value of [
         'aside',
@@ -111,6 +117,7 @@ test('`Section` expressions preserve child values and focus through aside, heade
         await presentation.fill(value)
         await expect(presentation).toBeFocused()
         await expect(email).toHaveValue('edited@example.com')
+        await expect(footer).toHaveValue('Finance')
         if (value === 'headerless') {
             await expect(
                 page.getByRole('heading', { name: 'Billing settings' }),
@@ -142,6 +149,10 @@ test('`Section` aside presentation follows its own width and RTL without changin
     })
     const heading = section.getByRole('heading')
     const control = section.getByLabel('Notification email')
+    const summary = section.getByLabel('Notification summary')
+    const footer = section.getByLabel('Notification footer')
+    await summary.fill('Billing alerts')
+    await footer.fill('Contact your administrator.')
     const headingBox = await heading.boundingBox()
     const controlBox = await control.boundingBox()
     assert.ok(headingBox.x < controlBox.x)
@@ -176,6 +187,18 @@ test('`Section` aside presentation follows its own width and RTL without changin
                 .toBe(true)
             await expect(control).toHaveValue('edited@example.com')
             await expect(control).toBeFocused()
+            await expect(summary).toHaveValue('Billing alerts')
+            await expect(footer).toHaveValue('Contact your administrator.')
+            const contentBox = await section
+                .locator('.fi-section-content')
+                .boundingBox()
+            const footerBox = await footer.boundingBox()
+            assert.ok(footerBox.y >= contentBox.y + contentBox.height)
+            assert.ok(
+                footerBox.x >= contentBox.x &&
+                    footerBox.x + footerBox.width <=
+                        contentBox.x + contentBox.width,
+            )
         }
     }
 

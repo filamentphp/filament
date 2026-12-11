@@ -18,6 +18,7 @@ func schemaLayoutConformancePage() *filament.Page {
 					if ctx.String("mode") == "wide" {
 						columns = 3
 					}
+
 					return filament.NewSchema([]filament.Component{
 						filament.NewTextInput("first").Default("Ada"),
 						filament.NewTextInput("last").Default("Lovelace"),

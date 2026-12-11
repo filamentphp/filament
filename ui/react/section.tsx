@@ -8,12 +8,18 @@ export function Section({
     headingLevel = 'h2',
     aside = false,
     children,
-}: SectionProps & { children?: ReactNode }) {
+    header,
+    footer,
+}: SectionProps & {
+    children?: ReactNode
+    header?: ReactNode
+    footer?: ReactNode
+}) {
     const headingId = useId()
     const descriptionId = useId()
     const hasHeading = Boolean(heading?.trim())
     const hasDescription = Boolean(description?.trim())
-    const hasHeader = hasHeading || hasDescription
+    const hasHeader = hasHeading || hasDescription || Boolean(header)
     // Expressions can change props in the browser. Never use an arbitrary element name.
     const Heading = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(headingLevel)
         ? headingLevel
@@ -44,9 +50,23 @@ export function Section({
                             {description}
                         </p>
                     )}
+                    {header && (
+                        <div className="fi-section-header-content">
+                            {header}
+                        </div>
+                    )}
                 </header>
             )}
-            {children && <div className="fi-section-content">{children}</div>}
+            {(children || footer) && (
+                <div className="fi-section-body">
+                    {children && (
+                        <div className="fi-section-content">{children}</div>
+                    )}
+                    {footer && (
+                        <div className="fi-section-footer">{footer}</div>
+                    )}
+                </div>
+            )}
         </section>
     )
 }

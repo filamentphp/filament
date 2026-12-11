@@ -200,6 +200,27 @@ it('rejects non-positive schema columns', function (int $columns): void {
     expect(fn () => Schema::make()->columns($columns))->toThrow(LogicException::class);
 })->with([0, -1]);
 
+it('checks fixed slot keys without evaluating callbacks and injects the owning component', function (): void {
+    $section = Section::make('Billing')->key('billing')
+        ->header(static fn (): never => throw new RuntimeException('Replaced slot evaluated'))
+        ->header([Text::make('Summary')->key('summary')])
+        ->footer(static fn (Section $component): array => [Text::make($component->getKey())]);
+    Schema::validate([$section]);
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([$section])])->register();
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.content', 'billing');
+
+    expect(fn () => Schema::validate([
+        Section::make('Billing')->key('billing')->header([
+            Text::make('First')->key('same'), Text::make('Second')->key('same'),
+        ]),
+    ]))->toThrow(LogicException::class, '[billing.header.same]');
+});
+
+it('rejects invalid slot names', function (string $name): void {
+    expect(fn () => Section::make('Billing')->slot($name, []))->toThrow(LogicException::class);
+})->with(['', '1header', 'header.note', '../header', 'héader']);
+
 it('keeps form root schemas fixed', function (): void {
     expect(fn () => Form::make('settings')->schema(static fn (): Schema => Schema::make()))->toThrow(LogicException::class);
 });

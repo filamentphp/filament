@@ -107,6 +107,32 @@ async fn dynamic_items_do_not_allow_partial_render_targets_outside_their_scope()
 }
 
 #[test]
+fn slot_names_reject_invalid_addresses() {
+    for name in ["", "1header", "header.note", "../header", "héader"] {
+        assert!(std::panic::catch_unwind(|| Section::new("Billing").slot(name, Schema::default())).is_err());
+    }
+}
+
+#[laravel::test]
+async fn slots_retain_startup_checks_without_evaluating_callbacks() {
+    let error = boot_error(
+        Panel::new("admin").pages([Page::new("settings").schema([Section::new("Billing")
+            .key("billing")
+            .header([Text::new("First").key("same"), Text::new("Second").key("same")])
+            .footer(|_: Context| async { Err::<Schema, _>(laravel::Error::msg("slot callback ran at startup")) })])]),
+    )
+    .await;
+    assert!(error.contains("billing.header.same"), "{error}");
+    assert!(!error.contains("slot callback ran"), "{error}");
+}
+
+#[test]
+#[should_panic(expected = "text does not support child schemas")]
+fn text_rejects_named_slots() {
+    let _ = Component::from(Text::new("Summary").slot("header", [TextInput::new("unseen")]));
+}
+
+#[test]
 #[should_panic(expected = "text does not support child schemas")]
 fn text_rejects_nonempty_child_schemas() {
     let _ = Component::from(Text::new("Summary").schema([TextInput::new("invisible").required(true)]));

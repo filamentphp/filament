@@ -235,8 +235,10 @@ func (f *Form) initialState(ctx context.Context, key string) (*FormState, error)
 			if err != nil && sourceError == nil {
 				sourceError = err
 			}
+
 			return value, present
 		}
+
 		return getPath(filled, path)
 	})
 	if sourceError != nil {
@@ -366,6 +368,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 				if at.defaulted {
 					return nil, false
 				}
+
 				return cloneValue(at.value), true
 			}
 
@@ -526,10 +529,12 @@ func initialValue(resolved *tree, initial, state *FormState, path string) (any, 
 			}
 			loaded = append(loaded, matched)
 			index++
+
 			break
 		}
 	}
 	value, ok := getPath(initial, strings.Join(loaded, "."))
+
 	return value, ok, nil
 }
 
