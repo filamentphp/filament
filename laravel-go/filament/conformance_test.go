@@ -1492,7 +1492,7 @@ func conformanceSections() *filament.Page {
 func conformanceSectionCollapse() *filament.Page {
 	return filament.NewPage("section-collapse").Schema([]filament.Component{recordingConformanceForm("collapse",
 		filament.NewTextInput("mode").Default("closed").Live(true),
-		filament.NewSection("Fixed").Key("fixed").Collapsible(true).Collapsed(true).CollapsePersistenceKey(new("billing")).
+		filament.NewSection("Fixed").Key("fixed").Collapsible(true).Collapsed(true).CollapsePersistenceKey("billing").
 			Header([]filament.Component{filament.NewTextInput("note").Default("Header").Required(true)}).
 			Schema([]filament.Component{filament.NewTextInput("name").Default("Ada").FillUsing(func(_ *filament.Context, value any) (any, error) { return "Filled " + value.(string), nil }).Required(true)}).
 			Footer([]filament.Component{filament.NewTextInput("note").Default("Footer").Required(true)}),

@@ -89,7 +89,7 @@ filament.NewSection("Billing").
     Key("billing").
     Collapsible(true).
     Collapsed(true).
-    CollapsePersistenceKey(new("billing-preferences")).
+    CollapsePersistenceKey("billing-preferences").
     Schema([]filament.Component{filament.NewTextInput("billing_email").Email()})
 ```
 
@@ -97,7 +97,7 @@ Both flags default to `false`. Each setter replaces only its own setting: `Colla
 
 <DynamicSetting language="go" methods="Collapsible() Collapsed() CollapsePersistenceKey()" expressions="browser" />
 
-The persistence setting takes a `*string`, a callback returning `(*string, error)`, or an `Expression[*string]`. Use `(*string)(nil)` to clear it.
+The persistence setting takes a `string`, a `*string`, a callback returning `(*string, error)`, or an `Expression[*string]`. Plain strings configure a fixed key without a pointer wrapper. Use `(*string)(nil)` or an empty string to clear it.
 
 Persistence is opt-in. Give the section an explicit, stable `Key()` and a nonempty `CollapsePersistenceKey()`. The browser scopes that identity by panel ID, page URL pathname and the section's absolute component key; headings never provide identity. Changing the heading does not reset the preference. Use distinct keys for distinct sections, and change the persistence identity when you intentionally want a fresh preference. A `nil` (the default) or empty persistence key means no browser storage.
 

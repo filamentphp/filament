@@ -1678,7 +1678,7 @@ fn section_collapse() -> Page {
                 .key("fixed")
                 .collapsible(true)
                 .collapsed(true)
-                .collapse_persistence_key(Prop::fixed(Some("billing".to_owned())))
+                .collapse_persistence_key("billing")
                 .header([TextInput::new("note").default("Header").required(true)])
                 .schema([TextInput::new("name")
                     .default("Ada")
@@ -1696,10 +1696,10 @@ fn section_collapse() -> Page {
                 .collapsed(|_| async { Err(laravel::Error::msg("replaced collapsed ran")) })
                 .collapsed(false)
                 .collapse_persistence_key(|_| async { Err(laravel::Error::msg("replaced persistence key ran")) })
-                .collapse_persistence_key(Prop::fixed(None))
+                .collapse_persistence_key(None)
                 .into(),
             Section::new("Empty")
-                .collapse_persistence_key(Prop::fixed(Some(String::new())))
+                .collapse_persistence_key(String::new())
                 .into(),
             Section::new("Expression")
                 .key("expression")

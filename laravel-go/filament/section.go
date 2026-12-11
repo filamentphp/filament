@@ -91,8 +91,12 @@ func (s *Section) Collapsed[V bool | func(ctx *Context) (bool, error) | Expressi
 
 // CollapsePersistenceKey opts into browser persistence with an explicit identity.
 // A nil or empty key disables storage.
-func (s *Section) CollapsePersistenceKey[V *string | func(ctx *Context) (*string, error) | Expression[*string]](key V) *Section {
-	s.collapsePersistenceKey = NewProp[*string](key)
+func (s *Section) CollapsePersistenceKey[V string | *string | func(ctx *Context) (*string, error) | Expression[*string]](key V) *Section {
+	if text, ok := any(key).(string); ok {
+		s.collapsePersistenceKey = NewProp[*string](&text)
+	} else {
+		s.collapsePersistenceKey = NewProp[*string](key)
+	}
 
 	return s
 }

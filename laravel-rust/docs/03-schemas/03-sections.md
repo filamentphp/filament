@@ -83,14 +83,13 @@ Use `collapsible(true)` to let the user expand and collapse a section, and `coll
 
 ```rust
 use filament::forms::TextInput;
-use filament::props::Prop;
 use filament::schema::Section;
 
 Section::new("Billing")
     .key("billing")
     .collapsible(true)
     .collapsed(true)
-    .collapse_persistence_key(Prop::fixed(Some("billing-preferences".to_owned())))
+    .collapse_persistence_key("billing-preferences")
     .schema([TextInput::new("billing_email").email()])
 ```
 
@@ -98,7 +97,7 @@ Both flags default to `false`. Each setter replaces only its own setting: `colla
 
 <DynamicSetting language="rust" methods="collapsible() collapsed() collapse_persistence_key()" expressions="browser" />
 
-The persistence setting uses `Prop<Option<String>>`: fixed values use `Prop::fixed(Some(...))`, callbacks return `Option<String>`, and expressions may return a string or `None`. Use `Prop::fixed(None)` to clear it.
+The persistence setting accepts a string literal, a `String`, or an `Option<String>`. Callbacks return `Option<String>`, and expressions may return a string or `None`. Use `None` to clear it.
 
 Persistence is opt-in. Give the section an explicit, stable `key()` and a nonempty `collapse_persistence_key()`. The browser scopes that identity by panel ID, page URL pathname and the section's absolute component key; headings never provide identity. Changing the heading does not reset the preference. Use distinct keys for distinct sections, and change the persistence identity when you intentionally want a fresh preference. A `None` (the default) or empty persistence key means no browser storage.
 
