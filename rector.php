@@ -14,7 +14,12 @@ use Rector\CodeQuality\Rector\If_\ExplicitNullableObjectInstanceRector;
 use Rector\CodeQuality\Rector\If_\SimplifyIfReturnBoolRector;
 use Rector\CodingStyle\Rector\Assign\SplitDoubleAssignRector;
 use Rector\Config\RectorConfig;
+use Rector\DeadCode\Rector\Assign\RemoveUnusedVariableAssignRector;
+use Rector\DeadCode\Rector\Class_\RemoveParentDelegatingClassMethodRector;
+use Rector\DeadCode\Rector\ClassMethod\RemoveUnusedPrivateMethodRector;
 use Rector\DeadCode\Rector\Concat\RemoveConcatAutocastRector;
+use Rector\DeadCode\Rector\If_\UnwrapFutureCompatibleIfPhpVersionRector;
+use Rector\DeadCode\Rector\MethodCall\RemoveNullArgOnNullDefaultParamRector;
 use Rector\DeadCode\Rector\MethodCall\RemoveNullNamedArgOnNullDefaultParamRector;
 use Rector\DeadCode\Rector\PropertyProperty\RemoveNullPropertyInitializationRector;
 use Rector\DeadCode\Rector\Ternary\TernaryToBooleanOrFalseToBooleanAndRector;
@@ -26,6 +31,8 @@ use Rector\Php74\Rector\Closure\ClosureToArrowFunctionRector;
 use Rector\Php74\Rector\Property\RestoreDefaultNullToNullableTypePropertyRector;
 use Rector\Php80\Rector\Class_\ClassPropertyAssignToConstructorPromotionRector;
 use Rector\Php84\Rector\Param\ExplicitNullableParamTypeRector;
+use Rector\TypeDeclaration\Rector\ArrowFunction\AddArrowFunctionReturnTypeRector;
+use Rector\TypeDeclaration\Rector\ClassLike\AddVoidReturnTypeWhereNoReturnRector;
 use Rector\TypeDeclaration\Rector\Closure\ClosureReturnTypeRector;
 use Rector\TypeDeclaration\Rector\FuncCall\AddArrayAnyAllClosureParamTypeRector;
 use Rector\TypeDeclaration\Rector\FuncCall\AddArrayFunctionClosureParamTypeRector;
@@ -52,8 +59,13 @@ return RectorConfig::configure()
         cacheClass: MemoryCacheStorage::class,
     )
     ->withPhpSets()
-    ->withTypeCoverageLevel(0)
-    ->withDeadCodeLevel(0)
+    ->withPreparedSets(
+        deadCode: true,
+        typeDeclarations: true,
+        typeDeclarationDocblocks: true,
+        privatization: true,
+        rectorPreset: true,
+    )
     ->withCodeQualityLevel(0)
     ->withRules([
         ScopePestTestHelpersRector::class,
@@ -81,6 +93,13 @@ return RectorConfig::configure()
         AddClosureParamTypeForArrayReduceRector::class,
     ])
     ->withSkip([
+        // Applied only where the type is short and readable, see #21350 and #21368.
+        AddArrowFunctionReturnTypeRector::class,
+        // Users extend these middleware, a return type would break their overrides.
+        AddVoidReturnTypeWhereNoReturnRector::class => [
+            __DIR__ . '/packages/panels/src/Http/Middleware/Authenticate.php',
+            __DIR__ . '/packages/panels/src/Http/Middleware/AuthenticateSession.php',
+        ],
         // Testing macros accept parameters on their returned closures.
         RemoveExtraParametersRector::class,
         // Applied only to a part of the code, see #21363.
@@ -95,6 +114,23 @@ return RectorConfig::configure()
         // Resolved from the container with the `char` argument name.
         ClassPropertyAssignToConstructorPromotionRector::class => [
             __DIR__ . '/packages/forms/src/Components/RichEditor/MentionProvider.php',
+        ],
+        // Getters in render methods mirror the other affix components, and inline HTML reads `$loop`.
+        RemoveUnusedVariableAssignRector::class,
+        // Checks the PHP version of the project being upgraded, not of Filament.
+        UnwrapFutureCompatibleIfPhpVersionRector::class => [
+            __DIR__ . '/packages/upgrade/src/check-compatibility.php',
+        ],
+        // Test fixtures, kept on purpose to test exposed and inherited methods.
+        RemoveUnusedPrivateMethodRector::class => [
+            __DIR__ . '/tests/src/Schemas/Components/ExposedMethodsTest.php',
+        ],
+        RemoveParentDelegatingClassMethodRector::class => [
+            __DIR__ . '/tests/src/Support/Attributes/UnexposedTest.php',
+        ],
+        // Tests the `null` content explicitly.
+        RemoveNullArgOnNullDefaultParamRector::class => [
+            __DIR__ . '/tests/src/Forms/Components/RichEditor/RichContentRendererTest.php',
         ],
         // Kept uninitialized on purpose to test unset properties.
         RestoreDefaultNullToNullableTypePropertyRector::class => [
