@@ -75,6 +75,7 @@ describe('rendered control associations', function (): void {
         $field = $makeField()->required()->hint('Choose carefully')->helperText('Only used for delivery')
             ->aboveContent(Group::make([Text::make('Other content')->extraAttributes(['id' => 'other-content'])]))
             ->belowErrorMessage('More context')->extraInputAttributes(['data-owner' => 'application']);
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
@@ -85,9 +86,11 @@ describe('rendered control associations', function (): void {
             view()->share('errors', (new ViewErrorBag)->put('default', new MessageBag($hasError ? ['data.answer' => ['Please check your answer.']] : [])));
             $document = fieldAccessibilityDocument($schema->toHtml());
             expect($document->query('//input[not(@hidden)] | //textarea | //select | //button')->length)->toBe(($field instanceof Radio) ? 2 : 1);
+
             foreach ($document->query('//label[@for]') as $label) {
                 expect($document->query('//*[@id="' . $label->getAttribute('for') . '"]')->length)->toBe(1);
             }
+
             foreach ($document->query('//*[@aria-labelledby]') as $control) {
                 expect($document->query('//*[@id="' . $control->getAttribute('aria-labelledby') . '"]')->length)->toBe(1);
             }
@@ -96,15 +99,18 @@ describe('rendered control associations', function (): void {
                 ...($hasError ? ['data.answer-error' => 'Please check your answer.'] : []),
                 ...(($isMultiple || $field instanceof ToggleButtons) ? ['data.answer-required' => 'Select at least one option.'] : []),
             ];
+
             foreach ($document->query('//input[not(@hidden)] | //textarea | //select | //button | //*[@role="group" or @role="radiogroup"]') as $control) {
                 expect($control->getAttribute('aria-invalid'))->toBe(($hasError && ($control->getAttribute('role') !== 'group') && ($control->nodeName !== 'button')) ? 'true' : '')
                     ->and($control->getAttribute('aria-describedby'))->toBe(implode(' ', array_keys($expectedDescriptions)));
+
                 foreach ($expectedDescriptions as $reference => $description) {
                     $targets = $document->query('//*[@id="' . $reference . '"]');
                     expect($targets->length)->toBe(1)
                         ->and(trim($targets->item(0)->textContent))->toBe($description);
                 }
             }
+
             foreach ($document->query('//input[not(@hidden)] | //textarea | //select | //button') as $control) {
                 expect($control->getAttribute('data-owner'))->toBe('application');
             }
@@ -115,19 +121,23 @@ describe('rendered control associations', function (): void {
     it('associates direct and split value controls with helpers and errors for `HtmlString` labels', function (Closure $makeField, int $count, bool $bladeWrapper): void {
         $field = $makeField()->id('choice&#65;')->helperText('Instructions')
             ->label(new HtmlString('<strong class="field-label">Updates &amp; "delivery"</strong>'));
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
         $schema = Schema::make(Livewire::make())->components([$field]);
+
         foreach ([false, true, false] as $hasError) {
             view()->share('errors', (new ViewErrorBag)->put('default', new MessageBag($hasError ? ['answer' => ['Check your answer.']] : [])));
             $document = fieldAccessibilityDocument($schema->toHtml());
             $controls = $document->query('//input | //button[@role="switch"]');
             expect($controls->length)->toBe($count);
+
             foreach ($controls as $control) {
                 expect($control->getAttribute('aria-describedby'))->toBe('choice&#65;-helper-text' . ($hasError ? ' choice&#65;-error' : ''))
                     ->and($control->getAttribute('aria-invalid'))->toBe($hasError ? 'true' : '');
             }
+
             foreach ($document->query('//*[@role="group"]') as $group) {
                 expect($group->hasAttribute('aria-invalid'))->toBeFalse()
                     ->and($group->getAttribute('aria-label'))->toBe('Updates & "delivery"');
@@ -138,6 +148,7 @@ describe('rendered control associations', function (): void {
         ($field instanceof Toggle) ? $field->extraAttributes($attributes) : $field->extraInputAttributes($attributes);
         view()->share('errors', (new ViewErrorBag)->put('default', new MessageBag(['answer' => ['Check your answer.']])));
         $document = fieldAccessibilityDocument($schema->toHtml());
+
         foreach ($document->query('//input | //button[@role="switch"]') as $control) {
             expect($control->getAttribute('aria-describedby'))->toBe('application&#65;note')
                 ->and($control->hasAttribute('aria-invalid'))->toBeFalse();
@@ -151,10 +162,12 @@ describe('rendered control associations', function (): void {
     it('describes collection errors without invalidating groups or unrelated child controls', function (Closure $makeField, bool $bladeWrapper): void {
         $field = $makeField()->helperText('Collection instructions')
             ->label(new HtmlString('<strong class="field-label">Updates &amp; "delivery"</strong>'));
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
         $schema = Schema::make(Livewire::make())->statePath('data')->components([$field]);
+
         foreach ([false, true, false] as $hasError) {
             view()->share('errors', (new ViewErrorBag)->put('default', new MessageBag($hasError ? ['data.answer' => ['Check the collection.']] : [])));
             $document = fieldAccessibilityDocument($schema->toHtml());
@@ -163,12 +176,15 @@ describe('rendered control associations', function (): void {
             $group = $groups->item(0);
             expect($group->getAttribute('aria-describedby'))->toBe('data.answer-helper-text' . ($hasError ? ' data.answer-error' : ''))
                 ->and($document->query('//*[@aria-invalid="true"]')->length)->toBe(0);
+
             if ($field instanceof TagsInput) {
                 expect($group->getAttribute('aria-label'))->toBe('Updates & "delivery"');
             }
+
             foreach (explode(' ', $group->getAttribute('aria-describedby')) as $reference) {
                 expect($document->query('//*[@id="' . $reference . '"]')->length)->toBe(1);
             }
+
             foreach ($document->query('//*[@aria-labelledby]') as $control) {
                 expect($document->query('//*[@id="' . $control->getAttribute('aria-labelledby') . '"]')->length)->toBe(1);
             }
@@ -197,6 +213,7 @@ describe('rendered control associations', function (): void {
 describe('helper text', function (): void {
     it('removes replaced or empty `helperText()` associations', function (bool $bladeWrapper): void {
         $field = TextInput::make('answer')->hint('Hint only');
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
@@ -216,6 +233,7 @@ describe('helper text', function (): void {
             expect($field->getHelperTextId())->toBe($expectedText === null ? null : 'answer-helper-text')
                 ->and($document->query('//input')->item(0)->getAttribute('aria-describedby'))->toBe($expectedText === null ? '' : 'answer-helper-text')
                 ->and($targets->length)->toBe($expectedText === null ? 0 : 1);
+
             if ($expectedText !== null) {
                 expect(trim($targets->item(0)->textContent))->toBe($expectedText);
             }
@@ -224,6 +242,7 @@ describe('helper text', function (): void {
         foreach ([false, true] as $directChildComponents) {
             $field->helperText('Removed instructions');
             $schema->toHtml();
+
             if ($directChildComponents) {
                 $field->childComponents(Text::make('Replacement text'), Field::BELOW_CONTENT_SCHEMA_KEY);
             } else {
@@ -238,10 +257,12 @@ describe('helper text', function (): void {
 
     it('evaluates conditional `helperText()` against the current field state', function (bool $bladeWrapper): void {
         $field = TextInput::make('answer')->helperText(static fn (?string $state): ?string => $state === 'show' ? 'Conditional instructions' : null);
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
         $schema = Schema::make(Livewire::make())->statePath('data')->components([$field]);
+
         foreach (['hide', 'show', 'hide'] as $state) {
             $schema->fill(['answer' => $state]);
             $document = fieldAccessibilityDocument($schema->toHtml());
@@ -256,6 +277,7 @@ describe('helper text', function (): void {
             during: function () use ($hidden, $bladeWrapper, $fusedGroup): void {
                 $component = $fusedGroup ? FusedGroup::make([TextInput::make('answer')])->key('answer') : TextInput::make('answer');
                 $component->helperText('Configured instructions');
+
                 if ($bladeWrapper) {
                     $component->fieldWrapperView('test-plugin-wrapper');
                 }
@@ -264,6 +286,7 @@ describe('helper text', function (): void {
                 expect($control->getAttribute('aria-describedby'))->toBe($hidden ? '' : 'answer-helper-text')
                     ->and($component->getHelperTextId())->toBe($hidden ? null : 'answer-helper-text')
                     ->and($document->query('//*[@id="answer-helper-text"]')->length)->toBe($hidden ? 0 : 1);
+
                 if (! $hidden) {
                     expect($document->query('//*[@id="configured-text" and @data-owner="application"]')->length)->toBe(1)
                         ->and(trim($document->query('//*[@id="answer-helper-text"]')->item(0)->textContent))->toBe('Configured instructions');
@@ -308,8 +331,10 @@ describe('helper text', function (): void {
             Group::make([$clone])->statePath('second'),
         ];
         $schema = Schema::make(Livewire::make())->key('form')->statePath('data')->components($cloneFirst ? array_reverse($groups) : $groups);
+
         for ($render = 0; $render < 2; $render++) {
             $document = fieldAccessibilityDocument($schema->toHtml());
+
             foreach (['form.first.name', 'second-guest'] as $id) {
                 $control = $document->query('//input[@id="' . $id . '"]')->item(0);
                 expect($control->getAttribute('aria-describedby'))->toBe("{$id}-helper-text")
@@ -323,11 +348,13 @@ describe('helper text', function (): void {
 describe('attribute overrides and nested references', function (): void {
     it('lets input attributes override accessibility defaults', function (Closure $makeField, bool $bladeWrapper): void {
         $field = $makeField()->required()->helperText('Default instructions')->extraInputAttributes(['aria-describedby' => 'application-note', 'aria-invalid' => 'false', 'required' => false]);
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
         view()->share('errors', (new ViewErrorBag)->put('default', new MessageBag(['answer' => ['Check your answer.']])));
         $document = fieldAccessibilityDocument('<p id="application-note">Application instructions</p>' . Schema::make(Livewire::make())->components([$field])->toHtml());
+
         foreach ($document->query('//input[not(@hidden)] | //textarea | //select | //button') as $control) {
             expect($control->getAttribute('aria-describedby'))->toBe('application-note')
                 ->and($control->getAttribute('aria-invalid'))->toBe('false')
@@ -341,16 +368,19 @@ describe('attribute overrides and nested references', function (): void {
             ->extraInputAttributes(static fn (TextInput $component): array => [
                 'aria-describedby' => e(implode(' ', ['work-email-instructions', ...$component->getDescriptionIds()])),
             ]);
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
         $schema = Schema::make(Livewire::make())->components([$field]);
+
         foreach ([false, true, false] as $hasError) {
             view()->share('errors', (new ViewErrorBag)->put('default', new MessageBag($hasError ? ['email' => ['Check your email.']] : [])));
             $document = fieldAccessibilityDocument($schema->toHtml());
             $references = explode(' ', $document->query('//input')->item(0)->getAttribute('aria-describedby'));
             expect($references)->toBe(['work-email-instructions', ...($hasError ? ['email-error'] : [])]);
             $descriptions = [];
+
             foreach ($references as $reference) {
                 $targets = $document->query('//*[@id="' . $reference . '"]');
                 expect($targets->length)->toBe(1);
@@ -362,16 +392,19 @@ describe('attribute overrides and nested references', function (): void {
 
     it('preserves literal entity-like field IDs in label and error references', function (Closure $makeField, bool $bladeWrapper): void {
         $field = $makeField()->id('choice&#65;')->helperText('Instructions');
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
         view()->share('errors', (new ViewErrorBag)->put('default', new MessageBag(['answer' => ['Check your answer.']])));
         $document = fieldAccessibilityDocument(Schema::make(Livewire::make())->components([$field])->toHtml());
+
         foreach ($document->query('//input[not(@hidden)] | //textarea | //select | //button') as $control) {
             expect($control->getAttribute('aria-describedby'))->toBe('choice&#65;-helper-text choice&#65;-error')
                 ->and($document->query('//*[@id="choice&#65;-helper-text"]')->length)->toBe(1)
                 ->and($document->query('//*[@id="choice&#65;-error"]')->length)->toBe(1);
         }
+
         foreach ($document->query('//*[@aria-labelledby]') as $group) {
             expect($group->getAttribute('aria-labelledby'))->toBe('choice&#65;-label')
                 ->and($document->query('//*[@id="choice&#65;-label"]')->length)->toBe(1);
@@ -380,6 +413,7 @@ describe('attribute overrides and nested references', function (): void {
 
     it('preserves literal entity-like `KeyValue` group label references', function (bool $bladeWrapper): void {
         $field = KeyValue::make('answer')->id('choice&#65;');
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
@@ -400,6 +434,7 @@ describe('attribute overrides and nested references', function (): void {
         $html = $schema->toHtml();
         $document = fieldAccessibilityDocument($html);
         $ids = [];
+
         foreach ($document->query('//input') as $index => $control) {
             $id = $control->getAttribute('id');
             $ids[] = $id;
@@ -479,8 +514,10 @@ describe('attribute overrides and nested references', function (): void {
             ->and($group->getAttribute('aria-describedby'))->toBe('group-note')
             ->and($group->getAttribute('aria-invalid'))->toBe('false')
             ->and($group->hasAttribute('aria-required'))->toBeFalse();
+
         foreach ($document->query('//input[not(@hidden)] | //button') as $control) {
             expect($control->getAttribute('aria-invalid'))->toBe($control->nodeName === 'button' ? '' : 'true');
+
             foreach (explode(' ', $control->getAttribute('aria-describedby')) as $reference) {
                 expect($document->query('//*[@id="' . $reference . '"]')->length)->toBe(1);
             }
@@ -519,10 +556,12 @@ describe('attribute overrides and nested references', function (): void {
             FusedGroup::make([TextInput::make('name')->helperText('Suppressed child helper')])->label('Contact')->helperText('Contact instructions'),
             FusedGroup::make([TextInput::make('city')])->label('Address')->hiddenLabel()->helperText('Address instructions'),
         ];
+
         foreach ($groups as $index => $group) {
             if ($keyed) {
                 $group->key(['contact', 'address'][$index]);
             }
+
             if ($bladeWrapper) {
                 $group->fieldWrapperView('test-plugin-wrapper');
             }
@@ -534,12 +573,15 @@ describe('attribute overrides and nested references', function (): void {
         $document = fieldAccessibilityDocument(Schema::make(Livewire::make())->statePath('data')->components($groups)->toHtml());
         expect($document->query('//*[@id="-label" or @id="-error" or @id="-helper-text"]')->length)->toBe(0)
             ->and($document->query('//*[@data-validation-error]')->length)->toBe(2);
+
         foreach ($document->query('//input') as $control) {
             expect($control->hasAttribute('aria-describedby'))->toBeFalse();
         }
+
         foreach ($document->query('//*[@role="group"]') as $index => $control) {
             expect($control->getAttribute('aria-describedby'))->toBe($keyed ? $groups[$index]->getId() . '-helper-text ' . $groups[$index]->getId() . '-error' : '')
                 ->and($control->hasAttribute('aria-invalid'))->toBeFalse();
+
             foreach (['aria-describedby', 'aria-labelledby'] as $attribute) {
                 if ($control->hasAttribute($attribute)) {
                     foreach (explode(' ', $control->getAttribute($attribute)) as $reference) {
@@ -557,6 +599,7 @@ describe('attribute overrides and nested references', function (): void {
     it('links nested and multiple errors without making them live announcements', function (bool $htmlErrors, bool $multiple, bool $bladeWrapper): void {
         $field = CheckboxList::make('choices')->options(['first' => 'First'])
             ->allowHtmlValidationMessages($htmlErrors)->showAllValidationMessages();
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
@@ -582,13 +625,16 @@ describe('required controls', function (): void {
         expect($document->query('//*[@id="' . $group->getAttribute('aria-labelledby') . '"]')->length)->toBe(1)
             ->and($group->getAttribute('role'))->toBe($multiple ? 'group' : 'radiogroup')
             ->and($group->getAttribute('aria-required'))->toBe((! $multiple && ! $disabled) ? 'true' : '');
+
         foreach ($document->query('//input[not(@hidden)]') as $control) {
             expect($control->hasAttribute('required'))->toBe(! $multiple && ! $disabled)
                 ->and($control->hasAttribute('aria-required'))->toBeFalse();
+
             if (! $field instanceof CheckboxList) {
                 expect($control->getAttribute('id'))->toBe('answer-' . $control->getAttribute('value'));
             }
         }
+
         foreach ($document->query('//button') as $control) {
             expect($control->getAttribute('type'))->toBe('button')
                 ->and($control->getAttribute('aria-pressed'))->toBe('false')
@@ -625,6 +671,7 @@ describe('required controls', function (): void {
 
     it('preserves required marker information without duplicating existing required semantics', function (Closure $makeField, bool $needsMarkerText, bool $bladeWrapper): void {
         $field = $makeField()->label('Answer');
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
@@ -680,6 +727,7 @@ describe('required controls', function (): void {
     it('allows custom fields to opt out of required marker text', function (bool $bladeWrapper): void {
         $field = FieldWithoutRequiredMarkDescription::make('answer')->label('Answer')->required()
             ->container(Schema::make(Livewire::make()));
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
@@ -693,6 +741,7 @@ describe('required controls', function (): void {
     it('provides a required marker description to custom fields by default without adding validation', function (bool $bladeWrapper): void {
         $field = Field::make('answer')->label('Answer')->markAsRequired()
             ->container(Schema::make(Livewire::make()));
+
         if ($bladeWrapper) {
             $field->fieldWrapperView('test-plugin-wrapper');
         }
@@ -751,6 +800,7 @@ describe('browser interactions', function (): void {
             ->assertCount('[data-testid="membership-form"] [role="group"] input[required], [data-testid="membership-form"] [role="group"][aria-required]', 0)
             ->assertAttributeMissing('[data-testid="reference"]', 'required')
             ->assertAttributeMissing('[data-testid="archived"]', 'required');
+
         foreach ([
             'name' => '[data-testid="name"]',
             'delivery' => '[data-testid="delivery"]',
@@ -803,15 +853,18 @@ describe('browser interactions', function (): void {
             'code_digits' => '[data-testid="additional-code_digits"] input[id]',
             'attachment' => '[data-testid="additional-attachment"] input[type="file"]',
         ];
+
         foreach ($valueControls as $name => $selector) {
             $page->assertAttribute($selector, 'aria-describedby', 'additionalForm.' . $name . '-helper-text');
         }
         $page->click('[data-testid="validate-additional"]');
         $page->assertPresent('role=group[name="Attachment (required)"]');
+
         foreach ($valueControls as $name => $selector) {
             $page->assertAttribute($selector, 'aria-describedby', 'additionalForm.' . $name . '-helper-text additionalForm.' . $name . '-error')
                 ->assertAttribute($selector, 'aria-invalid', 'true');
         }
+
         foreach (['tags', 'metadata', 'members', 'blocks'] as $name) {
             $page->assertAttribute('[data-testid="additional-' . $name . '"]', 'aria-describedby', 'additionalForm.' . $name . '-helper-text additionalForm.' . $name . '-error');
         }
@@ -832,6 +885,7 @@ describe('browser interactions', function (): void {
             ->fill($valueControls['rich'], 'Updated welcome message.')
             ->click('[data-testid="accept-additional"]');
         $page->assertPresent('role=group[name="Attachment"]');
+
         foreach ($valueControls as $selector) {
             $page->assertAttributeMissing($selector, 'aria-describedby')
                 ->assertAttributeMissing($selector, 'aria-invalid');

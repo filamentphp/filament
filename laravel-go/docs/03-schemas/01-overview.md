@@ -61,6 +61,68 @@ A `Schema` is reusable configuration. Assigning it snapshots its columns and com
 
 A `Schema` doesn't introduce a key, state path, subject, execution boundary or persistence scope. Each form still owns its state and persistence independently.
 
+## Coloring text
+
+You may set a text's semantic color using `Color()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewText("Published").
+	Color(filament.ColorSuccess)
+```
+
+Choose `filament.ColorGray` (the default), `filament.ColorPrimary`, `filament.ColorSuccess`, `filament.ColorInfo`, `filament.ColorWarning`, or `filament.ColorDanger`. Gray keeps the ordinary text color. The other colors use the theme's palettes, with shades for light and dark mode. Color changes presentation only; include meaningful text rather than conveying a status through color alone.
+
+Unsupported color, size or weight values fail rendering with an error that includes the rejected value. This also applies to values returned by callbacks or expressions.
+
+<DynamicSetting language="go" methods="Color()" expressions="browser" />
+
+For example, you may change the color when a field's value changes:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewText("Publication status").
+	Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning))
+```
+
+An application that overrides the theme's palettes must preserve readable contrast against its backgrounds. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
+
+## Sizing and weighting text
+
+You may set the font size and weight independently:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewText("Publication summary").
+	Size(filament.TextSizeLg).
+	Weight(filament.TextWeightSemibold)
+```
+
+Sizes are `filament.TextSizeXs`, `TextSizeSm`, `TextSizeMd`, `TextSizeLg`, and `TextSizeXl`. Weights are `filament.TextWeightNormal`, `TextWeightMedium`, `TextWeightSemibold`, and `TextWeightBold`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+
+<DynamicSetting language="go" methods="Size() Weight()" expressions="browser" />
+
+## Showing text as a badge
+
+You may present text as a noninteractive badge:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewText("Published").
+	Color(filament.ColorSuccess).
+	Badge(true)
+```
+
+The badge uses the shared badge typography unless you set `Size()` or `Weight()` explicitly. Gray badges use the theme's neutral badge colors. A badge is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
+
+The `Badge()` setting defaults to `false`. Pass `false` to return to ordinary text.
+
+<DynamicSetting language="go" methods="Badge()" expressions="browser" />
+
 ## Keys
 
 A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components#adding-methods) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:

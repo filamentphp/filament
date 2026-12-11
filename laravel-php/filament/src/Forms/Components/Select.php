@@ -287,11 +287,14 @@ class Select extends Field
         $options = $this->normalizeOptions($this->evaluate($this->resolveOptionsUsing, $isolated, ['values' => $values]));
         $requested = array_fill_keys($values, true);
         $matched = [];
+
         foreach ($options as $option) {
             $value = $option['value'];
+
             if (! isset($requested[$value])) {
                 continue;
             }
+
             if (isset($matched[$value]) && $matched[$value] !== $option) {
                 throw new LogicException('The select resolver returned conflicting options for the same value.');
             }
@@ -299,6 +302,7 @@ class Select extends Field
         }
 
         $ordered = [];
+
         foreach ($values as $value) {
             if (isset($matched[$value])) {
                 $ordered[] = $matched[$value];
@@ -325,6 +329,7 @@ class Select extends Field
 
             $isolated = clone $context;
             $isolated->state = clone $context->state;
+
             if ($this->evaluate($this->disableOptionWhen, $isolated, ['value' => $option['value'], 'label' => $option['label']])) {
                 $option['disabled'] = true;
             }
@@ -366,6 +371,7 @@ class Select extends Field
 
         foreach ($values as $value) {
             $value = $this->toText($value);
+
             if (is_string($value)) {
                 if (isset($seen[$value])) {
                     continue;
@@ -427,6 +433,7 @@ class Select extends Field
         $values = array_slice(array_values(array_unique($values)), 0, static::MAX_LABELS);
         $selectedOptions = $this->searchesServer() ? $this->resolveOptions($context, $values) : $options;
         $labels = $this->getEnabledLabels($selectedOptions);
+
         foreach ($selectedOptions as $option) {
             $labels[$option['value']] ??= $option['label'];
         }
@@ -443,9 +450,11 @@ class Select extends Field
         }
 
         $searchResultsMessage = $context->prop('searchResultsMessage', $this->searchResultsMessage, $this);
+
         if ($searchResultsMessage instanceof stdClass) {
             $searchResultsMessage = (array) $searchResultsMessage;
         }
+
         if ($searchResultsMessage !== null && (! is_array($searchResultsMessage) || array_any($searchResultsMessage, static fn (mixed $form): bool => ! is_string($form)))) {
             throw new LogicException('searchResultsMessage() must return a map of plural categories to strings.');
         }
@@ -480,6 +489,7 @@ class Select extends Field
         }
 
         $result = [];
+
         foreach ($options as $value => $option) {
             if ($option instanceof SelectOption) {
                 $option = $option->jsonSerialize();

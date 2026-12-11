@@ -26,14 +26,17 @@ class Items
     public static function keyed(mixed $value): array
     {
         $value = $value instanceof stdClass ? (array) $value : $value;
+
         if (! is_array($value)) {
             return [];
         }
 
         $items = [];
+
         foreach ($value as $key => $item) {
             if (! static::validKey((string) $key)) {
                 $key = 0;
+
                 while (array_key_exists($key, $items) || array_key_exists($key, $value)) {
                     $key++;
                 }
@@ -52,6 +55,7 @@ class Items
         }
 
         $items = [];
+
         foreach ($value as $key) {
             if (is_string($key) && static::validKey($key)) {
                 $items[$key] = [];

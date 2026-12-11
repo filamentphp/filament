@@ -100,7 +100,7 @@ class SelectFilter extends BaseFilter
                             ->when(
                                 $filter->getQualifiedRelatedKeyNameForRelationship(),
                                 fn (Builder $query, string $relationshipKey) => $query->whereIn($relationshipKey, $filter->getRelationshipQueryValues($state['values'])),
-                                fn (Builder $query) => $query->whereKey($state['values'])
+                                fn (Builder $query) => $query->whereKey($state['values']),
                             )
                             ->pluck($relationshipQuery->qualifyColumn($filter->getRelationshipTitleAttribute()))
                             ->all(),
@@ -140,7 +140,7 @@ class SelectFilter extends BaseFilter
                         ->when(
                             $filter->getQualifiedRelatedKeyNameForRelationship(),
                             fn (Builder $query, string $relationshipKey) => $query->where($relationshipKey, $state['value']),
-                            fn (Builder $query) => $query->whereKey($state['value'])
+                            fn (Builder $query) => $query->whereKey($state['value']),
                         )
                         ->first()
                         ?->getAttributeValue($filter->getRelationshipTitleAttribute());
@@ -214,14 +214,14 @@ class SelectFilter extends BaseFilter
         $filteredValues = $this->getRelationshipQueryValues($values);
 
         $applyRelationshipScope = function (Builder $query) use ($isMultiple, $filteredValues): void {
-            if (empty($filteredValues)) {
+            if ($filteredValues === []) {
                 return;
             }
 
             $query->whereHas(
                 $this->getRelationshipName(),
                 function (Builder $query) use ($isMultiple, $filteredValues): void {
-                    if ($this->modifyRelationshipQueryUsing) {
+                    if ($this->modifyRelationshipQueryUsing instanceof Closure) {
                         $query = $this->evaluate($this->modifyRelationshipQueryUsing, [
                             'query' => $query,
                         ]) ?? $query;
@@ -373,11 +373,11 @@ class SelectFilter extends BaseFilter
             $field->options(fn (): array => $this->getOptions());
         }
 
-        if ($this->getOptionLabelUsing) {
+        if ($this->getOptionLabelUsing instanceof Closure) {
             $field->getOptionLabelUsing($this->getOptionLabelUsing);
         }
 
-        if ($this->getOptionLabelsUsing) {
+        if ($this->getOptionLabelsUsing instanceof Closure) {
             $field->getOptionLabelsUsing($this->getOptionLabelsUsing);
         }
 
@@ -385,7 +385,7 @@ class SelectFilter extends BaseFilter
             $field->getOptionLabelFromRecordUsing($this->getOptionLabelFromRecordUsing);
         }
 
-        if ($this->getSearchResultsUsing) {
+        if ($this->getSearchResultsUsing instanceof Closure) {
             $field->getSearchResultsUsing($this->getSearchResultsUsing);
         }
 
@@ -451,7 +451,7 @@ class SelectFilter extends BaseFilter
 
         $record = $select->getSelectedRecord();
 
-        if (! $record) {
+        if (! $record instanceof Model) {
             return null;
         }
 
@@ -482,7 +482,7 @@ class SelectFilter extends BaseFilter
 
         $relationshipQuery->whereIn($qualifiedRelatedKeyName, $this->getRelationshipQueryValues($values));
 
-        if ($this->modifyRelationshipQueryUsing) {
+        if ($this->modifyRelationshipQueryUsing instanceof Closure) {
             $relationshipQuery = $select->evaluate($this->modifyRelationshipQueryUsing, [
                 'query' => $relationshipQuery,
                 'search' => null,

@@ -168,6 +168,7 @@ it('synchronizes composite state with deferred, live, blur and debounce bindings
         ->assertScript("{$state}.debounce.title", 'Last edit');
 
     $page->click('Replace from server');
+
     foreach (['deferred', 'live', 'blur', 'debounce'] as $name) {
         $page->assertValue('[id="form.' . $name . '"]', '')
             ->assertNotChecked('[data-field="' . $name . '"] input[type="checkbox"]')

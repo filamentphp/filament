@@ -130,11 +130,11 @@ trait InteractsWithRelationshipTable
                 foreach (['view', 'edit'] as $action) {
                     $action = $table->getAction($action);
 
-                    if (! $action) {
+                    if (! $action instanceof Action) {
                         continue;
                     }
 
-                    if ($actionGroup = $action->getRootGroup()) {
+                    if (($actionGroup = $action->getRootGroup()) instanceof ActionGroup) {
                         $actionName = $action->getName();
                         $actionGroup = $actionGroup->getClone()->record($record);
 
@@ -148,7 +148,7 @@ trait InteractsWithRelationshipTable
                                     continue;
                                 }
 
-                                if ($nestedAction = $findActionInGroup($groupedAction)) {
+                                if (($nestedAction = $findActionInGroup($groupedAction)) instanceof Action) {
                                     return $nestedAction;
                                 }
                             }
@@ -167,7 +167,7 @@ trait InteractsWithRelationshipTable
 
                     $actionGroup = $action->getGroup();
 
-                    while ($actionGroup) {
+                    while ($actionGroup instanceof ActionGroup) {
                         $actionGroup->record($record);
 
                         $actionGroup = $actionGroup->getGroup();
@@ -192,11 +192,11 @@ trait InteractsWithRelationshipTable
                 foreach (['view', 'edit'] as $action) {
                     $action = $table->getAction($action);
 
-                    if (! $action) {
+                    if (! $action instanceof Action) {
                         continue;
                     }
 
-                    if ($actionGroup = $action->getRootGroup()) {
+                    if (($actionGroup = $action->getRootGroup()) instanceof ActionGroup) {
                         $actionName = $action->getName();
                         $actionGroup = $actionGroup->getClone()->record($record);
 
@@ -210,7 +210,7 @@ trait InteractsWithRelationshipTable
                                     continue;
                                 }
 
-                                if ($nestedAction = $findActionInGroup($groupedAction)) {
+                                if (($nestedAction = $findActionInGroup($groupedAction)) instanceof Action) {
                                     return $nestedAction;
                                 }
                             }
@@ -229,7 +229,7 @@ trait InteractsWithRelationshipTable
 
                     $actionGroup = $action->getGroup();
 
-                    while ($actionGroup) {
+                    while ($actionGroup instanceof ActionGroup) {
                         $actionGroup->record($record);
 
                         $actionGroup = $actionGroup->getGroup();

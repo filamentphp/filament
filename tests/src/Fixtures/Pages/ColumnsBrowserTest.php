@@ -73,7 +73,7 @@ class ColumnsBrowserTest extends Page implements HasTable
                 ])->hidden(match ($this->hiddenLayout) {
                     'static' => true,
                     'rowLoop', 'rowLoopHiddenWithoutLoop' => fn (?stdClass $rowLoop): bool => $rowLoop?->parent?->last ?? ($this->hiddenLayout === 'rowLoopHiddenWithoutLoop'),
-                    default => static fn (?Post $record): bool => $record && (! $record->is_published),
+                    default => static fn (?Post $record): bool => $record instanceof Post && (! $record->is_published),
                 }),
             ]);
         }

@@ -71,7 +71,11 @@
                                 "type": "text",
                                 "key": "validation.received",
                                 "props": {
-                                    "content": "code: null, lead: null, members: [], nickname: \"n\", plan: null, seats: null, username: \"ada\""
+                                    "content": "code: null, lead: null, members: [], nickname: \"n\", plan: null, seats: null, username: \"ada\"",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
                                 }
                             }
                         ]

@@ -24,8 +24,8 @@ use filament::forms::{
     TextInput,
 };
 use filament::props::{Prop, Props};
-use filament::schema::{Component, CustomComponent, Section, Text};
-use filament::{Context, Page, Panel, Schema};
+use filament::schema::{Component, CustomComponent, HeadingLevel, Section, Text, TextSize, TextWeight};
+use filament::{Color, Context, Page, Panel, Schema};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
@@ -157,11 +157,13 @@ fn fixture() -> Panel {
         subjects::page(),
         persistence::page(),
         record_items(),
+        Page::new("text-colors").schema([text_colors()]),
         selects(),
         option_predicates(),
         text_inputs(),
         repeater_operations(),
         repeater_simple(),
+        sections(),
         fill_callbacks::page(),
         fill_callbacks::error_page(),
         expression_basics(),
@@ -786,6 +788,77 @@ fn repeater_simple() -> Page {
     ])
 }
 
+fn text_colors() -> Form {
+    Form::new("styling").schema([
+        Component::from(TextInput::new("status")),
+        Section::new("Publication")
+            .key("article")
+            .state_path("article")
+            .schema([
+                Component::from(TextInput::new("status")),
+                Text::new("Default").into(),
+                Text::new("Published")
+                    .color(Color::Success)
+                    .size(TextSize::Lg)
+                    .weight(TextWeight::Bold)
+                    .badge(true)
+                    .into(),
+                Text::new("")
+                    .content(when(state("status").is("published"), "Published", "Draft"))
+                    .color(when(state("status").is("published"), Color::Success, Color::Warning))
+                    .size(when(state("status").is("published"), TextSize::Xl, TextSize::Xs))
+                    .weight(when(
+                        state("status").is("published"),
+                        TextWeight::Semibold,
+                        TextWeight::Medium,
+                    ))
+                    .badge(state("status").is("published"))
+                    .hidden(state("status").is("hidden"))
+                    .into(),
+                Text::new("Server color")
+                    .color(|context: Context| async move {
+                        Ok(if context.get_string("status").as_deref() == Some("published") {
+                            Color::Success
+                        } else {
+                            Color::Danger
+                        })
+                    })
+                    .into(),
+                Text::new("Secret").color(Color::Danger).hidden(true).into(),
+                Text::new("Server typography")
+                    .size(|context: Context| async move {
+                        Ok(if context.get_string("status").as_deref() == Some("published") {
+                            TextSize::Md
+                        } else {
+                            TextSize::Lg
+                        })
+                    })
+                    .weight(|context: Context| async move {
+                        Ok(if context.get_string("status").as_deref() == Some("published") {
+                            TextWeight::Bold
+                        } else {
+                            TextWeight::Normal
+                        })
+                    })
+                    .badge(|context: Context| async move {
+                        Ok(context.get_string("status").as_deref() == Some("published"))
+                    })
+                    .into(),
+                Text::new("Reset")
+                    .color(|_: Context| async { Err(laravel::Error::msg("replaced color evaluated")) })
+                    .color(Color::Gray)
+                    .size(|_: Context| async { Err(laravel::Error::msg("replaced size evaluated")) })
+                    .size(TextSize::Sm)
+                    .weight(|_: Context| async { Err(laravel::Error::msg("replaced weight evaluated")) })
+                    .weight(TextWeight::Normal)
+                    .badge(|_: Context| async { Err(laravel::Error::msg("replaced badge evaluated")) })
+                    .badge(false)
+                    .into(),
+            ])
+            .into(),
+    ])
+}
+
 fn record_items() -> Page {
     Page::new("record-items").schema([recording(
         "form",
@@ -1066,6 +1139,48 @@ fn settled_defaults(key: &str, hidden_sibling: bool, via_helper: bool) -> Form {
     ]);
 
     recording(key, schema).fill_using(|_| async { Ok(json!({ "a": "real", "b": "server" })) })
+}
+
+fn sections() -> Page {
+    Page::new("sections").schema([
+        Component::from(Section::new("Default")),
+        Section::new("").description("Description only").into(),
+        Section::new("Billing")
+            .heading_level(HeadingLevel::H3)
+            .aside(true)
+            .into(),
+        Section::new("Reset")
+            .heading_level(|_| async { Err(laravel::Error::msg("replaced heading level ran")) })
+            .heading_level(HeadingLevel::H2)
+            .aside(|_| async { Err(laravel::Error::msg("replaced aside ran")) })
+            .aside(false)
+            .into(),
+        Form::new("presentation")
+            .schema([
+                Component::from(TextInput::new("layout").default("card").live(true)),
+                Section::new("Billing")
+                    .key("expression")
+                    .heading(when(state("layout").is("headerless"), "", "Billing"))
+                    .heading_level(when(state("layout").is("aside"), HeadingLevel::H4, HeadingLevel::H3))
+                    .aside(state("layout").is("aside"))
+                    .schema([TextInput::new("name").default("Ada")])
+                    .into(),
+                Section::new("Notes")
+                    .key("callback")
+                    .heading_level(|context: Context| async move {
+                        Ok(if context.get_string("layout").as_deref() == Some("aside") {
+                            HeadingLevel::H5
+                        } else {
+                            HeadingLevel::H2
+                        })
+                    })
+                    .aside(
+                        |context: Context| async move { Ok(context.get_string("layout").as_deref() == Some("aside")) },
+                    )
+                    .into(),
+            ])
+            .into(),
+    ])
 }
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text

@@ -244,6 +244,7 @@ it('can generate JavaScript widget renderers', function (string $framework, bool
         ->toContain("return Vite::asset('resources/js/filament/widgets/rendered-widget.{$extension}');")
         ->not->toContain('$view');
     assertFileExists(resource_path("js/filament/widgets/rendered-widget.{$extension}"));
+
     foreach ($additionalFiles as $additionalFile) {
         assertFileExists(resource_path("js/filament/widgets/{$additionalFile}"));
     }

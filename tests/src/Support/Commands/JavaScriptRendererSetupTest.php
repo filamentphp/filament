@@ -13,6 +13,7 @@ uses(TestCase::class)->group('serial');
 it('shares renderer setup without duplicating plugins or replacing another type alias', function (): void {
     $paths = ['vite.config.js', 'tsconfig.json', 'node_modules/vite/package.json'];
     $original = [];
+
     foreach ($paths as $path) {
         $original[$path] = File::exists(base_path($path)) ? File::get(base_path($path)) : null;
     }
@@ -28,6 +29,7 @@ it('shares renderer setup without duplicating plugins or replacing another type 
             expect($command->configureJavaScriptRendererVite($framework))->toBeTrue();
             expect($command->getJavaScriptRendererDependencies($framework, true, '8.3.0'))->toContain('typescript@^6.0');
         }
+
         foreach (['first', 'second', 'first'] as $kind) {
             expect($command->configureJavaScriptRendererTypeScript("@example/{$kind}", "vendor/example/{$kind}/renderer.d.ts"))->toBeTrue();
         }

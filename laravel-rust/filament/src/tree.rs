@@ -1105,6 +1105,7 @@ async fn walk_items(
     let Some(schema) = field.item_schema() else {
         return Ok(());
     };
+    entries[index].dynamic = schema.value().is_none();
     let location = entries[index].location.clone();
     let items: Vec<String> = match mode {
         Mode::Static => vec!["*".to_owned()],

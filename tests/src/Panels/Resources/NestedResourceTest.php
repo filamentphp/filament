@@ -1742,7 +1742,7 @@ class NamedCompanyTeamResource extends CompanyTeamResource
         }
 
         return parent::resolveRecordRouteBinding($key, function (Builder $query) use ($modifyQuery): Builder {
-            $query = $modifyQuery ? $modifyQuery($query) : $query;
+            $query = $modifyQuery instanceof Closure ? $modifyQuery($query) : $query;
             app()->instance('nested-parent-used-write-connection', $query->getQuery()->useWritePdo);
 
             return app()->bound('nested-parent-binding-denied') ? $query->whereRaw('1 = 0') : $query;
@@ -1769,7 +1769,7 @@ class EditUserPostWithCustomParentResolver extends EditUserPost
 
     protected function resolveParentRecord(array $parameters): User
     {
-        if (static::$replacementParentRecord) {
+        if (static::$replacementParentRecord instanceof User) {
             return static::$replacementParentRecord;
         }
 

@@ -1,11 +1,13 @@
 // Components ship without CSS. Panels load a theme built on `@filament-hq/ui/theme.css`, and
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export type {
+    Color,
     Expression,
     CustomSchemaComponent,
     FieldProps,
     FormProps,
     FormValue,
+    HeadingLevel,
     HiddenSchemaComponent,
     MethodResponse,
     NavigationItem,
@@ -19,6 +21,8 @@ export type {
     SelectOption,
     TextInputFieldProps,
     TextProps,
+    TextSize,
+    TextWeight,
 } from '../core/contract'
 export { Select, type SelectProps } from './select'
 export { useComponentMethod, useField } from './component-methods'

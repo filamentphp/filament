@@ -196,7 +196,7 @@ class Actions extends Component implements HasEmbeddedView
         // Filter to visible actions
         $visibleActions = array_filter(
             $actions,
-            fn ($action): bool => $action->isVisible(),
+            fn (\Filament\Schemas\Components\Component | \Filament\Actions\Action | ActionGroup $action): bool => $action->isVisible(),
         );
 
         $outerAttributes = (new FilamentComponentAttributeBag)

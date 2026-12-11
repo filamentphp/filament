@@ -30,6 +30,7 @@ class SelectValue implements ValidationRule
 
         $values = $multiple ? $value : [$value];
         $seen = [];
+
         foreach ($values as $item) {
             if (! is_string($item) || isset($seen[$item])) {
                 $invalid();
@@ -46,6 +47,7 @@ class SelectValue implements ValidationRule
         }
 
         $labels = $this->select->getEnabledLabels($this->select->resolveOptions($this->context, $values));
+
         foreach ($values as $item) {
             if (! array_key_exists($item, $labels)) {
                 $invalid();

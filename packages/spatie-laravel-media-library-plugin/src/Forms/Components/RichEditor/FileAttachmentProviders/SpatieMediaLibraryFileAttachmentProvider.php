@@ -115,7 +115,7 @@ class SpatieMediaLibraryFileAttachmentProvider implements FileAttachmentProvider
     {
         $media = $this->getMedia();
 
-        if ((! $media) || (! is_string($file))) {
+        if ((! $media instanceof MediaCollection) || (! is_string($file))) {
             return null;
         }
 

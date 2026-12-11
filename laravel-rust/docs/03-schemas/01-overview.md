@@ -24,6 +24,70 @@ You may also build your own [custom components](custom-components).
 
 <DynamicSetting language="rust" methods="content()" expressions="browser" />
 
+## Coloring text
+
+You may set a text's semantic color using `color()`:
+
+```rust
+use filament::Color;
+use filament::schema::Text;
+
+Text::new("Published")
+    .color(Color::Success)
+```
+
+Choose `Color::Gray` (the default), `Color::Primary`, `Color::Success`, `Color::Info`, `Color::Warning`, or `Color::Danger`. Gray keeps the ordinary text color. The other colors use the theme's palettes, with shades for light and dark mode. Color changes presentation only; include meaningful text rather than conveying a status through color alone.
+
+<DynamicSetting language="rust" methods="color()" expressions="browser" />
+
+For example, you may change the color when a field's value changes:
+
+```rust
+use filament::Color;
+use filament::expression::{state, when};
+use filament::schema::Text;
+
+Text::new("Publication status")
+    .color(when(state("status").is("published"), Color::Success, Color::Warning))
+```
+
+An application that overrides the theme's palettes must preserve readable contrast against its backgrounds. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
+
+## Sizing and weighting text
+
+You may set the font size and weight independently:
+
+```rust
+use filament::schema::{Text, TextSize, TextWeight};
+
+Text::new("Publication summary")
+    .size(TextSize::Lg)
+    .weight(TextWeight::Semibold)
+```
+
+Sizes are `TextSize::Xs`, `Sm`, `Md`, `Lg`, and `Xl`. Weights are `TextWeight::Normal`, `Medium`, `Semibold`, and `Bold`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+
+<DynamicSetting language="rust" methods="size() weight()" expressions="browser" />
+
+## Showing text as a badge
+
+You may present text as a noninteractive badge:
+
+```rust
+use filament::Color;
+use filament::schema::Text;
+
+Text::new("Published")
+    .color(Color::Success)
+    .badge(true)
+```
+
+The badge uses the shared badge typography unless you set `size()` or `weight()` explicitly. Gray badges use the theme's neutral badge colors. A badge is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
+
+The `badge()` setting defaults to `false`. Pass `false` to return to ordinary text.
+
+<DynamicSetting language="rust" methods="badge()" expressions="browser" />
+
 ## Mixing component types
 
 Every component converts into `Component`, which `schema()` methods accept. A list holding components of different types needs `.into()`, or `Component::from()`, on each:

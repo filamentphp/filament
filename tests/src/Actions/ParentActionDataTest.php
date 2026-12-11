@@ -359,7 +359,7 @@ class ParentActionData extends Component implements HasActions, HasSchemas
         $schema = $this->getSchema('form');
         $action = $schema?->getAction('submit', 'embeddedForm');
 
-        if (! $action) {
+        if (! $action instanceof Action) {
             return;
         }
 
@@ -367,7 +367,7 @@ class ParentActionData extends Component implements HasActions, HasSchemas
 
         $action = $this->getMountedAction();
 
-        if (! $action) {
+        if (! $action instanceof Action) {
             return;
         }
 

@@ -538,6 +538,7 @@ func conformanceFixture() *filament.Panel {
 		subjectConformancePage(),
 		persistenceConformancePage(),
 		conformanceSelects(),
+		conformanceSections(),
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
@@ -640,7 +641,63 @@ func conformanceFixture() *filament.Panel {
 		})}),
 		conformanceRegressionsPage(),
 		filament.NewPage("validation").Schema([]filament.Component{conformanceValidation()}),
+		filament.NewPage("text-colors").Schema([]filament.Component{conformanceTextColors()}),
 	)
+}
+
+func conformanceTextColors() *filament.Form {
+	return filament.NewForm("styling").Schema([]filament.Component{
+		filament.NewTextInput("status"),
+		filament.NewSection("Publication").Key("article").StatePath("article").Schema([]filament.Component{
+			filament.NewTextInput("status"),
+			filament.NewText("Default"),
+			filament.NewText("Published").Color(filament.ColorSuccess).Size(filament.TextSizeLg).Weight(filament.TextWeightBold).Badge(true),
+			filament.NewText("").
+				Content(filament.When(filament.State("status").Is("published"), "Published", "Draft")).
+				Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning)).
+				Size(filament.When(filament.State("status").Is("published"), filament.TextSizeXl, filament.TextSizeXs)).
+				Weight(filament.When(filament.State("status").Is("published"), filament.TextWeightSemibold, filament.TextWeightMedium)).
+				Badge(filament.State("status").Is("published")).
+				Hidden(filament.State("status").Is("hidden")),
+			filament.NewText("Server color").Color(func(ctx *filament.Context) (filament.Color, error) {
+				if ctx.String("status") == "published" {
+					return filament.ColorSuccess, nil
+				}
+
+				return filament.ColorDanger, nil
+			}),
+			filament.NewText("Secret").Color(filament.ColorDanger).Hidden(true),
+			filament.NewText("Server typography").
+				Size(func(ctx *filament.Context) (filament.TextSize, error) {
+					if ctx.String("status") == "published" {
+						return filament.TextSizeMd, nil
+					}
+					return filament.TextSizeLg, nil
+				}).
+				Weight(func(ctx *filament.Context) (filament.TextWeight, error) {
+					if ctx.String("status") == "published" {
+						return filament.TextWeightBold, nil
+					}
+					return filament.TextWeightNormal, nil
+				}).
+				Badge(func(ctx *filament.Context) (bool, error) {
+					return ctx.String("status") == "published", nil
+				}),
+			filament.NewText("Reset").
+				Color(func(*filament.Context) (filament.Color, error) {
+					return "", errors.New("replaced color evaluated")
+				}).Color(filament.ColorGray).
+				Size(func(*filament.Context) (filament.TextSize, error) {
+					return "", errors.New("replaced size evaluated")
+				}).Size(filament.TextSizeSm).
+				Weight(func(*filament.Context) (filament.TextWeight, error) {
+					return "", errors.New("replaced weight evaluated")
+				}).Weight(filament.TextWeightNormal).
+				Badge(func(*filament.Context) (bool, error) {
+					return false, errors.New("replaced badge evaluated")
+				}).Badge(false),
+		}),
+	})
 }
 
 func conformanceRegressionsPage() *filament.Page {
@@ -1173,6 +1230,36 @@ func optionPredicatesConformancePage() *filament.Page {
 			filament.NewSelect("local").Options(options).DisableOptionWhen(disable), remote("remote"),
 		}),
 	)})
+}
+
+func conformanceSections() *filament.Page {
+	return filament.NewPage("sections").Schema([]filament.Component{
+		filament.NewSection("Default"),
+		filament.NewSection("").Description("Description only"),
+		filament.NewSection("Billing").HeadingLevel(filament.HeadingLevelH3).Aside(true),
+		filament.NewSection("Reset").
+			HeadingLevel(func(*filament.Context) (filament.HeadingLevel, error) {
+				panic("replaced heading level ran")
+			}).
+			HeadingLevel(filament.HeadingLevelH2).
+			Aside(func(*filament.Context) (bool, error) { panic("replaced aside ran") }).Aside(false),
+		filament.NewForm("presentation").Schema([]filament.Component{
+			filament.NewTextInput("layout").Default("card").Live(true),
+			filament.NewSection("Billing").Key("expression").
+				Heading(filament.When(filament.State("layout").Is("headerless"), "", "Billing")).
+				HeadingLevel(filament.When(filament.State("layout").Is("aside"), filament.HeadingLevelH4, filament.HeadingLevelH3)).
+				Aside(filament.State("layout").Is("aside")).
+				Schema([]filament.Component{filament.NewTextInput("name").Default("Ada")}),
+			filament.NewSection("Notes").Key("callback").
+				HeadingLevel(func(ctx *filament.Context) (filament.HeadingLevel, error) {
+					if ctx.String("layout") == "aside" {
+						return filament.HeadingLevelH5, nil
+					}
+					return filament.HeadingLevelH2, nil
+				}).
+				Aside(func(ctx *filament.Context) (bool, error) { return ctx.String("layout") == "aside", nil }),
+		}),
+	})
 }
 
 // conformanceCombinations returns the page whose forms cover combinations of

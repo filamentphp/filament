@@ -342,6 +342,9 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				continue
 			}
 
+			_, fixed := itemSchema.Value()
+			t.entries[index].dynamic = !fixed
+
 			items := []string{"*"}
 			if mode.live {
 				// Items a callback set as a list or an object of their values

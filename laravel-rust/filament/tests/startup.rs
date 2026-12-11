@@ -53,6 +53,24 @@ fn schema_columns_must_be_positive() {
     let _ = Schema::default().columns(0);
 }
 
+#[laravel::test]
+async fn partial_render_targets_inside_dynamic_items_are_deferred_without_running_callbacks() {
+    common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings").schema([
+            Component::from(TextInput::new("trigger").live(true).renders_only(["rows.stable.name"])),
+            Repeater::new("rows")
+                .schema(|_: Context| async {
+                    Err::<Schema, _>(laravel::Error::msg("item schemas must not run at startup"))
+                })
+                .into(),
+        ])])]),
+    ])
+    .create()
+    .boot()
+    .await
+    .expect("dynamic targets are checked at runtime");
+}
+
 #[test]
 #[should_panic(expected = "text does not support child schemas")]
 fn text_rejects_nonempty_child_schemas() {

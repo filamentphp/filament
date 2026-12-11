@@ -400,7 +400,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
             // so the date limits must be checked against that clock time. Use the picker's internal
             // format, since the date rules cannot parse every storage format, such as `d/m/Y`.
             if (
-                $date &&
+                $date instanceof Carbon &&
                 ($date->getTimezone()->getName() !== date_default_timezone_get()) &&
                 ((! $this->hasDate()) || validator(['state' => $state], ['state' => 'date'])->passes())
             ) {
@@ -513,7 +513,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
     {
         $this->maxDate = $date;
 
-        $this->rule(static function (DateTimePicker $component) {
+        $this->rule(static function (DateTimePicker $component): string | Closure {
             return $component->getDateLimitValidationRule('before_or_equal', $component->getMaxDate());
         }, static fn (DateTimePicker $component): bool => (bool) $component->getMaxDate());
 
@@ -524,7 +524,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
     {
         $this->minDate = $date;
 
-        $this->rule(static function (DateTimePicker $component) {
+        $this->rule(static function (DateTimePicker $component): string | Closure {
             return $component->getDateLimitValidationRule('after_or_equal', $component->getMinDate());
         }, static fn (DateTimePicker $component): bool => (bool) $component->getMinDate());
 

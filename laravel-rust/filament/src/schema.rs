@@ -18,8 +18,8 @@ use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject};
 
-pub use section::Section;
-pub use text::Text;
+pub use section::{HeadingLevel, Section};
+pub use text::{Text, TextSize, TextWeight};
 
 /// A reusable collection of components and its presentation, without a key or state scope.
 #[derive(Clone, Debug)]

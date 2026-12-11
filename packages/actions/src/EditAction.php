@@ -7,6 +7,7 @@ use Filament\Actions\Concerns\CanCustomizeProcess;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Actions\View\ActionsIconAlias;
 use Filament\Schemas\Contracts\HasSchemas;
+use Filament\Support\Contracts\TranslatableContentDriver;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
@@ -46,7 +47,7 @@ class EditAction extends Action
         $this->fillForm(function (HasActions & HasSchemas $livewire, Model $record, ?Table $table): array {
             $translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver();
 
-            if ($translatableContentDriver) {
+            if ($translatableContentDriver instanceof TranslatableContentDriver) {
                 $data = $translatableContentDriver->getRecordAttributesToArray($record);
             } else {
                 $data = $record->attributesToArray();
@@ -59,7 +60,7 @@ class EditAction extends Action
 
                 $pivotColumns = $relationship->getPivotColumns();
 
-                if ($translatableContentDriver) {
+                if ($translatableContentDriver instanceof TranslatableContentDriver) {
                     $data = [
                         ...$data,
                         ...Arr::only($translatableContentDriver->getRecordAttributesToArray($pivot), $pivotColumns),
@@ -92,7 +93,7 @@ class EditAction extends Action
                     $pivotData = Arr::only($data, $pivotColumns);
 
                     if (count($pivotData)) {
-                        if ($translatableContentDriver) {
+                        if ($translatableContentDriver instanceof TranslatableContentDriver) {
                             $translatableContentDriver->updateRecord($pivot, $pivotData);
                         } elseif (($relationship->getPivotClass() === Pivot::class) && (! in_array($pivot->getKeyName(), $pivotColumns, true))) {
                             // Without its key, a pivot row can only be updated through the relationship,
@@ -111,7 +112,7 @@ class EditAction extends Action
                     $data = Arr::except($data, $pivotColumns);
                 }
 
-                if ($translatableContentDriver) {
+                if ($translatableContentDriver instanceof TranslatableContentDriver) {
                     $translatableContentDriver->updateRecord($record, $data);
                 } else {
                     $record->update($data);

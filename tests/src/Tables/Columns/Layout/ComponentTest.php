@@ -307,7 +307,7 @@ describe('layout visibility', function (): void {
     it('uses the child record rather than a previously rendered layout record', function (): void {
         $column = TextColumn::make('title');
         $layout = Stack::make([Split::make([$column])])
-            ->hidden(static fn (?Post $record): bool => $record !== null && (! $record->is_published));
+            ->hidden(static fn (?Post $record): bool => $record instanceof Post && (! $record->is_published));
         $layout->getColumns();
         $published = Post::factory()->make(['is_published' => true]);
         $draft = Post::factory()->make(['is_published' => false]);
@@ -370,7 +370,7 @@ describe('layout visibility', function (): void {
         $column = $table->getColumn('title');
         $layout = $column->getLayout()->getLayout();
         $record = Post::factory()->make(['is_published' => false]);
-        $layout->hidden(static fn (?Post $record): bool => $record ? (! $record->is_published) : $isHiddenWithoutRecord)
+        $layout->hidden(static fn (?Post $record): bool => $record instanceof Post ? (! $record->is_published) : $isHiddenWithoutRecord)
             ->record($record);
         $table->flushCachedVisibleColumns();
 

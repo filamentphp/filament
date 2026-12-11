@@ -47,6 +47,10 @@
                                 "type": "text",
                                 "key": "nested_submission.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "extras.0.e: \"extra\", rows.0.code: \"keep\", rows.0.locked: \"FIRST\", rows.0.meta.kept: \"k0\", rows.0.name: \"Ada/keep\", rows.1.code: \"drop\", rows.1.meta.kept: \"k1\", rows.1.name: \"Bob/drop\", show: null, tags: \"2 items\""
                                 }
                             }

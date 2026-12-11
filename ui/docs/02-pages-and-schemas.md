@@ -42,6 +42,16 @@ A page's `schema` is a tree of nodes. Each node has a `type`, which selects the 
 
 When rendering a schema directly, pass its count as `<Schema schema={nodes} columns={columns} />`. A replacement node without `schemaColumns` resets its child layout to one column. Form root columns remain fixed while full updates, partial updates and successful submissions replace its child nodes; those responses do not create a new form or layout boundary.
 
+### Presenting sections
+
+`SectionProps` accepts `heading` and nullable `description`, plus optional `headingLevel` (`h1` through `h6`, default `h2`) and `aside` (default `false`). Backends omit fixed default presentation props. Both settings use the normal schema expressions path; custom renderers receive the same resolved props as built-ins.
+
+The heading level changes semantics, not typography. Choose it for the surrounding document hierarchy; nesting does not infer it. Unsupported browser heading levels fall back to `h2` rather than selecting arbitrary HTML elements.
+
+An empty or whitespace heading renders no heading element. The header disappears when both heading and description are blank; the card and child schema remain. A visible heading labels its section, and a visible description describes it, using unique renderer-owned IDs.
+
+With `aside`, header content appears before the content card in DOM order. A container query places it beside the card when the section's available width is at least `64rem` (1024px at the default root font size), and above it below that width. A narrow section stays stacked even in a wide viewport. Without header content, it remains a headerless card. Presentation changes retain the same child components and field state. Child column layout is independent of aside presentation.
+
 ### Keys and state paths
 
 Two names locate a component, and the backend works out both, so the frontend never builds either:
@@ -63,3 +73,21 @@ Every field's props extend `FieldProps`:
 | `live` | `{ onBlur, debounce } \| null` | How a live field sends its changes at once, or `null` for a field that isn't live. `debounce` is in milliseconds. |
 
 A field's value is a `FormValue`: any JSON value, such as text, a select's chosen values, a repeater's item keys or a custom field's number.
+
+## Receiving text props
+
+A `text` node's `TextProps` contains these required props:
+
+| Prop | Type | Default |
+| --- | --- | --- |
+| `content` | `string`, rendered as escaped text | The builder's content |
+| `color` | `gray \| primary \| success \| info \| warning \| danger` | `gray` |
+| `size` | `xs \| sm \| md \| lg \| xl \| null` | `null` |
+| `weight` | `normal \| medium \| semibold \| bold \| null` | `null` |
+| `badge` | `boolean` | `false` |
+
+All three backends send every prop. A `null` size or weight uses the shared typography defaults: body size and normal weight for ordinary text, caption size and medium weight for badges. Explicit sizes and weights apply in either presentation. Gray uses the ordinary text color or the shared neutral badge colors; other colors use the corresponding theme palette with light- and dark-mode shades and a tinted badge background.
+
+Like other component props, each setting may have an entry in the node's `expressions`; the generic schema renderer applies these as form values change. Custom components can use the exported `Color`, `TextSize`, and `TextWeight` types and the same expression mechanism.
+
+A badge is a plain span inside the text's paragraph, without interactive roles, a tab stop or live-region semantics. It does not accept HTML content. Color alone does not convey a status accessibly: provide meaningful content, and preserve contrast when overriding theme palettes.

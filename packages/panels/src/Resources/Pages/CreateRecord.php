@@ -238,7 +238,7 @@ class CreateRecord extends Page
     {
         $record = new ($this->getModel())($data);
 
-        if ($parentRecord = $this->getParentRecord()) {
+        if (($parentRecord = $this->getParentRecord()) instanceof Model) {
             return $this->associateRecordWithParent($record, $parentRecord);
         }
 

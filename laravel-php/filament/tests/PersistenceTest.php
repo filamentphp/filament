@@ -289,6 +289,7 @@ it('persists related row order across saving and reloading and rolls it back on 
         ->authorizeUsing(static function (Operation $operation) use (&$denyDelete): bool {
             return ! $denyDelete || $operation !== Operation::Delete;
         });
+
     if ($customSave) {
         $policy->saveUsing(static function (array $data, ?PersistedComment $subject, PersistedPost $parentSubject): PersistedComment {
             $record = $subject ?? $parentSubject->comments()->make();
@@ -330,6 +331,7 @@ it('persists related row order across saving and reloading and rolls it back on 
 it('rejects order columns on roots, singular relationships and primary keys', function (string $configuration): void {
     $policy = ModelPersistence::make()->orderColumn($configuration === 'key' ? 'id' : 'position');
     $form = Form::make('form')->subject(PersistedPost::class)->persistence($configuration === 'root' ? $policy->authorizeUsing(static fn (): bool => true) : postMapping());
+
     if ($configuration === 'singular') {
         $form->schema([Section::make('Metadata')->relationship('metadata', $policy)->schema([TextInput::make('summary')])]);
     } elseif ($configuration === 'key') {
@@ -350,6 +352,7 @@ it('keeps explicit singular relationship state paths independent of setter order
     $post = PersistedPost::create(['title' => 'Post']);
     $post->metadata()->create(['summary' => 'Loaded']);
     $section = Section::make('Metadata')->key('details')->schema([TextInput::make('summary')]);
+
     if ($pathFirst) {
         $section->statePath('details')->relationship('metadata');
     } else {
@@ -488,6 +491,24 @@ it('uses defaults for transform-created items instead of borrowing an existing r
     expect(PersistedComment::find(999))->toBeNull()->and(PersistedReply::count())->toBe(0);
 });
 
+it('resolves transform-created item schemas with their own key and submitted index', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'Original']);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship('comments')
+            ->submitUsing(static fn (array $value): array => [...$value, ['second' => 'Created']])
+            ->schema(static function (Context $context): array {
+                expect($context->getItemKey())->not->toBeNull();
+
+                return [TextInput::make($context->getItemIndex() === 1 ? 'second' : 'first')->attribute('body')];
+            }),
+    ]));
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'comments' => ['kept'], 'comments.kept._record' => $comment->id, 'comments.kept.first' => 'Updated',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Updated', 'Created']);
+});
+
 it('preserves field participation when a relationship transform supplies values', function (string $restriction, bool $optIn): void {
     $post = PersistedPost::create(['title' => 'Post']);
     $comment = $post->comments()->create(['body' => 'Original']);
@@ -526,7 +547,7 @@ it('does not revive excluded singular relationships injected by a collection tra
                     ->relationship(
                         'reply',
                         ModelPersistence::make()->authorizeUsing(static fn (Operation $operation): bool => $operation === Operation::Read),
-                        condition: static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.')
+                        condition: static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.'),
                     )
                     ->schema([TextInput::make('body')->submitted(false)]),
             ]),
@@ -645,6 +666,7 @@ it('uses the `relationship()` condition to skip creation, create, update and del
 
     $submit('remove', 'Ignored');
     expect(PersistedMetadata::count())->toBe(0)->and($post->fresh()->title)->toBe('Changed');
+
     if ($configuration === 'fixed') {
         $section->relationship('metadata');
     }
@@ -653,6 +675,7 @@ it('uses the `relationship()` condition to skip creation, create, update and del
     expect($metadata->summary)->toBe('FIRST SUMMARY');
     $submit('keep', 'Updated summary');
     expect(PersistedMetadata::count())->toBe(1)->and($metadata->fresh()->summary)->toBe('UPDATED SUMMARY');
+
     if ($configuration === 'fixed') {
         $section->relationship('metadata', condition: false);
     }
@@ -667,7 +690,7 @@ it('replaces the complete `relationship()` configuration including omitted defau
         ->relationship(
             'metadata',
             ModelPersistence::make()->authorizeUsing(static fn (): bool => false),
-            condition: static fn (): bool => throw new LogicException('Replaced condition ran.')
+            condition: static fn (): bool => throw new LogicException('Replaced condition ran.'),
         )
         ->relationship('metadata')
         ->schema([TextInput::make('summary')]);
@@ -690,7 +713,7 @@ it('evaluates a new root relationship condition before saving its parent and aut
                 'metadata',
                 ModelPersistence::make()
                     ->authorizeUsing(static fn (PersistedPost $parentSubject): bool => $parentSubject->exists),
-                condition: static fn (?PersistedPost $parentSubject): bool => $parentSubject === null
+                condition: static fn (?PersistedPost $parentSubject): bool => $parentSubject === null,
             )
             ->schema([TextInput::make('summary')]),
     ]));
@@ -708,7 +731,7 @@ it('keeps excluded singular relationships unchanged and validates before applyin
         ->relationship(
             'metadata',
             ModelPersistence::make()->authorizeUsing(static fn (): bool => true),
-            condition: static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.')
+            condition: static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.'),
         )
         ->schema([$summary]);
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
@@ -761,6 +784,7 @@ it('rolls back the complete mapped tree on descendant denial or forged selectors
         subject: static fn (): PersistedPost => $post->fresh(),
     ));
     $state = ['headline' => 'Must roll back', 'comments' => []];
+
     if ($failure === 'foreign') {
         $state = [...$state, 'comments' => ['a'], 'comments.a._record' => $foreign->id, 'comments.a.body' => 'Forged'];
     } elseif ($failure === 'duplicate') {
@@ -770,7 +794,7 @@ it('rolls back the complete mapped tree on descendant denial or forged selectors
     }
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => $state])
         ->assertStatus(match ($failure) {
-            'foreign' => 404, 'duplicate' => 200, default => 403
+            'foreign' => 404, 'duplicate' => 200, default => 403,
         });
     expect($post->fresh()->title)->toBe('Original')->and($comment->fresh()->body)->toBe('Original child')
         ->and($foreign->fresh()->body)->toBe('Foreign')->and(PersistedReply::count())->toBe(1);
@@ -795,11 +819,12 @@ it('reconstructs omitted rows from transformed attributes and defaults before au
         TextInput::make('title'),
         Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema(static function (Context $context) use ($native, $replies): array {
             expect($context->getSubjectType())->toBe(PersistedComment::class);
+            expect($context->getItemKey())->not->toBeNull();
 
             return [
                 TextInput::make('body'),
                 TextInput::make('kind')->attribute($native ? 'body' : null)->default('THREADED')->fillUsing(static fn (string $value): string => strtolower($value))->submitted(false),
-                ...($context->getString('kind') === 'threaded' ? [
+                ...($context->getItemIndex() === 1 && $context->getString('kind') === 'threaded' ? [
                     Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
                 ] : []),
             ];
@@ -885,6 +910,7 @@ it('rolls back earlier writes when a native child event cancels saving or deleti
             Repeater::make('comments')->relationship()->schema([TextInput::make('body')]),
         ]));
     $state = ['title' => 'Changed', 'comments' => ['kept'], 'comments.kept._record' => $kept->id, 'comments.kept.body' => 'Updated'];
+
     if ($event === 'saving') {
         $state = [...$state, 'comments' => ['kept', 'new'], 'comments.new.body' => 'Reject'];
     }

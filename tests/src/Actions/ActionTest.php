@@ -2399,7 +2399,7 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             );
     });
 
@@ -2417,7 +2417,7 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             );
     });
 
@@ -2435,7 +2435,7 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make('notification_with_id')
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             );
     });
 
@@ -2467,7 +2467,7 @@ describe('notifications', function (): void {
             ->assertNotNotified(
                 Notification::make()
                     ->title('An incorrect notification')
-                    ->success()
+                    ->success(),
             );
 
         livewire(Actions::class)
@@ -2481,7 +2481,7 @@ describe('notifications', function (): void {
             ->assertNotNotified(
                 Notification::make()
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             ))->toThrow('PHPUnit\Framework\ExpectationFailedException', 'The notification with the given configuration was sent');
     });
 
@@ -2500,7 +2500,7 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             );
     });
 
@@ -2522,7 +2522,7 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->title('A different title')
-                    ->success()
+                    ->success(),
             );
     });
 
@@ -2532,7 +2532,7 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             );
 
         $this->expectException('PHPUnit\Framework\ExpectationFailedException');
@@ -2543,7 +2543,7 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             );
     });
 });

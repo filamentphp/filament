@@ -44,6 +44,7 @@ abstract class Component
     public function getRelationship(?string $parentModel = null): ?array
     {
         $relationship = $this->relationship;
+
         if ($relationship !== null && $parentModel !== null) {
             $relationship['mapping'] = ModelPersistence::related($parentModel, $relationship['name'], $relationship['mapping'], $this);
         }
@@ -101,6 +102,7 @@ abstract class Component
             if ($this->hasSubject) {
                 throw new LogicException('A relationship component cannot also configure a subject.');
             }
+
             if (! $this instanceof Field || $this->getItemSchema() === null) {
                 if ($relationship['mapping'] === null) {
                     throw new LogicException('A relationship requires a parent model.');
@@ -109,6 +111,7 @@ abstract class Component
                 return $relationship['mapping']->relatedSubject($relationship['name'])->resolve($context, $address);
             }
         }
+
         if (! $this->hasSubject) {
             return $context;
         }

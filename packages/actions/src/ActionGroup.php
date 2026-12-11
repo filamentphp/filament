@@ -6,6 +6,8 @@ use BackedEnum;
 use Closure;
 use Filament\Actions\Concerns\InteractsWithRecord;
 use Filament\Actions\View\ActionsIconAlias;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Schema;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Components\ViewComponent;
 use Filament\Support\Concerns\HasBadge;
@@ -420,10 +422,10 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
     {
         $schemaContainer = $this->getSchemaContainer();
 
-        while ($schemaContainer) {
+        while ($schemaContainer instanceof Schema) {
             $parentComponent = $schemaContainer->getParentComponent();
 
-            if (! $parentComponent) {
+            if (! $parentComponent instanceof Component) {
                 break;
             }
 
@@ -441,14 +443,14 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
     {
         $schemaContainer = $this->getSchemaContainer();
 
-        while ($schemaContainer) {
+        while ($schemaContainer instanceof Schema) {
             if (filled($schemaContainer->getStatePath(isAbsolute: false))) {
                 return $schemaContainer->getStateSnapshot();
             }
 
             $parentComponent = $schemaContainer->getParentComponent();
 
-            if (! $parentComponent) {
+            if (! $parentComponent instanceof Component) {
                 return $schemaContainer->getStateSnapshot();
             }
 
@@ -507,7 +509,7 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
 
                 $actionLists[] = array_filter(
                     $action->getActions(),
-                    fn ($action): bool => $action->isVisible(),
+                    fn (\Filament\Actions\Action | ActionGroup $action): bool => $action->isVisible(),
                 );
             } else {
                 $singleActions[] = $action;

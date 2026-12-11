@@ -183,6 +183,21 @@ func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 	}
 }
 
+func TestPartialRenderTargetsInsideDynamicItemsAreDeferredWithoutRunningCallbacks(t *testing.T) {
+	panel := filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
+		filament.NewForm("settings").Schema([]filament.Component{
+			filament.NewTextInput("trigger").Live(true).RendersOnly([]string{"rows.stable.name"}),
+			filament.NewRepeater("rows").Schema(func(*filament.Context) ([]filament.Component, error) {
+				t.Fatal("item schemas must not run at startup")
+				return nil, nil
+			}),
+		}),
+	}))
+	if err := startupError(panel); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // valueCard embeds ComponentBase but renders as a value, so an app can pass
 // it without a pointer.
 type valueCard struct {

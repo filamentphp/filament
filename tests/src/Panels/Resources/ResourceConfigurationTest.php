@@ -56,7 +56,7 @@ describe('configuration access', function (): void {
     });
 
     it('can use `withConfiguration()` to execute callback in configuration context', function (): void {
-        $result = ConfigurablePostResource::withConfiguration('featured', function () {
+        $result = ConfigurablePostResource::withConfiguration('featured', function (): ?string {
             $configuration = ConfigurablePostResource::getConfiguration();
 
             return $configuration?->getKey();

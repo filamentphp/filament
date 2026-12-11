@@ -590,6 +590,10 @@
                                         {
                                             "key": "everything.received",
                                             "props": {
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false,
                                                 "content": "Nothing received"
                                             },
                                             "type": "text"
@@ -749,6 +753,10 @@
                                             "$etc": true,
                                             "type": "text",
                                             "props": {
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false,
                                                 "content": "Row off"
                                             }
                                         }
@@ -809,6 +817,10 @@
                                             "$etc": true,
                                             "type": "text",
                                             "props": {
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false,
                                                 "content": "Row on"
                                             }
                                         }
@@ -862,6 +874,10 @@
                                 "type": "text",
                                 "key": "everything.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "flex: null, ghost: \"g\", mode: null, own: null, pick: \"off\", rows.0: {}, text: \"long text\""
                                 }
                             }
@@ -946,6 +962,10 @@
                                 "type": "text",
                                 "key": "everything.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "flex.0: \"a\", ghost: \"g\", mode: \"on\", own: null, pick: \"on\", quiet: \"q\", rows.0: {}, seen: \"s\", text: \"ab\""
                                 }
                             }

@@ -12,6 +12,7 @@ use PhpParser\Node\AttributeGroup;
 use PhpParser\Node\Name\FullyQualified;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\Trait_;
+use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ReflectionProvider;
 use Rector\Contract\Rector\ConfigurableRectorInterface;
 use Rector\PHPStan\ScopeFetcher;
@@ -55,7 +56,7 @@ class AddUnexposedToLivewireMethodsRector extends AbstractRector implements Conf
 
         $class = ScopeFetcher::fetch($node)->getClassReflection();
 
-        if (! $class) {
+        if (! $class instanceof ClassReflection) {
             return null;
         }
 

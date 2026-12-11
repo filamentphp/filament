@@ -213,6 +213,7 @@ it('does not add or duplicate beyond the item limit and preserves defaults on ne
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->schema([Repeater::make('members')->maxItems(1)->schema([TextInput::make('name')->default('New')])]),
     ])])->register();
+
     foreach (['add', 'duplicate'] as $method) {
         $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => $method, 'arguments' => ['item' => 'a'], 'state' => ['members' => ['a'], 'members.a.name' => 'Ada']])
             ->assertOk()->assertJsonMissingPath('state');
@@ -287,6 +288,7 @@ it('rolls back writing methods that exceed the form total including duplicated n
         ]),
     ])])->register();
     $state = ['teams' => ['a'], 'teams.a.members' => ['b'], 'teams.a.members.b.name' => 'Ada', 'notes' => ['c'], 'notes.c.text' => 'Note'];
+
     foreach (['add', 'duplicate'] as $method) {
         $this->postJson('/admin/settings', ['component' => 'form.teams', 'method' => $method, 'arguments' => ['item' => 'a'], 'state' => $state])
             ->assertOk()->assertJsonMissingPath('state');

@@ -29,7 +29,7 @@ trait Cloneable
         foreach ($this->afterCloned as $callback) {
             $clone->evaluate(
                 value: $callback->bindTo($clone),
-                namedInjections: ['clone' => $clone, 'original' => $this]
+                namedInjections: ['clone' => $clone, 'original' => $this],
             );
         }
 

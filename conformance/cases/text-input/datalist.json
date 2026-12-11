@@ -93,6 +93,10 @@
                                 "type": "text",
                                 "key": "suggestions.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "manufacturer: \"Tesla\", model: \"Model Y\", notes: null"
                                 }
                             }

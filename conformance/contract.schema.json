@@ -659,6 +659,14 @@
                         "string",
                         "null"
                     ]
+                },
+                "headingLevel": {
+                    "$ref": "#/definitions/HeadingLevel",
+                    "description": "The semantic heading element, independent of its appearance. Defaults to `h2`."
+                },
+                "aside": {
+                    "type": "boolean",
+                    "description": "Places the header beside the content when the section is at least `64rem` wide. Defaults to false."
                 }
             },
             "required": [
@@ -668,18 +676,93 @@
             "additionalProperties": false,
             "description": "The `props` of a `section` component."
         },
+        "HeadingLevel": {
+            "type": "string",
+            "enum": [
+                "h1",
+                "h2",
+                "h3",
+                "h4",
+                "h5",
+                "h6"
+            ],
+            "description": "A semantic HTML heading level."
+        },
         "TextProps": {
             "type": "object",
             "properties": {
                 "content": {
                     "type": "string"
+                },
+                "color": {
+                    "$ref": "#/definitions/Color"
+                },
+                "size": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextSize"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "weight": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextWeight"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "badge": {
+                    "type": "boolean"
                 }
             },
             "required": [
-                "content"
+                "content",
+                "color",
+                "size",
+                "weight",
+                "badge"
             ],
             "additionalProperties": false,
             "description": "The `props` of a `text` component."
+        },
+        "Color": {
+            "type": "string",
+            "enum": [
+                "gray",
+                "primary",
+                "success",
+                "info",
+                "warning",
+                "danger"
+            ],
+            "description": "A semantic color from the theme's palettes."
+        },
+        "TextSize": {
+            "type": "string",
+            "enum": [
+                "xs",
+                "sm",
+                "md",
+                "lg",
+                "xl"
+            ],
+            "description": "A schema text's font size."
+        },
+        "TextWeight": {
+            "type": "string",
+            "enum": [
+                "normal",
+                "medium",
+                "semibold",
+                "bold"
+            ],
+            "description": "A schema text's font weight."
         },
         "FormProps": {
             "type": "object",

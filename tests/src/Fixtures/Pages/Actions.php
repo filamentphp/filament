@@ -335,7 +335,7 @@ class Actions extends Page
                         ->record($record)
                         ->schema([
                             TextInput::make('foo'),
-                        ])
+                        ]),
                 )
                 ->record(fn (array $arguments) => Post::findOrFail($arguments['post_id'])),
             Action::make('enforcementHidden')

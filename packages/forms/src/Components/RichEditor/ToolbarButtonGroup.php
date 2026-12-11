@@ -109,7 +109,7 @@ class ToolbarButtonGroup extends ViewComponent implements HasEmbeddedView
     {
         $resolvedButtons = $this->getResolvedButtons();
 
-        if (empty($resolvedButtons)) {
+        if ($resolvedButtons === []) {
             return '';
         }
 

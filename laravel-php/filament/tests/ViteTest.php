@@ -35,6 +35,7 @@ it('renders isolated panel and application entries with one refresh preamble and
             ->and(substr_count($html, 'nonce="asset-nonce"'))->toBe(count($entries) + 2);
 
         $position = strpos($html, '/@react-refresh');
+
         foreach ($entries as $entry) {
             expect(substr_count($html, 'http://localhost:5173/' . $entry))->toBe(1);
             $nextPosition = strpos($html, 'http://localhost:5173/' . $entry);
