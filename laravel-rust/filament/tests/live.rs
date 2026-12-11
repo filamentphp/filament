@@ -462,6 +462,9 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 "maxLength": null,
                 "datalist": [],
                 "revealable": false,
+                "minValue": null,
+                "maxValue": null,
+                "step": 1.0,
                 "live": { "onBlur": true, "debounce": null },
             }),
         )

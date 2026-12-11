@@ -701,6 +701,7 @@ func conformanceFixture() *filament.Panel {
 		})}),
 		conformanceRegressionsPage(),
 		filament.NewPage("validation").Schema([]filament.Component{conformanceValidation()}),
+		filament.NewPage("numbers").Title("Numbers").Schema([]filament.Component{conformanceNumbers()}),
 		filament.NewPage("text-colors").Schema([]filament.Component{conformanceTextColors()}),
 	)
 }
@@ -1356,6 +1357,18 @@ func conformanceCombinations() *filament.Page {
 		conformancePaths(), conformanceContainers(), conformanceDefaults(), conformanceNestedSubmission(),
 		conformanceLiveness(), conformanceEverything(), conformanceChoices(), conformanceCustoms(),
 		conformanceBubbling(),
+	})
+}
+
+// conformanceNumbers returns numeric and integer inputs with bounds and
+// steps, filled with text and a number.
+func conformanceNumbers() *filament.Form {
+	return recordingConformanceForm("numbers",
+		filament.NewTextInput("quantity").Integer().MinValue(1).MaxValue(100),
+		filament.NewTextInput("price").Numeric().MinValue(0).Step(0.01),
+		filament.NewTextInput("weight").Numeric(),
+	).FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"quantity": "3", "price": "19.90", "weight": 2}, nil
 	})
 }
 

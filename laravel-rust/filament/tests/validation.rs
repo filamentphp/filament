@@ -86,15 +86,22 @@ async fn validation_messages_replace_built_in_messages_without_changing_the_labe
                 .url()
                 .validation_messages([("url", "Link to a website.")])
                 .into(),
+            TextInput::new("price")
+                .numeric()
+                .min_value(5)
+                .step(0.5)
+                .validation_messages([("step", "Charge :min plus steps of :step.")])
+                .into(),
         ])
     };
 
     assert_eq!(
-        errors(form(), json!({ "nickname": "", "country": "xx", "website": "nope" })).await,
+        errors(form(), json!({ "nickname": "", "country": "xx", "website": "nope", "price": 5.2 })).await,
         json!({
             "nickname": "We need your handle.",
             "country": "The selected home country is invalid.",
             "website": "Link to a website.",
+            "price": "Charge 5 plus steps of 0.5.",
         })
     );
     assert_eq!(

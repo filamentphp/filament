@@ -124,6 +124,26 @@
     }
 }
 
+.fi-input-wrp-step-btn {
+    @apply px-fi-control-inline text-fi-body flex items-center justify-center;
+
+    border: 0;
+    border-inline-start: var(--fi-border-width) solid var(--fi-divider-color);
+    background: transparent;
+    color: var(--fi-muted-color);
+    font: inherit;
+    cursor: pointer;
+
+    &:hover {
+        color: var(--fi-text-color);
+    }
+
+    &[data-disabled] {
+        cursor: default;
+        opacity: var(--fi-opacity-disabled);
+    }
+}
+
 .fi-input {
     @apply px-fi-control-inline py-fi-control-block min-w-0 flex-1;
 

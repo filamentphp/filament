@@ -259,7 +259,12 @@ export interface FieldProps {
 
 /** The `props` of a `text-input` component. */
 export interface TextInputFieldProps extends FieldProps {
-    type: 'email' | 'password' | 'tel' | 'text' | 'url'
+    /**
+     * What the input holds. `numeric` and `integer` hold a number, or `null`
+     * while empty, instead of text, and step by `step` within `minValue` and
+     * `maxValue`.
+     */
+    type: 'email' | 'integer' | 'numeric' | 'password' | 'tel' | 'text' | 'url'
     placeholder: string | null
     prefix: string | null
     suffix: string | null
@@ -275,6 +280,15 @@ export interface TextInputFieldProps extends FieldProps {
      * user types, which a disabled field disables.
      */
     revealable: boolean
+    /** The lowest number a `numeric` or `integer` input accepts, or `null` for none. */
+    minValue: number | null
+    /** The highest number a `numeric` or `integer` input accepts, or `null` for none. */
+    maxValue: number | null
+    /**
+     * How far a `numeric` or `integer` input steps, counted from `minValue`,
+     * or from 0 without one. Its value must land on a step.
+     */
+    step: number
 }
 
 /** One option of a select. */

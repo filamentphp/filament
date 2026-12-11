@@ -166,6 +166,40 @@ fixed_props!(
     bool, char, String, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64, Value
 );
 
+macro_rules! number_props {
+    ($($type:ty),*) => {
+        $(
+            impl From<$type> for Prop<Option<f64>> {
+                fn from(value: $type) -> Self {
+                    Self::fixed(Some(f64::from(value)))
+                }
+            }
+        )*
+        $(
+            impl From<$type> for Prop<f64> {
+                fn from(value: $type) -> Self {
+                    Self::fixed(f64::from(value))
+                }
+            }
+        )*
+    };
+}
+
+// Whole numbers that convert to an `f64` exactly, such as `min_value(1)`.
+number_props!(i8, i16, i32, u8, u16, u32);
+
+impl From<f64> for Prop<Option<f64>> {
+    fn from(value: f64) -> Self {
+        Self::fixed(Some(value))
+    }
+}
+
+impl From<Option<f64>> for Prop<Option<f64>> {
+    fn from(value: Option<f64>) -> Self {
+        Self::fixed(value)
+    }
+}
+
 impl From<&str> for Prop<String> {
     fn from(value: &str) -> Self {
         Self::fixed(value.to_owned())
