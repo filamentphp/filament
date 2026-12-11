@@ -106,10 +106,10 @@ class ImportAction extends Action
 
                     try {
                         $livewire->validateOnly($component->getStatePath());
-                    } catch (ValidationException $exception) {
+                    } catch (ValidationException $validationException) {
                         $component->state([]);
 
-                        throw $exception;
+                        throw $validationException;
                     }
 
                     $csvStream = $this->getUploadedFileStream($state);
@@ -558,7 +558,7 @@ class ImportAction extends Action
 
         $delimiterCounts = Info::getDelimiterStats($reader, delimiters: [',', ';', '|', "\t"], limit: 10);
 
-        return array_search(max($delimiterCounts), $delimiterCounts);
+        return array_search(max($delimiterCounts), $delimiterCounts, true);
     }
 
     /**

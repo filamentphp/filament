@@ -109,6 +109,7 @@ it('preserves failed CSV cells with default and custom downloaders', function (b
     $reader = Reader::fromString($content);
     $reader->setEscape('');
     $reader->setDelimiter($customWriter ? ';' : ',');
+
     $headers = $reader->fetchOne();
 
     if ($preventFormulaInjection) {

@@ -118,14 +118,14 @@ class DetachBulkAction extends BulkAction
                                 : $pivot->delete();
 
                             $isDetached || $action->reportBulkProcessingFailure();
-                        } catch (Throwable $exception) {
+                        } catch (Throwable $throwable) {
                             $action->reportBulkProcessingFailure();
 
                             if ($isFirstException) {
                                 // Only report the first exception so as to not flood error logs. Even
                                 // if Filament did not catch exceptions like this, only the first
                                 // would be reported as the rest of the process would be halted.
-                                report($exception);
+                                report($throwable);
 
                                 $isFirstException = false;
                             }

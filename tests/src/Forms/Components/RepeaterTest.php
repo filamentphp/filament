@@ -944,6 +944,7 @@ describe('item schemas', function (): void {
             ->components([$repeater]);
 
         $schema->getComponents();
+
         $repeater->getItems();
 
         expect(array_keys($repeater->getRawState()))->toBe([0, 1, 2]);
@@ -965,6 +966,7 @@ describe('item schemas', function (): void {
             ->components([$repeater]);
 
         $schema->getComponents();
+
         $repeater->getItems();
 
         expect($repeater->getRawState())->toHaveKey('custom-item-key', ['name' => 'Unsafe item key']);
@@ -986,6 +988,7 @@ describe('item schemas', function (): void {
             ->components([$repeater]);
 
         $schema->getComponents();
+
         $repeater->getItems();
 
         expect(Str::isUuid(array_key_first($repeater->getRawState())))->toBeTrue();
@@ -1008,6 +1011,7 @@ describe('item schemas', function (): void {
             ->components([$repeater]);
 
         $schema->getComponents();
+
         $repeater->getItems();
 
         $items = $repeater->getRawState();
@@ -1056,11 +1060,11 @@ describe('item schemas', function (): void {
 
         try {
             $schema->getState();
-        } catch (ValidationException $exception) {
-            expect($exception->errors())->toHaveKey("data.items.{$unsafeItemKeyReplacement}.url");
+        } catch (ValidationException $validationException) {
+            expect($validationException->errors())->toHaveKey("data.items.{$unsafeItemKeyReplacement}.url");
         }
 
-        expect(isset($exception))->toBeTrue();
+        expect(isset($validationException))->toBeTrue();
 
         $items = $repeater->getRawState();
         $items[$unsafeItemKeyReplacement]['url'] = 'https://example.com';
@@ -2523,6 +2527,7 @@ describe('relationship persistence', function (): void {
 
         $page = visit('/relationship-key-browser-test');
         $page->assertSeeIn('[data-testid="post-markdown"]', 'Original markdown');
+
         $control = $page->text('[data-testid="poll-control"]');
         $stamp = $page->text('[data-testid="poll-stamp"]');
         $page->assertDontSeeIn('[data-testid="poll-stamp"]', $stamp)
@@ -2773,6 +2778,7 @@ describe('relationship persistence', function (): void {
     it('preserves safe string record keys and rejects unsafe keys before changing related records', function (string $recordKey, bool $isSafe): void {
         $user = User::factory()->create();
         $user = RepeaterUserWithStringKeyPosts::findOrFail($user->id);
+
         $post = Post::factory()->create(['author_id' => $user->id, 'title' => $recordKey, 'content' => 'Original']);
 
         $schema = Schema::make(Livewire::make())
@@ -3255,7 +3261,7 @@ describe('browser interactions', function (): void {
             ->assertPresent($firstDown . ':focus')
             ->assertDisabled(':nth-match(' . $moveUp . ', 1)');
 
-        if (in_array($view, ['regular', 'full', 'ancestor'])) {
+        if (in_array($view, ['regular', 'full', 'ancestor'], true)) {
             $page->keys(':nth-match([data-testid="children"] [data-reorder-direction="down"], 1)', 'Enter')
                 ->assertValue(':nth-match([data-testid="child-name"], 1)', 'Child B')
                 ->assertValue(':nth-match([data-testid="child-name"], 2)', 'Child A')
@@ -3266,7 +3272,7 @@ describe('browser interactions', function (): void {
 
         $page->assertNoSmoke();
 
-        if (in_array($view, ['regular', 'simple', 'table'])) {
+        if (in_array($view, ['regular', 'simple', 'table'], true)) {
             $page->assertNoAccessibilityIssues();
             $page->inDarkMode()->assertNoAccessibilityIssues();
         }
@@ -3287,7 +3293,7 @@ describe('browser interactions', function (): void {
 
         $page->assertNoSmoke();
 
-        if (in_array($view, ['regular', 'simple', 'table'])) {
+        if (in_array($view, ['regular', 'simple', 'table'], true)) {
             $page->assertNoAccessibilityIssues();
             $page->inDarkMode()->assertNoAccessibilityIssues();
         }

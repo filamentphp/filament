@@ -224,8 +224,8 @@ abstract class RegisterTenant extends SimplePage
     {
         try {
             return authorize('create', Filament::getTenantModel())->allowed();
-        } catch (AuthorizationException $exception) {
-            return $exception->toResponse()->allowed();
+        } catch (AuthorizationException $authorizationException) {
+            return $authorizationException->toResponse()->allowed();
         }
     }
 

@@ -67,6 +67,7 @@ describe('provider authorization', function () use ($makeTipTapDocument, $makeIm
             ->statePath('data')
             ->components([$editor]);
         $schema->getComponents();
+
         $provider = $editor->getFileAttachmentProvider();
         $renderer = $record->getRichContentAttribute('content')->getRenderer();
 
@@ -354,6 +355,7 @@ describe('update', function () use ($makeTipTapDocument, $makeParagraph, $makeIm
             ]);
 
         $schema->getState();
+
         $shouldCleanUp = (! $isSchemaDisabled) && (! $isParentDisabled) && (! $isFieldDisabled);
 
         expect($record->fresh()->getMedia('content'))->toHaveCount($shouldCleanUp ? 1 : 2)
@@ -517,7 +519,7 @@ describe('update', function () use ($makeTipTapDocument, $makeParagraph, $makeIm
         expect(strtolower($record->getMedia('content')->first()->uuid))->not->toBe(strtolower($oldMedia->uuid));
     });
 
-    it('rejects content referencing another record\'s media when `preventFileAttachmentPathTampering()` is enabled', function () use ($makeTipTapDocument, $makeImage, $makeParagraph): void {
+    it("rejects content referencing another record's media when `preventFileAttachmentPathTampering()` is enabled", function () use ($makeTipTapDocument, $makeImage, $makeParagraph): void {
         RichEditor::configureUsing(fn (RichEditor $component): RichEditor => $component->preventFileAttachmentPathTampering());
 
         $otherRecord = MediaPostWithRichContent::create(['title' => 'Other']);

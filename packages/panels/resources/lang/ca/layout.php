@@ -19,7 +19,7 @@ return [
         ],
 
         'open_user_menu' => [
-            'label' => 'Menú de l\'usuari',
+            'label' => "Menú de l'usuari",
         ],
 
         'sidebar' => [

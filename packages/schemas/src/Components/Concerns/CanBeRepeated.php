@@ -58,6 +58,7 @@ trait CanBeRepeated
         $index = array_search(
             $item->getStatePath(isAbsolute: false),
             $keys,
+            true,
         );
 
         if ($index === false) {

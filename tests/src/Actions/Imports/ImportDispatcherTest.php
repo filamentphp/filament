@@ -256,8 +256,8 @@ it('asserts no matching import was dispatched without rejecting other imports', 
 
     try {
         $fake->assertNotDispatched(DispatchPostImporter::class, static fn (): bool => throw $exception);
-    } catch (LogicException $caughtException) {
-        expect($caughtException)->toBe($exception);
+    } catch (LogicException $logicException) {
+        expect($logicException)->toBe($exception);
 
         return;
     }

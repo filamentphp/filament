@@ -159,6 +159,7 @@ it('restores the originating context throughout a serialized export and restores
     expect(array_values(iterator_to_array(CsvReader::fromString($this->disk->get($directory . '/0000000000000001.csv'))->getRecords())))->toBe([['Exported record']]);
     $reader = new XlsxReader;
     $reader->open($this->disk->path($directory . '/users.xlsx'));
+
     $rows = [];
 
     try {
@@ -188,7 +189,7 @@ it('fails closed at each serialized export stage when access is revoked', functi
         $payload = $runExportJob($prepare)[0];
     }
 
-    if (in_array($stage, ['XLSX', 'completion'])) {
+    if (in_array($stage, ['XLSX', 'completion'], true)) {
         $runExportJob($payload);
         $payload = $xlsx;
     }

@@ -41,6 +41,7 @@ it('renders malicious HTML as code text rather than active elements', function (
 
     $document = new DOMDocument;
     $document->loadHTML($html);
+
     $xpath = new DOMXPath($document);
 
     expect($xpath->query('//script | //img')->length)->toBe(0)
@@ -93,6 +94,7 @@ it('injects JSON `$state` and preserves both records in copying and tooltip eval
 
     $document = new DOMDocument;
     $document->loadHTML('<?xml encoding="UTF-8">' . $entry->toHtml());
+
     $xpath = new DOMXPath($document);
     $clickHandler = $xpath->query('//*[@*[name()="x-on:click"]]')->item(0)->getAttribute('x-on:click');
 
@@ -116,6 +118,7 @@ it('copies the displayed JSON by default for array and `Collection` state', func
 
     $document = new DOMDocument;
     $document->loadHTML($entry->toHtml());
+
     $xpath = new DOMXPath($document);
 
     expect(rtrim($xpath->query('//code')->item(0)->textContent, "\n"))->toBe($expectedState)

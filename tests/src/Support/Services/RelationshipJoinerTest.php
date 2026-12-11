@@ -238,7 +238,7 @@ it('preserves related and pivot binding associations in either declaration order
     $unattachedTeam = Team::factory()->create(['name' => 'Unattached']);
     $user->teams()->attach([$excludedTeam->getKey(), $includedTeam->getKey()], ['role' => 'member']);
 
-    $isList = in_array($pivotConstraint, ['wherePivotIn', 'wherePivotNotIn']);
+    $isList = in_array($pivotConstraint, ['wherePivotIn', 'wherePivotNotIn'], true);
     $constrainRelated = static fn (BelongsToMany $relationship): BelongsToMany => $isList
         ? $relationship->whereNotIn('teams.name', ['Excluded', 'Also excluded'])
         : $relationship->where('teams.name', '!=', 'Excluded');
@@ -295,6 +295,7 @@ it('preserves ranges, nested groups, scalar types and binding-free clauses in ei
         ->wherePivotNull('created_at');
     $relationship = Relation::noConstraints(fn (): BelongsToMany => $user->teams());
     $relationship = $pivotFirst ? $constrainRelated($constrainPivot($relationship)) : $constrainPivot($constrainRelated($relationship));
+
     $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
     $pivotBindings = [$includedTeam->getKey(), $includedTeam->getKey() + 5, $user->getKey(), $user->getKey() + 1, $user->getKey() + 3, false];
 
@@ -371,7 +372,7 @@ it('leaves binding-free pivot constraints and other relationships intact', funct
     expect($preparedQuery->getRawBindings()['join'])->toBe([])
         ->and($preparedQuery->getRawBindings()['where'])->toBe(['Excluded']);
 });
-it('removes only the relationship\'s own constraints', function (string $model, string $relationshipName): void {
+it("removes only the relationship's own constraints", function (string $model, string $relationshipName): void {
     $record = match ($model) {
         User::class => User::factory()->create(['team_id' => Team::factory()->create()->id]),
         Team::class => Team::factory()->create(),
@@ -405,7 +406,7 @@ it('keeps the constraints of other relationships used to create the relationship
     expect($relationship->getBindings())->toBe([$user->team_id]);
 });
 
-it('hydrates the related records\' keys when ordered by a pivot column with the same name', function (): void {
+it("hydrates the related records' keys when ordered by a pivot column with the same name", function (): void {
     $user = User::factory()->create();
     [$firstTeam, $secondTeam] = Team::factory()->count(2)->create();
     $user->teams()->attach($secondTeam);

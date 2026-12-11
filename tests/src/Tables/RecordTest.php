@@ -527,7 +527,7 @@ describe('reordering', function (): void {
             ->and(DB::table('department_ticket')->where('ticket_id', $ticket->getKey())->where('department_id', $admittedDepartment->getKey())->value('sort'))->toEqual(1);
     })->with(['modifyQueryUsing', 'global scope']);
 
-    it('does not reorder another parent\'s pivot records', function (): void {
+    it("does not reorder another parent's pivot records", function (): void {
         $departments = Department::factory()->count(3)->create();
 
         $ticket = Ticket::factory()->create();
@@ -847,7 +847,7 @@ describe('configured pivot identity', function (): void {
         );
 
         expect(DB::table('department_ticket')->orderBy('quantity')->pluck('price', 'quantity')->map(static fn ($price): int => (int) $price)->all())
-            ->toBe(in_array($operation, ['inline', 'edit']) ? [3 => 30, 7 => 99] : [3 => 30]);
+            ->toBe(in_array($operation, ['inline', 'edit'], true) ? [3 => 30, 7 => 99] : [3 => 30]);
     })->with(['detach', 'fetched bulk detach', 'unfetched bulk detach', 'inline', 'edit']);
 
     it('runs custom pivot model events when writing pivot rows without a configured pivot key', function (): void {

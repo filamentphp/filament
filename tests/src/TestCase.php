@@ -263,7 +263,7 @@ abstract class TestCase extends BaseTestCase
     protected function ensureDatabaseExists(string $driver, string $databaseName, array $configuration): void
     {
         try {
-            if (in_array($driver, ['mysql', 'mariadb'])) {
+            if (in_array($driver, ['mysql', 'mariadb'], true)) {
                 $pdo = new PDO(
                     "mysql:host={$configuration['host']};port={$configuration['port']}",
                     $configuration['username'],

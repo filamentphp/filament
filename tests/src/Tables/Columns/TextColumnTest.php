@@ -268,7 +268,7 @@ describe('rendering', function (): void {
             ->assertDontSeeHtml('one two three four five');
     });
 
-    it('renders an `html()` state through Filament\'s sanitizer', function (): void {
+    it("renders an `html()` state through Filament's sanitizer", function (): void {
         Post::factory()->create();
 
         livewire(RenderTextColumnWithHtml::class)
@@ -462,6 +462,7 @@ describe('rendering', function (): void {
 
         $document = new DOMDocument;
         $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+
         $element = $document->getElementsByTagName($isBadge ? 'span' : 'div')->item(0);
         $style = $element->getAttribute('style');
 

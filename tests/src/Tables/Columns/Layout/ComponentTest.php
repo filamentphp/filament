@@ -309,6 +309,7 @@ describe('layout visibility', function (): void {
         $layout = Stack::make([Split::make([$column])])
             ->hidden(static fn (?Post $record): bool => $record instanceof Post && (! $record->is_published));
         $layout->getColumns();
+
         $published = Post::factory()->make(['is_published' => true]);
         $draft = Post::factory()->make(['is_published' => false]);
 

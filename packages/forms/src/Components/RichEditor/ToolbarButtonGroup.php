@@ -125,7 +125,7 @@ class ToolbarButtonGroup extends ViewComponent implements HasEmbeddedView
                 'tabindex' => -1,
                 'data-rich-editor-tool' => e($label),
                 'aria-label' => e($label),
-                'x-bind:class' => '{ \'fi-active\': ' . $activeExpression . ' }',
+                'x-bind:class' => "{ 'fi-active': " . $activeExpression . ' }',
                 'x-tooltip' => '{ content: ' . Js::from($label)->toHtml() . ', theme: $store.theme }',
             ], escape: false)
             ->class([
@@ -200,10 +200,10 @@ class ToolbarButtonGroup extends ViewComponent implements HasEmbeddedView
                     'role' => $button->isToggle() ? 'menuitemcheckbox' : 'menuitem',
                     'aria-label' => e(htmlable_to_text($buttonLabel)),
                     'aria-checked' => $button->isToggle() ? 'false' : null,
-                    'x-bind:aria-checked' => $button->isToggle() ? '(' . $activeExpression . ') ? \'true\' : \'false\'' : null,
-                    'x-bind:aria-disabled' => $button->isDisabledWhenNotActive() ? '!(' . $activeExpression . ') ? \'true\' : \'false\'' : null,
+                    'x-bind:aria-checked' => $button->isToggle() ? '(' . $activeExpression . ") ? 'true' : 'false'" : null,
+                    'x-bind:aria-disabled' => $button->isDisabledWhenNotActive() ? '!(' . $activeExpression . ") ? 'true' : 'false'" : null,
                     'x-on:click' => '$event.stopPropagation(); if ($el.getAttribute(\'aria-disabled\') === \'true\') return; Alpine.$data($el.closest(\'.fi-dropdown\')).closeMenuHierarchy(); ' . $button->getJsHandler(),
-                    'x-bind:class' => '{ \'fi-active\': ' . ($button->hasActiveStyling() ? $activeExpression : 'false') . ' }',
+                    'x-bind:class' => "{ 'fi-active': " . ($button->hasActiveStyling() ? $activeExpression : 'false') . ' }',
                     ...($isTextual ? [] : [
                         'x-tooltip' => '{ content: ' . Js::from($buttonLabel)->toHtml() . ', theme: $store.theme }',
                     ]),

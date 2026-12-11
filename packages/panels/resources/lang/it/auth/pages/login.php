@@ -58,7 +58,7 @@ return [
             'actions' => [
 
                 'authenticate' => [
-                    'label' => 'Conferma l\'accesso',
+                    'label' => "Conferma l'accesso",
                 ],
 
             ],

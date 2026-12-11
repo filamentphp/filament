@@ -2,7 +2,7 @@
 
 return [
 
-    'label' => 'So\'rov yaratuvchi',
+    'label' => "So'rov yaratuvchi",
 
     'form' => [
 
@@ -33,7 +33,7 @@ return [
 
     ],
 
-    'no_rules' => '(Qoidalar yo\'q)',
+    'no_rules' => "(Qoidalar yo'q)",
 
     'item_separators' => [
         'and' => 'VA',
@@ -45,13 +45,13 @@ return [
         'is_filled' => [
 
             'label' => [
-                'direct' => 'To\'ldirilgan bo\'lsa',
-                'inverse' => 'Bo\'sh bo\'lsa',
+                'direct' => "To'ldirilgan bo'lsa",
+                'inverse' => "Bo'sh bo'lsa",
             ],
 
             'summary' => [
-                'direct' => ':attribute to\'lgan bo\'lsa',
-                'inverse' => ':attribute bo\'sh bo\'lsa',
+                'direct' => ":attribute to'lgan bo'lsa",
+                'inverse' => ":attribute bo'sh bo'lsa",
             ],
 
         ],
@@ -61,13 +61,13 @@ return [
             'is_true' => [
 
                 'label' => [
-                    'direct' => 'Rost bo\'lsa',
-                    'inverse' => 'Yolg\'on bo\'lsa',
+                    'direct' => "Rost bo'lsa",
+                    'inverse' => "Yolg'on bo'lsa",
                 ],
 
                 'summary' => [
-                    'direct' => ':attribute rost bo\'lsa',
-                    'inverse' => ':attribute yolg\'on bo\'lsa',
+                    'direct' => ":attribute rost bo'lsa",
+                    'inverse' => ":attribute yolg'on bo'lsa",
                 ],
 
             ],
@@ -84,8 +84,8 @@ return [
                 ],
 
                 'summary' => [
-                    'direct' => ':date dan keyin :attribute bo\'lsa',
-                    'inverse' => ':date :attribute dan keyin bo\'lmasa',
+                    'direct' => ":date dan keyin :attribute bo'lsa",
+                    'inverse' => ":date :attribute dan keyin bo'lmasa",
                 ],
 
             ],
@@ -93,13 +93,13 @@ return [
             'is_before' => [
 
                 'label' => [
-                    'direct' => 'Oldin bo\'lsa',
-                    'inverse' => 'Oldin bo\'lmasa',
+                    'direct' => "Oldin bo'lsa",
+                    'inverse' => "Oldin bo'lmasa",
                 ],
 
                 'summary' => [
-                    'direct' => ':date dan oldin :attribute bo\'lsa',
-                    'inverse' => ':date :attribute dan oldin bo\'lmasa',
+                    'direct' => ":date dan oldin :attribute bo'lsa",
+                    'inverse' => ":date :attribute dan oldin bo'lmasa",
                 ],
 
             ],
@@ -107,13 +107,13 @@ return [
             'is_date' => [
 
                 'label' => [
-                    'direct' => 'Sana bo\'lsa',
-                    'inverse' => 'Sana bo\'lmasa',
+                    'direct' => "Sana bo'lsa",
+                    'inverse' => "Sana bo'lmasa",
                 ],
 
                 'summary' => [
-                    'direct' => ':attribute :date bo\'lsa',
-                    'inverse' => ':attribute :date bo\'lmasa',
+                    'direct' => ":attribute :date bo'lsa",
+                    'inverse' => ":attribute :date bo'lmasa",
                 ],
 
             ],
@@ -121,13 +121,13 @@ return [
             'is_month' => [
 
                 'label' => [
-                    'direct' => 'Oy bo\'lsa',
-                    'inverse' => 'Oy bo\'lmasa',
+                    'direct' => "Oy bo'lsa",
+                    'inverse' => "Oy bo'lmasa",
                 ],
 
                 'summary' => [
-                    'direct' => ':attribute :month bo\'lsa',
-                    'inverse' => ':attribute :month bo\'lmasa',
+                    'direct' => ":attribute :month bo'lsa",
+                    'inverse' => ":attribute :month bo'lmasa",
                 ],
 
             ],
@@ -135,13 +135,13 @@ return [
             'is_year' => [
 
                 'label' => [
-                    'direct' => 'Yil bo\'lsa',
-                    'inverse' => 'Yil bo\'lmasa',
+                    'direct' => "Yil bo'lsa",
+                    'inverse' => "Yil bo'lmasa",
                 ],
 
                 'summary' => [
-                    'direct' => ':attribute :year bo\'lsa',
-                    'inverse' => ':attribute :year bo\'lmasa',
+                    'direct' => ":attribute :year bo'lsa",
+                    'inverse' => ":attribute :year bo'lmasa",
                 ],
 
             ],
@@ -183,8 +183,8 @@ return [
             'is_max' => [
 
                 'label' => [
-                    'direct' => 'Maksimal bo\'lsa',
-                    'inverse' => 'Dan katta bo\'lsa',
+                    'direct' => "Maksimal bo'lsa",
+                    'inverse' => "Dan katta bo'lsa",
                 ],
 
                 'summary' => [
@@ -211,8 +211,8 @@ return [
             'aggregates' => [
 
                 'average' => [
-                    'label' => 'O\'rtacha',
-                    'summary' => 'O\'rtacha :attribute',
+                    'label' => "O'rtacha",
+                    'summary' => "O'rtacha :attribute",
                 ],
 
                 'max' => [
@@ -293,13 +293,13 @@ return [
             'is_empty' => [
 
                 'label' => [
-                    'direct' => 'Bo\'sh bo\'lsa',
-                    'inverse' => 'Bo\'sh bo\'lmasa',
+                    'direct' => "Bo'sh bo'lsa",
+                    'inverse' => "Bo'sh bo'lmasa",
                 ],
 
                 'summary' => [
-                    'direct' => ':relationship bo\'sh',
-                    'inverse' => ':relationship bo\'sh emas',
+                    'direct' => ":relationship bo'sh",
+                    'inverse' => ":relationship bo'sh emas",
                 ],
 
             ],
@@ -314,8 +314,8 @@ return [
                     ],
 
                     'multiple' => [
-                        'direct' => 'O\'z ichiga oladi',
-                        'inverse' => 'O\'z ichiga olmaydi',
+                        'direct' => "O'z ichiga oladi",
+                        'inverse' => "O'z ichiga olmaydi",
                     ],
 
                 ],
@@ -328,8 +328,8 @@ return [
                     ],
 
                     'multiple' => [
-                        'direct' => ':relationship :values ni o\'z ichiga oladi',
-                        'inverse' => ':relationship :values ni o\'z ichiga olmaydi',
+                        'direct' => ":relationship :values ni o'z ichiga oladi",
+                        'inverse' => ":relationship :values ni o'z ichiga olmaydi",
                     ],
 
                     'values_glue' => [
@@ -402,13 +402,13 @@ return [
             'contains' => [
 
                 'label' => [
-                    'direct' => 'O\'z ichiga oladi',
-                    'inverse' => 'O\'z ichiga olmagan',
+                    'direct' => "O'z ichiga oladi",
+                    'inverse' => "O'z ichiga olmagan",
                 ],
 
                 'summary' => [
-                    'direct' => ':attribute :text ni o\'z ichiga oladi',
-                    'inverse' => ':attribute :text o\'z ichiga olmaydi',
+                    'direct' => ":attribute :text ni o'z ichiga oladi",
+                    'inverse' => ":attribute :text o'z ichiga olmaydi",
                 ],
 
             ],
@@ -470,11 +470,11 @@ return [
     'actions' => [
 
         'add_rule' => [
-            'label' => 'Qoida qo\'shish',
+            'label' => "Qoida qo'shish",
         ],
 
         'add_rule_group' => [
-            'label' => 'Qoida guruhini qo\'shish',
+            'label' => "Qoida guruhini qo'shish",
         ],
 
     ],

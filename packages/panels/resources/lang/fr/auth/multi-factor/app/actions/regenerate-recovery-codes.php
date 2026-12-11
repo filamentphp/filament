@@ -6,7 +6,7 @@ return [
 
     'modal' => [
 
-        'heading' => 'Régénérer les codes de récupération de l\'application d\'authentification',
+        'heading' => "Régénérer les codes de récupération de l'application d'authentification",
 
         'description' => 'Si vous perdez vos codes de récupération, vous pouvez les régénérer ici. Vos anciens codes de récupération seront invalidés immédiatement.',
 
@@ -14,7 +14,7 @@ return [
 
             'code' => [
 
-                'label' => 'Entrez le code à 6 chiffres de l\'application d\'authentification',
+                'label' => "Entrez le code à 6 chiffres de l'application d'authentification",
 
                 'validation_attribute' => 'code',
 
@@ -49,7 +49,7 @@ return [
     'notifications' => [
 
         'regenerated' => [
-            'title' => 'De nouveaux codes de récupération de l\'application d\'authentification ont été générés',
+            'title' => "De nouveaux codes de récupération de l'application d'authentification ont été générés",
         ],
 
     ],
@@ -60,7 +60,7 @@ return [
 
             'heading' => 'Nouveaux codes de récupération',
 
-            'description' => 'Veuillez enregistrer les codes de récupération suivants dans un endroit sécurisé. Ils ne seront affichés qu\'une fois, mais vous en aurez besoin si vous perdez l\'accès à votre application d\'authentification :',
+            'description' => "Veuillez enregistrer les codes de récupération suivants dans un endroit sécurisé. Ils ne seront affichés qu'une fois, mais vous en aurez besoin si vous perdez l'accès à votre application d'authentification :",
 
             'actions' => [
 

@@ -488,6 +488,7 @@ describe('relationship columns', function (): void {
         $column = $makeColumn($user, 'team')->relationship(resolveUsing: static fn (?string $state): ?Team => blank($state) ? $defaultTeam : null);
 
         $column->fillRecord($column->castState(''));
+
         $user->save();
 
         expect($user->fresh()->team_id)->toBe($defaultTeam->getKey());

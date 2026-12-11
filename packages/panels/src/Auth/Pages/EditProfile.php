@@ -180,8 +180,8 @@ class EditProfile extends Page
     {
         try {
             $this->rateLimit(5);
-        } catch (TooManyRequestsException $exception) {
-            $this->getRateLimitedNotification($exception)?->send();
+        } catch (TooManyRequestsException $tooManyRequestsException) {
+            $this->getRateLimitedNotification($tooManyRequestsException)?->send();
 
             return;
         }
@@ -223,23 +223,23 @@ class EditProfile extends Page
             $this->handleRecordUpdate($user, $data);
 
             $this->callHook('afterSave');
-        } catch (Halt $exception) {
-            $exception->shouldRollbackDatabaseTransaction() ?
+        } catch (Halt $tooManyRequestsException) {
+            $tooManyRequestsException->shouldRollbackDatabaseTransaction() ?
                 $this->rollBackDatabaseTransaction() :
                 $this->commitDatabaseTransaction();
 
             $this->discardUnsavedRecordChanges($user);
 
             return;
-        } catch (Throwable $exception) {
+        } catch (Throwable $tooManyRequestsException) {
             $this->rollBackDatabaseTransaction();
 
             // Livewire runs the rest of the request's calls after a validation error, but not after other exceptions.
-            if ($exception instanceof ValidationException) {
+            if ($tooManyRequestsException instanceof ValidationException) {
                 $this->discardUnsavedRecordChanges($user);
             }
 
-            throw $exception;
+            throw $tooManyRequestsException;
         }
 
         $this->commitDatabaseTransaction();

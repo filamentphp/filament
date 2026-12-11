@@ -174,8 +174,8 @@ describe('state type validation', function (): void {
 
         try {
             $schema->getState();
-        } catch (ValidationException $exception) {
-            expect(Arr::flatten($exception->errors()))->toBe(['Bad full name']);
+        } catch (ValidationException $validationException) {
+            expect(Arr::flatten($validationException->errors()))->toBe(['Bad full name']);
 
             return;
         }

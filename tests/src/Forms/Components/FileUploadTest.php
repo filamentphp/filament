@@ -118,9 +118,9 @@ describe('validation', function (): void {
                 ])
                 ->fill()
                 ->validate();
-        } catch (ValidationException $exception) {
-            $rules = array_keys($exception->validator->failed()[$field2->getStatePath()] ?? []);
-            $errors = $exception->validator->errors()->get($field2->getStatePath());
+        } catch (ValidationException $validationException) {
+            $rules = array_keys($validationException->validator->failed()[$field2->getStatePath()] ?? []);
+            $errors = $validationException->validator->errors()->get($field2->getStatePath());
         }
 
         expect($rules)
@@ -168,9 +168,9 @@ describe('validation', function (): void {
                 ])
                 ->fill()
                 ->validate();
-        } catch (ValidationException $exception) {
-            $rules = array_keys($exception->validator->failed()[$field2->getStatePath()] ?? []);
-            $errors = $exception->validator->errors()->get($field2->getStatePath());
+        } catch (ValidationException $validationException) {
+            $rules = array_keys($validationException->validator->failed()[$field2->getStatePath()] ?? []);
+            $errors = $validationException->validator->errors()->get($field2->getStatePath());
         }
 
         expect($rules)
@@ -3512,6 +3512,7 @@ describe('`saveUploadedFile()` branches', function (): void {
         }
         $disk = Storage::disk($diskName);
         $disk->put('photos/1/document.txt', 'Existing document');
+
         $filesBefore = $disk->allFiles();
         $field = $makeField(static fn (FileUpload $field) => $field
             ->disk($diskName)

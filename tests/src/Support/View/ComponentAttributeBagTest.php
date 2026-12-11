@@ -236,6 +236,7 @@ describe('`color()`', function (): void {
 
         $document = new DOMDocument;
         $document->loadHTML('<div ' . $bag->toHtml() . '></div>', LIBXML_NOERROR | LIBXML_NOWARNING);
+
         $style = $document->getElementsByTagName('div')->item(0)->getAttribute('style');
 
         expect($style)->toBe($bag->get('style'))
@@ -387,7 +388,7 @@ describe('`gridColumn()`', function (): void {
 });
 
 describe('macros via `__call()` / `hasMacro()`', function (): void {
-    it('routes a macro registered on Laravel\'s base bag through the Filament subclass', function (): void {
+    it("routes a macro registered on Laravel's base bag through the Filament subclass", function (): void {
         // The override exists so user-registered macros on the Laravel base class still resolve
         // when called on the Filament subclass — this is the fallback path in `ComponentAttributeBag::__call`.
         try {

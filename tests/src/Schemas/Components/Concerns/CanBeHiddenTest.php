@@ -230,8 +230,8 @@ describe('visibility caching', function (): void {
                     throw new RuntimeException('Visibility evaluation failed');
                 }
             });
-        } catch (RuntimeException $exception) {
-            expect($exception->getMessage())->toBe('Visibility evaluation failed');
+        } catch (RuntimeException $runtimeException) {
+            expect($runtimeException->getMessage())->toBe('Visibility evaluation failed');
         }
 
         gc_collect_cycles();

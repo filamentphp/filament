@@ -759,7 +759,7 @@ return [
             'h5' => 'Başlık 5',
             'h6' => 'Başlık 6',
             'grid' => 'Grid',
-            'grid_delete' => 'Grid\'i sil',
+            'grid_delete' => "Grid'i sil",
             'highlight' => 'Vurgula',
             'horizontal_rule' => 'Yatay çizgi',
             'italic' => 'Eğik',

@@ -308,6 +308,7 @@ describe('helper text', function (): void {
             }
         };
         $field->helperText('Configured instructions');
+
         $document = fieldAccessibilityDocument(Schema::make(Livewire::make())->components([$field])->toHtml());
         expect($document->query('//input')->item(0)->getAttribute('aria-describedby'))->toBe('configured&#65;')
             ->and($document->query('//*[@id="configured&#65;" and @data-owner="application"]')->length)->toBe(1);

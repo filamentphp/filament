@@ -895,6 +895,7 @@ it('configures a supplied `Schema` as section content', function (): void {
         ->container(Schema::make(TestLivewire::make()));
 
     $section->getChildSchema();
+
     $childSchemaHtml = $childSchema->toEmbeddedHtml();
 
     expect($section->getChildSchema())

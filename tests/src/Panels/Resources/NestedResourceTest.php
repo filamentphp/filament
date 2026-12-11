@@ -420,6 +420,7 @@ describe('soft-deletable nested resource', function (): void {
         $team = Team::factory()->create(['company_id' => $company->getKey(), 'name' => 'Shared route key']);
         $page = app(CreateDeepNestedUser::class);
         $page->parentRecord = $team;
+
         CreateDeepNestedUser::$testParentRecordRouteParameters = ['unrelated' => 'parameter'];
 
         try {
@@ -456,6 +457,7 @@ describe('soft-deletable nested resource', function (): void {
         $team = Team::factory()->create(['company_id' => $company->getKey()]);
         $page = app(CreateDeepNestedUser::class);
         $page->parentRecord = $team;
+
         CreateDeepNestedUser::$testParentRecordRouteParameters = ['team' => $team->name];
 
         try {
@@ -468,6 +470,7 @@ describe('soft-deletable nested resource', function (): void {
     it('allows a supplied soft-deleted parent approved by its resource', function (): void {
         $ticket = Ticket::factory()->create();
         $ticket->delete();
+
         $page = app(ListTicketDepartments::class);
         $page->parentRecord = $ticket;
 
@@ -484,6 +487,7 @@ describe('soft-deletable nested resource', function (): void {
         $widget = app(DeepNestedPageTableWidget::class);
         $widget->parentRecord = $team;
         $widget->parentRecordOverride = $hasOverride ? $overrideTeam : null;
+
         $expectedParent = $hasOverride ? $overrideTeam : $team;
 
         $page = $widget->getResolvedTablePage();

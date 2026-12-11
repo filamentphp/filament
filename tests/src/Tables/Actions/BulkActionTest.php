@@ -261,7 +261,7 @@ describe('action lifecycle and configuration', function (): void {
             ]);
     });
 
-    it('can validate a bulk action\'s data', function (): void {
+    it("can validate a bulk action's data", function (): void {
         $posts = Post::factory()->count(10)->create();
 
         livewire(PostsTable::class)
@@ -942,7 +942,7 @@ describe('duplicate relationship selection', function (): void {
         $ticket->departments()->attach($sales, ['quantity' => 3]);
         $ticket->departments()->attach($sales, ['quantity' => 7]);
         $ticket->departments()->attach($engineering, ['quantity' => 9]);
-        $selectsCurrentPageOnly = in_array($selection, ['page', 'groupPage']);
+        $selectsCurrentPageOnly = in_array($selection, ['page', 'groupPage'], true);
 
         Table::configureUsing(
             static fn (Table $table): Table => $table
@@ -1375,6 +1375,7 @@ describe('selectable records query', function (): void {
     it('checks every record on the current page with a single query', function (): void {
         $component = livewire(QuerySelectablePostsTable::class)->instance();
         $component->flushCachedTableRecords();
+
         $records = $component->getTableRecords();
 
         DB::enableQueryLog();

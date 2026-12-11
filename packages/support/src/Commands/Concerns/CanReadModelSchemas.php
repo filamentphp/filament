@@ -163,7 +163,7 @@ trait CanReadModelSchemas
 
         $values = is_null($values) ? [] : match ($type) {
             'string', 'char', 'binary', 'bit' => ['length' => (int) $values[0]],
-            'enum' => ['values' => array_map(fn (string $value): string => trim($value, '\''), $values)],
+            'enum' => ['values' => array_map(fn (string $value): string => trim($value, "'"), $values)],
             default => [],
         };
 

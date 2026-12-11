@@ -26,6 +26,7 @@ it('renders the proposed email literally when blocking succeeds or fails', funct
     $notifications = new Notifications;
     $notifications->mount();
     $notifications->pullNotifications();
+
     $notification = $notifications->notifications->sole();
 
     expect($notification->getStatus())->toBe($isSuccessful ? 'success' : 'danger')

@@ -943,6 +943,7 @@ describe('relationship options, labels, and updates', function (): void {
             ->assertTableColumnExists('author_id', function (SelectColumn $column): bool {
                 $missingPost = new Post(['author_id' => 999999]);
                 $missingPost->id = 999999;
+
                 $column->record($missingPost);
 
                 expect($column->getOptionLabel(withDefault: false))->toBeNull();
@@ -1099,12 +1100,12 @@ it('renders unmatched HTML-like select column state as text initially and after 
 
     $page->assertSeeIn($single, $fallback)
         ->assertSeeIn($searchable, $fallback)
-        ->assertScript('document.querySelector(\'' . $single . '\').textContent', $fallback)
-        ->assertScript('document.querySelector(\'' . $searchable . '\').textContent', $fallback)
+        ->assertScript("document.querySelector('" . $single . "').textContent", $fallback)
+        ->assertScript("document.querySelector('" . $searchable . "').textContent", $fallback)
         ->assertSeeIn($refreshed . ' b', 'Known & trusted')
         ->click('Refresh selection')
         ->assertSeeIn($refreshed, $fallback)
-        ->assertScript('document.querySelector(\'' . $refreshed . '\').textContent', $fallback)
+        ->assertScript("document.querySelector('" . $refreshed . "').textContent", $fallback)
         ->assertScript('window.fallbackMarker ?? null', null)
         ->click($searchable)
         ->assertSeeIn('[data-testid="fallback-searchable-column"] [role="option"] b', 'Known & trusted')

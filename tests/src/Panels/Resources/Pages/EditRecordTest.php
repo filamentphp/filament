@@ -306,6 +306,7 @@ describe('partial saving', function (): void {
         $post = Post::factory()->create(['title' => 'Original title']);
         $page = livewire(EditPost::class, ['record' => $post->getKey()])->instance();
         $page->form->components([$layout(TextInput::make('title'))]);
+
         $field = $page->form->getComponentByStatePath('title', withHidden: true);
         $page->data['title'] = 'Changed title';
 

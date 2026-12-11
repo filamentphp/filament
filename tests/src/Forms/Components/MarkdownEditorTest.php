@@ -661,8 +661,8 @@ describe('validation', function (): void {
                     'content' => '',
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $errors = $exception->validator->errors()->get($field->getStatePath());
+        } catch (ValidationException $validationException) {
+            $errors = $validationException->validator->errors()->get($field->getStatePath());
         }
 
         expect($errors)
@@ -703,6 +703,7 @@ describe('rendering', function (): void {
             ->toHtml();
         $document = new DOMDocument;
         $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+
         $xpath = new DOMXPath($document);
 
         expect($xpath->query('//*[@data-audit-injected]')->length)->toBe(0)

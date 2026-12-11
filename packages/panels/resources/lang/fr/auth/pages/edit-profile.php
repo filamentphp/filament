@@ -47,7 +47,7 @@ return [
     'notifications' => [
 
         'email_change_verification_sent' => [
-            'title' => 'Demande de modification de l\'adresse email envoyée',
+            'title' => "Demande de modification de l'adresse email envoyée",
             'body' => 'Une demande de modification de votre adresse email a été envoyée à :email. Veuillez vérifier votre email pour vérifier la modification.',
         ],
 

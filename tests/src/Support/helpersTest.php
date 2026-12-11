@@ -836,7 +836,7 @@ describe('`generate_search_column_expression()`', function (): void {
     });
 
     it('will generate a JSON search column expression for Postgres with explicit ->> operator and simple key', function (): void {
-        $column = 'name->>\'en\'';
+        $column = "name->>'en'";
         $isSearchForcedCaseInsensitive = true;
 
         $databaseConnection = Mockery::mock(Connection::class);

@@ -2,6 +2,6 @@
 
 return [
 
-    'label' => 'Fil d\'Ariane',
+    'label' => "Fil d'Ariane",
 
 ];
