@@ -49,7 +49,7 @@ class SpatieTagsEntry extends TextEntry
 
         foreach ($records as $record) {
             /** @var Model $record */
-            if (! (method_exists($record, 'tags') && method_exists($record, 'tagsWithType'))) {
+            if (! method_exists($record, 'tags') || ! method_exists($record, 'tagsWithType')) {
                 continue;
             }
 
