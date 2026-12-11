@@ -34,6 +34,7 @@ func TestRootAuthorizationAllowsOrdinaryOwnedRelationshipsAndTheirDescendants(t 
 		if err == nil {
 			selected = record.ID
 		}
+
 		return err
 	})).Schema(fields)
 	edit := filament.NewForm("edit").Persistence(root.RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
@@ -90,6 +91,7 @@ func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
 				if requested == operation {
 					return web.Errorf(http.StatusForbidden, "Root denied.")
 				}
+
 				return nil
 			}).SaveUsing(func(*filament.Context, struct{ Title string }) (*persistedArticle, error) {
 				rootSaves++
@@ -156,6 +158,7 @@ func TestOptionalChildDenialsRollBackTheWholeOwnedTree(t *testing.T) {
 							if operation == denied {
 								return web.Errorf(http.StatusForbidden, "Child denied.")
 							}
+
 							return nil
 						})).Schema([]filament.Component{filament.NewTextInput("content")}),
 				}),
@@ -214,6 +217,7 @@ func TestChildCustomSavesNeedNoAuthorizerAndDoNotAuthorizeAReusedRootPolicy(t *t
 			record = &persistedNote{Body: "Custom " + input.Body}
 			return record, model.CreateRelated(ctx, parent, "notes", record)
 		}
+
 		return record, model.Update(ctx, record, db.Values{"body": "Custom " + input.Body})
 	})
 	client := newPage(t,
@@ -231,6 +235,7 @@ func TestChildCustomSavesNeedNoAuthorizerAndDoNotAuthorizeAReusedRootPolicy(t *t
 		filament.NewForm("reused").Persistence(child.RecordUsing(func(ctx *filament.Context) (*persistedNote, error) {
 			rootResolutions++
 			record, err := model.Query[persistedNote]().First(ctx)
+
 			return &record, err
 		})).Schema([]filament.Component{filament.NewTextInput("body")}),
 		filament.NewForm("missing").Persistence(filament.NewModelPersistence[persistedNote]()).Schema([]filament.Component{filament.NewTextInput("body")}),
@@ -272,6 +277,7 @@ func TestPassiveSubjectsScopeRelationshipsWithoutAutomaticallyFillingOrWritingTh
 					if deny {
 						return web.Errorf(http.StatusForbidden, "Child denied.")
 					}
+
 					return nil
 				}))
 			}
@@ -280,6 +286,7 @@ func TestPassiveSubjectsScopeRelationshipsWithoutAutomaticallyFillingOrWritingTh
 				if err != nil || record == nil || record.ArticleID != selected {
 					return "", fmt.Errorf("incorrect owned record: %v: %w", record, err)
 				}
+
 				return record.Summary, nil
 			})})
 			client := newPage(t, filament.NewForm("form").Subject(filament.NewSubject[persistedArticle]().
@@ -288,6 +295,7 @@ func TestPassiveSubjectsScopeRelationshipsWithoutAutomaticallyFillingOrWritingTh
 						return nil, web.Errorf(http.StatusForbidden, "Root denied by application resolver.")
 					}
 					record, err := model.Find[persistedArticle](ctx, selected)
+
 					return &record, err
 				})).Schema([]filament.Component{details}))
 			record := persistedArticle{Title: "Original", Owner: "server"}

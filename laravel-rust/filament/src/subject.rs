@@ -69,26 +69,36 @@ impl Subject {
         configuration.resolver_type = Some(TypeId::of::<M>());
         configuration.resolve = Some(Arc::new(move |context| {
             let future = resolve(context);
-            Box::pin(async move { Ok(future.await?.map(|instance| Arc::new(instance) as Instance)) })
+            Box::pin(
+                async move { Ok(future.await?.map(|instance| Arc::new(instance) as Instance)) },
+            )
         }));
         self
     }
 
-    pub(crate) async fn context(&self, context: &Context, address: &str) -> laravel::Result<Context> {
+    pub(crate) async fn context(
+        &self,
+        context: &Context,
+        address: &str,
+    ) -> laravel::Result<Context> {
         if self.0.resolve.is_some() && self.0.subject_type != self.0.resolver_type {
             return Err(laravel::Error::msg(
                 "the instance resolver's type does not match the subject",
             ));
         }
+
         let Some(subject_type) = self.0.subject_type else {
             return Ok(context.with_subject(None));
         };
-        let (parent_version, parent_resolution) = context.subject.as_ref().map_or((0, 0), |scope| {
-            let instance = lock(&scope.instance);
-            (instance.revision, instance.resolution)
-        });
+
+        let (parent_version, parent_resolution) =
+            context.subject.as_ref().map_or((0, 0), |scope| {
+                let instance = lock(&scope.instance);
+                (instance.revision, instance.resolution)
+            });
         let mut scope = None;
         let kept = lock(&context.memo().subjects).get(address).cloned();
+
         if let Some(kept) = kept {
             let same = Arc::ptr_eq(&kept.configuration.0, &self.0)
                 || kept.configuration.0.subject_type == self.0.subject_type
@@ -101,14 +111,18 @@ impl Subject {
             };
             // An explicit replacement remains authoritative for this request.
             let input_same = lock(&kept.scope.instance).revision > 0
-                || kept.parent_resolution == parent_resolution && kept.state == context.state().snapshot();
+                || kept.parent_resolution == parent_resolution
+                    && kept.state == context.state().snapshot();
             if same
                 && (self.0.resolve.is_none()
-                    || parent_same && kept.parent_version == parent_version && kept.container == context.container())
+                    || parent_same
+                        && kept.parent_version == parent_version
+                        && kept.container == context.container())
             {
                 if self.0.resolve.is_none() || input_same {
                     return Ok(context.with_subject(Some(kept.scope)));
                 }
+
                 scope = Some(kept.scope);
             }
         }
@@ -124,11 +138,13 @@ impl Subject {
                 parent: context.subject.clone(),
             })
         });
+
         {
             let mut current = lock(&scope.instance);
             current.value = instance;
             current.resolution += 1;
         }
+
         lock(&context.memo().subjects).insert(
             address.to_owned(),
             Resolved {
@@ -141,6 +157,7 @@ impl Subject {
                 state: context.state().snapshot(),
             },
         );
+
         Ok(context.with_subject(Some(scope)))
     }
 }
@@ -243,12 +260,16 @@ impl Context {
     /// # Errors
     /// Returns an error when `M` differs from the subject type.
     pub fn subject<M: Send + Sync + 'static>(&self) -> laravel::Result<Option<Arc<M>>> {
-        let Some(scope) = &self.subject else { return Ok(None) };
+        let Some(scope) = &self.subject else {
+            return Ok(None);
+        };
+
         if scope.subject_type != TypeId::of::<M>() {
             return Err(laravel::Error::msg(
                 "the requested instance type does not match the subject type",
             ));
         }
+
         let replacement = self
             .replacement
             .as_ref()
@@ -276,11 +297,13 @@ impl Context {
                 "subjects can only be replaced by a submit handler or writing method",
             ));
         };
+
         if self.subject_type() != Some(TypeId::of::<M>()) {
             return Err(laravel::Error::msg(
                 "a replacement instance must match the subject type",
             ));
         }
+
         *lock(&replacement.0) = Some(Arc::new(instance));
         Ok(())
     }
@@ -303,6 +326,7 @@ impl Context {
                 context.memo().forget();
             });
         }
+
         None
     }
 }

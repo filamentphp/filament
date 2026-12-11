@@ -265,6 +265,10 @@
                                 "type": "text",
                                 "key": "identities.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "multiple.0: \"0\", multiple.1: \"00\", multiple.2: \"01\", multiple.3: \"1\", remote: \"00\", remotes.0: \"1\", remotes.1: \"01\", remotes.2: \"00\", remotes.3: \"0\", single: \"0\""
                                 }
                             }
@@ -303,6 +307,10 @@
                                 "type": "text",
                                 "key": "identities.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "multiple.0: \"0\", multiple.1: \"00\", multiple.2: \"01\", multiple.3: \"1\", remote: \"0\", remotes.0: \"1\", remotes.1: \"01\", remotes.2: \"00\", remotes.3: \"0\", single: \"00\""
                                 }
                             }
@@ -341,6 +349,10 @@
                                 "type": "text",
                                 "key": "identities.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "multiple.0: \"0\", multiple.1: \"00\", multiple.2: \"01\", multiple.3: \"1\", remote: \"1\", remotes.0: \"1\", remotes.1: \"01\", remotes.2: \"00\", remotes.3: \"0\", single: \"01\""
                                 }
                             }
@@ -379,6 +391,10 @@
                                 "type": "text",
                                 "key": "identities.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "multiple.0: \"0\", multiple.1: \"00\", multiple.2: \"01\", multiple.3: \"1\", remote: \"01\", remotes.0: \"1\", remotes.1: \"01\", remotes.2: \"00\", remotes.3: \"0\", single: \"1\""
                                 }
                             }

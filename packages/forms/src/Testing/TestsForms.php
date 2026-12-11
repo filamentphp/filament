@@ -211,13 +211,13 @@ class TestsForms
             Assert::assertInstanceOf(
                 Field::class,
                 $fieldInstance,
-                "Failed asserting that a field with the name [{$key}] exists on the form with the name [{$form}] on the [{$livewireClass}] component."
+                "Failed asserting that a field with the name [{$key}] exists on the form with the name [{$form}] on the [{$livewireClass}] component.",
             );
 
-            if ($checkFieldUsing) {
+            if ($checkFieldUsing instanceof Closure) {
                 Assert::assertTrue(
                     $checkFieldUsing($fieldInstance),
-                    "Failed asserting that a field with the name [{$key}] and provided configuration exists on the form with the name [{$form}] on the [{$livewireClass}] component."
+                    "Failed asserting that a field with the name [{$key}] and provided configuration exists on the form with the name [{$form}] on the [{$livewireClass}] component.",
                 );
             }
 
@@ -247,7 +247,7 @@ class TestsForms
             Assert::assertArrayNotHasKey(
                 $key,
                 $fields,
-                "Failed asserting that a field with the name [{$key}] does not exist on the form named [{$form}] on the [{$livewireClass}] component."
+                "Failed asserting that a field with the name [{$key}] does not exist on the form named [{$form}] on the [{$livewireClass}] component.",
             );
 
             return $this;
@@ -278,7 +278,7 @@ class TestsForms
             $this->assertFormFieldExists($key, $form, function (Field $fieldInstance) use ($key, $form, $livewireClass): bool {
                 Assert::assertTrue(
                     $fieldInstance->isDisabled(),
-                    "Failed asserting that a field with the name [{$key}] is disabled on the form named [{$form}] on the [{$livewireClass}] component."
+                    "Failed asserting that a field with the name [{$key}] is disabled on the form named [{$form}] on the [{$livewireClass}] component.",
                 );
 
                 return true;
@@ -320,7 +320,7 @@ class TestsForms
             $this->assertFormFieldExists($key, $form, function (Field $fieldInstance) use ($key, $form, $livewireClass): bool {
                 Assert::assertFalse(
                     $fieldInstance->isDisabled(),
-                    "Failed asserting that a field with the name [{$key}] is enabled on the form named [{$form}] on the [{$livewireClass}] component."
+                    "Failed asserting that a field with the name [{$key}] is enabled on the form named [{$form}] on the [{$livewireClass}] component.",
                 );
 
                 return true;
@@ -360,7 +360,7 @@ class TestsForms
 
             Assert::assertTrue(
                 $fieldInstance->isReadOnly(),
-                "Failed asserting that a field with the name [{$key}] is read-only on the form named [{$form}] on the [{$livewireClass}] component."
+                "Failed asserting that a field with the name [{$key}] is read-only on the form named [{$form}] on the [{$livewireClass}] component.",
             );
 
             return $this;
@@ -397,7 +397,7 @@ class TestsForms
             Assert::assertArrayNotHasKey(
                 $key,
                 $fields,
-                "Failed asserting that a field with the name [{$key}] is hidden on the form named [{$form}] on the [{$livewireClass}] component."
+                "Failed asserting that a field with the name [{$key}] is hidden on the form named [{$form}] on the [{$livewireClass}] component.",
             );
 
             return $this;
@@ -434,7 +434,7 @@ class TestsForms
             Assert::assertArrayHasKey(
                 $key,
                 $fields,
-                "Failed asserting that a field with the name [{$key}] is visible on the form named [{$form}] on the [{$livewireClass}] component."
+                "Failed asserting that a field with the name [{$key}] is visible on the form named [{$form}] on the [{$livewireClass}] component.",
             );
 
             return $this;

@@ -3,6 +3,7 @@
 namespace Filament\Forms\Components\RichEditor\StateCasts;
 
 use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\FileAttachmentProviders\Contracts\FileAttachmentProvider;
 use Filament\Forms\Components\RichEditor\RichEditorDocumentNormalizer;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
 use Illuminate\Contracts\Support\Htmlable;
@@ -98,7 +99,7 @@ class RichEditorStateCast implements StateCast
 
                 $node->attrs->src = $this->richEditor->getFileAttachmentUrl($node->attrs->id)
                     ?? $this->richEditor->getFileAttachmentUrlFromAnotherRecord($node->attrs->id)
-                    ?? ($this->richEditor->getFileAttachmentProvider() ? null : ($node->attrs->src ?? null));
+                    ?? ($this->richEditor->getFileAttachmentProvider() instanceof FileAttachmentProvider ? null : ($node->attrs->src ?? null));
             });
 
         $editor->descendants(function (object &$node): void {

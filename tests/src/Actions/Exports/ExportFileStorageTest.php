@@ -133,6 +133,7 @@ it('rejects a failed export file write and can execute the original serialized p
         'chunk' => '0000000000000003.csv',
         'xlsx' => 'posts.xlsx',
     };
+
     if ($stage === 'xlsx') {
         $disk->put($directory . '/headers.csv', "\xEF\xBB\xBF\"Post title\"\n");
         $disk->put($directory . '/0000000000000001.csv', "\"First, quoted\"\nSecond\nFourth\nLast\n");
@@ -159,6 +160,7 @@ it('rejects a failed export file write and can execute the original serialized p
         if ($stage === 'xlsx') {
             $temporaryFile = $arguments[1]->getPathname();
         }
+
         if ($throws) {
             throw UnableToWriteFile::atLocation($path);
         }
@@ -172,10 +174,12 @@ it('rejects a failed export file write and can execute the original serialized p
         expect($export->refresh()->processed_rows)->toBe(2)
             ->and($export->successful_rows)->toBe(1)
             ->and($disk->exists($path))->toBeFalse();
+
         if ($stage === 'chunk') {
             expect(auth()->guard())->toBe($guard)
                 ->and($guard->user())->toBe($previousUser);
         }
+
         if ($temporaryFile !== null) {
             expect(file_exists($temporaryFile))->toBeFalse();
         }
@@ -189,10 +193,12 @@ it('rejects a failed export file write and can execute the original serialized p
             ->and($disk->getVisibility($path))->toBe('private');
         expect(auth()->guard())->toBe($guard)
             ->and($guard->user())->toBe($previousUser);
+
         if ($stage === 'xlsx') {
             $reader = new XlsxReader;
             $reader->open($disk->path($path));
             $rows = [];
+
             foreach ($reader->getSheetIterator() as $sheet) {
                 foreach ($sheet->getRowIterator() as $row) {
                     $rows[] = $row->toArray();
@@ -209,6 +215,7 @@ it('rejects a failed export file write and can execute the original serialized p
         });
     } finally {
         Storage::set('local', $disk);
+
         if (($temporaryFile !== null) && file_exists($temporaryFile)) {
             unlink($temporaryFile);
         }
@@ -243,6 +250,7 @@ it('preserves CSV cells and records in exports', function (string $format, bool 
         static fn (ExportColumn $column) => $column->preventFormulaInjection($preventFormulaInjection),
         during: fn () => (new ExportCsv($export, $query, $posts->pluck('id')->all(), 1, $columnMap))->handle(),
     );
+
     if ($preventFormulaInjection) {
         $values[4] = "'\tINERT_MARKER";
     }

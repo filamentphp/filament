@@ -17,6 +17,8 @@ class Repeater extends Field
 {
     protected bool $hasRecordIdentity = false;
 
+    protected ?string $simpleItem = null;
+
     /** @param bool | Expression<bool> | Closure $condition */
     public function relationship(?string $name = null, ?ModelPersistence $persistence = null, bool | Expression | Closure $condition = true): static
     {
@@ -69,6 +71,35 @@ class Repeater extends Field
         if ($this->default !== null) {
             throw new LogicException('Repeater defaults are not supported. Use fillUsing() to supply items.');
         }
+
+        if ($this->simpleItem !== null && $this->getItemIdentity() !== null) {
+            throw new LogicException("Repeater [{$this->getName()}] has simple() with relationship() or recordIdentity(), which need items that are arrays.");
+        }
+    }
+
+    public function schema(array | Schema | Closure $components): static
+    {
+        $this->simpleItem = null;
+
+        return parent::schema($components);
+    }
+
+    /**
+     * Makes each item hold only `$field`, shown beside its actions where space allows without its label, so its value is a flat list
+     * of the field's values. Inside an item, the value is still under the field's name, so hooks set the items as
+     * arrays such as `[['email' => 'dan@example.com']]`. It replaces `schema()`.
+     */
+    public function simple(Field $field): static
+    {
+        $this->schema([$field]);
+        $this->simpleItem = $field->getName();
+
+        return $this;
+    }
+
+    public function getSimpleItem(): ?string
+    {
+        return $this->simpleItem;
     }
 
     public function getItemSchema(?Context $context = null): ?Schema
@@ -170,6 +201,7 @@ class Repeater extends Field
             'addBetween' => $this->evaluateBoolean($this->canAddBetween, $context, 'addBetween'),
             'addBetweenActionLabel' => $this->getLabelProp($context, 'addBetweenActionLabel', $this->addBetweenActionLabel, 'Insert between'),
             'addActionAlignment' => $alignment instanceof Alignment ? $alignment->value : $alignment,
+            'simple' => $this->simpleItem !== null,
         ];
     }
 
@@ -177,6 +209,7 @@ class Repeater extends Field
     public function getItemProps(Context $context): array
     {
         $props = [];
+
         foreach (['deletable' => $this->isDeletable, 'duplicable' => $this->isDuplicable] as $name => $setting) {
             if ($setting !== true) {
                 $props[$name] = $this->evaluateBoolean($setting, $context, $name, ['value' => $context->get('../')]);
@@ -202,21 +235,26 @@ class Repeater extends Field
     public function getMethods(): array
     {
         $methods = [];
+
         foreach (['add', 'delete', 'duplicate', 'reorder'] as $operation) {
             $methods[$operation] = Method::write(function (Context $context, array $arguments) use ($operation): void {
                 abort_if($operation === 'duplicate' && $this->getItemIdentity() !== null, 403);
+
                 if (in_array($operation, ['delete', 'duplicate'], true) && ! is_string($arguments['item'] ?? null)) {
                     throw ValidationException::withMessages(['arguments' => 'The arguments are invalid.']);
                 }
                 $after = $operation === 'add' ? ($arguments['after'] ?? null) : null;
+
                 if ($after !== null && ! is_string($after)) {
                     throw ValidationException::withMessages(['arguments' => 'The arguments are invalid.']);
                 }
+
                 if ($operation === 'reorder' && (! is_array($arguments['items'] ?? null) || ! array_is_list($arguments['items']) || count(array_filter($arguments['items'], is_string(...))) !== count($arguments['items']))) {
                     throw ValidationException::withMessages(['arguments' => 'The arguments are invalid.']);
                 }
 
                 $items = Items::keyed($context->get($this->getName()));
+
                 if (in_array($operation, ['delete', 'duplicate'], true) && ! array_key_exists($arguments['item'], $items)) {
                     return;
                 }
@@ -229,6 +267,7 @@ class Repeater extends Field
 
                 if ($operation === 'add' && count($items) < $this->getMaxItems($context)) {
                     $newKey = Items::newKey($items);
+
                     if ($after !== null) {
                         $items = $this->insertAfter($items, $after, $newKey, []);
                     } else {
@@ -240,6 +279,7 @@ class Repeater extends Field
                     $items = $this->insertAfter($items, $arguments['item'], Items::newKey($items), $items[$arguments['item']]);
                 } elseif ($operation === 'reorder') {
                     $reordered = [];
+
                     foreach ($arguments['items'] as $key) {
                         if (is_string($key) && array_key_exists($key, $items)) {
                             $reordered[$key] = $items[$key];
@@ -272,8 +312,10 @@ class Repeater extends Field
     protected function insertAfter(array $items, string $after, string $key, mixed $value): array
     {
         $inserted = [];
+
         foreach ($items as $existing => $item) {
             $inserted[$existing] = $item;
+
             if ((string) $existing === $after) {
                 $inserted[$key] = $value;
             }

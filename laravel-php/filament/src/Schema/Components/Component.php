@@ -6,9 +6,11 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Form;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Method;
+use Filament\Schema\Slot;
 use Filament\Subject;
 use LogicException;
 
@@ -44,6 +46,7 @@ abstract class Component
     public function getRelationship(?string $parentModel = null): ?array
     {
         $relationship = $this->relationship;
+
         if ($relationship !== null && $parentModel !== null) {
             $relationship['mapping'] = ModelPersistence::related($parentModel, $relationship['name'], $relationship['mapping'], $this);
         }
@@ -63,6 +66,9 @@ abstract class Component
 
     /** @var list<Component> | Schema | Closure(mixed ...): (list<Component> | Schema) */
     protected array | Schema | Closure $schema = [];
+
+    /** @var array<string, Slot> */
+    protected array $slots = [];
 
     protected ?string $statePath = null;
 
@@ -101,6 +107,7 @@ abstract class Component
             if ($this->hasSubject) {
                 throw new LogicException('A relationship component cannot also configure a subject.');
             }
+
             if (! $this instanceof Field || $this->getItemSchema() === null) {
                 if ($relationship['mapping'] === null) {
                     throw new LogicException('A relationship requires a parent model.');
@@ -109,6 +116,7 @@ abstract class Component
                 return $relationship['mapping']->relatedSubject($relationship['name'])->resolve($context, $address);
             }
         }
+
         if (! $this->hasSubject) {
             return $context;
         }
@@ -230,6 +238,24 @@ abstract class Component
         }
 
         return Schema::from($this->schema);
+    }
+
+    /** @param list<Component> | Schema | Closure $components */
+    public function slot(string $name, array | Schema | Closure $components): static
+    {
+        if ($this instanceof Field || $this instanceof Form || $this instanceof Text) {
+            throw new LogicException('Named slots are supported on layout and custom components.');
+        }
+
+        $this->slots[$name] = app(Slot::class, ['name' => $name, 'owner' => $this])->schema($components);
+
+        return $this;
+    }
+
+    /** @return list<Slot> */
+    public function getSlots(): array
+    {
+        return array_values($this->slots);
     }
 
     /**

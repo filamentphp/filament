@@ -730,6 +730,7 @@ it('persists independent tabs across reload and browser history', function (): v
         ->assertNoAccessibilityIssues();
 
     $browser = visit('/tabs-browser-test?disabled-profile=1&tab=profile-contact');
+
     foreach ([$browser, $browser->inDarkMode()] as $page) {
         $page->assertVisible('#profile-contact')
             ->assertAttribute('#profile-tabs [data-tab-key="contact"]', 'aria-selected', 'true')

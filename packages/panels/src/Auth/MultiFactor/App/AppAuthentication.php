@@ -301,7 +301,7 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
                 return false;
             }
 
-            if (($lock !== null) && (! $lock->isOwnedByCurrentProcess())) {
+            if (($lock instanceof Lock) && (! $lock->isOwnedByCurrentProcess())) {
                 return false;
             }
 

@@ -9,8 +9,8 @@ pub fn page() -> Page {
 }
 
 pub fn error_page() -> Page {
-    Page::new("fill-callback-errors").schema([Form::new("failing")
-        .schema([Repeater::new("rows").fill_using(|_, _| async { Err(laravel::Error::msg("cannot fill items")) })])])
+    Page::new("fill-callback-errors").schema([Form::new("failing").schema([Repeater::new("rows")
+        .fill_using(|_, _| async { Err(laravel::Error::msg("cannot fill items")) })])])
 }
 
 fn items() -> Form {
@@ -28,11 +28,13 @@ fn items() -> Form {
                 }}))
             })
             .schema([
-                Component::from(TextInput::new("name").fill_using(|context, value| async move {
-                    assert!(context.get("/injected").is_null());
-                    assert_eq!(value, json!(42));
-                    Ok(json!(43))
-                })),
+                Component::from(
+                    TextInput::new("name").fill_using(|context, value| async move {
+                        assert!(context.get("/injected").is_null());
+                        assert_eq!(value, json!(42));
+                        Ok(json!(43))
+                    }),
+                ),
                 TextInput::new("removed").default("Default").into(),
                 Repeater::new("parts")
                     .record_identity(true)
@@ -40,10 +42,12 @@ fn items() -> Form {
                         assert_eq!(value, json!([{"_record": 9, "name": "Nested"}]));
                         Ok(json!({"child": {"_record": 9, "name": "Changed"}}))
                     })
-                    .schema([TextInput::new("name").fill_using(|context, value| async move {
-                        assert_eq!(context.get("../../name"), json!("43"));
-                        Ok(json!(format!("filled:{}", value.as_str().expect("name"))))
-                    })])
+                    .schema([
+                        TextInput::new("name").fill_using(|context, value| async move {
+                            assert_eq!(context.get("../../name"), json!("43"));
+                            Ok(json!(format!("filled:{}", value.as_str().expect("name"))))
+                        }),
+                    ])
                     .into(),
             ])])
         .submit_using(reject_rows)
@@ -63,16 +67,20 @@ fn defaults() -> Form {
             .disabled(true)
             .submitted_when_disabled(true)
             .fill_using(|_, _| async { Ok(json!([{"name": "Server"}])) })
-            .schema([TextInput::new("name")
-                .default("Unused")
-                .fill_using(
-                    |_, value| async move { Ok(json!(format!("filled:{}", value.as_str().expect("name")))) },
-                )])])])
+            .schema([
+                TextInput::new("name")
+                    .default("Unused")
+                    .fill_using(|_, value| async move {
+                        Ok(json!(format!("filled:{}", value.as_str().expect("name"))))
+                    }),
+            ])])])
         .submit_using(reject_rows)
 }
 
 async fn reject_rows(_: Context, values: Value) -> laravel::Result<()> {
-    Err(InvalidInput::new().with("rows", values["rows"].to_string()).into())
+    Err(InvalidInput::new()
+        .with("rows", values["rows"].to_string())
+        .into())
 }
 
 fn restored() -> Form {
@@ -92,7 +100,10 @@ fn restored() -> Form {
                                     TextInput::new("t")
                                         .default("D")
                                         .fill_using(|_, value| async move {
-                                            Ok(json!(format!("filled:{}", value.as_str().expect("text"))))
+                                            Ok(json!(format!(
+                                                "filled:{}",
+                                                value.as_str().expect("text")
+                                            )))
                                         })
                                         .into(),
                                 ]
@@ -105,6 +116,8 @@ fn restored() -> Form {
                 .into(),
         ])
         .submit_using(|_, data: Value| async move {
-            Err(InvalidInput::new().with("outer", data["outer"].to_string()).into())
+            Err(InvalidInput::new()
+                .with("outer", data["outer"].to_string())
+                .into())
         })
 }

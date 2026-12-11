@@ -12,7 +12,7 @@ use Tiptap\Core\Extension;
 class PluginWithFileAttachmentProvider implements HasFileAttachmentProvider, RichContentPlugin
 {
     public function __construct(
-        protected ?FileAttachmentProvider $fileAttachmentProvider = null
+        protected ?FileAttachmentProvider $fileAttachmentProvider = null,
     ) {
         $this->fileAttachmentProvider ??= new FileAttachmentProviderStub;
     }

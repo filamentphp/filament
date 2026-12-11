@@ -183,6 +183,55 @@ func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 	}
 }
 
+func TestPartialRenderTargetsInsideDynamicItemsAreDeferredWithoutRunningCallbacks(t *testing.T) {
+	dynamic := func(name string) *filament.Repeater {
+		return filament.NewRepeater(name).Schema(func(*filament.Context) ([]filament.Component, error) {
+			t.Fatal("item schemas must not run at startup")
+			return nil, nil
+		})
+	}
+	for _, scenario := range []struct {
+		name     string
+		target   string
+		repeater *filament.Repeater
+	}{
+		{"top-level", "rows.stable.name", dynamic("rows")},
+		{"simple", "rows.stable.cells.0.name", filament.NewRepeater("rows").Simple(dynamic("cells"))},
+		{"schema", "rows.stable.cells.0.name", filament.NewRepeater("rows").Schema([]filament.Component{dynamic("cells")})},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			panel := filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
+				filament.NewForm("settings").Schema([]filament.Component{
+					filament.NewTextInput("trigger").Live(true).RendersOnly([]string{scenario.target}),
+					scenario.repeater,
+				}),
+			}))
+			if err := startupError(panel); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestDynamicItemsDoNotAllowPartialRenderTargetsOutsideTheirScope(t *testing.T) {
+	for _, target := range []string{"rows.stable.cells_extra.0.name", "rows.stable.extra.cells.0.name", "other.stable.cells.0.name"} {
+		t.Run(target, func(t *testing.T) {
+			panel := filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
+				filament.NewForm("settings").Schema([]filament.Component{
+					filament.NewTextInput("trigger").Live(true).RendersOnly([]string{target}),
+					filament.NewRepeater("rows").Simple(filament.NewRepeater("cells").Schema(func(*filament.Context) ([]filament.Component, error) {
+						t.Fatal("item schemas must not run at startup")
+						return nil, nil
+					})),
+				}),
+			}))
+			if err := startupError(panel); err == nil || !strings.Contains(err.Error(), "RendersOnly names") {
+				t.Fatalf("expected an invalid target error, got %v", err)
+			}
+		})
+	}
+}
+
 // valueCard embeds ComponentBase but renders as a value, so an app can pass
 // it without a pointer.
 type valueCard struct {
@@ -198,5 +247,18 @@ func TestAComponentBaseThatIsntAPointerStopsTheApp(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), `a "value-card" component embeds ComponentBase but isn't a pointer, so its settings would be lost; pass a *filament_test.valueCard`) {
 		t.Fatalf("got the error: %v", err)
+	}
+}
+
+func TestASimpleRepeaterWithRecordIdentityStopsTheApp(t *testing.T) {
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
+		filament.NewForm("settings").Schema([]filament.Component{
+			filament.NewRepeater("emails").Simple(filament.NewTextInput("email")).RecordIdentity(true),
+		}),
+	})))
+
+	want := wantStartupError(`panel "admin", page "settings", form "settings", field "emails": it has Simple with Relationship or RecordIdentity, which need items that are maps`)
+	if err == nil || err.Error() != want {
+		t.Fatalf("got the error:\n%v\nwant:\n%s", err, want)
 	}
 }

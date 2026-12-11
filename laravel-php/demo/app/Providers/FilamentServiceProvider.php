@@ -17,6 +17,7 @@ use Filament\Panel;
 use Filament\Schema;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\HeadingLevel;
 use Illuminate\Http\Request;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -38,6 +39,55 @@ class FilamentServiceProvider extends ServiceProvider
                             ->description('Your workspace, built with Laravel PHP.')
                             ->schema([
                                 Text::make('Choose a page from the navigation to get started.'),
+                                Form::make('styling')->schema([
+                                    Select::make('status')
+                                        ->default('draft')
+                                        ->options(['draft' => 'Draft', 'published' => 'Published', 'hidden' => 'Hidden']),
+                                    Text::make(Expression::when(
+                                        Expression::state('status')->is('published'),
+                                        then: 'Ready for readers',
+                                        otherwise: 'Not published yet',
+                                    ))
+                                        ->color(Expression::when(
+                                            Expression::state('status')->is('published'),
+                                            then: 'success',
+                                            otherwise: 'warning',
+                                        ))
+                                        ->size('lg')
+                                        ->weight('semibold')
+                                        ->badge(Expression::state('status')->is('published'))
+                                        ->hidden(Expression::state('status')->is('hidden')),
+                                ]),
+                            ]),
+                    ]),
+                Page::make('sections')
+                    ->title('Sections')
+                    ->schema([
+                        Section::make('General')
+                            ->description('Your workspace details.')
+                            ->schema([Text::make('Standard sections keep their familiar card presentation.')]),
+                        Section::make()->schema([Text::make('A headerless card keeps its content without an empty heading or separator.')]),
+                        Section::make()->description('Delivery notes')->schema([Text::make('A description can stand on its own.')]),
+                        Form::make('billing')
+                            ->submitActionLabel('Save billing')
+                            ->schema([
+                                Select::make('presentation')->options(['card' => 'Standard card', 'aside' => 'Aside', 'headerless' => 'Headerless'])->default('card'),
+                                Section::make('Billing')
+                                    ->heading(Expression::when(Expression::state('presentation')->is('headerless'), then: '', otherwise: 'Billing'))
+                                    ->description(Expression::when(Expression::state('presentation')->is('headerless'), then: '', otherwise: 'Choose where invoices are sent.'))
+                                    ->headingLevel(HeadingLevel::H2)
+                                    ->aside(Expression::state('presentation')->is('aside'))
+                                    ->schema([
+                                        TextInput::make('billing_email')->email()->default('billing@example.com'),
+                                        TextInput::make('reference')->default('ACME-2048'),
+                                    ]),
+                            ]),
+                        Section::make('Notifications')
+                            ->description('Choose which workspace updates arrive in your inbox, including important billing and security notices.')
+                            ->aside(true)
+                            ->schema([
+                                Text::make('Updates are sent to your notification address.'),
+                                Section::make('Delivery')->headingLevel(HeadingLevel::H3)->schema([Text::make('Nested sections keep their own heading semantics.')]),
                             ]),
                     ]),
                 Page::make('settings')
@@ -143,6 +193,38 @@ class FilamentServiceProvider extends ServiceProvider
                                                 static fn (int | string $id): bool => in_array((string) $id, $values, true),
                                                 ARRAY_FILTER_USE_KEY,
                                             )),
+                                    ]),
+                            ]),
+                    ]),
+                Page::make('billing')
+                    ->title('Billing')
+                    ->schema([
+                        Form::make('billing')
+                            ->submitActionLabel('Save billing details')
+                            ->fillUsing(static fn (Request $request) => $request->session()->get('billing', [
+                                'plan' => 'monthly', 'company' => 'Acme Studio', 'email' => 'accounts@example.com',
+                            ]))
+                            ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('billing', $data))
+                            ->schema([
+                                Section::make('Subscription')
+                                    ->key('subscription')
+                                    ->description('Manage your plan and invoice details.')
+                                    ->header([
+                                        Text::make(Expression::when(
+                                            Expression::state('../plan')->is('annual'),
+                                            then: 'Annual plan · £240 per year',
+                                            otherwise: 'Monthly plan · £24 per month',
+                                        ))
+                                            ->key('summary')
+                                            ->visible(Expression::state('../plan')->isIn(['monthly', 'annual'])),
+                                    ])
+                                    ->schema([
+                                        Select::make('plan')->options(['monthly' => 'Monthly', 'annual' => 'Annual'])->required(),
+                                        TextInput::make('company')->label('Company name')->required(),
+                                        TextInput::make('email')->label('Billing email')->email()->required(),
+                                    ])
+                                    ->footer([
+                                        Text::make('Prices exclude tax. Your invoice will show the final total.'),
                                     ]),
                             ]),
                     ]),

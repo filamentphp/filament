@@ -36,7 +36,7 @@ it('can prepare query for no constraints for a BelongsToMany relationship', func
             ->teams()
             ->orderBy('id')
             ->orderBy((new Team)->qualifyColumn('name'))
-            ->orderBy('team_user.role')
+            ->orderBy('team_user.role'),
     );
 
     expect($preparedQuery->toBase())
@@ -63,7 +63,7 @@ it('can prepare query for no constraints for a BelongsToMany relationship', func
         ]);
 
     $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints(
-        $user->teams()->orderByRaw("CASE WHEN role = 'admin' THEN 1 ELSE 2 END")
+        $user->teams()->orderByRaw("CASE WHEN role = 'admin' THEN 1 ELSE 2 END"),
     );
 
     expect($preparedQuery->toBase())
@@ -80,7 +80,7 @@ it('can prepare query for no constraints for a BelongsToMany relationship', func
         ]);
 
     $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints(
-        $user->teams()->orderBy(new Expression("CASE WHEN role = 'some_other_role' THEN 1 ELSE 2 END"))
+        $user->teams()->orderBy(new Expression("CASE WHEN role = 'some_other_role' THEN 1 ELSE 2 END")),
     );
 
     expect($preparedQuery->toBase())
@@ -95,7 +95,7 @@ it('can prepare query for no constraints for a BelongsToMany relationship', func
         ->direction->toBe('asc');
 
     $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints(
-        $user->teams()->orderByRaw('role DESC')
+        $user->teams()->orderByRaw('role DESC'),
     );
 
     expect($preparedQuery->toBase())

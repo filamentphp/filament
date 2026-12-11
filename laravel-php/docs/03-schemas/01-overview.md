@@ -19,9 +19,133 @@ Section::make('Welcome')
 
 Sections accept `heading()` and nullable `description()` settings; an empty description is sent as `null`. Text accepts `content()`. Content is plain text and is escaped by React, not rendered as HTML.
 
+Schema components live in `Filament\Schema\Components`; form components and their field base class live in `Filament\Forms\Components`. Non-component helpers keep their own namespaces, such as `Filament\Forms\Get`, `Filament\Forms\State` and `Filament\Forms\SelectOption`.
+
 <DynamicSetting language="php" methods="heading() description() content()" expressions="browser" />
 
-Schema components live in `Filament\Schema\Components`; form components and their field base class live in `Filament\Forms\Components`. Non-component helpers keep their own namespaces, such as `Filament\Forms\Get`, `Filament\Forms\State` and `Filament\Forms\SelectOption`.
+### Configuring section presentation
+
+Sections use an `h2` heading by default. Choose `HeadingLevel::H1` through `HeadingLevel::H6` to match the document hierarchy, independently of typography:
+
+```php
+use Filament\Schema\Components\Section;
+use Filament\Schema\HeadingLevel;
+
+Section::make('Billing')
+    ->headingLevel(HeadingLevel::H3);
+```
+
+<DynamicSetting language="php" methods="headingLevel()" expressions="browser" />
+
+Sections do not infer heading levels from nesting. Unsupported expression results raise a configuration error on the server.
+
+Use `aside()` or `aside(true)` to place the heading and description beside the content card when the section's available width is at least `64rem` (1024px at the default root font size). Below that width they stack above the card, preserving reading order. This uses a container query, so a section inside a narrow column stays stacked even on a wide screen:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schema\Components\Section;
+
+Section::make('Billing')
+    ->description('Choose where invoices are sent.')
+    ->aside()
+    ->schema([
+        TextInput::make('billing_email')->email(),
+    ]);
+```
+
+<DynamicSetting language="php" methods="aside()" expressions="browser" />
+
+Use `aside(false)` to restore a standard card. This setting does not configure columns inside the section.
+
+Use `Section::make()` or an empty heading for a headerless card. A description can appear on its own; when heading, description and header schema content are all empty, the header is omitted. The card and its fields remain visible and participate in the form normally. An aside section without header content renders as a headerless card. Changing presentation does not clear child field values.
+
+## Composing section headers and footers
+
+Use `header()` for schema content below the heading and description, and `footer()` for content below the body. Plain text needs no action system:
+
+```php
+use Filament\Schema\Components\Section;
+use Filament\Schema\Components\Text;
+
+Section::make('Billing')
+    ->key('billing')
+    ->header([Text::make('Monthly plan')->key('summary')])
+    ->schema([Text::make('Your current subscription.')])
+    ->footer([Text::make('Prices exclude tax.')->key('summary')]);
+```
+
+Both methods accept an array, a `Schema` with its own columns, or a server callback returning either. The last call replaces that position without changing the body or other positions; `[]` clears it. Slot callbacks read the owner's child state scope and receive the owning section as `$component`. Callbacks on components inside a slot read the slot's nested scope. Browser expressions belong on those components, not on the schema itself.
+
+Give sections distinct keys when they share slot names under the same keyed ancestor. Use separate state paths too when their fields have the same name; a key alone does not change state paths.
+
+Named slots are ordinary schema containers: their children participate in defaults, visibility, disabling, validation, update hooks, methods and partial renders. The slot name adds a level to both keys and state paths. The summaries above have keys `billing.header.summary` and `billing.footer.summary`. Inside a section with `statePath('billing')`, a header field named `note` has state path `billing.header.note`; its callback reads `../mode` to reach a body field named `mode`. Repeated items retain their own scope. Form state, validation and submission still belong to the enclosing form.
+
+Custom layout components use `slot('name', $schema)` and render named content through the [shared registry](../../../ui/docs/03-custom-components.md#rendering-named-slots). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Give body components different keys from the slot containers; duplicate absolute keys fail as usual. Built-in fields, forms and `Text` do not accept named slots. Additional section positions and actions are not included.
+
+## Coloring text
+
+You may set a text's semantic color using `color()`:
+
+```php
+use Filament\Schema\Components\Text;
+
+Text::make('Published')
+    ->color('success');
+```
+
+Choose `gray` (the default), `primary`, `success`, `info`, `warning`, or `danger`. Gray keeps the ordinary text color. The other colors use the theme's palettes in light and dark mode. Include meaningful text rather than conveying a status through color alone. If you override the palettes, preserve readable contrast against their backgrounds.
+
+<DynamicSetting language="php" methods="color()" expressions="browser" />
+
+For example, you may change the color when a field's value changes:
+
+```php
+use Filament\Expression;
+use Filament\Schema\Components\Text;
+
+Text::make('Publication status')
+    ->color(Expression::when(
+        Expression::state('status')->is('published'),
+        then: 'success',
+        otherwise: 'warning',
+    ));
+```
+
+## Sizing and weighting text
+
+You may set the font size and weight independently:
+
+```php
+use Filament\Schema\Components\Text;
+
+Text::make('Publication summary')
+    ->size('lg')
+    ->weight('semibold');
+```
+
+Sizes are `xs`, `sm`, `md`, `lg`, and `xl`. Weights are `normal`, `medium`, `semibold`, and `bold`. Pass `null` to clear a size or weight override. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+
+<DynamicSetting language="php" methods="size() weight()" expressions="browser" />
+
+Unsupported color, size or weight values fail rendering with an error that includes the rejected value. This also applies to values returned by callbacks or expressions.
+
+## Showing text as a badge
+
+You may present text as a noninteractive badge:
+
+```php
+use Filament\Schema\Components\Text;
+
+Text::make('Published')
+    ->color('success')
+    ->badge();
+```
+
+Badges use the shared badge typography unless you set `size()` or `weight()`. Gray badges use the theme's neutral badge colors. A badge is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
+
+The `badge()` setting defaults to `false`. Pass `false` to return to ordinary text. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
+
+<DynamicSetting language="php" methods="badge()" expressions="browser" />
 
 ## Configuring the layout
 
@@ -49,7 +173,7 @@ Use `Schema` with page, form, repeater, section and custom-component `schema()` 
 
 ## Resolving settings from the request
 
-Content, headings, descriptions, visibility and child schemas may use callbacks. Request only the arguments you need, in any order. Filament injects the current `Context`, native Laravel `Request` and component by type or by the names `$context`, `$request` and `$component`. Other class dependencies resolve through Laravel's container:
+Content, text styling, headings, descriptions, visibility and child schemas may use callbacks. Request only the arguments you need, in any order. Filament injects the current `Context`, native Laravel `Request` and component by type or by the names `$context`, `$request` and `$component`. Other class dependencies resolve through Laravel's container:
 
 ```php
 use Filament\Context;
@@ -155,6 +279,8 @@ Resolve your component through Laravel's container, for example `app(StatusCard:
 Override `validate(): void` to reject invalid static configuration with a `LogicException`. Filament calls it at startup for fixed schemas and when resolving request-dependent children. Do not evaluate request callbacks in this method.
 
 For a custom collection field, implement `getItemSchema(?Context $context = null): ?Filament\Schema`: `null` means a scalar field, while a `Schema`, including an empty one, describes the components and layout inside each item. With no context, return fixed components or an empty schema without running callbacks. With a context, resolve the schema inside that item, using its current values, subject, stable `getItemKey()` and zero-based `getItemIndex()`. For example, return `$this->getSchema($context)` to use the inherited `schema()` setting. Filament applies columns to the generated item, not to the list of items.
+
+If each item holds one field, return its name from `getSimpleItem(): ?string`. Filament fills the collection from a flat list of that field's values and submits one, while each item still holds the field under its name during a request. Return `null` for ordinary items that hold arrays of fields. Simple items cannot carry record identity or map a relationship.
 
 ### Adding server methods
 

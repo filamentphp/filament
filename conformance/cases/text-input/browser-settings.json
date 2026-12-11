@@ -180,7 +180,11 @@
                                 "type": "text",
                                 "key": "entry.received",
                                 "props": {
-                                    "content": "code: \"1234\", kind: \"pin\", query: \"red shoes\", reference: \"Changed in the browser\""
+                                    "content": "code: \"1234\", kind: \"pin\", query: \"red shoes\", reference: \"Changed in the browser\"",
+                                    "size": null,
+                                    "weight": null,
+                                    "color": "gray",
+                                    "badge": false
                                 }
                             }
                         ]

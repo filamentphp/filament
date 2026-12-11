@@ -21,7 +21,13 @@
                             "$any",
                             {
                                 "type": "text",
-                                "props": { "content": "created:Created" }
+                                "props": {
+                                    "content": "created:Created",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                }
                             }
                         ]
                     }
@@ -66,32 +72,26 @@
                             "$any",
                             {
                                 "type": "text",
-                                "props": { "content": "0:Updated" }
+                                "props": {
+                                    "content": "0:Updated",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                }
                             },
                             {
                                 "$etc": true,
                                 "schema": [
                                     {
                                         "type": "text",
-                                        "props": { "content": "0:Updated" }
-                                    }
-                                ]
-                            },
-                            {
-                                "$etc": true,
-                                "schema": [
-                                    {
-                                        "type": "text",
-                                        "props": { "content": "type-only" }
-                                    }
-                                ]
-                            },
-                            {
-                                "$etc": true,
-                                "schema": [
-                                    {
-                                        "type": "text",
-                                        "props": { "content": "data-only" }
+                                        "props": {
+                                            "content": "0:Updated",
+                                            "color": "gray",
+                                            "size": null,
+                                            "weight": null,
+                                            "badge": false
+                                        }
                                     }
                                 ]
                             },
@@ -101,7 +101,41 @@
                                     {
                                         "type": "text",
                                         "props": {
-                                            "content": "child-0:Updated"
+                                            "content": "type-only",
+                                            "color": "gray",
+                                            "size": null,
+                                            "weight": null,
+                                            "badge": false
+                                        }
+                                    }
+                                ]
+                            },
+                            {
+                                "$etc": true,
+                                "schema": [
+                                    {
+                                        "type": "text",
+                                        "props": {
+                                            "content": "data-only",
+                                            "color": "gray",
+                                            "size": null,
+                                            "weight": null,
+                                            "badge": false
+                                        }
+                                    }
+                                ]
+                            },
+                            {
+                                "$etc": true,
+                                "schema": [
+                                    {
+                                        "type": "text",
+                                        "props": {
+                                            "content": "child-0:Updated",
+                                            "color": "gray",
+                                            "size": null,
+                                            "weight": null,
+                                            "badge": false
                                         }
                                     }
                                 ]
@@ -145,7 +179,13 @@
                         "$any",
                         {
                             "type": "text",
-                            "props": { "content": "0:Original" }
+                            "props": {
+                                "content": "0:Original",
+                                "color": "gray",
+                                "size": null,
+                                "weight": null,
+                                "badge": false
+                            }
                         },
                         "$any",
                         "$any",

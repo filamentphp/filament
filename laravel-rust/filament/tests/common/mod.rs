@@ -22,8 +22,8 @@ pub struct HandleInertiaRequests;
 
 impl inertia::Middleware for HandleInertiaRequests {
     fn root_view(&self, page: &RootPage<'_>) -> laravel::Result<Html> {
-        let view_data =
-            serde_json::to_string(page.view_data()).map_err(|error| laravel::Error::msg(error.to_string()))?;
+        let view_data = serde_json::to_string(page.view_data())
+            .map_err(|error| laravel::Error::msg(error.to_string()))?;
 
         Ok(Html::raw(format!(
             "<!DOCTYPE html><html><head><template id=\"view-data\">{view_data}</template></head><body>{}</body></html>",
@@ -69,7 +69,8 @@ pub fn app(panels: impl IntoIterator<Item = Panel> + 'static) -> Application {
 /// The view data that a first visit's root view received.
 pub fn view_data(response: &TestResponse) -> Value {
     let text = response.text();
-    let start = text.find("<template id=\"view-data\">").expect("view data") + "<template id=\"view-data\">".len();
+    let start = text.find("<template id=\"view-data\">").expect("view data")
+        + "<template id=\"view-data\">".len();
     let end = start + text[start..].find("</template>").expect("view data end");
 
     serde_json::from_str(&text[start..end]).expect("view data is JSON")
@@ -107,7 +108,10 @@ impl Submitted {
 }
 
 /// The body of a request that submits the form `form`, such as `settings`, with `state`.
-#[expect(clippy::needless_pass_by_value, reason = "tests pass `json!()` values straight in")]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "tests pass `json!()` values straight in"
+)]
 pub fn submit_to(form: &str, state: Value) -> Value {
     json!({ "component": form, "method": "submit", "state": state })
 }
@@ -125,7 +129,10 @@ pub fn update(name: &str, state: &Value) -> Value {
 
 /// The body of a request that calls `method` on the component at `component` with the form's
 /// state `state`.
-#[expect(clippy::needless_pass_by_value, reason = "tests pass `json!()` values straight in")]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "tests pass `json!()` values straight in"
+)]
 pub fn call(component: &str, method: &str, arguments: Value, state: Value) -> Value {
     json!({ "component": component, "method": method, "arguments": arguments, "state": state })
 }
@@ -154,7 +161,10 @@ impl Submission for TestResponse {
         let body = self.assert_ok().json();
 
         for field in fields {
-            assert!(body["errors"].get(field).is_some(), "\"{field}\" has no error: {body}");
+            assert!(
+                body["errors"].get(field).is_some(),
+                "\"{field}\" has no error: {body}"
+            );
         }
 
         self
@@ -164,7 +174,10 @@ impl Submission for TestResponse {
         let body = self.json();
 
         for field in fields {
-            assert!(body["errors"].get(field).is_none(), "\"{field}\" has an error: {body}");
+            assert!(
+                body["errors"].get(field).is_none(),
+                "\"{field}\" has an error: {body}"
+            );
         }
 
         self

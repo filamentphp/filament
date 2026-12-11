@@ -1,0 +1,416 @@
+{
+    "description": "Named section schemas use the normal traversal for state, keys, callbacks, validation, hooks, methods and partial renders, including repeated items and custom components. Hidden owners never evaluate dynamic slots. Header and footer children with matching names remain independent.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/section-slots",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "slots",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "billing.header.note": "Header",
+                                            "billing.header.echo": "",
+                                            "billing.footer.note": "Footer",
+                                            "billing.mode": "monthly",
+                                            "event": "",
+                                            "rows": ["i1"],
+                                            "rows.i1.header.note": "Row",
+                                            "rows.i1.label": "First"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "slots.billing",
+                                            "schema": [
+                                                {
+                                                    "type": "slot",
+                                                    "key": "slots.billing.header",
+                                                    "props": {
+                                                        "slot": "header"
+                                                    },
+                                                    "schemaColumns": 2,
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "slots.billing.header.note",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "billing.header.note"
+                                                            }
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "slots.billing.header.echo"
+                                                        },
+                                                        {
+                                                            "type": "tool",
+                                                            "key": "slots.billing.header.tool",
+                                                            "props": {}
+                                                        },
+                                                        {
+                                                            "type": "text",
+                                                            "key": "slots.billing.header.status",
+                                                            "props": {
+                                                                "content": "Plan: monthly",
+                                                                "color": "gray",
+                                                                "size": null,
+                                                                "weight": null,
+                                                                "badge": false
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "type": "slot",
+                                                    "key": "slots.billing.footer",
+                                                    "props": {
+                                                        "slot": "footer"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "slots.billing.footer.note",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "billing.footer.note"
+                                                            }
+                                                        },
+                                                        {
+                                                            "type": "tool",
+                                                            "key": "slots.billing.footer.tool",
+                                                            "props": {}
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "key": "slots.billing.mode"
+                                                }
+                                            ]
+                                        },
+                                        { "$etc": true, "key": "slots.event" },
+                                        {
+                                            "$etc": true,
+                                            "key": "slots.rows",
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "slots.rows.i1",
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "slots.rows.i1.card",
+                                                            "schema": [
+                                                                {
+                                                                    "$etc": true,
+                                                                    "key": "slots.rows.i1.card.header"
+                                                                },
+                                                                {
+                                                                    "type": "slot",
+                                                                    "key": "slots.rows.i1.card.footer",
+                                                                    "props": {
+                                                                        "slot": "footer"
+                                                                    },
+                                                                    "schema": [
+                                                                        {
+                                                                            "type": "text",
+                                                                            "props": {
+                                                                                "content": "First",
+                                                                                "color": "gray",
+                                                                                "size": null,
+                                                                                "weight": null,
+                                                                                "badge": false
+                                                                            }
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "key": "slots.rows.i1.card.label"
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "section",
+                                            "key": "slots.secret",
+                                            "hidden": true,
+                                            "props": {}
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "slots.custom",
+                                            "schema": [
+                                                {
+                                                    "type": "slot",
+                                                    "key": "slots.custom.header",
+                                                    "props": {
+                                                        "slot": "header"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "text",
+                                                            "props": {
+                                                                "content": "Custom summary",
+                                                                "color": "gray",
+                                                                "size": null,
+                                                                "weight": null,
+                                                                "badge": false
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "slots.received"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-slots",
+                "json": {
+                    "component": "slots.billing.header.tool",
+                    "method": "peek",
+                    "state": {
+                        "billing.mode": "monthly",
+                        "billing.header.note": "A",
+                        "billing.footer.note": "B"
+                    }
+                }
+            },
+            "response": { "status": 200, "json": { "result": "A" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-slots",
+                "json": {
+                    "component": "slots.billing.footer.tool",
+                    "method": "peek",
+                    "state": {
+                        "billing.mode": "monthly",
+                        "billing.header.note": "A",
+                        "billing.footer.note": "B"
+                    }
+                }
+            },
+            "response": { "status": 200, "json": { "result": "B" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-slots",
+                "json": {
+                    "component": "slots.rows.r2.card.header.tool",
+                    "method": "peek",
+                    "state": {
+                        "rows": ["r1", "r2"],
+                        "rows.r1.header.note": "One",
+                        "rows.r2.header.note": "Two"
+                    }
+                }
+            },
+            "response": { "status": 200, "json": { "result": "Two" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-slots",
+                "json": {
+                    "component": "slots.secret.footer.tool",
+                    "method": "peek"
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-slots",
+                "json": {
+                    "component": "slots",
+                    "method": "submit",
+                    "state": {
+                        "billing.mode": "monthly",
+                        "billing.header.note": "",
+                        "billing.footer.note": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "billing.header.note": "$any",
+                        "billing.footer.note": "$any"
+                    },
+                    "state": {
+                        "billing.header.echo": "",
+                        "event": "",
+                        "rows": []
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-slots",
+                "json": {
+                    "component": "slots",
+                    "method": "afterStateUpdated",
+                    "updated": ["billing.header.note"],
+                    "old": { "billing.header.note": "Header" },
+                    "state": {
+                        "billing.mode": "monthly",
+                        "billing.header.note": "Changed",
+                        "billing.header.echo": "",
+                        "billing.footer.note": "Footer",
+                        "event": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "billing.header.echo": "Seen Changed",
+                        "event": "Seen Changed",
+                        "rows": []
+                    },
+                    "nodes": {
+                        "slots.billing.header.note": {
+                            "$etc": true,
+                            "key": "slots.billing.header.note",
+                            "props": {
+                                "$etc": true,
+                                "name": "billing.header.note"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-slots",
+                "json": {
+                    "component": "slots",
+                    "method": "afterStateUpdated",
+                    "updated": ["billing.mode"],
+                    "state": {
+                        "billing.mode": "empty",
+                        "billing.header.note": "Removed",
+                        "billing.footer.note": "Kept"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "nodes": {
+                        "slots.billing.header": {
+                            "type": "slot",
+                            "key": "slots.billing.header",
+                            "props": { "slot": "header" },
+                            "schemaColumns": 2
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-slots",
+                "json": {
+                    "component": "slots.billing.header.tool",
+                    "method": "peek",
+                    "state": {
+                        "billing.mode": "empty",
+                        "billing.header.note": "Removed"
+                    }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-slots",
+                "json": {
+                    "component": "slots",
+                    "method": "submit",
+                    "state": {
+                        "billing.mode": "empty",
+                        "billing.header.note": "Removed",
+                        "billing.footer.note": "Kept",
+                        "event": "Unchanged",
+                        "rows": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "key": "slots.received",
+                                "props": {
+                                    "content": "billing.footer.note: \"Kept\", billing.mode: \"empty\", event: \"Unchanged\", rows: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

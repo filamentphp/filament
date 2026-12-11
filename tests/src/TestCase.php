@@ -268,7 +268,7 @@ abstract class TestCase extends BaseTestCase
                     "mysql:host={$configuration['host']};port={$configuration['port']}",
                     $configuration['username'],
                     $configuration['password'],
-                    $configuration['options']
+                    $configuration['options'],
                 );
                 $pdo->exec("create database if not exists `{$databaseName}` character set {$configuration['charset']} collate {$configuration['collation']}");
             } elseif ($driver === 'pgsql') {
@@ -276,9 +276,10 @@ abstract class TestCase extends BaseTestCase
                     "pgsql:host={$configuration['host']};port={$configuration['port']};dbname=postgres",
                     $configuration['username'],
                     $configuration['password'],
-                    $configuration['options']
+                    $configuration['options'],
                 );
                 $result = $pdo->query("select 1 from pg_database where datname = '{$databaseName}'");
+
                 if ($result->fetchColumn() === false) {
                     $pdo->exec("create database \"{$databaseName}\"");
                 }

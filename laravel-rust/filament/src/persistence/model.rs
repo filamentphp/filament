@@ -15,9 +15,11 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use super::PersistentForm;
-use crate::forms::{CallbackFuture, FormState, RESOLVE_LIMIT, get_path, set_path, submitted_anyway};
+use crate::forms::{
+    CallbackFuture, FormState, RESOLVE_LIMIT, get_path, set_path, submitted_anyway,
+};
 use crate::props::Prop;
-use crate::schema::Inner;
+use crate::schema::{Component, Inner};
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
 
@@ -46,7 +48,9 @@ impl<M: Model, N: Model> Relationship<M, N> {
         R: Relation<M, Related = N> + Fn(&M) -> Builder<N>,
     {
         Self {
-            bind: Arc::new(move |persistence, collection| RelationshipSubject::new(relation, persistence, collection)),
+            bind: Arc::new(move |persistence, collection| {
+                RelationshipSubject::new(relation, persistence, collection)
+            }),
             persistence: ModelPersistence::new(),
             parent: PhantomData,
         }
@@ -75,7 +79,9 @@ where
 
 impl<M: Model, N: Model> fmt::Debug for Relationship<M, N> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("Relationship").finish_non_exhaustive()
+        formatter
+            .debug_struct("Relationship")
+            .finish_non_exhaustive()
     }
 }
 
@@ -104,7 +110,7 @@ pub struct ModelPersistence<M: Model> {
     related: Vec<Related<M>>,
     save: Option<Save<M>>,
     after_save: Option<AfterSave>,
-    schema: Prop<Schema>,
+    schema: RetainedSchema,
     schema_ascend: usize,
     source: Option<Source>,
     plans: Vec<Plan>,
@@ -126,7 +132,7 @@ impl<M: Model> ModelPersistence<M> {
             related: Vec::new(),
             save: None,
             after_save: None,
-            schema: Prop::fixed(Schema::default()),
+            schema: RetainedSchema::fixed(Schema::default()),
             schema_ascend: 0,
             source: None,
             plans: Vec::new(),
@@ -229,7 +235,10 @@ impl<M: Model> ModelPersistence<M> {
             check: Arc::new(move || {
                 check.check_child()?;
                 let native = relation.__relation();
-                if !native.holds_one() || native.parent_setter().is_some() || native.join_table().is_some() {
+                if !native.holds_one()
+                    || native.parent_setter().is_some()
+                    || native.join_table().is_some()
+                {
                     return Err(laravel::Error::msg(
                         "has_one persistence requires an owned singular relationship",
                     ));
@@ -268,8 +277,12 @@ impl<M: Model> ModelPersistence<M> {
                             }
                         }
                         Value::Object(values) => {
-                            let saved = mapping.write(context, record, values, query.create().into()).await?;
-                            relation(&parent).find_or_fail(N::META.key.get(&saved).clone()).await?;
+                            let saved = mapping
+                                .write(context, record, values, query.create().into())
+                                .await?;
+                            relation(&parent)
+                                .find_or_fail(N::META.key.get(&saved).clone())
+                                .await?;
                         }
                         _ => {
                             return Err(laravel::Error::msg(
@@ -324,7 +337,10 @@ impl<M: Model> ModelPersistence<M> {
             check: Arc::new(move || {
                 check.check_child()?;
                 let native = relation.__relation();
-                if native.holds_one() || native.parent_setter().is_some() || native.join_table().is_some() {
+                if native.holds_one()
+                    || native.parent_setter().is_some()
+                    || native.join_table().is_some()
+                {
                     return Err(laravel::Error::msg(
                         "has_many persistence requires an owned collection relationship",
                     ));
@@ -342,7 +358,11 @@ impl<M: Model> ModelPersistence<M> {
                     }
                     for record in query.order_by(N::META.key.asc()).get().await? {
                         let key = serde_json::to_value(N::META.key.get(&record))?;
-                        let source = related_context::<N>(&context, &path, Some((&key, values.len().to_string())));
+                        let source = related_context::<N>(
+                            &context,
+                            &path,
+                            Some((&key, values.len().to_string(), values.len())),
+                        );
                         let mut attributes = mapping.load(source, record).await?;
                         attributes.insert("_record".to_owned(), key);
                         values.push(Value::Object(attributes));
@@ -359,7 +379,9 @@ impl<M: Model> ModelPersistence<M> {
                     .map_or_else(|| context.clone(), |source| source.context(&context));
                 Box::pin(async move {
                     let Value::Array(items) = value else {
-                        return Err(laravel::Error::msg("a collection relationship requires a list"));
+                        return Err(laravel::Error::msg(
+                            "a collection relationship requires a list",
+                        ));
                     };
                     let mut retained = HashSet::new();
                     let mut consumed = HashSet::new();
@@ -404,30 +426,39 @@ impl<M: Model> ModelPersistence<M> {
                             Source {
                                 values: source.state().snapshot(),
                                 container: plan.container.clone(),
+                                item: plan.item.clone(),
                             }
                         } else {
                             let created = related_context::<N>(
                                 &source,
                                 &path,
-                                Some((&Value::Null, format!("__created_{position}"))),
+                                Some((&Value::Null, format!("__created_{position}"), position)),
                             );
-                            Source {
-                                values: created.state().snapshot(),
-                                container: created.container_levels().to_vec(),
-                            }
+                            Source::new(&created)
                         });
                         item_mapping.plans = plan.into_iter().collect();
                         let record = Arc::new(item_mapping)
-                            .write(context.clone(), record, values, relation(&parent).create().into())
+                            .write(
+                                context.clone(),
+                                record,
+                                values,
+                                relation(&parent).create().into(),
+                            )
                             .await?;
-                        relation(&parent).find_or_fail(N::META.key.get(&record).clone()).await?;
+                        relation(&parent)
+                            .find_or_fail(N::META.key.get(&record).clone())
+                            .await?;
                         retained.insert(N::META.key.get(&record).clone());
                     }
-                    for (position, record) in relation(&parent).get().await?.into_iter().enumerate() {
+                    for (position, record) in relation(&parent).get().await?.into_iter().enumerate()
+                    {
                         if !retained.contains(N::META.key.get(&record)) {
                             let key = serde_json::to_value(N::META.key.get(&record))?;
-                            let context =
-                                related_context::<N>(&source, &path, Some((&key, format!("__deleted_{position}"))));
+                            let context = related_context::<N>(
+                                &source,
+                                &path,
+                                Some((&key, format!("__deleted_{position}"), position)),
+                            );
                             mapping.delete(context, record).await?;
                         }
                     }
@@ -437,10 +468,14 @@ impl<M: Model> ModelPersistence<M> {
             remove: Arc::new(move |context, parent| {
                 let (mapping, path) = (Arc::clone(&remove), remove_path.clone());
                 Box::pin(async move {
-                    for (position, record) in relation(&parent).get().await?.into_iter().enumerate() {
+                    for (position, record) in relation(&parent).get().await?.into_iter().enumerate()
+                    {
                         let key = serde_json::to_value(N::META.key.get(&record))?;
-                        let source =
-                            related_context::<N>(&context, &path, Some((&key, format!("__deleted_{position}"))));
+                        let source = related_context::<N>(
+                            &context,
+                            &path,
+                            Some((&key, format!("__deleted_{position}"), position)),
+                        );
                         mapping.delete(source, record).await?;
                     }
                     Ok(())
@@ -460,14 +495,16 @@ impl<M: Model> ModelPersistence<M> {
         F: Fn(Context, T) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<M>> + Send + 'static,
     {
-        self.save = Some(Arc::new(move |context, value| match serde_json::from_value(value) {
-            Ok(input) => Box::pin(save(context, input)),
-            Err(error) => Box::pin(async move {
-                Err(laravel::Error::msg(format!(
-                    "the persistence input doesn't fit its handler: {error}"
-                )))
-            }),
-        }));
+        self.save = Some(Arc::new(
+            move |context, value| match serde_json::from_value(value) {
+                Ok(input) => Box::pin(save(context, input)),
+                Err(error) => Box::pin(async move {
+                    Err(laravel::Error::msg(format!(
+                        "the persistence input doesn't fit its handler: {error}"
+                    )))
+                }),
+            },
+        ));
         self
     }
 
@@ -512,7 +549,7 @@ impl<M: Model> ModelPersistence<M> {
             check: Arc::new(move || check.check()),
             load: Arc::new(move |context, schema| {
                 let mut mapping = (*load).clone();
-                mapping.schema = Prop::fixed(schema);
+                mapping.schema = RetainedSchema::fixed(schema);
                 let mapping = Arc::new(mapping);
                 Box::pin(async move {
                     mapping.check()?;
@@ -531,11 +568,22 @@ impl<M: Model> ModelPersistence<M> {
                 mapping.source = Some(Source {
                     values: Arc::clone(&tree.values),
                     container: Vec::new(),
+                    item: None,
                 });
-                mapping.plans = vec![Plan::from_tree(&tree, &tree.roots, "", Some(&submitted), &conditions)];
-                let mapping = Arc::new(mapping);
                 Box::pin(async move {
                     paths?;
+                    let state = FormState::new((*tree.values).clone());
+                    let hidden = tree.hidden_schemas(&context, &state, false).await?;
+                    mapping.plans = vec![Plan::from_tree(
+                        &tree,
+                        &tree.roots,
+                        "",
+                        Some(&submitted),
+                        &conditions,
+                        &hidden,
+                        false,
+                    )];
+                    let mapping = Arc::new(mapping);
                     mapping.check()?;
                     let record = context.subject::<M>()?.map(|record| (*record).clone());
                     let connection = match M::META.connection {
@@ -554,8 +602,11 @@ impl<M: Model> ModelPersistence<M> {
                                 .await?;
                             if let Some(after_save) = &mapping.after_save {
                                 let after_save = Arc::clone(after_save);
-                                let context = context.with_subject(None).for_record(Some(saved.clone()));
-                                transaction.after_commit(move || after_save(context)).await?;
+                                let context =
+                                    context.with_subject(None).for_record(Some(saved.clone()));
+                                transaction
+                                    .after_commit(move || after_save(context))
+                                    .await?;
                             }
                             Ok(saved)
                         })
@@ -569,7 +620,9 @@ impl<M: Model> ModelPersistence<M> {
 
     fn check(&self) -> laravel::Result<()> {
         if self.authorize.is_none() {
-            return Err(laravel::Error::msg("persistence requires explicit authorization"));
+            return Err(laravel::Error::msg(
+                "persistence requires explicit authorization",
+            ));
         }
         if let Some(column) = &self.order_column {
             if !self.collection {
@@ -578,7 +631,9 @@ impl<M: Model> ModelPersistence<M> {
                 ));
             }
             if column.column() == M::META.key.name() {
-                return Err(laravel::Error::msg("an order column cannot be the primary key"));
+                return Err(laravel::Error::msg(
+                    "an order column cannot be the primary key",
+                ));
             }
         }
         if self
@@ -612,17 +667,23 @@ impl<M: Model> ModelPersistence<M> {
             check_record_connection(&record)?;
             let context = parent.for_record(Some(record.clone()));
             authorize_record(mapping.authorize.as_ref(), context.clone(), Operation::Read).await?;
-            let mapping = mapping.resolve(&context, context.state().snapshot(), None).await?;
+            let mapping = mapping
+                .resolve(&context, context.state().snapshot(), None, false)
+                .await?;
+
             let mut values = Map::new();
+
             for attribute in &mapping.attributes {
                 if let Some((path, value)) = attribute.read(&record)? {
                     set_path(&mut values, path, value);
                 }
             }
+
             for relation in &mapping.related {
                 let value = (relation.load)(context.clone(), record.clone()).await?;
                 set_path(&mut values, &relation.path, value);
             }
+
             Ok(values)
         })
     }
@@ -640,6 +701,7 @@ impl<M: Model> ModelPersistence<M> {
             if let Some(record) = &record {
                 check_record_connection(record)?;
             }
+
             let operation = if record.is_some() {
                 Operation::Update
             } else {
@@ -647,31 +709,38 @@ impl<M: Model> ModelPersistence<M> {
             };
             let context = parent.with_state(values.clone()).for_record(record.clone());
             authorize_record(mapping.authorize.as_ref(), context.clone(), operation).await?;
+
             let mut mapping = (*mapping).clone();
             let schema_context = if mapping.plans.is_empty() {
                 let source = mapping
                     .source
                     .as_ref()
                     .map_or_else(|| context.clone(), |source| source.context(&context));
-                let source = mapping.reconstruct(&source, values.clone()).await?;
-                mapping.source = Some(Source {
-                    values: source.state().snapshot(),
-                    container: source.container_levels().to_vec(),
-                });
+                let source = mapping.reconstruct(&source, values.clone(), false).await?;
+                mapping.source = Some(Source::new(&source));
                 source
             } else {
                 context.clone()
             };
             let mapping = mapping
-                .resolve(&schema_context, schema_context.state().snapshot(), Some(&values))
+                .resolve(
+                    &schema_context,
+                    schema_context.state().snapshot(),
+                    Some(&values),
+                    false,
+                )
                 .await?;
+
             for attribute in &mapping.attributes {
-                if attribute.column() == M::META.key.name() && attribute.source(context.clone()).await?.is_some() {
+                if attribute.column() == M::META.key.name()
+                    && attribute.source(context.clone()).await?.is_some()
+                {
                     return Err(laravel::Error::msg(
                         "a primary key cannot be a writable persistence attribute",
                     ));
                 }
             }
+
             let mut record = if let Some(save) = &mapping.save {
                 save(context.clone(), Value::Object(values.clone())).await?
             } else {
@@ -701,6 +770,7 @@ impl<M: Model> ModelPersistence<M> {
                     }
                 }
             };
+
             check_record_connection(&record)?;
             if mapping.save.is_some()
                 && let (Some(column), Some(position)) = (&mapping.order_column, mapping.position)
@@ -711,13 +781,21 @@ impl<M: Model> ModelPersistence<M> {
             {
                 update.await?;
             }
-            let context = parent.with_state(values.clone()).for_record(Some(record.clone()));
+
+            let context = parent
+                .with_state(values.clone())
+                .for_record(Some(record.clone()));
             for relation in &mapping.related {
                 if let Some(value) = get_path(&values, &relation.path) {
-                    let value = if relation.condition { value.clone() } else { Value::Null };
+                    let value = if relation.condition {
+                        value.clone()
+                    } else {
+                        Value::Null
+                    };
                     (relation.save)(context.clone(), record.clone(), value).await?;
                 }
             }
+
             // Keep the returned model native; loading related values is a separate read.
             Ok(record)
         })
@@ -726,39 +804,50 @@ impl<M: Model> ModelPersistence<M> {
     fn delete(self: &Arc<Self>, parent: Context, record: M) -> CallbackFuture<()> {
         let mut mapping = (**self).clone();
         mapping.plans.clear();
-        mapping.source = Some(Source {
-            values: parent.state().snapshot(),
-            container: parent.container_levels().to_vec(),
-        });
+        mapping.source = Some(Source::new(&parent));
         let mapping = Arc::new(mapping);
         Box::pin(async move {
             mapping.check()?;
             check_record_connection(&record)?;
             let context = parent.for_record(Some(record.clone()));
-            authorize_record(mapping.authorize.as_ref(), context.clone(), Operation::Delete).await?;
-            let context = mapping.reconstruct(&context, Map::new()).await?;
+            authorize_record(
+                mapping.authorize.as_ref(),
+                context.clone(),
+                Operation::Delete,
+            )
+            .await?;
+            let context = mapping.reconstruct(&context, Map::new(), true).await?;
             let mut mapping = (*mapping).clone();
-            mapping.source = Some(Source {
-                values: context.state().snapshot(),
-                container: context.container_levels().to_vec(),
-            });
-            let mapping = mapping.resolve(&context, context.state().snapshot(), None).await?;
+            mapping.source = Some(Source::new(&context));
+            let mapping = mapping
+                .resolve(&context, context.state().snapshot(), None, true)
+                .await?;
+
             for relation in &mapping.related {
                 (relation.remove)(context.clone(), record.clone()).await?;
             }
+
             laravel::model::__delete(record).await
         })
     }
 
-    async fn reconstruct(&self, context: &Context, seed: Map<String, Value>) -> laravel::Result<Context> {
+    async fn reconstruct(
+        &self,
+        context: &Context,
+        seed: Map<String, Value>,
+        discover_hidden_schemas: bool,
+    ) -> laravel::Result<Context> {
         let state = FormState::new(context.state().snapshot());
         state.set(context.container(), Value::Object(seed));
         let context = context.sharing(&state);
         let container = context.container_levels();
+
         for _ in 0..RESOLVE_LIMIT {
             let before = state.snapshot();
-            let owner = context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
-            let components = self.schema.resolve(&owner).await?;
+            let owner =
+                context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
+            let (components, schemas_hidden) =
+                self.schema.resolve(&owner, discover_hidden_schemas).await?;
             let tree = tree::resolve(
                 &components.components,
                 &[],
@@ -766,13 +855,17 @@ impl<M: Model> ModelPersistence<M> {
                 Mode::Live {
                     context: &context,
                     state: &state,
+                    discover_hidden_schemas,
+                    schemas_hidden,
                 },
             )
             .await?;
+
             for (index, field, path) in tree.fields() {
                 if get_path(&state.snapshot(), path).is_some() {
                     continue;
                 }
+
                 let here = tree.at(&context, index);
                 let native = field
                     .base()
@@ -794,12 +887,91 @@ impl<M: Model> ModelPersistence<M> {
                 };
                 state.set(path, value);
             }
+
             if state.holds(&before) {
                 return Ok(context);
             }
         }
+
         Err(laravel::Error::msg(
             "the reconstructed record's schema did not stabilize",
+        ))
+    }
+
+    async fn plan(
+        &self,
+        context: &Context,
+        values: Arc<Map<String, Value>>,
+        submitted_values: Option<&Map<String, Value>>,
+        discover_hidden_schemas: bool,
+    ) -> laravel::Result<Plan> {
+        let writing = submitted_values.is_some();
+        let container = context.container_levels();
+        let owner = context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
+        let (components, schemas_hidden) =
+            self.schema.resolve(&owner, discover_hidden_schemas).await?;
+        let state = FormState::new((*values).clone());
+        let tree = tree::resolve(
+            &components.components,
+            &[],
+            container,
+            Mode::Live {
+                context,
+                state: &state,
+                discover_hidden_schemas,
+                schemas_hidden,
+            },
+        )
+        .await?;
+        Plan::check_paths(&tree)?;
+
+        let mut submitted = HashSet::new();
+
+        if writing {
+            for (index, field, _) in tree.fields() {
+                if tree.ancestors(index).iter().any(|ancestor| {
+                    tree.entries[*ancestor]
+                        .field()
+                        .is_some_and(|field| field.item_schema().is_some())
+                        && !submitted.contains(ancestor)
+                }) {
+                    continue;
+                }
+
+                let resolved = &tree.resolve_field(index, context, &state).await?.field;
+
+                if (resolved.disabled || resolved.hidden)
+                    && !submitted_anyway(&tree, index, resolved, context, &state).await?
+                {
+                    continue;
+                }
+
+                if field.is_submitted(&tree.at(context, index), &state).await? {
+                    submitted.insert(index);
+                }
+            }
+        }
+
+        let conditions = if let Some(values) = submitted_values {
+            tree.relationship_conditions(context, &state, values, &context.container(), &submitted)
+                .await?
+        } else {
+            HashMap::new()
+        };
+        let hidden = if discover_hidden_schemas {
+            HashSet::new()
+        } else {
+            tree.hidden_schemas(context, &state, schemas_hidden).await?
+        };
+
+        Ok(Plan::from_tree(
+            &tree,
+            &tree.roots,
+            &context.container(),
+            writing.then_some(&submitted),
+            &conditions,
+            &hidden,
+            schemas_hidden,
         ))
     }
 
@@ -808,59 +980,16 @@ impl<M: Model> ModelPersistence<M> {
         context: &Context,
         values: Arc<Map<String, Value>>,
         submitted_values: Option<&Map<String, Value>>,
+        discover_hidden_schemas: bool,
     ) -> laravel::Result<Self> {
         let writing = submitted_values.is_some();
         let plan = if let Some(plan) = self.plans.first() {
             plan.clone()
         } else {
-            let container = context.container_levels();
-            let owner = context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
-            let components = self.schema.resolve(&owner).await?;
-            let state = FormState::new((*values).clone());
-            let tree = tree::resolve(
-                &components.components,
-                &[],
-                container,
-                Mode::Live { context, state: &state },
-            )
-            .await?;
-            Plan::check_paths(&tree)?;
-            let mut submitted = HashSet::new();
-            if writing {
-                for (index, field, _) in tree.fields() {
-                    if tree.ancestors(index).iter().any(|ancestor| {
-                        tree.entries[*ancestor]
-                            .field()
-                            .is_some_and(|field| field.item_schema().is_some())
-                            && !submitted.contains(ancestor)
-                    }) {
-                        continue;
-                    }
-                    let resolved = &tree.resolve_field(index, context, &state).await?.field;
-                    if (resolved.disabled || resolved.hidden)
-                        && !submitted_anyway(&tree, index, resolved, context, &state).await?
-                    {
-                        continue;
-                    }
-                    if field.is_submitted(&tree.at(context, index), &state).await? {
-                        submitted.insert(index);
-                    }
-                }
-            }
-            let conditions = if let Some(values) = submitted_values {
-                tree.relationship_conditions(context, &state, values, &context.container(), &submitted)
-                    .await?
-            } else {
-                HashMap::new()
-            };
-            Plan::from_tree(
-                &tree,
-                &tree.roots,
-                &context.container(),
-                writing.then_some(&submitted),
-                &conditions,
-            )
+            self.plan(context, values, submitted_values, discover_hidden_schemas)
+                .await?
         };
+
         let mut mapping = self.clone();
         for entry in plan.entries {
             if let Some((relationship, schema, children)) = entry.relationship {
@@ -868,7 +997,9 @@ impl<M: Model> ModelPersistence<M> {
                     .factory
                     .downcast_ref::<RelatedFactory<M>>()
                     .ok_or_else(|| {
-                        laravel::Error::msg("a relationship descriptor belongs to the wrong parent model")
+                        laravel::Error::msg(
+                            "a relationship descriptor belongs to the wrong parent model",
+                        )
                     })?;
                 let mut relation = factory(
                     entry.path,
@@ -882,7 +1013,9 @@ impl<M: Model> ModelPersistence<M> {
                 let factory = attribute
                     .0
                     .downcast_ref::<AttributeFactory<M>>()
-                    .ok_or_else(|| laravel::Error::msg("an attribute descriptor belongs to the wrong model"))?;
+                    .ok_or_else(|| {
+                        laravel::Error::msg("an attribute descriptor belongs to the wrong model")
+                    })?;
                 mapping.attributes.push(factory(entry.path));
             }
         }
@@ -937,17 +1070,99 @@ struct MappedColumn<M, T> {
 }
 
 type AttributeFactory<M> = Arc<dyn Fn(String) -> Arc<dyn Attribute<M>> + Send + Sync>;
-type RelatedFactory<M> = Arc<dyn Fn(String, Prop<Schema>, Vec<Plan>, Option<Source>) -> Related<M> + Send + Sync>;
+type RelatedFactory<M> =
+    Arc<dyn Fn(String, RetainedSchema, Vec<Plan>, Option<Source>) -> Related<M> + Send + Sync>;
+
+#[derive(Clone)]
+struct RetainedSchema {
+    body: Prop<Schema>,
+    slots: Vec<Component>,
+    hidden: Prop<bool>,
+    inherited_hidden: bool,
+}
+
+impl RetainedSchema {
+    fn fixed(schema: Schema) -> Self {
+        Self {
+            body: Prop::fixed(schema),
+            slots: Vec::new(),
+            hidden: Prop::fixed(false),
+            inherited_hidden: false,
+        }
+    }
+
+    fn from_entry(
+        entry: &tree::Entry,
+        index: usize,
+        hidden: &HashSet<usize>,
+        inherited_hidden: bool,
+    ) -> Self {
+        match entry.component.as_ref().map(|component| &*component.0) {
+            Some(Inner::Node(node)) => Self {
+                body: node.schema.clone(),
+                slots: node.slots.clone(),
+                hidden: node.hidden.clone(),
+                inherited_hidden: inherited_hidden
+                    || entry.parent.is_some_and(|parent| hidden.contains(&parent)),
+            },
+            Some(Inner::Field(field)) => Self {
+                body: field
+                    .item_schema()
+                    .cloned()
+                    .unwrap_or_else(|| Prop::fixed(Schema::default())),
+                slots: Vec::new(),
+                hidden: Prop::fixed(false),
+                inherited_hidden: inherited_hidden || hidden.contains(&index),
+            },
+            _ => Self::fixed(Schema::default()),
+        }
+    }
+
+    async fn resolve(
+        &self,
+        context: &Context,
+        discover_hidden_schemas: bool,
+    ) -> laravel::Result<(Schema, bool)> {
+        let hidden = !discover_hidden_schemas
+            && (self.inherited_hidden
+                || (!self.hidden.is_expression() && self.hidden.resolve(context).await?));
+        let mut schema = if hidden {
+            self.body.value().cloned().unwrap_or_default()
+        } else {
+            self.body.resolve(context).await?
+        };
+        Arc::make_mut(&mut schema.components).splice(0..0, self.slots.iter().cloned());
+        Ok((schema, hidden))
+    }
+}
 
 #[derive(Clone)]
 struct Source {
     values: Arc<Map<String, Value>>,
     container: Vec<String>,
+    item: Option<(String, usize)>,
 }
 
 impl Source {
+    fn new(context: &Context) -> Self {
+        Self {
+            values: context.state().snapshot(),
+            container: context.container_levels().to_vec(),
+            item: context
+                .item_key()
+                .zip(context.item_index())
+                .map(|(key, index)| (key.to_owned(), index)),
+        }
+    }
+
     fn context(&self, context: &Context) -> Context {
-        context.with_state(Arc::clone(&self.values)).at(&self.container)
+        let context = context
+            .with_state(Arc::clone(&self.values))
+            .at(&self.container);
+        match &self.item {
+            Some((key, index)) => context.with_item(key, *index),
+            None => context,
+        }
     }
 }
 
@@ -956,6 +1171,7 @@ struct Plan {
     entries: Vec<Planned>,
     container: Vec<String>,
     selector: Option<Value>,
+    item: Option<(String, usize)>,
 }
 
 impl Plan {
@@ -990,11 +1206,15 @@ impl Plan {
         prefix: &str,
         submitted: Option<&HashSet<usize>>,
         conditions: &HashMap<usize, bool>,
+        hidden: &HashSet<usize>,
+        inherited_hidden: bool,
     ) -> Self {
         let mut planned = Vec::new();
         for index in roots {
             let entry = &tree.entries[*index];
-            if entry.field().is_some() && submitted.is_some_and(|submitted| !submitted.contains(index)) {
+            if entry.field().is_some()
+                && submitted.is_some_and(|submitted| !submitted.contains(index))
+            {
                 continue;
             }
             let path = entry.path.as_deref().unwrap_or_default();
@@ -1005,47 +1225,37 @@ impl Plan {
                     .and_then(|path| path.strip_prefix('.'))
                     .unwrap_or(path)
             };
-            let (attribute, relationship, schema, collection) =
+            let (attribute, relationship) =
                 match entry.component.as_ref().map(|component| &*component.0) {
-                    Some(Inner::Node(node)) => (None, node.relationship.as_ref(), node.schema.clone(), false),
+                    Some(Inner::Node(node)) => (None, node.relationship.as_ref()),
                     Some(Inner::Field(field)) => (
                         field.base().attribute.as_ref(),
                         field.base().relationship.as_ref(),
-                        field
-                            .item_schema()
-                            .cloned()
-                            .unwrap_or_else(|| Prop::fixed(Schema::default())),
-                        true,
                     ),
-                    _ => (None, None, Prop::fixed(Schema::default()), false),
+                    _ => (None, None),
                 };
             if let Some(relationship) = relationship {
-                if !collection && submitted.is_some() && !conditions.contains_key(index) {
+                if entry.field().is_none() && submitted.is_some() && !conditions.contains_key(index)
+                {
                     continue;
                 }
-                let children = if collection {
-                    entry
-                        .children
-                        .iter()
-                        .map(|index| {
-                            let item = &tree.entries[*index];
-                            Self::from_tree(
-                                tree,
-                                &item.children,
-                                item.path.as_deref().unwrap_or_default(),
-                                submitted,
-                                conditions,
-                            )
-                        })
-                        .collect()
-                } else {
-                    vec![Self::from_tree(tree, &entry.children, path, submitted, conditions)]
-                };
+                let children = Self::relationship_children(
+                    tree,
+                    entry,
+                    submitted,
+                    conditions,
+                    hidden,
+                    inherited_hidden,
+                );
                 planned.push(Planned {
                     path: relative.to_owned(),
                     condition: conditions.get(index).copied().unwrap_or(true),
                     attribute: None,
-                    relationship: Some((relationship.clone(), schema, children)),
+                    relationship: Some((
+                        relationship.clone(),
+                        RetainedSchema::from_entry(entry, *index, hidden, inherited_hidden),
+                        children,
+                    )),
                 });
             } else {
                 if let Some(attribute) = attribute {
@@ -1056,7 +1266,18 @@ impl Plan {
                         relationship: None,
                     });
                 }
-                planned.extend(Self::from_tree(tree, &entry.children, prefix, submitted, conditions).entries);
+                planned.extend(
+                    Self::from_tree(
+                        tree,
+                        &entry.children,
+                        prefix,
+                        submitted,
+                        conditions,
+                        hidden,
+                        inherited_hidden,
+                    )
+                    .entries,
+                );
             }
         }
         Self {
@@ -1067,6 +1288,48 @@ impl Plan {
                 .map(str::to_owned)
                 .collect(),
             selector: get_path(&tree.values, &format!("{prefix}._record")).cloned(),
+            item: None,
+        }
+    }
+
+    fn relationship_children(
+        tree: &Tree,
+        entry: &tree::Entry,
+        submitted: Option<&HashSet<usize>>,
+        conditions: &HashMap<usize, bool>,
+        hidden: &HashSet<usize>,
+        inherited_hidden: bool,
+    ) -> Vec<Self> {
+        if entry.field().is_some() {
+            entry
+                .children
+                .iter()
+                .enumerate()
+                .map(|(position, index)| {
+                    let item = &tree.entries[*index];
+                    let mut plan = Self::from_tree(
+                        tree,
+                        &item.children,
+                        item.path.as_deref().unwrap_or_default(),
+                        submitted,
+                        conditions,
+                        hidden,
+                        inherited_hidden,
+                    );
+                    plan.item = item.item.as_ref().map(|key| (key.clone(), position));
+                    plan
+                })
+                .collect()
+        } else {
+            vec![Self::from_tree(
+                tree,
+                &entry.children,
+                entry.path.as_deref().unwrap_or_default(),
+                submitted,
+                conditions,
+                hidden,
+                inherited_hidden,
+            )]
         }
     }
 }
@@ -1076,7 +1339,7 @@ struct Planned {
     path: String,
     condition: bool,
     attribute: Option<ColumnBinding>,
-    relationship: Option<(RelationshipSubject, Prop<Schema>, Vec<Plan>)>,
+    relationship: Option<(RelationshipSubject, RetainedSchema, Vec<Plan>)>,
 }
 
 type ReadColumn = Arc<dyn Fn(&Context) -> laravel::Result<Option<Value>> + Send + Sync>;
@@ -1114,7 +1377,9 @@ impl ColumnBinding {
 
 impl fmt::Debug for ColumnBinding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("ColumnBinding").finish_non_exhaustive()
+        formatter
+            .debug_struct("ColumnBinding")
+            .finish_non_exhaustive()
     }
 }
 
@@ -1142,7 +1407,9 @@ impl RelationshipSubject {
             let authorize = authorize.clone();
             async move {
                 let native = relation.__relation();
-                if native.holds_one() == collection || native.parent_setter().is_some() || native.join_table().is_some()
+                if native.holds_one() == collection
+                    || native.parent_setter().is_some()
+                    || native.join_table().is_some()
                 {
                     return Err(laravel::Error::msg(
                         "persistence requires an owned relationship of the component's cardinality",
@@ -1159,9 +1426,11 @@ impl RelationshipSubject {
                     .filter(|value| !value.is_null())
                     .cloned();
                 let record = match (parent, collection, selector) {
-                    (Some(parent), true, Some(selector)) => {
-                        Some(relation(&parent).find_or_fail(record_key::<N>(&selector)?).await?)
-                    }
+                    (Some(parent), true, Some(selector)) => Some(
+                        relation(&parent)
+                            .find_or_fail(record_key::<N>(&selector)?)
+                            .await?,
+                    ),
                     (Some(parent), false, _) => relation(&parent).first().await?,
                     (None, true, Some(_)) => return Err(laravel::abort(404)),
                     _ => None,
@@ -1181,7 +1450,11 @@ impl RelationshipSubject {
         let factory: RelatedFactory<M> = Arc::new(move |path, schema, plans, source| {
             let mut persistence = persistence.clone();
             persistence.schema = schema;
-            persistence.schema_ascend = if collection { 0 } else { path.split('.').count() };
+            persistence.schema_ascend = if collection {
+                0
+            } else {
+                path.split('.').count()
+            };
             persistence.source = source;
             persistence.plans = plans;
             let mapping = if collection {
@@ -1189,7 +1462,11 @@ impl RelationshipSubject {
             } else {
                 ModelPersistence::<M>::new().has_one(path, relation, persistence)
             };
-            mapping.related.into_iter().next().expect("one relationship")
+            mapping
+                .related
+                .into_iter()
+                .next()
+                .expect("one relationship")
         });
         Self {
             factory: Arc::new(factory),
@@ -1200,12 +1477,14 @@ impl RelationshipSubject {
 
 impl fmt::Debug for RelationshipSubject {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("RelationshipSubject").finish_non_exhaustive()
+        formatter
+            .debug_struct("RelationshipSubject")
+            .finish_non_exhaustive()
     }
 }
 
-impl<M: Model, T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync + 'static> Attribute<M>
-    for MappedColumn<M, T>
+impl<M: Model, T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync + 'static>
+    Attribute<M> for MappedColumn<M, T>
 {
     fn column(&self) -> &str {
         self.column.name()
@@ -1225,7 +1504,9 @@ impl<M: Model, T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync 
         Box::pin(async move {
             match value {
                 Some(value) => Ok(Some(serde_json::to_value(value.resolve(&context).await?)?)),
-                None => Ok(path.and_then(|path| get_path(&context.state().snapshot(), &path).cloned())),
+                None => {
+                    Ok(path.and_then(|path| get_path(&context.state().snapshot(), &path).cloned()))
+                }
             }
         })
     }
@@ -1250,7 +1531,8 @@ async fn authorize_record(
     context: Context,
     operation: Operation,
 ) -> laravel::Result<()> {
-    let authorize = authorize.ok_or_else(|| laravel::Error::msg("persistence requires explicit authorization"))?;
+    let authorize = authorize
+        .ok_or_else(|| laravel::Error::msg("persistence requires explicit authorization"))?;
     authorize(context, operation).await
 }
 
@@ -1269,21 +1551,25 @@ fn check_record_connection<M: Model>(record: &M) -> laravel::Result<()> {
     Ok(())
 }
 
-fn related_context<M: Model>(context: &Context, path: &str, item: Option<(&Value, String)>) -> Context {
+fn related_context<M: Model>(
+    context: &Context,
+    path: &str,
+    item: Option<(&Value, String, usize)>,
+) -> Context {
     let mut container = context.container_levels().to_vec();
     container.extend(path.split('.').map(str::to_owned));
     let mut context = context.clone();
-    if let Some((selector, fallback)) = item {
+    if let Some((selector, fallback, mut position)) = item {
         let state = context.state().snapshot();
-        let mut position = fallback.parse::<usize>().ok();
         let key = get_path(&state, &container.join("."))
             .and_then(Value::as_object)
             .and_then(|items| {
                 items.iter().enumerate().find_map(|(index, (key, value))| {
                     let existing = value.get("_record")?;
-                    let matches = record_key::<M>(existing).ok()? == record_key::<M>(selector).ok()?;
+                    let matches =
+                        record_key::<M>(existing).ok()? == record_key::<M>(selector).ok()?;
                     matches.then(|| {
-                        position = Some(index);
+                        position = index;
                         key.clone()
                     })
                 })
@@ -1295,9 +1581,7 @@ fn related_context<M: Model>(context: &Context, path: &str, item: Option<(&Value
                 }
                 key
             });
-        if let Some(position) = position {
-            context = context.with_item(&key, position);
-        }
+        context = context.with_item(&key, position);
         container.push(key);
     }
     context.at(&container)

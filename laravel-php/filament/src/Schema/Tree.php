@@ -49,9 +49,11 @@ class Tree
 
         foreach (array_keys($this->byPath) as $path) {
             $parent = $path;
+
             while (str_contains($parent, '.')) {
                 $parent = substr($parent, 0, (int) strrpos($parent, '.'));
                 $owners = $this->byPath[$parent] ?? [];
+
                 if ($owners !== []) {
                     foreach ($owners as $entry) {
                         if ($entry->component instanceof Field && $entry->component->getItemSchema() !== null) {
@@ -73,6 +75,11 @@ class Tree
     {
         foreach ($components as $index => $component) {
             $component->validate();
+
+            if ($component instanceof Field && $component->getSimpleItem() !== null && $component->getItemIdentity() !== null) {
+                throw new LogicException('A simple collection cannot have item identity, which needs items that are arrays.');
+            }
+
             if ($component->getRelationship() !== null) {
                 foreach ($ancestors as $ancestor) {
                     if ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null && $ancestor->component->getRelationship() === null) {
@@ -85,10 +92,12 @@ class Tree
             $bound = $component instanceof Form ? $context : $component->bindSubjectContext($context->at(clone $state, $container), $key . '/' . $location . '/' . $index);
             $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $location . '/' . $index, $this);
             $entry->subject = $bound->getSubjectScope();
+
             if ($component instanceof Item && $ancestors !== []) {
                 $ancestors[array_key_last($ancestors)]->itemSubjects[$path] = $entry->subject;
             }
             $this->entries[] = $entry;
+
             if ($component instanceof Field) {
                 $this->byPath[$path][] = $entry;
             }
@@ -96,6 +105,8 @@ class Tree
             if ($component instanceof Form) {
                 continue;
             }
+
+            $this->resolve($component->getSlots(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
                 $value = $state->get($path);
@@ -105,20 +116,25 @@ class Tree
                 $this->itemCount += count($items);
                 $limit = $component->getMaxItems($context);
                 $error = count($items) > $limit ? $path : ($this->itemCount > $this->maxItems ? 'state' : null);
+
                 if ($error !== null) {
                     $message = $error === $path ? "The {$path} field may not have more than {$limit} items." : "The form may not have more than {$this->maxItems} items.";
+
                     if ($this->isBrowserInput) {
                         throw ValidationException::withMessages([$error => $message]);
                     }
 
                     throw new LogicException($message);
                 }
+
                 if ($state->has($path)) {
                     $state->set($path, $items);
                 }
                 $children = [];
+
                 foreach (array_keys($items) as $itemIndex => $item) {
                     $child = new Item((string) $item, $component, $itemIndex);
+
                     if (($relationship = $component->getRelationship($bound->getSubjectType())) !== null) {
                         if ($relationship['mapping'] === null) {
                             throw new LogicException('A relationship requires a parent model.');
@@ -193,6 +209,7 @@ class Tree
             /** @var Field $field */
             $field = $entry->component;
             $values[$entry->path] = $field->getItemSchema() === null ? $state->get($entry->path) : array_map(strval(...), array_keys(Items::keyed($state->get($entry->path))));
+
             if (($identity = $field->getItemIdentity()) !== null) {
                 foreach (Items::keyed($state->get($entry->path)) as $itemKey => $item) {
                     $values[$entry->path . '.' . $itemKey . '.' . $identity] = $item[$identity] ?? null;
@@ -234,6 +251,7 @@ class Tree
         }
 
         $here = $entry->context($context, $state);
+
         if ($hidden = $component->getHiddenExpression()) {
             $node['hiddenWhen'] = $hidden->toArray($entry->container);
         }
@@ -251,6 +269,7 @@ class Tree
 
         if ($component instanceof Field) {
             $props['name'] = $entry->path;
+
             if (($identity = $component->getItemIdentity()) !== null) {
                 $props['itemIdentity'] = $identity;
             }
@@ -260,6 +279,7 @@ class Tree
                 $props['live'] = null;
             } else {
                 $disabled = [];
+
                 foreach ([...$entry->ancestors, $entry] as $ancestor) {
                     if ($expression = $ancestor->component->getDisabledExpression()) {
                         $disabled[] = $expression->toArray($ancestor->container);
@@ -273,9 +293,11 @@ class Tree
         }
 
         $node['props'] = (object) $props;
+
         if ($expressions !== []) {
             $node['expressions'] = (object) $expressions;
         }
+
         if ($entry->schemaColumns !== 1) {
             $node['schemaColumns'] = $entry->schemaColumns;
         }

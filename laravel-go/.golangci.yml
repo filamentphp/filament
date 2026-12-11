@@ -8,6 +8,7 @@ linters:
     - misspell
     - nolintlint
     - revive
+    - wsl_v5
   settings:
     revive:
       rules:
@@ -15,6 +16,13 @@ linters:
         - name: exported
         - name: package-comments
         - name: error-strings
+        - name: early-return
+        - name: indent-error-flow
+    wsl_v5:
+      default: none
+      enable:
+        - return
+        - branch
   exclusions:
     rules:
       - path: ^demo/
@@ -24,14 +32,17 @@ linters:
       # on 5.x, so `golangci-lint run` doesn't fail on formatting.
       - path: \.go$
         linters:
-          - gofmt
+          - gofumpt
           - goimports
 
 formatters:
   enable:
-    - gofmt
+    - gofumpt
     - goimports
   settings:
+    gofumpt:
+      # The demo's domainless module path must not be grouped with the standard library.
+      module-path: app
     goimports:
       local-prefixes:
         - app

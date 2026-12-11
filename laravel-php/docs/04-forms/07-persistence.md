@@ -171,6 +171,10 @@ Writes and recursive configured deletions run in one native transaction on one c
 
 For an omitted row, recursive deletion resolves its dynamic schemas from stored attributes and field defaults, applying the normal field fill callbacks and browser conversions. Keep relationship declarations independent of temporary values set only by browser edits or hooks: those values cannot be reconstructed after the item is removed.
 
+Reconstructed item callbacks still receive an item key and zero-based index. Rows added by a trusted collection transform use a synthetic key and their submitted position. An omitted row without a source item uses a synthetic key and its position in the related-record traversal. Neither identifies a persisted record: choose deletion schemas from stored values and defaults, never item keys or positions.
+
+Hidden layouts and named slots do not skip this deletion discovery or their descendants' authorization checks. During normal loading, hidden dynamic schemas stay unevaluated; fixed children still load their protected server values.
+
 Additional rows introduced by a trusted collection transform rebuild only their item schema. Hidden and disabled fields still require their respective submission opt-ins, but do not inherit those opt-ins from a containing Repeater outside the rebuilt schema. Configure the opt-ins on the affected fields when your transform creates such rows.
 
 ## Continuing after a save

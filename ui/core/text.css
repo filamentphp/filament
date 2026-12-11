@@ -1,3 +1,67 @@
 .fi-sc-text {
     @apply text-fi-body text-fi-text m-0;
+
+    font-weight: var(--font-weight-normal, 400);
+    color: var(--fi-sc-text-color);
+
+    &.fi-size-xs {
+        @apply text-fi-caption;
+    }
+
+    &.fi-size-sm {
+        @apply text-fi-body;
+    }
+
+    &.fi-size-md {
+        @apply text-fi-title;
+    }
+
+    &.fi-size-lg {
+        font-size: var(--fi-font-size-lg);
+        line-height: var(--fi-line-height-lg);
+    }
+
+    &.fi-size-xl {
+        font-size: var(--fi-font-size-xl);
+        line-height: var(--fi-line-height-xl);
+    }
+
+    &.fi-font-normal {
+        font-weight: var(--font-weight-normal, 400);
+    }
+
+    &.fi-font-medium {
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    &.fi-font-semibold {
+        font-weight: var(--font-weight-semibold, 600);
+    }
+
+    &.fi-font-bold {
+        font-weight: var(--font-weight-bold, 700);
+    }
+
+    & .fi-badge {
+        @apply max-w-full;
+
+        overflow-wrap: anywhere;
+    }
+
+    &:is(.fi-size-xs, .fi-size-sm, .fi-size-md, .fi-size-lg, .fi-size-xl)
+        .fi-badge {
+        font-size: inherit;
+        line-height: inherit;
+    }
+
+    &:is(.fi-font-normal, .fi-font-medium, .fi-font-semibold, .fi-font-bold)
+        .fi-badge {
+        font-weight: inherit;
+    }
+
+    &:not(.fi-color-gray) .fi-badge {
+        background-color: var(--fi-sc-badge-bg);
+        outline-color: var(--fi-sc-badge-ring-color);
+        color: var(--fi-sc-text-color);
+    }
 }

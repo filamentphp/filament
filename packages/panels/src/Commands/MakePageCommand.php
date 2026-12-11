@@ -137,7 +137,6 @@ class MakePageCommand extends Command
             ),
             new InputOption(
                 name: 'panel',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The panel to create the page in',
             ),
@@ -149,7 +148,6 @@ class MakePageCommand extends Command
             ),
             new InputOption(
                 name: 'resource-namespace',
-                shortcut: null,
                 mode: InputOption::VALUE_OPTIONAL,
                 description: 'The namespace of the resource class, such as [' . app()->getNamespace() . 'Filament\\Resources]',
             ),

@@ -149,7 +149,9 @@ impl<T: Serialize> IntoProps for T {
         match serde_json::to_value(self) {
             Ok(Value::Object(values)) => Ok(Props::from(values)),
             Ok(Value::Null) => Ok(Props::new()),
-            Ok(_) => Err(laravel::Error::msg("the component's props aren't a JSON object")),
+            Ok(_) => Err(laravel::Error::msg(
+                "the component's props aren't a JSON object",
+            )),
             Err(error) => Err(laravel::Error::msg(format!(
                 "the component's props don't serialize to JSON: {error}"
             ))),

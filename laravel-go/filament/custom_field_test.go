@@ -248,3 +248,42 @@ func TestACustomFieldWithItemsSendsPropsForEachItemReadInsideIt(t *testing.T) {
 		AssertProp("page.schema.0.schema.0.schema.0.props", map[string]any{"item": "0", "done": true}).
 		AssertProp("page.schema.0.schema.0.schema.1.props", map[string]any{"item": "1", "done": false})
 }
+
+// tags is a custom field whose value is a flat list of tags, each item
+// holding one tag.
+type tags struct {
+	filament.FieldBase[*tags]
+}
+
+var _ filament.Field = (*tags)(nil)
+
+func (t *tags) Props(*filament.Context, filament.ResolvedField) (any, error) {
+	return map[string]any{}, nil
+}
+
+func (t *tags) ItemSchema() *filament.Prop[*filament.Schema] {
+	schema := filament.NewProp[*filament.Schema](filament.NewSchema([]filament.Component{filament.NewTextInput("tag")}))
+
+	return &schema
+}
+
+func (t *tags) SimpleItem() string { return "tag" }
+
+func TestACustomFieldWithSimpleItemsFillsAndSubmitsAFlatList(t *testing.T) {
+	field := &tags{}
+	field.FieldBase = filament.NewFieldBase(field, "tags", "tags")
+
+	var submitted map[string]any
+
+	client := newPage(t, recordingForm(&submitted).
+		FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"tags": []any{"news", "go"}}, nil
+		}).
+		Schema([]filament.Component{field}))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.state", map[string]any{"tags": []any{"0", "1"}, "tags.0.tag": "news", "tags.1.tag": "go"})
+
+	assertSubmitted(t, submit(client, map[string]any{"tags": []string{"1", "0"}, "tags.0.tag": "news", "tags.1.tag": "rust"}))
+	assertJSONEqual(t, submitted, map[string]any{"tags": []any{"rust", "news"}})
+}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -605,12 +606,16 @@ func significantDigits(number float64) int {
 	return max(len(strings.Trim(digits, "0")), 1)
 }
 
-// onStep reports whether number lands on a step of step from base, allowing
-// for the float's rounding, as the browser counts steps.
+// onStep compares decimal values, so the tolerance cannot grow to accept off-step numbers.
 func onStep(number, base, step float64) bool {
-	steps := (number - base) / step
+	value, valueOK := new(big.Rat).SetString(formatNumber(number))
+	minimum, minimumOK := new(big.Rat).SetString(formatNumber(base))
+	increment, incrementOK := new(big.Rat).SetString(formatNumber(step))
+	if !valueOK || !minimumOK || !incrementOK {
+		return false
+	}
 
-	return math.Abs(steps-math.Round(steps)) <= 1e-9*math.Max(math.Abs(steps), 1)
+	return value.Quo(value.Sub(value, minimum), increment).IsInt()
 }
 
 // stepOrOne returns step, or 1 when it isn't positive.

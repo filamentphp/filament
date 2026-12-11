@@ -2,6 +2,7 @@
 
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
@@ -338,6 +339,101 @@ it('injects scoped utilities into fills, settings, hooks, transforms and submit 
     expect($saved)->toBe(['address' => ['city' => 'YORK:Paris to York'], 'summary' => 'Paris to York']);
 });
 
+it('preserves overflowing numeric fills instead of producing unencodable state', function (): void {
+    $value = str_repeat('9', 400);
+    Panel::make('admin')->pages([Page::make('numbers')->schema([
+        Form::make('numbers')->schema([
+            TextInput::make('amount')->numeric()->default($value),
+            TextInput::make('quantity')->integer()->default('-' . $value),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/numbers', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state', ['amount' => $value, 'quantity' => '-' . $value]);
+});
+
+it('applies native size rules to numeric values instead of their character counts', function (): void {
+    $submitted = null;
+    Panel::make('admin')->pages([Page::make('numbers')->schema([
+        Form::make('numbers')->schema([
+            TextInput::make('amount')->numeric()->rules(['min:5', 'max:20']),
+            TextInput::make('quantity')->integer()->rules(['min:5', 'max:20']),
+        ])->submitUsing(function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        }),
+    ])])->register();
+
+    $this->postJson('/admin/numbers', [
+        'component' => 'numbers', 'method' => 'submit', 'state' => ['amount' => 10, 'quantity' => 10],
+    ])->assertOk()->assertJsonMissingPath('errors');
+
+    expect($submitted)->toBe(['amount' => '10', 'quantity' => 10]);
+
+    foreach ([4, 21] as $value) {
+        $submitted = null;
+        $this->postJson('/admin/numbers', [
+            'component' => 'numbers', 'method' => 'submit', 'state' => ['amount' => $value, 'quantity' => $value],
+        ])->assertOk()->assertJsonStructure(['errors' => ['amount', 'quantity']]);
+
+        expect($submitted)->toBeNull();
+    }
+});
+
+it('preserves source objects for custom `toBrowser()` conversions', function (): void {
+    $field = new class('email') extends TextInput
+    {
+        public function toBrowser(Context $context, mixed $value): mixed
+        {
+            return $value instanceof stdClass ? $value->address : parent::toBrowser($context, $value);
+        }
+    };
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')
+            ->fillUsing(static fn (): array => ['email' => (object) ['address' => 'ada@example.com']])
+            ->schema([$field]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state.email', 'ada@example.com');
+});
+
+it('rejects custom simple collections with record identity during requests', function (string $method): void {
+    $field = new class('tags') extends Field
+    {
+        public function getType(): string
+        {
+            return 'checklist';
+        }
+
+        public function getItemSchema(?Context $context = null): ?Schema
+        {
+            return $this->getSchema($context);
+        }
+
+        public function getSimpleItem(): ?string
+        {
+            return 'tag';
+        }
+
+        public function getItemIdentity(): ?string
+        {
+            return '_record';
+        }
+    };
+    $field->schema([TextInput::make('tag')]);
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([
+            Section::make('Dynamic')->schema(static fn (): array => [$field]),
+        ]),
+    ])])->register();
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $method === 'GET'
+        ? $this->get('/admin/settings', ['X-Inertia' => 'true'])
+        : $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => ['tags' => ['0'], 'tags.0.tag' => 'news', 'tags.0._record' => 123]]))
+        ->toThrow(LogicException::class, 'A simple collection cannot have item identity');
+})->with(['GET', 'POST']);
+
 it('keeps method arguments separate from contextual injections and reading methods isolated', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('profile')->schema([
@@ -550,6 +646,7 @@ it('inherits disabling across a form boundary without changing the shared form i
     $this->get('/admin/settings', ['X-Inertia' => 'true', 'X-Editable' => 'yes'])->assertOk()
         ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.disabled', false)
         ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.live', ['onBlur' => false, 'debounce' => null]);
+
     foreach (['afterStateUpdated', 'submit'] as $method) {
         $this->postJson('/admin/settings', ['component' => 'locked.inner', 'method' => $method])->assertForbidden();
     }
@@ -839,6 +936,7 @@ it('uses runtime configuration and middleware for methods after route caching', 
         Form::make('profile')->schema([TextInput::make('name')->required()]),
     ])])->register();
     $routes = Route::getRoutes();
+
     foreach ($routes as $route) {
         $route->prepareForSerialization();
     }
@@ -936,6 +1034,7 @@ it('rejects negative live debounce from fixed values and callbacks', function (b
 
 it('refuses too many hooked changes before invoking any hook', function (): void {
     $fields = [];
+
     for ($index = 0; $index < 101; $index++) {
         $fields[] = TextInput::make('field' . $index)->afterStateUpdated(static fn (): never => throw new RuntimeException('Hook ran'));
     }

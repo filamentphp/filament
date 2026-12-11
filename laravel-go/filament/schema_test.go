@@ -22,11 +22,38 @@ func TestASectionHoldsComponents(t *testing.T) {
 		{
 			"type":   "section",
 			"props":  map[string]any{"heading": "Welcome", "description": "Start here."},
-			"schema": []map[string]any{{"type": "text", "props": map[string]any{"content": "Hello."}}},
+			"schema": []map[string]any{{"type": "text", "props": map[string]any{"content": "Hello.", "color": "gray", "size": nil, "weight": nil, "badge": false}}},
 		},
 		// Without a description or components, both are left out.
 		{"type": "section", "props": map[string]any{"heading": "Empty", "description": nil}},
 	})
+}
+
+func TestDynamicSlotsDoNotRepeatAncestorVisibilityCallbacksPerItem(t *testing.T) {
+	counts := []int{}
+	for _, count := range []int{1, 100} {
+		calls := 0
+		rows := map[string]any{}
+		for index := range count {
+			rows[fmt.Sprintf("r%d", index)] = map[string]any{"label": "Row"}
+		}
+		client := newPage(t, filament.NewForm("form").
+			FillUsing(func(*filament.Context) (any, error) { return map[string]any{"rows": rows}, nil }).
+			Schema([]filament.Component{
+				filament.NewSection("Outer").
+					Hidden(func(*filament.Context) (bool, error) { calls++; return false, nil }).
+					Schema([]filament.Component{filament.NewRepeater("rows").Schema([]filament.Component{
+						filament.NewSection("Row").Header(func(*filament.Context) ([]filament.Component, error) {
+							return []filament.Component{filament.NewText("Summary")}, nil
+						}).Schema([]filament.Component{filament.NewTextInput("label")}),
+					})}),
+			}))
+		client.Get(editPage).AssertOK()
+		counts = append(counts, calls)
+	}
+	if counts[1] != counts[0] {
+		t.Fatalf("got %d visibility calls for 100 rows, want %d as for one row", counts[1], counts[0])
+	}
 }
 
 // badge is a custom component that renders the same way on every request.
@@ -208,9 +235,52 @@ func TestTextCanBeKeyedHiddenAndShownByAnExpression(t *testing.T) {
 			"type":       "text",
 			"key":        "form.note",
 			"hiddenWhen": map[string]any{"not": map[string]any{"filled": map[string]any{"state": "show"}}},
-			"props":      map[string]any{"content": "Shown"},
+			"props":      map[string]any{"content": "Shown", "color": "gray", "size": nil, "weight": nil, "badge": false},
 		}).
 		AssertProp("page.schema.0.schema.2", map[string]any{"type": "text", "hidden": true, "props": map[string]any{}})
+}
+
+func TestTextRejectsUnsupportedStylingWithTheValueInTheError(t *testing.T) {
+	ctx := &filament.Context{Context: context.Background(), State: filament.NewFormState(nil)}
+	for _, test := range []struct {
+		name  string
+		want  string
+		texts []*filament.Text
+	}{
+		{
+			name: "color", want: `filament: unsupported text color ["brand"]`,
+			texts: []*filament.Text{
+				filament.NewText("Invalid").Color(filament.Color("brand")),
+				filament.NewText("Invalid").Color(func(*filament.Context) (filament.Color, error) { return filament.Color("brand"), nil }),
+				filament.NewText("Invalid").Color(filament.When(filament.Value(true).Is(true), filament.Color("brand"), filament.ColorSuccess)),
+			},
+		},
+		{
+			name: "size", want: `filament: unsupported text size ["huge"]`,
+			texts: []*filament.Text{
+				filament.NewText("Invalid").Size(filament.TextSize("huge")),
+				filament.NewText("Invalid").Size(func(*filament.Context) (filament.TextSize, error) { return filament.TextSize("huge"), nil }),
+				filament.NewText("Invalid").Size(filament.When(filament.Value(true).Is(true), filament.TextSize("huge"), filament.TextSizeLg)),
+			},
+		},
+		{
+			name: "weight", want: `filament: unsupported text weight ["heavy"]`,
+			texts: []*filament.Text{
+				filament.NewText("Invalid").Weight(filament.TextWeight("heavy")),
+				filament.NewText("Invalid").Weight(func(*filament.Context) (filament.TextWeight, error) { return filament.TextWeight("heavy"), nil }),
+				filament.NewText("Invalid").Weight(filament.When(filament.Value(true).Is(true), filament.TextWeight("heavy"), filament.TextWeightBold)),
+			},
+		},
+	} {
+		for index, text := range test.texts {
+			t.Run(fmt.Sprintf("%s/%s", test.name, []string{"fixed", "callback", "expression"}[index]), func(t *testing.T) {
+				if _, err := text.Render(ctx); err == nil || err.Error() != test.want {
+					t.Fatalf("got %v, want %s", err, test.want)
+				}
+				newPage(t, text).Get(editPage).AssertInternalServerError()
+			})
+		}
+	}
 }
 
 func TestARendererErrorFailsThePage(t *testing.T) {
@@ -445,8 +515,10 @@ func TestSubjectScopesStayLocalToVisibilityAndDisabledCallbacks(t *testing.T) {
 			if actual != expected {
 				t.Errorf("%s subject = %q, want %q", name, actual, expected)
 			}
+
 			return false, nil
 		}
+
 		return filament.NewTextInput(name).Hidden(check).Disabled(check)
 	}
 	client := newRawInputPage(t, filament.NewForm("form").Subject(bind("root")).Schema([]filament.Component{

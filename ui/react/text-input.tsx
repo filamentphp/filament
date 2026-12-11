@@ -17,9 +17,9 @@ import {
     NumberInputGroup,
     NumberInputIncrement,
 } from '@ui-sdk/react/number-input'
-import { useId, useState } from 'react'
+import { useId, useState, type KeyboardEventHandler } from 'react'
 
-import type { TextInputFieldProps } from '../core/contract'
+import type { FormValue, TextInputFieldProps } from '../core/contract'
 import { useField } from './component-methods'
 
 /** The input types the server validates; an expression may work out another, which shows as text, as the server treats it. */
@@ -46,7 +46,8 @@ export interface TextInputProps {
     value?: string
     onValueChange?: (value: string) => void
     onBlur?: () => void
-    type?: TextInputFieldProps['type']
+    onKeyDown?: KeyboardEventHandler<HTMLInputElement>
+    type?: 'email' | 'password' | 'search' | 'tel' | 'text' | 'url'
     placeholder?: string
     helperText?: string
     /** The validation message from the server, such as Inertia's `errors.name`. */
@@ -76,6 +77,7 @@ export function TextInput({
     value,
     onValueChange,
     onBlur,
+    onKeyDown,
     type = 'text',
     placeholder,
     helperText,
@@ -156,6 +158,7 @@ export function TextInput({
                         id={id}
                         className="fi-input"
                         onBlur={onBlur}
+                        onKeyDown={onKeyDown}
                         placeholder={placeholder}
                         maxLength={maxLength}
                         autoCapitalize={autocapitalize}
@@ -186,6 +189,7 @@ export function TextInput({
                         value={inputValue}
                         onValueChange={changeValue}
                         onBlur={onBlur}
+                        onKeyDown={onKeyDown}
                         placeholder={placeholder}
                         required={required}
                         readOnly={readOnly}
@@ -236,6 +240,7 @@ export function TextInput({
  * snaps it to the step, which the server validates too.
  */
 function NumberInputField({
+    field,
     name,
     label,
     placeholder,
@@ -251,11 +256,7 @@ function NumberInputField({
     autocomplete,
     autocapitalize,
     inputMode,
-    live,
-    autofocus,
-}: TextInputFieldProps) {
-    const field = useField({ name, live, autofocus })
-
+}: TextInputFieldProps & { field: ReturnType<typeof useField> }) {
     return (
         <Field
             name={name}
@@ -271,6 +272,7 @@ function NumberInputField({
                 min={minValue ?? undefined}
                 max={maxValue ?? undefined}
                 step={step}
+                smallStep={step}
                 required={required}
                 disabled={disabled}
                 readOnly={readOnly}
@@ -326,16 +328,76 @@ function NumberInputField({
     )
 }
 
-/** A text input in a schema form, bound to the form value `name`. */
-export function TextInputField(props: TextInputFieldProps) {
-    if (props.type === 'numeric' || props.type === 'integer') {
-        return <NumberInputField {...props} />
+const isNumberType = (type: unknown) => type === 'numeric' || type === 'integer'
+
+function numberValue(value: string): FormValue {
+    const text = value.trim()
+    if (text === '') {
+        return null
+    }
+    const number = /^-?[0-9]+(\.[0-9]+)?$/.test(text) ? Number(text) : NaN
+
+    return Number.isFinite(number) ? number : value
+}
+
+/** Keeps decimal notation when JavaScript's shortest number spelling uses an exponent. */
+function numberText(value: number): string {
+    const [coefficient, exponent] = String(value).split('e')
+    if (exponent === undefined) {
+        return coefficient!
+    }
+    const negative = coefficient!.startsWith('-')
+    const unsigned = negative ? coefficient!.slice(1) : coefficient!
+    const point =
+        (unsigned.indexOf('.') === -1
+            ? unsigned.length
+            : unsigned.indexOf('.')) + Number(exponent)
+    const digits = unsigned.replace('.', '')
+    const text =
+        point <= 0
+            ? `0.${'0'.repeat(-point)}${digits}`
+            : point >= digits.length
+              ? digits + '0'.repeat(point - digits.length)
+              : `${digits.slice(0, point)}.${digits.slice(point)}`
+
+    return negative ? `-${text}` : text
+}
+
+export function convertTextInputValue(
+    previous: TextInputFieldProps,
+    next: TextInputFieldProps,
+    value: FormValue,
+): FormValue {
+    if (isNumberType(previous.type) === isNumberType(next.type)) {
+        return value
+    }
+    if (isNumberType(next.type) && typeof value === 'string') {
+        return numberValue(value)
+    }
+    if (
+        !isNumberType(next.type) &&
+        typeof value === 'number' &&
+        Number.isFinite(value)
+    ) {
+        return numberText(value)
     }
 
-    return <PlainTextInputField {...props} />
+    return value
+}
+
+/** A text input in a schema form, bound to the form value `name`. */
+export function TextInputField(props: TextInputFieldProps) {
+    const field = useField(props)
+
+    if (isNumberType(props.type) && typeof field.value !== 'string') {
+        return <NumberInputField {...props} field={field} />
+    }
+
+    return <PlainTextInputField {...props} field={field} />
 }
 
 function PlainTextInputField({
+    field,
     name,
     placeholder,
     helperText,
@@ -349,11 +411,18 @@ function PlainTextInputField({
     autocomplete,
     autocapitalize,
     inputMode,
-    live,
-    autofocus,
+    autofocus: _autofocus,
+    live: _live,
     ...props
-}: TextInputFieldProps) {
-    const field = useField({ name, live, autofocus })
+}: TextInputFieldProps & { field: ReturnType<typeof useField> }) {
+    const commitNumber = () => {
+        if (isNumberType(type) && typeof field.value === 'string') {
+            const value = numberValue(field.value)
+            if (value !== field.value) {
+                field.commit(value)
+            }
+        }
+    }
 
     return (
         <TextInput
@@ -373,7 +442,15 @@ function PlainTextInputField({
             inputMode={inputMode ?? undefined}
             value={typeof field.value === 'string' ? field.value : ''}
             onValueChange={field.setValue}
-            onBlur={field.blurred}
+            onBlur={() => {
+                commitNumber()
+                field.blurred()
+            }}
+            onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                    commitNumber()
+                }
+            }}
             error={field.error}
         />
     )

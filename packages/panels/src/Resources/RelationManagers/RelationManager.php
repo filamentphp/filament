@@ -422,9 +422,9 @@ class RelationManager extends Component implements HasActions, HasRenderHookScop
     public function getDefaultActionIndividualRecordAuthorizationResponseResolver(Action $action): ?Closure
     {
         return match (true) {
-            $action instanceof DeleteBulkAction => fn (Model $record): Response => $this->getDeleteAuthorizationResponse($record),
-            $action instanceof ForceDeleteBulkAction => fn (Model $record): Response => $this->getForceDeleteAuthorizationResponse($record),
-            $action instanceof RestoreBulkAction => fn (Model $record): Response => $this->getRestoreAuthorizationResponse($record),
+            $action instanceof DeleteBulkAction => $this->getDeleteAuthorizationResponse(...),
+            $action instanceof ForceDeleteBulkAction => $this->getForceDeleteAuthorizationResponse(...),
+            $action instanceof RestoreBulkAction => $this->getRestoreAuthorizationResponse(...),
             default => null,
         };
     }

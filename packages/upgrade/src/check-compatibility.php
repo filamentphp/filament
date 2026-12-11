@@ -9,7 +9,7 @@ use function Termwind\render;
 
 Prompt::fallbackWhen(windows_os());
 
-ConfirmPrompt::fallbackUsing(function (ConfirmPrompt $prompt) {
+ConfirmPrompt::fallbackUsing(function (ConfirmPrompt $prompt): bool {
     $default = $prompt->default ? 'yes' : 'no';
 
     render("<p class=\"text-cyan\">{$prompt->label} (yes/no) [{$default}]</p>");
@@ -77,7 +77,7 @@ $composer = json_decode(file_get_contents('composer.json'), true);
 $deps = $composer['require'] ?? [];
 $allPackages = array_keys($deps);
 
-$plugins = array_filter($allPackages, function ($plugin): bool {
+$plugins = array_filter($allPackages, function (int | string $plugin): bool {
     if (str_starts_with($plugin, 'filament/')) {
         return false;
     }
@@ -134,6 +134,7 @@ foreach ($plugins as $plugin) {
 
     try {
         $versions = $GLOBALS['FILAMENT_UPGRADE_PACKAGIST']['versions'][$plugin]['stable'] ?? null;
+
         if ($versions === null) {
             $json = @file_get_contents($url);
 
@@ -170,6 +171,7 @@ foreach ($plugins as $plugin) {
 
         if ($compatibility === null) {
             $devVersions = $GLOBALS['FILAMENT_UPGRADE_PACKAGIST']['versions'][$plugin]['dev'] ?? null;
+
             if ($devVersions === null) {
                 $devUrl = "https://repo.packagist.org/p2/{$plugin}~dev.json";
                 $devJson = @file_get_contents($devUrl);
@@ -227,7 +229,7 @@ foreach ($plugins as $plugin) {
         if ($compatibility === null) {
             $incompatiblePlugins[] = $plugin;
         }
-    } catch (Exception $exception) {
+    } catch (Exception) {
         $incompatiblePlugins[] = $plugin;
     }
 }

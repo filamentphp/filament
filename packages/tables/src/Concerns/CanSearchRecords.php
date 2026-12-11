@@ -149,7 +149,7 @@ trait CanSearchRecords
 
         $searchWords = array_filter(
             str_getcsv(preg_replace('/(\s|\x{3164}|\x{1160})+/u', ' ', $search), separator: ' ', escape: '\\'),
-            fn ($word): bool => filled($word),
+            filled(...),
         );
 
         return (count($searchWords) > 50) ? [$search] : $searchWords;
@@ -358,7 +358,7 @@ trait CanSearchRecords
         // So, we iterate through it deeply:
         $iterator = new RecursiveIteratorIterator(
             new RecursiveArrayIterator($this->tableColumnSearches), /** @phpstan-ignore argument.type */
-            RecursiveIteratorIterator::SELF_FIRST
+            RecursiveIteratorIterator::SELF_FIRST,
         );
 
         $searches = [];

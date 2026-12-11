@@ -18,8 +18,8 @@ use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject};
 
-pub use section::Section;
-pub use text::Text;
+pub use section::{HeadingLevel, Section};
+pub use text::{Text, TextSize, TextWeight};
 
 /// A reusable collection of components and its presentation, without a key or state scope.
 #[derive(Clone, Debug)]
@@ -191,8 +191,22 @@ macro_rules! component_builders {
             /// works them out from the [`Context`]($crate::Context), as
             /// [`CustomComponent::schema`]($crate::schema::CustomComponent::schema) describes.
             #[must_use]
-            pub fn schema<Kind>(mut self, components: impl Into<$crate::schema::ComponentSchema<Kind>>) -> Self {
+            pub fn schema<Kind>(
+                mut self,
+                components: impl Into<$crate::schema::ComponentSchema<Kind>>,
+            ) -> Self {
                 self.component = self.component.schema(components);
+                self
+            }
+
+            /// Replaces a named child schema. The renderer receives it separately from the body.
+            #[must_use]
+            pub fn slot<Kind>(
+                mut self,
+                name: impl Into<String>,
+                components: impl Into<$crate::schema::ComponentSchema<Kind>>,
+            ) -> Self {
+                self.component = self.component.slot(name, components);
                 self
             }
 
@@ -203,7 +217,9 @@ macro_rules! component_builders {
             pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
             where
                 F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<()>> + Send + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<()>>
+                    + Send
+                    + 'static,
             {
                 self.component = self.component.after_state_updated(hook);
                 self
@@ -269,6 +285,7 @@ pub struct CustomComponent {
     pub(crate) state_path: Option<String>,
     pub(crate) props: NodeProps,
     pub(crate) schema: Prop<Schema>,
+    pub(crate) slots: Vec<Component>,
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
     /// Whether it's hidden, with everything inside it.
@@ -311,6 +328,7 @@ impl CustomComponent {
             state_path: None,
             props: props.into().0,
             schema: Prop::fixed(Schema::default()),
+            slots: Vec::new(),
             methods: BTreeMap::new(),
             after_state_updated: None,
             hidden: Prop::fixed(false),
@@ -500,6 +518,47 @@ impl CustomComponent {
         self.schema = components.into().0;
         self
     }
+
+    /// Replaces a named child schema, accepting the same inputs as [`Self::schema`].
+    /// The slot name adds a level to child keys and state paths. Slot callbacks read the
+    /// owner's child state scope; components inside read the slot's nested scope.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless the name starts with an ASCII letter and contains only ASCII letters,
+    /// digits, underscores or hyphens.
+    #[must_use]
+    pub fn slot<Kind>(
+        mut self,
+        name: impl Into<String>,
+        components: impl Into<ComponentSchema<Kind>>,
+    ) -> Self {
+        let name = name.into();
+        assert!(
+            name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                && name
+                    .bytes()
+                    .all(|character| character.is_ascii_alphanumeric()
+                        || character == b'_'
+                        || character == b'-'),
+            "invalid slot name"
+        );
+        let mut slot = CustomComponent::new("slot", serde_json::json!({ "slot": name }))
+            .key(&name)
+            .state_path(&name);
+        slot.schema = components.into().0;
+        let component = slot.into();
+        if let Some(existing) = self
+            .slots
+            .iter_mut()
+            .find(|component| matches!(&*component.0, Inner::Node(node) if node.key.as_deref() == Some(&name)))
+        {
+            *existing = component;
+        } else {
+            self.slots.push(component);
+        }
+        self
+    }
 }
 
 impl From<CustomComponent> for Component {
@@ -510,7 +569,8 @@ impl From<CustomComponent> for Component {
 
 pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Props> + Send + Sync>;
 
-pub(crate) type MethodFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
+pub(crate) type MethodFn =
+    Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
 
 /// A method of a component that its React component calls on the server, which takes its JSON
 /// arguments and returns its JSON result: one that reads, made with [`Method::new`], or one
@@ -567,7 +627,8 @@ impl Method {
                         column = error.column(),
                         "A component method's arguments are invalid."
                     );
-                    let invalid = InvalidInput::new().with("arguments", "The arguments are invalid.");
+                    let invalid =
+                        InvalidInput::new().with("arguments", "The arguments are invalid.");
                     return Box::pin(async move { Err(invalid.into()) });
                 }
             };
@@ -576,7 +637,9 @@ impl Method {
             Box::pin(async move {
                 let result = future.await?;
                 serde_json::to_value(result).map_err(|error| {
-                    laravel::Error::msg(format!("the method's result doesn't serialize to JSON: {error}"))
+                    laravel::Error::msg(format!(
+                        "the method's result doesn't serialize to JSON: {error}"
+                    ))
                 })
             })
         });
@@ -584,7 +647,11 @@ impl Method {
         Self { function, writes }
     }
 
-    pub(crate) fn call(&self, context: Context, arguments: Map<String, Value>) -> CallbackFuture<Value> {
+    pub(crate) fn call(
+        &self,
+        context: Context,
+        arguments: Map<String, Value>,
+    ) -> CallbackFuture<Value> {
         (self.function)(context, arguments)
     }
 }

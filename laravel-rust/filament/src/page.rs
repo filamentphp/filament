@@ -53,7 +53,18 @@ impl Page {
 
     pub(crate) async fn props(&self, url: &str, context: &Context) -> laravel::Result<PageProps> {
         let empty = FormState::default();
-        let tree = tree::resolve(&self.schema.components, &[], &[], Mode::Live { context, state: &empty }).await?;
+        let tree = tree::resolve(
+            &self.schema.components,
+            &[],
+            &[],
+            Mode::Live {
+                context,
+                state: &empty,
+                discover_hidden_schemas: false,
+                schemas_hidden: false,
+            },
+        )
+        .await?;
 
         Ok(PageProps {
             title: self.title.clone(),
@@ -109,7 +120,11 @@ impl Page {
     /// page has no such component or method, or the component is hidden. A component in a
     /// form runs with the values the browser sent for it, as [`Form::call`](crate::forms::Form)
     /// describes. Outside a form, it has no values, and only returns its `result`.
-    pub(crate) async fn call(&self, context: Context, request: MethodRequest) -> laravel::Result<Option<Value>> {
+    pub(crate) async fn call(
+        &self,
+        context: Context,
+        request: MethodRequest,
+    ) -> laravel::Result<Option<Value>> {
         let empty = FormState::default();
         let tree = tree::resolve(
             &self.schema.components,
@@ -118,6 +133,8 @@ impl Page {
             Mode::Live {
                 context: &context,
                 state: &empty,
+                discover_hidden_schemas: false,
+                schemas_hidden: false,
             },
         )
         .await?;
@@ -151,7 +168,9 @@ impl Page {
 
             let key = key.to_owned();
 
-            return form.call(&context.disabled_around(disabled), &key, request).await;
+            return form
+                .call(&context.disabled_around(disabled), &key, request)
+                .await;
         }
 
         let Some(index) = tree.index_of(&request.component) else {

@@ -298,7 +298,9 @@ class TextInput extends Field
 
     protected function getTypeRules(Context $context): array
     {
-        return $this->isNumber($context) ? [app(NumberValue::class, ['input' => $this, 'context' => $context])] : ['string'];
+        return $this->isNumber($context)
+            ? ['numeric', app(NumberValue::class, ['input' => $this, 'context' => $context])]
+            : ['string'];
     }
 
     public function getRules(Context $context): array
@@ -374,6 +376,10 @@ class TextInput extends Field
         }
 
         $text = trim($value);
+
+        if (! is_finite((float) $text)) {
+            return $value;
+        }
 
         return match (true) {
             $text === '' => null,

@@ -619,7 +619,7 @@ class FilamentManager
             $tenant = $user->getDefaultTenant($panel);
         }
 
-        if (! $tenant) {
+        if (! $tenant instanceof Model) {
             $tenant = Arr::first($this->getUserTenants($user));
         }
 

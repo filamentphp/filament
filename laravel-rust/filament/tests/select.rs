@@ -69,7 +69,8 @@ async fn a_select_sends_its_props_and_options() {
 #[laravel::test]
 async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
     let submitted = Submitted::default();
-    let team = |context: Context| async move { Ok(context.get_string("plan").as_deref() == Some("team")) };
+    let team =
+        |context: Context| async move { Ok(context.get_string("plan").as_deref() == Some("team")) };
     let app = common::form_app(
         submitted
             .form()
@@ -112,11 +113,15 @@ async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
     assert_eq!(response["schema"][1]["props"]["searchable"], json!(false));
 
     app.post(METHODS)
-        .json(common::submit(json!({ "plan": "team", "tags": "a", "role": "viewer" })))
+        .json(common::submit(
+            json!({ "plan": "team", "tags": "a", "role": "viewer" }),
+        ))
         .await
         .assert_errors(&["tags"]);
     app.post(METHODS)
-        .json(common::submit(json!({ "plan": "solo", "tags": "a", "role": "viewer" })))
+        .json(common::submit(
+            json!({ "plan": "solo", "tags": "a", "role": "viewer" }),
+        ))
         .await
         .assert_submitted();
     assert_eq!(
@@ -127,7 +132,8 @@ async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
 
 #[laravel::test]
 async fn a_selects_conversion_and_default_read_earlier_fields_as_converted_or_defaulted() {
-    let multiple = |context: Context| async move { Ok(context.get_string("plan").as_deref() == Some("1")) };
+    let multiple =
+        |context: Context| async move { Ok(context.get_string("plan").as_deref() == Some("1")) };
     let features = || {
         Select::new("features")
             .options([("a", "A"), ("b", "B")])
@@ -153,7 +159,10 @@ async fn a_selects_conversion_and_default_read_earlier_fields_as_converted_or_de
         .json(common::submit(json!({ "plan": "1", "features": null })))
         .await
         .assert_submitted();
-    assert_eq!(submitted.get(), Some(json!({ "plan": "1", "features": [] })));
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "plan": "1", "features": [] }))
+    );
 
     // A filled number the plan converts to text is what the features see, so they keep both.
     let app = common::form_app(
@@ -193,10 +202,15 @@ async fn a_select_accepts_only_its_enabled_options() {
 
 #[laravel::test]
 async fn a_select_rejects_values_of_the_wrong_shape() {
-    let app = common::form_app(Form::new("settings").schema([
-        Component::from(Select::new("status").options([("1", "One")])),
-        Select::new("tags").multiple(true).options([("1", "One")]).into(),
-    ]));
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(Select::new("status").options([("1", "One")])),
+            Select::new("tags")
+                .multiple(true)
+                .options([("1", "One")])
+                .into(),
+        ]),
+    );
 
     for (status, tags, invalid, valid) in [
         (json!(1), json!([]), "status", "tags"),
@@ -311,7 +325,10 @@ async fn a_select_that_searches_the_server_validates_and_labels_with_its_label_c
         .equals("page.schema.0.schema.0.props.searchesServer", true)
         .equals("page.schema.0.schema.0.props.searchable", true)
         .equals("page.schema.0.schema.0.props.options", json!([]))
-        .equals("page.schema.0.schema.0.props.optionLabels", json!({ "3": "Person 3" }));
+        .equals(
+            "page.schema.0.schema.0.props.optionLabels",
+            json!({ "3": "Person 3" }),
+        );
 
     app.post(METHODS)
         .json(common::submit(json!({ "owners": ["1", "2"] })))
@@ -414,8 +431,12 @@ async fn each_callback_gets_its_own_copy_of_the_state() {
                     Ok(())
                 })
                 .into(),
-                Select::new("first").options(vandal(Arc::clone(&seen))).into(),
-                Select::new("second").options(vandal(Arc::clone(&seen))).into(),
+                Select::new("first")
+                    .options(vandal(Arc::clone(&seen)))
+                    .into(),
+                Select::new("second")
+                    .options(vandal(Arc::clone(&seen)))
+                    .into(),
             ]),
     );
 
@@ -424,7 +445,9 @@ async fn each_callback_gets_its_own_copy_of_the_state() {
         .assert_inertia()
         .equals("page.schema.0.props.state.country", json!("fr"));
     app.post(METHODS)
-        .json(common::submit(json!({ "country": "fr", "first": "a", "second": "a" })))
+        .json(common::submit(
+            json!({ "country": "fr", "first": "a", "second": "a" }),
+        ))
         .await
         .assert_submitted();
     assert_eq!(submitted.get().expect("submitted")["country"], "fr");

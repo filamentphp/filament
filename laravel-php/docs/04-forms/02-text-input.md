@@ -29,6 +29,8 @@ TextInput::make('support_email')
 
 <DynamicSetting language="php" methods="inputType()" expressions="browser" />
 
+Switching between text and numbers converts the existing value. Invalid decimal text stays editable, and dynamic types must settle after conversion. See [changing input representations](../../../ui/docs/05-forms.md#changing-input-representations).
+
 The `email()`, `password()`, `tel()` and `url()` shortcuts take no arguments. Configure a dynamic type with `inputType()` instead.
 
 ### Hiding what the user types
@@ -58,9 +60,9 @@ TextInput::make('quantity')
     ->maxValue(100);
 ```
 
-A numeric input submits its number as decimal text, such as `'19.99'`, so an amount of money never rounds through a float. Store it in a `decimal` column or pass it to a decimal library. An integer input submits an `int`. Either submits `null` when empty. A filled number or decimal text, such as `'19.90'`, becomes the number the input holds; other values stay as they are and fail validation.
+A numeric input submits its number as decimal text, such as `'19.99'`. Store it in a `decimal` column or pass it to a decimal library. An integer input submits an `int`. Either submits `null` when empty. A filled number or decimal text, such as `'19.90'`, becomes the number the input holds; other values stay as they are and fail validation.
 
-The browser holds the number as a JavaScript number, which is exact for up to 15 significant digits, so Filament rejects a numeric value with more digits and an integer beyond ±9007199254740991. A numeric value submits as the shortest text that reads back as its number, so `19.90` submits `'19.9'`.
+The browser holds the value as a JavaScript number. Filament rejects a numeric value whose shortest decimal representation has more than 15 significant digits and an integer beyond ±9007199254740991. Conversion to a number happens before validation, so filled or typed decimal text can already have rounded. Do not use a numeric input when you need to preserve arbitrary-precision decimal text. A numeric value submits as the shortest text that reads back as its number, so `19.90` submits `'19.9'`.
 
 These checks use Laravel's translated `numeric`, `integer`, `between`, `min`, `max` and `multiple_of` messages, and [`validationMessages()`](01-overview.md#adding-validation-rules) replaces them by those rule names. Two messages are in English only: `significant_digits` for too many digits, with `:max`, and the step message when `minValue()` isn't 0, "The :attribute field must be :min plus a multiple of :value.", which `multiple_of` replaces too.
 

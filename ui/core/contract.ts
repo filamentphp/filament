@@ -50,6 +50,8 @@ export interface Page {
  */
 export interface SchemaComponentProps {
     section: SectionProps
+    /** A named child schema. Its key and state scope include the slot name. */
+    slot: { slot: string }
     text: TextProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -185,15 +187,36 @@ export interface MethodResponse<Result = unknown> {
     nodes?: Record<string, SchemaComponent>
 }
 
+/** A semantic HTML heading level. */
+export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
+
 /** The `props` of a `section` component. */
 export interface SectionProps {
     heading: string
     description: string | null
+    /** The semantic heading element, independent of its appearance. Defaults to `h2`. */
+    headingLevel?: HeadingLevel
+    /** Places the header beside the content when the section is at least `64rem` wide. Defaults to false. */
+    aside?: boolean
 }
+
+/** A semantic color from the theme's palettes. */
+export type Color =
+    'gray' | 'primary' | 'success' | 'info' | 'warning' | 'danger'
+
+/** A schema text's font size. */
+export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+
+/** A schema text's font weight. */
+export type TextWeight = 'normal' | 'medium' | 'semibold' | 'bold'
 
 /** The `props` of a `text` component. */
 export interface TextProps {
     content: string
+    color: Color
+    size: TextSize | null
+    weight: TextWeight | null
+    badge: boolean
 }
 
 /** The `props` of a `form` component. Its fields are in its `schema`. */
@@ -391,6 +414,8 @@ export interface RepeaterFieldProps extends FieldProps {
     addBetweenActionLabel: string
     /** Where the add button sits under the items. */
     addActionAlignment: 'start' | 'center' | 'end'
+    /** Whether each item holds one field, shown beside its actions where space allows, without its label. */
+    simple: boolean
 }
 
 /**

@@ -235,8 +235,10 @@ func (f *Form) initialState(ctx context.Context, key string) (*FormState, error)
 			if err != nil && sourceError == nil {
 				sourceError = err
 			}
+
 			return value, present
 		}
+
 		return getPath(filled, path)
 	})
 	if sourceError != nil {
@@ -253,9 +255,15 @@ func (f *Form) initialState(ctx context.Context, key string) (*FormState, error)
 // items: a list gets the keys `0`, `1` and so on, and an object keeps its
 // keys, in sorted order, as a map has none. A key that can't key an item,
 // such as one with a `.`, gets the first unused number instead, so the same
-// value gets the same keys each time. An item that isn't an object is empty.
-func keyedItems(value any) Items {
+// value gets the same keys each time. With simple, the name of the one field
+// each item holds, each value becomes an item holding it under that name.
+// Otherwise an item that isn't an object is empty.
+func keyedItems(value any, simple string) Items {
 	item := func(value any) map[string]any {
+		if simple != "" {
+			return setIn(map[string]any{}, strings.Split(simple, "."), value).(map[string]any)
+		}
+
 		values, _ := value.(map[string]any)
 		if values == nil {
 			values = map[string]any{}
@@ -307,10 +315,10 @@ func setItems(value any) (Items, bool) {
 	switch value := value.(type) {
 	case []any:
 		if slices.ContainsFunc(value, func(item any) bool { _, isKey := item.(string); return !isKey }) {
-			return keyedItems(value), true
+			return keyedItems(value, ""), true
 		}
 	case map[string]any:
-		return keyedItems(value), true
+		return keyedItems(value, ""), true
 	}
 
 	return nil, false
@@ -360,6 +368,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 				if at.defaulted {
 					return nil, false
 				}
+
 				return cloneValue(at.value), true
 			}
 
@@ -520,10 +529,12 @@ func initialValue(resolved *tree, initial, state *FormState, path string) (any, 
 			}
 			loaded = append(loaded, matched)
 			index++
+
 			break
 		}
 	}
 	value, ok := getPath(initial, strings.Join(loaded, "."))
+
 	return value, ok, nil
 }
 

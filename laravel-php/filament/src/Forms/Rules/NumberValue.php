@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Rules;
 
+use Brick\Math\BigDecimal;
 use Closure;
 use Filament\Context;
 use Filament\Forms\Components\TextInput;
@@ -10,10 +11,16 @@ use Illuminate\Contracts\Validation\ValidationRule;
 /** Checks the value of a numeric or integer text input, which must be a JSON number, using Laravel's messages where they fit. */
 class NumberValue implements ValidationRule
 {
+    public bool $implicit = true;
+
     public function __construct(protected TextInput $input, protected Context $context) {}
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
+        if ($value === null) {
+            return;
+        }
+
         $messages = $this->input->getValidationMessages($this->context);
 
         // A field's `validationMessages()` replace these by rule name, as they replace Laravel's own rules' messages.
@@ -69,11 +76,13 @@ class NumberValue implements ValidationRule
             return;
         }
 
-        // Allow for the float's rounding, as the browser counts steps.
         $step = $this->input->getStep($this->context);
-        $steps = ($value - ($min ?? 0)) / $step;
 
-        if (abs($steps - round($steps)) <= 1e-9 * max(abs($steps), 1)) {
+        // Compare decimal values, so the tolerance cannot grow to accept off-step numbers.
+        if (BigDecimal::of(TextInput::formatNumber($value))
+            ->minus(TextInput::formatNumber($min ?? 0))
+            ->remainder(TextInput::formatNumber($step))
+            ->isZero()) {
             return;
         }
 

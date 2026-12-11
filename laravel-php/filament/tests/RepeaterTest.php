@@ -213,6 +213,7 @@ it('does not add or duplicate beyond the item limit and preserves defaults on ne
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->schema([Repeater::make('members')->maxItems(1)->schema([TextInput::make('name')->default('New')])]),
     ])])->register();
+
     foreach (['add', 'duplicate'] as $method) {
         $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => $method, 'arguments' => ['item' => 'a'], 'state' => ['members' => ['a'], 'members.a.name' => 'Ada']])
             ->assertOk()->assertJsonMissingPath('state');
@@ -287,6 +288,7 @@ it('rolls back writing methods that exceed the form total including duplicated n
         ]),
     ])])->register();
     $state = ['teams' => ['a'], 'teams.a.members' => ['b'], 'teams.a.members.b.name' => 'Ada', 'notes' => ['c'], 'notes.c.text' => 'Note'];
+
     foreach (['add', 'duplicate'] as $method) {
         $this->postJson('/admin/settings', ['component' => 'form.teams', 'method' => $method, 'arguments' => ['item' => 'a'], 'state' => $state])
             ->assertOk()->assertJsonMissingPath('state');
@@ -352,6 +354,9 @@ it('checks empty fixed item schemas at startup without running dynamic schemas',
     expect(fn () => Schema::validate([$repeater]))->toThrow(LogicException::class, 'members.*.name');
     Schema::validate([Repeater::make('members')->schema(static fn (): never => throw new RuntimeException('Startup ran an item callback'))]);
     expect(fn () => Schema::validate([Repeater::make('members')->default([['name' => 'Ada']])]))->toThrow(LogicException::class, 'Repeater defaults are not supported');
+    expect(fn () => Schema::validate([Repeater::make('emails')->simple(TextInput::make('email'))->recordIdentity()]))->toThrow(LogicException::class, 'has simple() with relationship() or recordIdentity()');
+    Schema::validate([Repeater::make('emails')->simple(TextInput::make('email'))->recordIdentity()->schema([TextInput::make('email')])]);
+    Schema::validate([Repeater::make('emails')->simple(TextInput::make('email'))->recordIdentity()->schema(static fn (): never => throw new RuntimeException('Startup ran an item callback'))]);
     Schema::validate([Repeater::make('members')->schema([Section::make('Details')->schema(static fn (): never => throw new RuntimeException('Startup ran a callback'))])]);
 });
 
@@ -386,4 +391,15 @@ it('bounds protected default filling across browser input and restoration withou
     expect($resolutions)->toBeLessThanOrEqual(3200);
     expect($response->json('state')['members.item100.code'])->toBe('filled:default');
     expect($response->json('state')['members.item100.parts.0.name'])->toBe('filled:Server');
+});
+
+it('fills a simple repeater from an object of values', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')
+            ->fillUsing(static fn (): array => ['tags' => (object) ['first' => 'news', 'second' => 'php']])
+            ->schema([Repeater::make('tags')->simple(TextInput::make('tag'))]),
+    ])])->register();
+
+    expect($this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state'))
+        ->toBe(['tags' => ['first', 'second'], 'tags.first.tag' => 'news', 'tags.second.tag' => 'php']);
 });

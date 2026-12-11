@@ -7,6 +7,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Select;
 use Filament\Forms\View\FormsIconAlias;
+use Filament\QueryBuilder\Constraints\Operators\Operator;
 use Filament\QueryBuilder\Forms\Components\RuleBuilder;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Flex;
@@ -64,7 +65,7 @@ class Constraint extends Component
         $name ??= static::getDefaultName();
 
         if (blank($name)) {
-            throw new LogicException("Constraint of class [$constraintClass] must have a unique name, passed to the [make()] method.");
+            throw new LogicException("Constraint of class [{$constraintClass}] must have a unique name, passed to the [make()] method.");
         }
 
         $static = app($constraintClass, ['name' => $name]);
@@ -115,7 +116,7 @@ class Constraint extends Component
 
                                         $operator = $this->getOperator($operatorName);
 
-                                        if (! $operator) {
+                                        if (! $operator instanceof Operator) {
                                             return [];
                                         }
 

@@ -1,12 +1,93 @@
-use filament::Page;
-use filament::schema::{Section, Text};
+use filament::expression::{state, when};
+use filament::forms::{Form, Select};
+use filament::schema::{Component, Section, Text, TextSize, TextWeight};
+use filament::{Color, Page};
 
 pub fn page() -> Page {
-    Page::new("dashboard")
-        .title("Dashboard")
-        .schema([Section::new("Welcome")
-            .description("This page is a schema the Laravel Rust backend sends.")
-            .schema([Text::new(
-                "Add pages to a panel with pages(), and content to a page with schema().",
-            )])])
+    Page::new("dashboard").title("Dashboard").schema([
+        Component::from(
+            Section::new("Welcome")
+                .description("This page is a schema the Laravel Rust backend sends.")
+                .schema([Text::new(
+                    "Add pages to a panel with pages(), and content to a page with schema().",
+                )]),
+        ),
+        Section::new("Publication status")
+            .description("Text styling follows form values without a server request.")
+            .schema([
+                Component::from(
+                    Text::new("Published")
+                        .color(Color::Success)
+                        .weight(TextWeight::Medium)
+                        .badge(true),
+                ),
+                Form::new("publication")
+                    .schema([
+                        Component::from(
+                            Select::new("status")
+                                .options([
+                                    ("draft", "Draft"),
+                                    ("published", "Published"),
+                                    ("hidden", "Hidden"),
+                                ])
+                                .default("draft"),
+                        ),
+                        Text::new("")
+                            .content(when(
+                                state("status").is("published"),
+                                "Ready for readers",
+                                "Not published yet",
+                            ))
+                            .color(when(
+                                state("status").is("published"),
+                                Color::Success,
+                                Color::Warning,
+                            ))
+                            .size(when(
+                                state("status").is("published"),
+                                TextSize::Lg,
+                                TextSize::Sm,
+                            ))
+                            .weight(when(
+                                state("status").is("published"),
+                                TextWeight::Semibold,
+                                TextWeight::Normal,
+                            ))
+                            .badge(state("status").is("published"))
+                            .hidden(state("status").is("hidden"))
+                            .into(),
+                    ])
+                    .into(),
+            ])
+            .into(),
+        Section::new("Text presentation")
+            .description("Semantic colors work for ordinary text and passive badges.")
+            .schema([
+                Text::new("Neutral").badge(true),
+                Text::new("Primary").color(Color::Primary).badge(true),
+                Text::new("Published").color(Color::Success).badge(true),
+                Text::new("Information").color(Color::Info).badge(true),
+                Text::new("Needs review").color(Color::Warning).badge(true),
+                Text::new("Changes required")
+                    .color(Color::Danger)
+                    .badge(true),
+                Text::new("Extra small").size(TextSize::Xs),
+                Text::new("Small (default)").size(TextSize::Sm),
+                Text::new("Medium")
+                    .size(TextSize::Md)
+                    .weight(TextWeight::Medium),
+                Text::new("Large")
+                    .size(TextSize::Lg)
+                    .weight(TextWeight::Semibold),
+                Text::new("Extra large")
+                    .size(TextSize::Xl)
+                    .weight(TextWeight::Bold),
+                Text::new(
+                    "Awaiting editorial approval before this article is published to all readers.",
+                )
+                .color(Color::Warning)
+                .badge(true),
+            ])
+            .into(),
+    ])
 }

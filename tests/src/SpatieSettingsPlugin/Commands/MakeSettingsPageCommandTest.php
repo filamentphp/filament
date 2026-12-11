@@ -77,6 +77,7 @@ it('can generate a page class with a generated form schema', function (): void {
     ]);
 
     assertFileExists($path = app_path('Filament/Pages/ManageSettings.php'));
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();

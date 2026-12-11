@@ -213,7 +213,7 @@ trait HasColumnManager
         if ($this->getTable()->persistsColumnsInSession()) {
             session()->put(
                 $this->getTableColumnsSessionKey(),
-                $this->tableColumns
+                $this->tableColumns,
             );
         }
     }
@@ -226,7 +226,7 @@ trait HasColumnManager
 
         session()->put(
             $this->getHasReorderedTableColumnsSessionKey(),
-            $wasReordered || $this->hasReorderedTableColumns()
+            $wasReordered || $this->hasReorderedTableColumns(),
         );
     }
 
@@ -274,8 +274,8 @@ trait HasColumnManager
             'columns' => array_values(
                 array_map(
                     fn (Column $column): array => $this->mapTableColumnToArray($column),
-                    $group->getColumns()
-                )
+                    $group->getColumns(),
+                ),
             ),
         ];
     }
@@ -375,7 +375,7 @@ trait HasColumnManager
 
         $syncedItem['columns'] = $this->syncGroupFromDefaultTableColumnState(
             $syncedItem['columns'],
-            $matchingItem['columns'] ?? []
+            $matchingItem['columns'] ?? [],
         );
 
         if (empty($syncedItem['columns'])) {
@@ -407,7 +407,7 @@ trait HasColumnManager
         $syncedItem['columns'] = collect($item['columns'])
             ->map(fn (array $item) => $this->syncItemFromTableColumnState(
                 $item,
-                $matchingItem['columns'] ?? []
+                $matchingItem['columns'] ?? [],
             ))
             ->all();
 
@@ -503,7 +503,7 @@ trait HasColumnManager
         return collect($items)
             ->first(
                 fn (array $candidate): bool => $candidate['type'] === $item['type'] &&
-                $candidate['name'] === $item['name']
+                $candidate['name'] === $item['name'],
             );
     }
 

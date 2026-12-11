@@ -80,7 +80,11 @@
                 "json": {
                     "component": "numbers",
                     "method": "submit",
-                    "state": { "quantity": 150, "price": 19.999, "weight": "heavy" }
+                    "state": {
+                        "quantity": 150,
+                        "price": 19.999,
+                        "weight": "heavy"
+                    }
                 }
             },
             "response": {
@@ -102,7 +106,11 @@
                 "json": {
                     "component": "numbers",
                     "method": "submit",
-                    "state": { "quantity": 1.5, "price": 0.1234567890123456, "weight": 1.5 }
+                    "state": {
+                        "quantity": 1.5,
+                        "price": 0.1234567890123456,
+                        "weight": 1.5
+                    }
                 }
             },
             "response": {
@@ -124,7 +132,11 @@
                 "json": {
                     "component": "numbers",
                     "method": "submit",
-                    "state": { "quantity": 9007199254740993, "price": 1, "weight": -2 }
+                    "state": {
+                        "quantity": 9007199254740993,
+                        "price": 1,
+                        "weight": -2
+                    }
                 }
             },
             "response": {
@@ -165,10 +177,103 @@
                                 "type": "text",
                                 "key": "numbers.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "price: \"19.99\", quantity: 3, weight: null"
                                 }
                             }
                         ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/numbers",
+                "json": {
+                    "component": "numbers",
+                    "method": "submit",
+                    "state": {
+                        "quantity": 3,
+                        "price": 10000000.001,
+                        "weight": 1000000000.5
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "price": "The price field must be a multiple of 0.01.",
+                        "weight": "The weight field must be a multiple of 1."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/numbers",
+                "json": {
+                    "component": "numbers",
+                    "method": "submit",
+                    "state": {
+                        "quantity": 3,
+                        "price": 10000000.01,
+                        "weight": -1000000001
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "numbers.received",
+                                "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
+                                    "content": "price: \"10000000.01\", quantity: 3, weight: \"-1000000001\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/numbers",
+                "json": {
+                    "component": "numbers",
+                    "method": "submit",
+                    "state": { "quantity": " ", "price": " ", "weight": "12" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "quantity": null, "price": null, "weight": 12 },
+                    "errors": {
+                        "quantity": "The quantity field must be a number.",
+                        "price": "The price field must be a number.",
+                        "weight": "The weight field must be a number."
                     }
                 }
             }

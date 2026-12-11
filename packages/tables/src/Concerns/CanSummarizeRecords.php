@@ -94,7 +94,7 @@ trait CanSummarizeRecords
     #[Unexposed]
     public function getTableSummarySelectedState(?Builder $query = null, ?Closure $modifyQueryUsing = null): array
     {
-        if ((! $query) || (! is_database_driver_supported($query->getConnection()))) {
+        if ((! $query instanceof Builder) || (! is_database_driver_supported($query->getConnection()))) {
             return [];
         }
 

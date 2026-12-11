@@ -10,6 +10,18 @@ use LogicException;
 
 class Text extends Component
 {
+    /** @var string | Expression<string> | Closure(mixed ...): string */
+    protected string | Expression | Closure $color = 'gray';
+
+    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    protected string | Expression | Closure | null $size = null;
+
+    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    protected string | Expression | Closure | null $weight = null;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isBadge = false;
+
     /** @param string | Expression<string> | Closure $content */
     public function __construct(protected string | Expression | Closure $content) {}
 
@@ -23,6 +35,38 @@ class Text extends Component
     public function content(string | Expression | Closure $content): static
     {
         $this->content = $content;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure $color */
+    public function color(string | Expression | Closure $color): static
+    {
+        $this->color = $color;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $size */
+    public function size(string | Expression | Closure | null $size): static
+    {
+        $this->size = $size;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $weight */
+    public function weight(string | Expression | Closure | null $weight): static
+    {
+        $this->weight = $weight;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function badge(bool | Expression | Closure $condition = true): static
+    {
+        $this->isBadge = $condition;
 
         return $this;
     }
@@ -43,6 +87,28 @@ class Text extends Component
 
     public function getProps(Context $context): array
     {
-        return ['content' => $context->prop('content', $this->content, $this)];
+        $color = $context->prop('color', $this->color, $this);
+        $size = $context->prop('size', $this->size, $this);
+        $weight = $context->prop('weight', $this->weight, $this);
+
+        if (! in_array($color, ['gray', 'primary', 'success', 'info', 'warning', 'danger'], true)) {
+            throw new LogicException(sprintf('Unsupported text color [%s].', var_export($color, true)));
+        }
+
+        if (! in_array($size, [null, 'xs', 'sm', 'md', 'lg', 'xl'], true)) {
+            throw new LogicException(sprintf('Unsupported text size [%s].', var_export($size, true)));
+        }
+
+        if (! in_array($weight, [null, 'normal', 'medium', 'semibold', 'bold'], true)) {
+            throw new LogicException(sprintf('Unsupported text weight [%s].', var_export($weight, true)));
+        }
+
+        return [
+            'content' => $context->prop('content', $this->content, $this),
+            'color' => $color,
+            'size' => $size,
+            'weight' => $weight,
+            'badge' => $this->evaluateBoolean($this->isBadge, $context, 'badge'),
+        ];
     }
 }

@@ -59,7 +59,7 @@ class Post extends Model
         return $this->belongsToThrough(
             Team::class,
             User::class,
-            foreignKeyLookup: [User::class => 'author_id']
+            foreignKeyLookup: [User::class => 'author_id'],
         );
     }
 

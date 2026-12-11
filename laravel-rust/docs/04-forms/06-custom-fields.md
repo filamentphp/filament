@@ -196,6 +196,8 @@ The schema configures the components and [columns](../schemas/overview#setting-c
 
 Each item renders as a `repeater-item` node. To send props with each, such as whether the user may delete it, return them from `item_props()`, which works them out inside the item, so `context.get()` reads its fields. Settings among them follow their expressions in the browser, as a field's own props do. The repeater sends its `deletable` and `duplicable` settings this way. Items with a record identity always send `duplicable: false`.
 
+When each item holds one field and the field's value should be a flat list of that field's values, as a [simple repeater](repeater#repeating-one-field)'s is, return the field's name from `simple_item()` too. The form then fills each item from one value, held under that name, and submits each item as its value.
+
 ## Shipping a custom field in a package
 
 You may ship a custom field in its own crate, for other apps to use. Put its React half in a `ui` directory beside the crate's `Cargo.toml`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the crate's name in its Vite plugin's `packages` option.

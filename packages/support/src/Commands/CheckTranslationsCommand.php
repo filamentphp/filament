@@ -48,7 +48,6 @@ class CheckTranslationsCommand extends Command implements PromptsForMissingInput
         return [
             new InputOption(
                 name: 'source',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The directory containing the translations to check - either \'vendor\' or \'app\'',
                 default: 'vendor',
@@ -84,7 +83,7 @@ class CheckTranslationsCommand extends Command implements PromptsForMissingInput
             'vendor' => InstalledVersions::isInstalled("filament/{$package}")
                 ? InstalledVersions::getInstallPath("filament/{$package}") . '/resources/lang'
                 : null,
-            default => throw new InvalidOptionException("{$source} is not a valid translation source. Must be `vendor` or `app`.")
+            default => throw new InvalidOptionException("{$source} is not a valid translation source. Must be `vendor` or `app`."),
         };
 
         $filesystem = app(Filesystem::class);
@@ -97,7 +96,7 @@ class CheckTranslationsCommand extends Command implements PromptsForMissingInput
             ->mapWithKeys(static fn (string $directory): array => [$directory => (string) str($directory)->afterLast(DIRECTORY_SEPARATOR)])
             ->when(
                 $locales = $this->argument('locales'),
-                fn (Collection $availableLocales): Collection => $availableLocales->filter(fn (string $locale): bool => in_array($locale, $locales))
+                fn (Collection $availableLocales): Collection => $availableLocales->filter(fn (string $locale): bool => in_array($locale, $locales)),
             )
             ->each(function (string $locale, string $localeDir) use ($filesystem, $localeRootDirectory, $package): void {
                 $files = $filesystem->allFiles($localeDir);
@@ -139,11 +138,11 @@ class CheckTranslationsCommand extends Command implements PromptsForMissingInput
                             (string) str($file->getPathname())->after("{$localeDir}/") => [
                                 'missing' => array_keys(array_diff_key(
                                     Arr::dot($expectedKeys),
-                                    Arr::dot($actualKeys)
+                                    Arr::dot($actualKeys),
                                 )),
                                 'removed' => array_keys(array_diff_key(
                                     Arr::dot($actualKeys),
-                                    Arr::dot($expectedKeys)
+                                    Arr::dot($expectedKeys),
                                 )),
                             ],
                         ];

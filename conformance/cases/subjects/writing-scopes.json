@@ -30,7 +30,11 @@
                                         {
                                             "type": "text",
                                             "props": {
-                                                "content": "written:From a method"
+                                                "content": "written:From a method",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
                                             }
                                         }
                                     ]
@@ -69,7 +73,13 @@
                                         "$any",
                                         {
                                             "type": "text",
-                                            "props": { "content": "0:Original" }
+                                            "props": {
+                                                "content": "0:Original",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
                                         }
                                     ]
                                 }
@@ -112,7 +122,11 @@
                                                 {
                                                     "type": "text",
                                                     "props": {
-                                                        "content": "type-only"
+                                                        "content": "type-only",
+                                                        "color": "gray",
+                                                        "size": null,
+                                                        "weight": null,
+                                                        "badge": false
                                                     }
                                                 }
                                             ]

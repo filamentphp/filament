@@ -84,6 +84,9 @@ jobs:
       - name: Install npm dependencies
         if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts
+      - name: Fix Neo UI lint and CSS issues
+        working-directory: ui
+        run: npm ci --ignore-scripts && npm run lint:fix
       - name: Run code style fixes
         # Prettier formats `ui/` and `conformance/` here too; Neo demos format separately below.
         run: composer cs
@@ -113,12 +116,12 @@ jobs:
         working-directory: laravel-go
         run: |
           for module in filament demo; do
-            (cd "$module" && go tool -modfile=../tools/go.mod golangci-lint fmt)
+            (cd "$module" && go tool -modfile=../tools/go.mod golangci-lint fmt && go tool -modfile=../tools/go.mod golangci-lint run --fix)
           done
       - name: Format the Neo demo frontends
         run: |
           for demo in laravel-php/demo laravel-rust/demo laravel-go/demo; do
-            (cd "$demo" && npm ci --ignore-scripts && npx vp fmt)
+            (cd "$demo" && npm ci --ignore-scripts && npm run postinstall && npx vp lint --fix && npx vp fmt)
           done
       - name: Save changes
         id: diff

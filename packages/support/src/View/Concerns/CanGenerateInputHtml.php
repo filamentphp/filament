@@ -110,8 +110,8 @@ trait CanGenerateInputHtml
         $loadingDelay = ($prefixIcon || $prefixIconAlias || $suffixIcon || $suffixIconAlias || $hasLoadingIndicator) ? config('filament.livewire_loading_delay', 'default') : null;
         $prefixIconHtml = ($prefixIcon || $prefixIconAlias) ? generate_icon_html($prefixIcon, $prefixIconAlias, (new ComponentAttributeBag)->color(IconComponent::class, $prefixIconColor)) : null;
         $suffixIconHtml = ($suffixIcon || $suffixIconAlias) ? generate_icon_html($suffixIcon, $suffixIconAlias, (new ComponentAttributeBag)->color(IconComponent::class, $suffixIconColor)) : null;
-        $hasPrefix = count($prefixActions) || ($prefixIconHtml !== null) || filled($prefix);
-        $hasSuffix = count($suffixActions) || ($suffixIconHtml !== null) || filled($suffix);
+        $hasPrefix = count($prefixActions) || ($prefixIconHtml instanceof Htmlable) || filled($prefix);
+        $hasSuffix = count($suffixActions) || ($suffixIconHtml instanceof Htmlable) || filled($suffix);
 
         ob_start(); ?>
         <div
@@ -126,7 +126,7 @@ trait CanGenerateInputHtml
             <?= $this->generateMorphMarkerHtml() ?>
             <?php if ($hasPrefix || $hasLoadingIndicator) { ?>
                 <div
-                    <?php if (($prefixIconHtml !== null) || filled($prefix)) { ?> x-on:click="! $event.target.closest('.fi-input-wrp-actions') && $dispatch('focus-input')" <?php } ?>
+                    <?php if (($prefixIconHtml instanceof Htmlable) || filled($prefix)) { ?> x-on:click="! $event.target.closest('.fi-input-wrp-actions') && $dispatch('focus-input')" <?php } ?>
                     <?= (new ComponentAttributeBag)->class(['fi-input-wrp-prefix', 'fi-input-wrp-prefix-has-content' => $hasPrefix, 'fi-inline' => $inlinePrefix, 'fi-input-wrp-prefix-has-label' => filled($prefix)]) ?>
                 >
                     <?= $this->generateMorphMarkerHtml() ?>
@@ -153,7 +153,7 @@ trait CanGenerateInputHtml
             ><?= e($slot) ?></div>
             <?php if ($hasSuffix) { ?>
                 <div
-                    <?php if (($suffixIconHtml !== null) || filled($suffix)) { ?> x-on:click="! $event.target.closest('.fi-input-wrp-actions') && $dispatch('focus-input')" <?php } ?>
+                    <?php if (($suffixIconHtml instanceof Htmlable) || filled($suffix)) { ?> x-on:click="! $event.target.closest('.fi-input-wrp-actions') && $dispatch('focus-input')" <?php } ?>
                     <?= (new ComponentAttributeBag)->class(['fi-input-wrp-suffix', 'fi-inline' => $inlineSuffix, 'fi-input-wrp-suffix-has-label' => filled($suffix)]) ?>
                 >
                     <?= $this->generateMorphMarkerHtml() ?>

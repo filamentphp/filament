@@ -39,7 +39,9 @@ async fn root_authorization_alone_allows_default_nested_creates_updates_and_recu
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
-        Form::new("create").persistence(mapping()).schema(owned_fields()),
+        Form::new("create")
+            .persistence(mapping())
+            .schema(owned_fields()),
         Form::new("edit")
             .persistence(mapping().record_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -77,16 +79,30 @@ async fn root_authorization_alone_allows_default_nested_creates_updates_and_recu
             .await
             .assert_submitted();
         assert_eq!(
-            Article::find_or_fail(article.id).await.expect("article").title,
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
             "Updated"
         );
         assert_eq!(
-            article.details().first_or_fail().await.expect("details").summary,
+            article
+                .details()
+                .first_or_fail()
+                .await
+                .expect("details")
+                .summary,
             "Updated summary"
         );
-        assert_eq!(Note::find_or_fail(note.id).await.expect("note").body, "Updated note");
         assert_eq!(
-            Annotation::find_or_fail(singular.id).await.expect("singular").content,
+            Note::find_or_fail(note.id).await.expect("note").body,
+            "Updated note"
+        );
+        assert_eq!(
+            Annotation::find_or_fail(singular.id)
+                .await
+                .expect("singular")
+                .content,
             "Updated singular"
         );
         app.post(METHODS)
@@ -103,11 +119,15 @@ async fn root_authorization_alone_allows_default_nested_creates_updates_and_recu
 }
 
 async fn custom_note_save(context: Context, input: Value) -> laravel::Result<Note> {
-    let parent = context.parent_subject::<Article>()?.expect("owning article");
+    let parent = context
+        .parent_subject::<Article>()?
+        .expect("owning article");
     let body = format!("Custom {}", input["body"].as_str().expect("body"));
     if let Some(record) = context.subject::<Note>()? {
         let mut record = (*record).clone();
-        UpdateBuilder::new(&mut record).set(Note::body, body).await?;
+        UpdateBuilder::new(&mut record)
+            .set(Note::body, body)
+            .await?;
         Ok(record)
     } else {
         parent.notes().create().body(body).await
@@ -243,8 +263,8 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
 async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied_operation() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
-    let app = common::configure([
-        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("settings")
             .persistence(mapping().record_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
@@ -258,23 +278,25 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
                     .into(),
                 Repeater::new("notes")
                     .relationship(Relationship::new(Article::notes).persistence(
-                        ModelPersistence::<Note>::new().authorize_using(|context: Context, operation| async move {
-                            let denied = match operation {
-                                Operation::Read => "read",
-                                Operation::Create => "create",
-                                Operation::Update => "update",
-                                Operation::Delete => "delete",
-                            };
-                            if context.request().header("x-deny") == Some(denied) {
-                                return Err(laravel::abort(403));
-                            }
-                            Ok(())
-                        }),
+                        ModelPersistence::<Note>::new().authorize_using(
+                            |context: Context, operation| async move {
+                                let denied = match operation {
+                                    Operation::Read => "read",
+                                    Operation::Create => "create",
+                                    Operation::Update => "update",
+                                    Operation::Delete => "delete",
+                                };
+                                if context.request().header("x-deny") == Some(denied) {
+                                    return Err(laravel::abort(403));
+                                }
+                                Ok(())
+                            },
+                        ),
                     ))
                     .schema([TextInput::new(Note::body)])
                     .into(),
-            ])])]),
-    ])
+            ]),
+    ])])])
     .with_migrations(migrations())
     .create();
     app.scope(async || {
@@ -327,40 +349,42 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
 }
 
 #[laravel::test]
-async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standalone_root_policies() {
+async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standalone_root_policies()
+{
     let child = ModelPersistence::<Note>::new().save_using(custom_note_save);
-    let app = common::configure([
-        Panel::new("admin").pages([Page::new("settings").schema([Section::new("Editor").schema(
-            move |context: Context| {
-                let child = child.clone();
-                async move {
-                    let form = match context.request().header("x-root") {
-                        Some("reused") => Form::new("settings")
-                            .persistence(child)
-                            .schema([TextInput::new(Note::body)]),
-                        Some("standalone") => Form::new("settings")
-                            .persistence(ModelPersistence::<Article>::new())
-                            .schema([TextInput::new(Article::title)]),
-                        _ => Form::new("settings").persistence(mapping()).schema([
-                            Component::from(TextInput::new(Article::title)),
-                            Repeater::new("notes")
-                                .relationship(Relationship::new(Article::notes).persistence(child))
-                                .schema([TextInput::new(Note::body)])
-                                .into(),
-                            Section::new("Details")
-                                .state_path("details")
-                                .relationship(Relationship::new(Article::details).persistence(
-                                    ModelPersistence::new().value(Details::summary, "Server summary".to_owned()),
-                                ))
-                                .schema([TextInput::new(Details::summary)])
-                                .into(),
-                        ]),
-                    };
-                    Ok(vec![form.into()])
-                }
-            },
-        )])]),
-    ])
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Section::new("Editor").schema(move |context: Context| {
+            let child = child.clone();
+            async move {
+                let form = match context.request().header("x-root") {
+                    Some("reused") => Form::new("settings")
+                        .persistence(child)
+                        .schema([TextInput::new(Note::body)]),
+                    Some("standalone") => Form::new("settings")
+                        .persistence(ModelPersistence::<Article>::new())
+                        .schema([TextInput::new(Article::title)]),
+                    _ => Form::new("settings").persistence(mapping()).schema([
+                        Component::from(TextInput::new(Article::title)),
+                        Repeater::new("notes")
+                            .relationship(Relationship::new(Article::notes).persistence(child))
+                            .schema([TextInput::new(Note::body)])
+                            .into(),
+                        Section::new("Details")
+                            .state_path("details")
+                            .relationship(
+                                Relationship::new(Article::details).persistence(
+                                    ModelPersistence::new()
+                                        .value(Details::summary, "Server summary".to_owned()),
+                                ),
+                            )
+                            .schema([TextInput::new(Details::summary)])
+                            .into(),
+                    ]),
+                };
+                Ok(vec![form.into()])
+            }
+        }),
+    ])])])
     .with_migrations(migrations())
     .create();
     app.scope(async || {
@@ -390,23 +414,24 @@ async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standal
     .await;
 }
 
-#[laravel::test]
-async fn passive_relationships_scope_callbacks_without_automatic_filling_writes_or_root_authorization() {
-    let selected = Arc::new(AtomicU64::new(0));
-    let editing = Arc::clone(&selected);
-    let app = common::configure([
+fn passive_relationship_app(editing: Arc<AtomicU64>) -> Application {
+    common::configure([
         Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
-            .subject(Subject::of::<Article>().resolve_using(move |context: Context| {
-                let selected = editing.load(Ordering::SeqCst);
-                async move {
-                    if context.request().header("x-deny-root").is_some() {
-                        return Err(laravel::abort(403));
+            .subject(
+                Subject::of::<Article>().resolve_using(move |context: Context| {
+                    let selected = editing.load(Ordering::SeqCst);
+                    async move {
+                        if context.request().header("x-deny-root").is_some() {
+                            return Err(laravel::abort(403));
+                        }
+                        Article::find_or_fail(selected).await
                     }
-                    Article::find_or_fail(selected).await
-                }
-            }))
+                }),
+            )
             .submit_using(|context: Context, _: Value| async move {
-                context.subject::<Article>()?.expect("application-resolved root");
+                context
+                    .subject::<Article>()?
+                    .expect("application-resolved root");
                 Ok(())
             })
             .schema([
@@ -415,35 +440,47 @@ async fn passive_relationships_scope_callbacks_without_automatic_filling_writes_
                     .key("ordinary")
                     .state_path("ordinary")
                     .relationship(Article::details)
-                    .schema([
-                        TextInput::new(Details::summary).placeholder(|context: Context| async move {
-                            let parent = context.parent_subject::<Article>()?.expect("owning article");
+                    .schema([TextInput::new(Details::summary).placeholder(
+                        |context: Context| async move {
+                            let parent = context
+                                .parent_subject::<Article>()?
+                                .expect("owning article");
                             let record = context
                                 .subject::<Details>()?
                                 .expect("related context without persistence");
                             assert_eq!(record.article_id, parent.id);
                             Ok(record.summary.clone())
-                        }),
-                    ])
+                        },
+                    )])
                     .into(),
                 Section::new("Checked")
                     .key("checked")
                     .state_path("checked")
                     .relationship(Relationship::new(Article::details).persistence(
-                        ModelPersistence::<Details>::new().authorize_using(|context: Context, operation| async move {
-                            assert_eq!(operation, Operation::Read);
-                            if context.request().header("x-deny-child").is_some() {
-                                return Err(laravel::abort(403));
-                            }
-                            Ok(())
-                        }),
+                        ModelPersistence::<Details>::new().authorize_using(
+                            |context: Context, operation| async move {
+                                assert_eq!(operation, Operation::Read);
+                                if context.request().header("x-deny-child").is_some() {
+                                    return Err(laravel::abort(403));
+                                }
+                                Ok(())
+                            },
+                        ),
                     ))
                     .schema([TextInput::new(Details::summary)])
                     .into(),
             ])])]),
     ])
     .with_migrations(migrations())
-    .create();
+    .create()
+}
+
+#[laravel::test]
+async fn passive_relationships_scope_callbacks_without_automatic_filling_writes_or_root_authorization()
+ {
+    let selected = Arc::new(AtomicU64::new(0));
+    let app = passive_relationship_app(Arc::clone(&selected));
+
     app.scope(async || {
         let article = Article::create()
             .title("Original")

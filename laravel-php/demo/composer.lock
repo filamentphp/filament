@@ -524,9 +524,10 @@
             "dist": {
                 "type": "path",
                 "url": "../filament",
-                "reference": "7b8f88ece235b9c227f07433a3d6b117e4cfb492"
+                "reference": "fae56c4e6347c3b0dadd4ca9128b27eed42515f6"
             },
             "require": {
+                "brick/math": "^1.0",
                 "illuminate/database": "^13.0",
                 "illuminate/support": "^13.0",
                 "illuminate/validation": "^13.0",

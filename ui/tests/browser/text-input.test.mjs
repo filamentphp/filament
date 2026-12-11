@@ -301,7 +301,7 @@ function numberField(name, label, type, minValue, maxValue, step) {
     }
 }
 
-test('`TextInputField` keeps partial numbers while typing, steps, clamps and snaps them, and submits numbers', async (context) => {
+async function renderTextInputField(context, schema, respond) {
     const dependencies = resolve('laravel-go/demo/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/text-input-field.tsx'],
@@ -320,12 +320,11 @@ test('`TextInputField` keeps partial numbers while typing, steps, clamps and sna
     const browser = await chromium.launch()
     context.after(() => browser.close())
     const page = await browser.newPage()
-    const submitted = Promise.withResolvers()
-    await page.route('http://filament.test/', (route) => {
+    await page.route('http://filament.test/', async (route) => {
         if (route.request().method() === 'POST') {
-            submitted.resolve(route.request().postDataJSON().state)
-
-            return route.fulfill({ json: { result: null, errors: {} } })
+            return route.fulfill({
+                json: await respond(route.request().postDataJSON()),
+            })
         }
 
         return route.fulfill({
@@ -334,10 +333,25 @@ test('`TextInputField` keeps partial numbers while typing, steps, clamps and sna
         })
     })
     await page.goto('http://filament.test/')
-    await page.evaluate(
-        (schema) => {
-            window.exampleSchema = schema
-        },
+    await page.evaluate((schema) => {
+        window.exampleSchema = schema
+    }, schema)
+    await page.addStyleTag({
+        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
+            .text,
+    })
+    await page.addScriptTag({
+        content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
+            .text,
+    })
+
+    return page
+}
+
+test('`TextInputField` keeps partial numbers while typing, steps, clamps and snaps them, and submits numbers', async (context) => {
+    const submitted = Promise.withResolvers()
+    const page = await renderTextInputField(
+        context,
         [
             {
                 type: 'form',
@@ -353,15 +367,12 @@ test('`TextInputField` keeps partial numbers while typing, steps, clamps and sna
                 ],
             },
         ],
+        (request) => {
+            submitted.resolve(request.state)
+
+            return { result: null, errors: {} }
+        },
     )
-    await page.addStyleTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
-            .text,
-    })
-    await page.addScriptTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
-            .text,
-    })
 
     const quantity = page.getByLabel('Quantity', { exact: true })
     const price = page.getByLabel('Price', { exact: true })
@@ -373,6 +384,9 @@ test('`TextInputField` keeps partial numbers while typing, steps, clamps and sna
     await expect(price).toHaveValue('19.9')
     await increase.click()
     await expect(quantity).toHaveValue('4')
+    await quantity.press('Alt+ArrowUp')
+    await quantity.blur()
+    await expect(quantity).toHaveValue('5')
 
     await quantity.fill('150')
     await quantity.blur()
@@ -394,13 +408,415 @@ test('`TextInputField` keeps partial numbers while typing, steps, clamps and sna
     await expect(price).toHaveValue('20')
     await price.press('ArrowUp')
     await expect(price).toHaveValue('20.01')
+    await price.press('Alt+ArrowUp')
+    await price.blur()
+    await expect(price).toHaveValue('20.02')
 
     await page.getByRole('button', { name: 'Save' }).click()
     assert.deepEqual(await submitted.promise, {
         quantity: 1,
-        price: 20.01,
+        price: 20.02,
         weight: -2,
     })
+})
+
+test('`TextInputField` preserves and submits values when its type changes between text and numbers', async (context) => {
+    const submissions = []
+    const amount = numberField('amount', 'Amount', 'text', null, null, 0.01)
+    amount.expressions = { type: { state: 'mode' } }
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'order',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: { mode: 'text', amount: ' -12.50 ' },
+                },
+                schema: [
+                    numberField('mode', 'Input type', 'text', null, null, 1),
+                    amount,
+                ],
+            },
+        ],
+        (request) => {
+            submissions.push(request.state)
+
+            return { result: null, errors: {} }
+        },
+    )
+    const inputType = page.getByLabel('Input type', { exact: true })
+    const input = page.getByLabel('Amount', { exact: true })
+    const save = page.getByRole('button', { name: 'Save' })
+
+    await expect(input).toHaveValue(' -12.50 ')
+    await inputType.fill('numeric')
+    await expect(input).toHaveValue('-12.5')
+    await save.click()
+    await expect
+        .poll(() => submissions.at(-1))
+        .toEqual({ mode: 'numeric', amount: -12.5 })
+
+    await inputType.fill('text')
+    await expect(input).toHaveValue('-12.5')
+    await input.fill('-7.25')
+    await inputType.fill('integer')
+    await expect(input).toHaveValue('-7.25')
+    await save.click()
+    await expect
+        .poll(() => submissions.at(-1))
+        .toEqual({ mode: 'integer', amount: -7.25 })
+
+    await inputType.fill('text')
+    await expect(input).toHaveValue('-7.25')
+    await save.click()
+    await expect
+        .poll(() => submissions.at(-1))
+        .toEqual({ mode: 'text', amount: '-7.25' })
+
+    await input.fill('')
+    await inputType.fill('numeric')
+    await expect(input).toHaveValue('')
+    await save.click()
+    await expect
+        .poll(() => submissions.at(-1))
+        .toEqual({ mode: 'numeric', amount: null })
+
+    await inputType.fill('text')
+    await input.fill('hello')
+    await inputType.fill('numeric')
+    await expect(input).toHaveValue('hello')
+    await save.click()
+    await expect
+        .poll(() => submissions.at(-1))
+        .toEqual({ mode: 'numeric', amount: 'hello' })
+    await input.fill('-')
+    await input.pressSequentially('7.')
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue('-7.')
+    await input.pressSequentially('25')
+    await expect(input).toBeFocused()
+    await input.blur()
+    await save.click()
+    await expect
+        .poll(() => submissions.at(-1))
+        .toEqual({ mode: 'numeric', amount: -7.25 })
+
+    for (const text of ['0.0000001', '-0.0000001', '1000000000000000000000']) {
+        await inputType.fill('text')
+        await input.fill(text)
+        await inputType.fill('numeric')
+        await save.click()
+        await expect
+            .poll(() => submissions.at(-1))
+            .toEqual({ mode: 'numeric', amount: Number(text) })
+        await inputType.fill('text')
+        await expect(input).toHaveValue(text)
+        await save.click()
+        await expect
+            .poll(() => submissions.at(-1))
+            .toEqual({ mode: 'text', amount: text })
+    }
+})
+
+test('`TextInputField` converts type-changing responses before queued submits without scheduling another update', async (context) => {
+    for (const partial of [false, true, 'new']) {
+        const requests = []
+        const started = Promise.withResolvers()
+        const released = Promise.withResolvers()
+        const amount = numberField('amount', 'Amount', 'text', null, null, 0.01)
+        amount.props.live = { debounce: 0, onBlur: false }
+        const mode = numberField('mode', 'Input type', 'text', null, null, 1)
+        mode.props.live = { debounce: 0, onBlur: false }
+        const numericAmount = {
+            ...amount,
+            props: { ...amount.props, type: 'numeric' },
+        }
+        if (partial === 'new') {
+            numericAmount.key = 'order.new-amount'
+        }
+        const page = await renderTextInputField(
+            context,
+            [
+                {
+                    type: 'form',
+                    key: 'order',
+                    props: {
+                        submitActionLabel: 'Save',
+                        state: { mode: 'text', amount: '17.25' },
+                    },
+                    schema: [mode, amount],
+                },
+            ],
+            async (request) => {
+                requests.push(request)
+                if (request.method === 'afterStateUpdated') {
+                    started.resolve()
+                    await released.promise
+
+                    return partial === true
+                        ? {
+                              result: null,
+                              nodes: { 'order.amount': numericAmount },
+                          }
+                        : {
+                              result: null,
+                              state: { amount: '17.25' },
+                              schema: [mode, numericAmount],
+                          }
+                }
+
+                return { result: null, errors: {} }
+            },
+        )
+        await page.getByLabel('Input type').fill('numeric')
+        await started.promise
+        await page.getByRole('button', { name: 'Save' }).click()
+        released.resolve()
+        await expect
+            .poll(() => requests.find((request) => request.method === 'submit'))
+            .toMatchObject({
+                state: {
+                    mode: 'numeric',
+                    amount: partial === 'new' ? '17.25' : 17.25,
+                },
+                updated: partial === 'new' ? [] : ['amount'],
+                old: partial === 'new' ? {} : { amount: '17.25' },
+            })
+        await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
+        await page.clock.install()
+        await page.clock.runFor(1000)
+        assert.deepEqual(
+            requests.map((request) => request.method),
+            ['afterStateUpdated', 'submit'],
+        )
+        await page.close()
+    }
+})
+
+test('`TextInputField` keeps its pending debounce when a local type expression changes', async (context) => {
+    const requests = []
+    const amount = numberField('amount', 'Amount', 'text', null, null, 0.01)
+    amount.props.live = { debounce: 300, onBlur: false }
+    amount.expressions = { type: { state: 'mode' } }
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'order',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: { mode: 'text', amount: '12' },
+                },
+                schema: [
+                    numberField('mode', 'Input type', 'text', null, null, 1),
+                    amount,
+                ],
+            },
+        ],
+        (request) => {
+            requests.push(request)
+
+            return { result: null }
+        },
+    )
+    await page.clock.install()
+    await page.getByLabel('Amount', { exact: true }).fill('18.75')
+    await page.getByLabel('Input type').fill('numeric')
+    assert.equal(requests.length, 0)
+    await page.clock.runFor(350)
+    await expect.poll(() => requests.length).toBe(1)
+    assert.deepEqual(requests[0].state, { mode: 'numeric', amount: 18.75 })
+    await page.clock.runFor(1000)
+    assert.equal(requests.length, 1)
+})
+
+test('`TextInputField` rejects cyclic type expressions without publishing or sending intermediate values', async (context) => {
+    for (const crossField of [false, true]) {
+        const requests = []
+        const errors = []
+        const left = numberField('left', 'Left', 'text', null, null, 1)
+        const right = numberField('right', 'Right', 'text', null, null, 1)
+        const active = { eq: [{ state: 'mode' }, { value: 'go' }] }
+        left.expressions = {
+            type: {
+                if: [
+                    {
+                        all: [
+                            active,
+                            {
+                                eq: [
+                                    { state: crossField ? 'right' : 'left' },
+                                    { value: '12' },
+                                ],
+                            },
+                        ],
+                    },
+                    { value: 'numeric' },
+                    { value: 'text' },
+                ],
+            },
+        }
+        if (crossField) {
+            right.expressions = {
+                type: {
+                    if: [
+                        {
+                            all: [
+                                active,
+                                { eq: [{ state: 'left' }, { value: 12 }] },
+                            ],
+                        },
+                        { value: 'numeric' },
+                        { value: 'text' },
+                    ],
+                },
+            }
+        }
+        const page = await renderTextInputField(
+            context,
+            [
+                {
+                    type: 'form',
+                    key: 'order',
+                    props: {
+                        submitActionLabel: 'Save',
+                        state: { mode: 'safe', left: '12', right: '12' },
+                    },
+                    schema: [
+                        numberField(
+                            'mode',
+                            'Input type',
+                            'text',
+                            null,
+                            null,
+                            1,
+                        ),
+                        left,
+                        right,
+                    ],
+                },
+            ],
+            (request) => {
+                requests.push(request)
+
+                return { result: null }
+            },
+        )
+        page.on('pageerror', (error) => errors.push(error.message))
+        await page.getByLabel('Input type').fill('go')
+        await expect
+            .poll(() => errors)
+            .toEqual([
+                'Filament cannot settle the field representations. Check for cyclic or excessively interdependent dynamic input types.',
+            ])
+        await page.getByRole('button', { name: 'Save' }).click()
+        await expect.poll(() => requests.length).toBe(1)
+        assert.deepEqual(requests[0].state, {
+            mode: 'safe',
+            left: '12',
+            right: '12',
+        })
+        await page.close()
+    }
+})
+
+test('`TextInputField` leaves initial invalid values visible and does not send unchanged invalid text on blur', async (context) => {
+    const requests = []
+    const amount = numberField('amount', 'Amount', 'numeric', null, null, 1)
+    amount.props.live = { debounce: 100, onBlur: false }
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'order',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: { note: '', amount: 'bad' },
+                },
+                schema: [
+                    numberField('note', 'Note', 'text', null, null, 1),
+                    amount,
+                ],
+            },
+        ],
+        (request) => {
+            requests.push(request)
+
+            return { result: null }
+        },
+    )
+    await page.clock.install()
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('bad')
+    await page.getByLabel('Note', { exact: true }).fill('pending')
+    await page.getByLabel('Amount', { exact: true }).focus()
+    await page.getByLabel('Amount', { exact: true }).blur()
+    await page.clock.runFor(1000)
+    assert.equal(requests.length, 0)
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect.poll(() => requests.length).toBe(1)
+    assert.deepEqual(requests[0].state, { note: 'pending', amount: 'bad' })
+})
+
+test('a type-changing response that cannot settle shows a reload error and blocks queued writes', async (context) => {
+    const requests = []
+    const started = Promise.withResolvers()
+    const released = Promise.withResolvers()
+    const amount = numberField('amount', 'Amount', 'text', null, null, 1)
+    const mode = numberField('mode', 'Input type', 'text', null, null, 1)
+    mode.props.live = { debounce: 0, onBlur: false }
+    const cyclicAmount = {
+        ...amount,
+        expressions: {
+            type: {
+                if: [
+                    { eq: [{ state: 'amount' }, { value: '12' }] },
+                    { value: 'numeric' },
+                    { value: 'text' },
+                ],
+            },
+        },
+    }
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'order',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: { mode: 'text', amount: '12' },
+                },
+                schema: [mode, amount],
+            },
+        ],
+        async (request) => {
+            requests.push(request)
+            started.resolve()
+            await released.promise
+
+            return { result: null, schema: [mode, cyclicAmount] }
+        },
+    )
+    await page.getByLabel('Input type').fill('numeric')
+    await started.promise
+    await page.getByRole('button', { name: 'Save' }).click()
+    released.resolve()
+    await expect(page.getByRole('alert')).toHaveText(
+        "The form couldn't be updated. Reload the page to continue.",
+    )
+    await expect(
+        page.getByRole('button', { name: 'Save' }),
+    ).not.toHaveAttribute('aria-disabled', 'true')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(
+        page.getByRole('button', { name: 'Save' }),
+    ).not.toHaveAttribute('aria-disabled', 'true')
+    assert.equal(requests.length, 1)
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('12')
 })
 
 function textInputField(name, label, props = {}) {

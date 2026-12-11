@@ -18,6 +18,7 @@ use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\HeadingLevel;
 use Filament\Schema\Method;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -26,6 +27,7 @@ use Opis\JsonSchema\Validator;
 
 dataset('conformance cases', static function (): iterable {
     $root = __DIR__ . '/../../../conformance/cases';
+
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)) as $file) {
         if ($file->getExtension() !== 'json') {
             continue;
@@ -41,10 +43,12 @@ it('passes the shared HTTP contract', function (string $name): void {
     $validator = new Validator;
 
     $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/cases/' . $name . '.json'), flags: JSON_THROW_ON_ERROR);
+
     foreach ($case->steps as $step) {
         $request = $step->request;
         $headers = ['Accept' => 'application/json', 'Content-Type' => 'application/json', ...(array) ($request->headers ?? [])];
         $server = [];
+
         foreach ($headers as $header => $value) {
             $header = strtoupper(str_replace('-', '_', $header));
             $server[in_array($header, ['CONTENT_TYPE', 'CONTENT_LENGTH'], true) ? $header : 'HTTP_' . $header] = $value;
@@ -64,6 +68,7 @@ it('passes the shared HTTP contract', function (string $name): void {
             expect($validator->validate(json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR), $schema)->isValid())->toBeTrue('Invalid MethodResponse');
         } elseif ($response->status() === 200 && ($headers['X-Inertia'] ?? null) === 'true') {
             $props = json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR)->props;
+
             foreach (['Panel' => $props->panel, 'Page' => $props->page] as $type => $value) {
                 $schema = clone $contract;
                 $schema->{'$ref'} = '#/definitions/' . $type;
@@ -204,7 +209,7 @@ class ConformanceFixture
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
-            static::subjectPage(), static::persistencePage(), Page::make('lock-resolution')->schema([$lockResolution]),
+            static::subjectPage(), static::persistencePage(), static::sectionsPage(), Page::make('lock-resolution')->schema([$lockResolution]),
             Page::make('protected-defaults')->schema([static::recordingForm('form', [
                 Repeater::make('items')->schema([
                     TextInput::make('kind')->disabled()->default('K')->submittedWhenDisabled(),
@@ -292,7 +297,47 @@ class ConformanceFixture
             ]),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
+            Page::make('repeater-simple-invalid')->schema([
+                Form::make('form')->schema([
+                    Section::make('Dynamic')->schema(static fn (): array => [
+                        Repeater::make('items')->simple(TextInput::make('value'))->recordIdentity(),
+                    ]),
+                ]),
+            ]),
             static::dynamicItemsPage(),
+            static::repeaterSimplePage(),
+            static::sectionSlotsPage(),
+            Page::make('text-colors')->schema([static::textColors()]),
+        ]);
+    }
+
+    protected static function textColors(): Form
+    {
+        return Form::make('styling')->schema([
+            TextInput::make('status'),
+            Section::make('Publication')->key('article')->statePath('article')->schema([
+                TextInput::make('status'),
+                Text::make('Default'),
+                Text::make('Published')->color('success')->size('lg')->weight('bold')->badge(),
+                Text::make(Expression::when(Expression::state('status')->is('published'), then: 'Published', otherwise: 'Draft'))
+                    ->color(Expression::when(Expression::state('status')->is('published'), then: 'success', otherwise: 'warning'))
+                    ->size(Expression::when(Expression::state('status')->is('published'), then: 'xl', otherwise: 'xs'))
+                    ->weight(Expression::when(Expression::state('status')->is('published'), then: 'semibold', otherwise: 'medium'))
+                    ->badge(Expression::state('status')->is('published'))
+                    ->hidden(Expression::state('status')->is('hidden')),
+                Text::make('Server color')
+                    ->color(static fn (Context $context): string => $context->getString('status') === 'published' ? 'success' : 'danger'),
+                Text::make('Secret')->color('danger')->hidden(),
+                Text::make('Server typography')
+                    ->size(static fn (Context $context): string => $context->getString('status') === 'published' ? 'md' : 'lg')
+                    ->weight(static fn (Context $context): string => $context->getString('status') === 'published' ? 'bold' : 'normal')
+                    ->badge(static fn (Context $context): bool => $context->getString('status') === 'published'),
+                Text::make('Reset')
+                    ->color(static fn (): never => throw new RuntimeException('Replaced color evaluated'))->color('gray')
+                    ->size(static fn (): never => throw new RuntimeException('Replaced size evaluated'))->size('sm')
+                    ->weight(static fn (): never => throw new RuntimeException('Replaced weight evaluated'))->weight('normal')
+                    ->badge(static fn (): never => throw new RuntimeException('Replaced badge evaluated'))->badge(false),
+            ]),
         ]);
     }
 
@@ -329,6 +374,7 @@ class ConformanceFixture
         $resolve = static fn (): array => $options;
         $owners = static function (string $key, array $order): Form {
             $schema = [TextInput::make('mode')->default('a')->live(), TextInput::make('shared_extra')->default('prefix')];
+
             foreach ($order as $owner) {
                 $schema[] = Section::make($owner)->key($owner)->statePath('shared')
                     ->visible(static fn (Context $context): bool => $context->getString('/mode') === $owner)
@@ -344,6 +390,7 @@ class ConformanceFixture
         };
         $submissionOwners = static function (string $key, array $order): Form {
             $schema = [TextInput::make('groups_extra')->default('prefix')];
+
             foreach ($order as $owner) {
                 $name = $owner === 'kept' ? 'value' : 'excluded_value';
                 $schema[] = Repeater::make('groups')->key($owner)->submitted($owner === 'kept')->schema([
@@ -451,6 +498,7 @@ class ConformanceFixture
                 // An application explicitly constructs its typed input from the submitted data.
                 new ConformanceStrictData(...$data);
             });
+
         foreach ([
             'guarded_fixed' => static fn (TextInput $field): Component => $field->hidden(),
             'guarded_closure' => static fn (TextInput $field): Component => $field->hidden(static fn (): bool => true),
@@ -541,7 +589,7 @@ class ConformanceFixture
                 ->searchResultsMessage(Expression::when(
                     $portuguese,
                     then: ['locale' => 'pt', 'one' => ':count resultado', 'other' => ':count resultados'],
-                    otherwise: (object) []
+                    otherwise: (object) [],
                 )),
         ])]);
     }
@@ -594,6 +642,30 @@ class ConformanceFixture
                 $remote('remote'),
             ]),
         ])]);
+    }
+
+    protected static function sectionsPage(): Page
+    {
+        return Page::make('sections')->schema([
+            Section::make('Default'),
+            Section::make()->description('Description only'),
+            Section::make('Billing')->headingLevel(HeadingLevel::H3)->aside(true),
+            Section::make('Reset')
+                ->headingLevel(static fn (): never => throw new RuntimeException('replaced heading level ran'))
+                ->headingLevel(HeadingLevel::H2)
+                ->aside(static fn (): never => throw new RuntimeException('replaced aside ran'))->aside(false),
+            Form::make('presentation')->schema([
+                TextInput::make('layout')->default('card')->live(),
+                Section::make('Billing')->key('expression')
+                    ->heading(Expression::when(Expression::state('layout')->is('headerless'), then: '', otherwise: 'Billing'))
+                    ->headingLevel(Expression::when(Expression::state('layout')->is('aside'), then: HeadingLevel::H4, otherwise: HeadingLevel::H3))
+                    ->aside(Expression::state('layout')->is('aside'))
+                    ->schema([TextInput::make('name')->default('Ada')]),
+                Section::make('Notes')->key('callback')
+                    ->headingLevel(static fn (Context $context): HeadingLevel => $context->getString('layout') === 'aside' ? HeadingLevel::H5 : HeadingLevel::H2)
+                    ->aside(static fn (Context $context): bool => $context->getString('layout') === 'aside'),
+            ]),
+        ]);
     }
 
     protected static function combinationsPage(): Page
@@ -891,9 +963,11 @@ class ConformanceFixture
                 ->fillUsing(static fn (ConformancePost $subject): array => ['headline' => $subject->title, 'body' => null, 'locked' => 'server', 'members' => [[], []]])
                 ->submitUsing(static function (Context $context, ConformancePost $subject, array $data): void {
                     $context->replaceSubject(new ConformancePost($subject->id, $data['headline']));
+
                     if ($data['headline'] === 'fail') {
                         throw ValidationException::withMessages(['headline' => 'Try another headline.']);
                     }
+
                     if (array_key_exists('locked', $data)) {
                         throw new LogicException('Locked field reached submission.');
                     }
@@ -998,6 +1072,37 @@ class ConformanceFixture
         ])->fillUsing(static fn (): array => ['a' => 'real', 'b' => 'server']);
     }
 
+    /** Simple repeaters, each item holding one field: a text input, simple repeaters inside one, a custom field, and one whose items a hook sets. */
+    protected static function repeaterSimplePage(): Page
+    {
+        return Page::make('repeater-simple')->schema([
+            static::recordingForm('emails', [
+                Repeater::make('emails')->simple(TextInput::make('email')->email()->required())->maxItems(3),
+            ])->fillUsing(static fn (): array => ['emails' => ['dan@example.com', 'ryan@example.com']]),
+            static::recordingForm('matrix', [
+                Repeater::make('rows')->simple(Repeater::make('cells')->simple(TextInput::make('cell'))),
+            ])->fillUsing(static fn (): array => ['rows' => [['a', 'b'], ['c']]]),
+            static::recordingForm('ratings', [
+                Repeater::make('ratings')->simple(ConformanceStars::make('stars')),
+            ])->fillUsing(static fn (): array => ['ratings' => [4, 5]]),
+            static::recordingForm('hooked', [
+                TextInput::make('seed')->live()->afterStateUpdated(static fn (Context $context) => $context->set('tags', [['tag' => $context->get('seed')]])),
+                Repeater::make('tags')->simple(TextInput::make('tag')),
+            ]),
+            static::recordingForm('paths', [
+                Repeater::make('emails')->simple(TextInput::make('contact.email')),
+                Repeater::make('rows')->simple(Repeater::make('meta.cells')->simple(TextInput::make('value.cell'))),
+                Repeater::make('contacts')->simple(TextInput::make('obsolete'))->schema(static fn (): array => [TextInput::make('email')]),
+                Repeater::make('tags')->schema(static fn (): array => throw new RuntimeException('The replaced schema callback ran.'))->simple(TextInput::make('tag')),
+            ])->fillUsing(static fn (): array => [
+                'emails' => ['first@example.com', 'second@example.com'],
+                'rows' => [['north', 'east'], ['south']],
+                'contacts' => [['email' => 'alpha@example.com'], ['email' => 'beta@example.com']],
+                'tags' => ['red', 'blue'],
+            ]),
+        ]);
+    }
+
     protected static function recordingForm(string $key, array $components): Form
     {
         $received = null;
@@ -1015,6 +1120,7 @@ class ConformanceFixture
                 $flat = Arr::dot($received);
                 ksort($flat);
                 $lines = [];
+
                 foreach ($flat as $path => $value) {
                     $lines[] = $path . ': ' . json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
                 }
@@ -1030,9 +1136,11 @@ class ConformanceFixture
             TextInput::make('prefix')->default('root'),
             Repeater::make('rows')->addBetween()->schema(static function (Context $context): Schema {
                 $kind = $context->getString('kind');
+
                 if ($kind === 'duplicate-key') {
                     return Schema::from([TextInput::make('same'), TextInput::make('same')]);
                 }
+
                 if ($kind === 'overlap') {
                     return Schema::from([TextInput::make('value'), TextInput::make('value.child')]);
                 }
@@ -1075,6 +1183,53 @@ class ConformanceFixture
         ]));
     }
 
+    protected static function sectionSlotsPage(): Page
+    {
+        $tool = static fn (): Component => (new class extends Component
+        {
+            public function getType(): string
+            {
+                return 'tool';
+            }
+        })->key('tool')->methods(['peek' => Method::make(static fn (Context $context): mixed => $context->get('note'))]);
+
+        return Page::make('section-slots')->schema([static::recordingForm('slots', [
+            Section::make('Billing')->key('billing')->statePath('billing')
+                ->afterStateUpdated(static fn (Context $context) => $context->set('event', $context->get('billing.header.echo')))
+                ->header(static fn (): never => throw new RuntimeException('Replaced slot evaluated'))
+                ->header(static fn (Context $context): Schema => Schema::make()->columns(2)->components($context->getString('mode') === 'empty' ? [] : [
+                    TextInput::make('note')->default('Header')->required()->live()->rendersOnlyItself()
+                        ->afterStateUpdated(static fn (Context $context) => $context->set('echo', 'Seen ' . $context->getString('note'))),
+                    TextInput::make('echo'),
+                    $tool(),
+                    Text::make('Plan')->content(static fn (Context $context): string => 'Plan: ' . $context->getString('../mode'))->key('status'),
+                ]))
+                ->footer([TextInput::make('note')->default('Footer')->required(), $tool()])
+                ->schema([TextInput::make('mode')->default('monthly')->live()->rendersOnly(['header'])]),
+            TextInput::make('event'),
+            Repeater::make('rows')->schema([
+                Section::make('Row')->key('card')->header([TextInput::make('note')->default('Row'), $tool()])
+                    ->footer([Text::make(static fn (Context $context): string => $context->getString('../label'))])
+                    ->schema([TextInput::make('label')]),
+            ]),
+            Section::make('Hidden')->key('secret')->hidden()
+                ->header(static fn (): never => throw new RuntimeException('Hidden slot evaluated'))
+                ->footer([$tool()]),
+            (new class extends Component
+            {
+                public function getType(): string
+                {
+                    return 'section';
+                }
+
+                public function getProps(Context $context): array
+                {
+                    return ['heading' => 'Custom', 'description' => null];
+                }
+            })->key('custom')->slot('header', [Text::make('Custom summary')]),
+        ])->fillUsing(static fn (): array => ['rows' => ['i1' => ['label' => 'First']]])]);
+    }
+
     /**
      * @param  list<Component> | Schema  $components
      * @param  array<string, mixed>  $data
@@ -1083,14 +1238,17 @@ class ConformanceFixture
     {
         foreach (Schema::from($components)->getComponents() as $component) {
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
+
             if ($component instanceof Field) {
                 if (($schema = $component->getItemSchema()) === null) {
                     continue;
                 }
                 $items = Arr::get($data, $path);
+
                 if (! is_array($items) || ! array_is_list($items)) {
                     continue;
                 }
+
                 foreach ($items as $index => $item) {
                     if ($item === []) {
                         Arr::set($data, $path . '.' . $index, (object) []);
@@ -1109,15 +1267,18 @@ class ConformanceFixture
         if ($expected === '$any') {
             return;
         }
+
         if ($expected instanceof stdClass) {
             expect($actual)->toBeInstanceOf(stdClass::class, $path);
             $keys = array_keys(get_object_vars($expected));
+
             if (! ($expected->{'$etc'} ?? false)) {
                 $actualKeys = array_keys(get_object_vars($actual));
                 sort($keys);
                 sort($actualKeys);
                 expect($actualKeys)->toBe($keys, $path);
             }
+
             foreach (get_object_vars($expected) as $key => $value) {
                 if ($key === '$etc') {
                     continue;
@@ -1127,6 +1288,7 @@ class ConformanceFixture
             }
         } elseif (is_array($expected)) {
             expect($actual)->toBeArray()->toHaveCount(count($expected));
+
             foreach ($expected as $index => $value) {
                 static::match($value, $actual[$index], $path . '.' . $index);
             }

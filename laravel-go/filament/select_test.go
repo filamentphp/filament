@@ -328,6 +328,7 @@ func TestAMultipleSelectBoundsResolutionBatches(t *testing.T) {
 						options = append(options, filament.NewSelectOption(value, "Person "+value))
 					}
 				}
+
 				return options, nil
 			}),
 	}))

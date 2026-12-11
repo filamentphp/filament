@@ -29,13 +29,14 @@ Keep each component's React component in its own file, such as `resources/js/fil
 
 ## Rendering a component
 
-Each registered function renders one node. It receives five arguments:
+Each registered function renders one node. It receives six arguments:
 
 1. The node's `props`.
 2. Its child components, already rendered, as `children`.
 3. The child nodes themselves, as `schema`.
 4. The node's absolute `key`, or `''` when it has none.
 5. The immediate child schema's `columns`, normalized to one when omitted.
+6. Its named `slots`, a record of already-rendered content, separate from the body.
 
 Rendered `children` already include their layout. If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} columns={columns} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
 
@@ -54,6 +55,25 @@ export function Card({ title, children }: { title: string; children: ReactNode }
 // In `createPageResolver()`'s `components` option:
 // card: (props: { title: string }, children) => <Card {...props}>{children}</Card>
 ```
+
+### Rendering named slots
+
+Backend layout components configure named child schemas with `slot()` / `Slot()`. Sections use this same path for `header` and `footer`. A slot travels as a `type: 'slot'` node in its owner's `schema`, with `props.slot`, its absolute key, and its own `schema` and optional `schemaColumns`. Normal recursive state collection and partial replacement apply to it and its children.
+
+The registry separates these nodes from body `children` and raw body `schema`, then passes rendered content in the sixth argument. Empty or hidden content is absent. Render only positions your component supports:
+
+```tsx
+// In `createPageResolver()`'s `components` option:
+// card: (props, children, _schema, _key, _columns, slots) => (
+//     <article className="app-card">
+//         {slots.header}
+//         {children}
+//         {slots.footer}
+//     </article>
+// )
+```
+
+Slot children use the normal component registry, expressions and form context. A slot name adds a level to both component keys and field state paths; it does not create a new form. Keep form state, validation and persistence on the enclosing form. Do not put interactive schema content inside a heading or a paragraph.
 
 ### Following expressions
 
@@ -176,6 +196,16 @@ export function RatingField({ name, label, helperText, required, disabled, live,
 Reuse Filament's `fi-` classes, such as `fi-fo-field-label` and `fi-fo-field-wrp-error-message`, so your field looks like Filament's own.
 
 With `data-required`, `fi-fo-field-label` marks the field as required. Screen readers skip the mark on a `<label>`, since the control announces it, and read it out on a `<legend>`, since a group has no required state of its own.
+
+### Converting values when props change
+
+If a field's dynamic props change the type of value it holds, attach a pure `convertValue(previousProps, nextProps, value)` function to its registered renderer. Return the existing value when no conversion is needed. Filament's text input uses this to switch between text and numbers.
+
+The form calls the function synchronously when local values or a server response change a surviving field's effective props. It converts values before queued requests read them, records the converted fields as changed, and does not schedule a request. The function must not call `setValue()`, send requests or perform other side effects. It may run more than once as expressions settle. Cyclic or excessively interdependent conversions throw a configuration error and leave the previous state in place. The safety limit is 100 passes, or the combined count of convertible fields in the previous and next schemas plus one, whichever is larger.
+
+If a server response cannot be applied, the form shows a reload message and blocks further writes. The server has already processed that request, so retrying against the old displayed schema would be unsafe.
+
+Only fields with the same component type, key and name are converted. Initial values and newly added fields keep the representation supplied by the backend. A replacement renderer owns its conversion function too.
 
 ## Shipping components in a package
 

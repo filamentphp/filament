@@ -83,6 +83,10 @@
                                 "type": "text",
                                 "key": "owners.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "mode: \"a\", shared.groups.0.members.0.value: \"nested-a\", shared.value: \"typed-a\", shared_extra: \"typed-prefix\""
                                 }
                             }
@@ -130,6 +134,10 @@
                                 "type": "text",
                                 "key": "owners.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "mode: \"b\", shared.groups.0.members.0.value: \"nested-b\", shared.value: \"typed-b\", shared_extra: \"typed-prefix\""
                                 }
                             }
@@ -177,6 +185,10 @@
                                 "type": "text",
                                 "key": "owners.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "mode: \"neither\", shared_extra: \"typed-prefix\""
                                 }
                             }
@@ -267,6 +279,10 @@
                                 "type": "text",
                                 "key": "reversed.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "mode: \"a\", shared.groups.0.members.0.value: \"nested-a\", shared.value: \"typed-a\", shared_extra: \"typed-prefix\""
                                 }
                             }
@@ -314,6 +330,10 @@
                                 "type": "text",
                                 "key": "reversed.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "mode: \"b\", shared.groups.0.members.0.value: \"nested-b\", shared.value: \"typed-b\", shared_extra: \"typed-prefix\""
                                 }
                             }
@@ -361,6 +381,10 @@
                                 "type": "text",
                                 "key": "reversed.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "mode: \"neither\", shared_extra: \"typed-prefix\""
                                 }
                             }
@@ -649,6 +673,10 @@
                                 "type": "text",
                                 "key": "excluded.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "groups.0.members.0.value: \"nested-kept\", groups.0.value: \"kept\", groups_extra: \"typed-prefix\""
                                 }
                             }
@@ -689,6 +717,10 @@
                                 "type": "text",
                                 "key": "excluded_reversed.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "groups.0.members.0.value: \"nested-kept\", groups.0.value: \"kept\", groups_extra: \"typed-prefix\""
                                 }
                             }

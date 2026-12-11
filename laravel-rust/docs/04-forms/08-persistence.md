@@ -192,6 +192,10 @@ When deleting an owned record, Filament recursively authorizes and deletes its m
 
 For an omitted item, Filament reconstructs its schema from the stored native field values and field defaults, including `submitted(false)` helpers. The reconstructed item retains the full root source state and its own container, so ancestor reads still work. Base dynamic descendant relationships on those persisted values and reproducible defaults, not browser-only or hook-only helper state that no longer exists after an item is removed.
 
+Reconstructed item closures still receive an item key and zero-based index. Rows added by a trusted collection transform use a synthetic key and their submitted position. An omitted row without a source item uses a synthetic key and its position in the related-record traversal. Neither identifies a persisted record: choose deletion schemas from stored values and defaults, never item keys or positions.
+
+Hidden layouts and named slots do not skip this deletion discovery or their descendants' authorization checks. During normal loading, hidden dynamic schemas stay unevaluated; fixed children still load their protected server values.
+
 Collection `submit_using()` callbacks may change or reorder items. Existing selectors retain their validated schema by native record ID. Items with a missing or `null` selector consume only the original new items' schemas, in their original order; they never borrow an existing record's schema. Additional items introduced by a trusted transform resolve their schema from their own values and field defaults in a new container with the full root source state.
 
 Those additional items rebuild only their item schema. Hidden and disabled fields still require their respective submission opt-ins, but do not inherit those opt-ins from a containing Repeater outside the rebuilt schema. Configure the opt-ins on the affected fields when your transform creates such items.

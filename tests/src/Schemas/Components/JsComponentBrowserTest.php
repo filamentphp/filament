@@ -14,9 +14,11 @@ beforeEach(function (): void {
     Route::get('/pending-js-renderer.js', static fn () => response(file_get_contents(__DIR__ . '/../../../resources/js/pending-js-renderer.js'), headers: ['Content-Type' => 'text/javascript']));
 
     $directory = dirname(__DIR__, 4) . '/build/js-renderer-starters';
+
     if (! is_file($directory . '/component-js.js')) {
         throw new LogicException('Run `npm run test:js` before the schema component browser tests.');
     }
+
     foreach (File::allFiles($directory) as $file) {
         if ($file->getExtension() !== 'js') {
             continue;
@@ -74,6 +76,7 @@ it('handles pending renderer imports and mounts without exposing unfinished cont
 
     if ($outcome !== 'import failure') {
         $page->assertScript('typeof window.releaseRendererMount', 'function');
+
         if ($outcome === 'remove during mount') {
             $page->assertScript('document.querySelector("[data-report] [x-ref=host] p")?.textContent', 'Quarterly sales')
                 ->assertVisible('[data-testid=custom-loading-placeholder]');
@@ -83,6 +86,7 @@ it('handles pending renderer imports and mounts without exposing unfinished cont
             $page->assertPresent('[data-report][inert][aria-hidden=true]')
                 ->assertVisible('[data-testid=custom-loading-placeholder]')
                 ->assertNoAccessibilityIssues();
+
             if ($outcome === 'ready') {
                 $page->fill('Caption', 'Updated while mounting')
                     ->assertValue('[id="form.caption"]', 'Updated while mounting')
@@ -95,6 +99,7 @@ it('handles pending renderer imports and mounts without exposing unfinished cont
 
     if (str_starts_with($outcome, 'remove')) {
         $page->assertNotPresent('[data-report]');
+
         if ($outcome === 'remove during mount') {
             $page->assertScript('window.rendererDisposals', 2)
                 ->assertScript('window.removedHosts.every(host => !host.childElementCount)', true);
@@ -103,6 +108,7 @@ it('handles pending renderer imports and mounts without exposing unfinished cont
     } else {
         $page->assertMissing('[data-testid=custom-loading-placeholder]')
             ->assertNotPresent('[data-report][inert]');
+
         if ($outcome === 'ready') {
             $page->assertSeeIn('[data-report]', 'Updated while mounting')->assertNoSmoke();
         } else {

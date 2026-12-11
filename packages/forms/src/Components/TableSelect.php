@@ -299,7 +299,10 @@ class TableSelect extends Field implements Contracts\HasNestedRecursiveValidatio
             }
 
             $relationship->associate($state);
-            $record->wasRecentlyCreated && $record->save();
+
+            if ($record->wasRecentlyCreated) {
+                $record->save();
+            }
 
             return;
         }

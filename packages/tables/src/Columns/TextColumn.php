@@ -465,7 +465,7 @@ class TextColumn extends Column implements HasEmbeddedView
                             ->when($lineClamp, fn (ComponentAttributeBag $attributes) => $attributes->style([
                                 "--line-clamp: {$lineClamp}",
                             ]))
-                            ->color(ItemComponent::class, $color)
+                            ->color(ItemComponent::class, $color),
                     ),
                 'contentAttributes' => ($isBadge || $isCopyable || filled($tooltip))
                     ? (new FilamentComponentAttributeBag)
@@ -538,7 +538,7 @@ class TextColumn extends Column implements HasEmbeddedView
             <div <?= $attributes
                 ->merge($stateItemAttributes->getAttributes(), escape: false)
                 ->toHtml() ?>>
-                <?php if ($stateItemContentAttributes) { ?>
+                <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                     <span <?= $stateItemContentAttributes->toHtml() ?>>
                 <?php } ?>
 
@@ -546,7 +546,7 @@ class TextColumn extends Column implements HasEmbeddedView
                 <?= $stateItemHtml ?>
                 <?= $stateItemIconAfterHtml ?>
 
-                <?php if ($stateItemContentAttributes) { ?>
+                <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                     </span>
                 <?php } ?>
             </div>
@@ -595,7 +595,7 @@ class TextColumn extends Column implements HasEmbeddedView
                     ?>
 
                     <p <?= $stateItemAttributes->toHtml() ?>>
-                        <?php if ($stateItemContentAttributes) { ?>
+                        <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                             <span <?= $stateItemContentAttributes->toHtml() ?>>
                         <?php } ?>
 
@@ -603,7 +603,7 @@ class TextColumn extends Column implements HasEmbeddedView
                         <?= $stateItemHtml ?>
                         <?= $stateItemIconAfterHtml ?>
 
-                        <?php if ($stateItemContentAttributes) { ?>
+                        <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                             </span>
                         <?php } ?>
                     </p>
@@ -628,7 +628,7 @@ class TextColumn extends Column implements HasEmbeddedView
                                 <?php } ?>
                                 <?= $stateItemAttributes->toHtml() ?>
                             >
-                                <?php if ($stateItemContentAttributes) { ?>
+                                <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                                     <span <?= $stateItemContentAttributes->toHtml() ?>>
                                 <?php } ?>
 
@@ -636,7 +636,7 @@ class TextColumn extends Column implements HasEmbeddedView
                                 <?= $stateItemHtml ?>
                                 <?= $stateItemIconAfterHtml ?>
 
-                                <?php if ($stateItemContentAttributes) { ?>
+                                <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                                     </span>
                                 <?php } ?>
                             </li>
@@ -706,7 +706,7 @@ class TextColumn extends Column implements HasEmbeddedView
                 ] = $getStateItemData($stateItem, $relatedRecords[$stateItemIndex] ?? null); ?>
 
                 <li <?= $stateItemAttributes->toHtml() ?>>
-                    <?php if ($stateItemContentAttributes) { ?>
+                    <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                         <span <?= $stateItemContentAttributes->toHtml() ?>>
                     <?php } ?>
 
@@ -714,7 +714,7 @@ class TextColumn extends Column implements HasEmbeddedView
                     <?= $stateItemHtml ?>
                     <?= $stateItemIconAfterHtml ?>
 
-                    <?php if ($stateItemContentAttributes) { ?>
+                    <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                         </span>
                     <?php } ?>
                 </li>

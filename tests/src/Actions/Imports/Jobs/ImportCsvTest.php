@@ -96,6 +96,7 @@ it('accounts for mixed rows and preserves only permitted original values in the 
         [...$expectedData[1], 'error' => 'Rejected by importer.'],
         [...$expectedData[2], 'error' => 'System error, please contact support.'],
     ]));
+
     if ($masked) {
         expect($csv->toString())->not->toContain('Credential', 'secret-');
     }
@@ -153,6 +154,7 @@ class AccountingPostImporter extends Importer
         if ($this->data['title'] === 'Rejected') {
             throw new RowImportFailedException('Rejected by importer.');
         }
+
         if ($this->data['title'] === 'Broken') {
             throw new RuntimeException('Internal failure: ' . $this->data['content']);
         }

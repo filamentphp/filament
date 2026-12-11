@@ -1,0 +1,207 @@
+{
+    "description": "Sections share fixed, callback and expression presentation settings, preserve default props and replace settings without running old callbacks.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/sections",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Default",
+                                        "description": null
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "",
+                                        "description": "Description only"
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Billing",
+                                        "description": null,
+                                        "headingLevel": "h3",
+                                        "aside": true
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Reset",
+                                        "description": null
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "presentation",
+                                    "schema": [
+                                        { "$etc": true, "type": "text-input" },
+                                        {
+                                            "$etc": true,
+                                            "key": "presentation.expression",
+                                            "props": {
+                                                "heading": "Billing",
+                                                "description": null,
+                                                "headingLevel": "h3",
+                                                "aside": false
+                                            },
+                                            "expressions": {
+                                                "heading": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "layout"
+                                                                },
+                                                                {
+                                                                    "value": "headerless"
+                                                                }
+                                                            ]
+                                                        },
+                                                        { "value": "" },
+                                                        { "value": "Billing" }
+                                                    ]
+                                                },
+                                                "headingLevel": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "layout"
+                                                                },
+                                                                {
+                                                                    "value": "aside"
+                                                                }
+                                                            ]
+                                                        },
+                                                        { "value": "h4" },
+                                                        { "value": "h3" }
+                                                    ]
+                                                },
+                                                "aside": {
+                                                    "eq": [
+                                                        { "state": "layout" },
+                                                        { "value": "aside" }
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "type": "section",
+                                            "key": "presentation.callback",
+                                            "props": {
+                                                "heading": "Notes",
+                                                "description": null,
+                                                "headingLevel": "h2",
+                                                "aside": false
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/sections",
+                "json": {
+                    "component": "presentation",
+                    "method": "afterStateUpdated",
+                    "updated": ["layout"],
+                    "old": { "layout": "card" },
+                    "state": { "layout": "aside", "name": "Grace" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        { "$etc": true, "type": "text-input" },
+                        {
+                            "$etc": true,
+                            "key": "presentation.expression",
+                            "props": {
+                                "heading": "Billing",
+                                "description": null,
+                                "headingLevel": "h4",
+                                "aside": true
+                            }
+                        },
+                        {
+                            "type": "section",
+                            "key": "presentation.callback",
+                            "props": {
+                                "heading": "Notes",
+                                "description": null,
+                                "headingLevel": "h5",
+                                "aside": true
+                            }
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/sections",
+                "json": {
+                    "component": "presentation",
+                    "method": "afterStateUpdated",
+                    "updated": ["layout"],
+                    "old": { "layout": "aside" },
+                    "state": { "layout": "headerless", "name": "Grace" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        { "$etc": true, "type": "text-input" },
+                        {
+                            "$etc": true,
+                            "key": "presentation.expression",
+                            "props": {
+                                "heading": "",
+                                "description": null,
+                                "headingLevel": "h3",
+                                "aside": false
+                            }
+                        },
+                        {
+                            "type": "section",
+                            "key": "presentation.callback",
+                            "props": {
+                                "heading": "Notes",
+                                "description": null,
+                                "headingLevel": "h2",
+                                "aside": false
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

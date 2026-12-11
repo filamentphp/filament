@@ -36,6 +36,8 @@ Filament validates an email address and a URL with the same `email` and `url` ru
 
 <DynamicSetting language="go" methods="InputType()" expressions="browser" />
 
+Switching between text and numbers converts the existing value. Invalid decimal text stays editable, and dynamic types must settle after conversion. See [changing input representations](../../../ui/docs/05-forms.md#changing-input-representations).
+
 For example, choose a type from another field's value:
 
 ```go
@@ -94,7 +96,7 @@ filament.NewTextInput("quantity").
 	MaxValue(100)
 ```
 
-A numeric input submits its number as decimal text, such as `"19.99"`, so an amount of money never rounds through a float. An integer input submits an `int64`. Either submits `nil` when the user leaves it empty:
+A numeric input submits its number as decimal text, such as `"19.99"`. An integer input submits an `int64`. Either submits `nil` when the user leaves it empty:
 
 ```go
 type product struct {
@@ -106,7 +108,7 @@ type product struct {
 
 Decode a numeric value into a `string`, or into a decimal type such as `decimal.Decimal` from `github.com/shopspring/decimal`. To store it as a float, convert it in [`SubmitUsing()`](overview#changing-a-fields-submitted-value).
 
-The browser holds the number as a JavaScript number, which is exact for up to 15 significant digits, so Filament rejects a numeric value with more digits and an integer beyond ±9007199254740991. A numeric value submits as the shortest text that reads back as its number, so `19.90` submits `"19.9"`.
+The browser holds the value as a JavaScript number. Filament rejects a numeric value whose shortest decimal representation has more than 15 significant digits and an integer beyond ±9007199254740991. Conversion to a number happens before validation, so filled or typed decimal text can already have rounded. Do not use a numeric input when you need to preserve arbitrary-precision decimal text. A numeric value submits as the shortest text that reads back as its number, so `19.90` submits `"19.9"`.
 
 ### Setting the minimum and maximum value
 

@@ -5,17 +5,26 @@ namespace Filament\Schema\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Schema;
+use Filament\Schema\HeadingLevel;
+use LogicException;
 
 class Section extends Component
 {
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $description = null;
 
-    /** @param string | Expression<string> | Closure $heading */
-    public function __construct(protected string | Expression | Closure $heading) {}
+    /** @var HeadingLevel | Expression<HeadingLevel | string> | Closure(mixed ...): HeadingLevel */
+    protected HeadingLevel | Expression | Closure $headingLevel = HeadingLevel::H2;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isAside = false;
 
     /** @param string | Expression<string> | Closure $heading */
-    public static function make(string | Expression | Closure $heading): static
+    public function __construct(protected string | Expression | Closure $heading = '') {}
+
+    /** @param string | Expression<string> | Closure $heading */
+    public static function make(string | Expression | Closure $heading = ''): static
     {
         return app(static::class, ['heading' => $heading]);
     }
@@ -36,18 +45,62 @@ class Section extends Component
         return $this;
     }
 
+    /** @param HeadingLevel | Expression<HeadingLevel | string> | Closure $level */
+    public function headingLevel(HeadingLevel | Expression | Closure $level): static
+    {
+        $this->headingLevel = $level;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function aside(bool | Expression | Closure $condition = true): static
+    {
+        $this->isAside = $condition;
+
+        return $this;
+    }
+
     public function getType(): string
     {
         return 'section';
     }
 
+    /** @param list<Component> | Schema | Closure $components */
+    public function header(array | Schema | Closure $components): static
+    {
+        return $this->slot('header', $components);
+    }
+
+    /** @param list<Component> | Schema | Closure $components */
+    public function footer(array | Schema | Closure $components): static
+    {
+        return $this->slot('footer', $components);
+    }
+
     public function getProps(Context $context): array
     {
         $description = $context->prop('description', $this->description, $this);
+        $headingLevel = $context->prop('headingLevel', $this->headingLevel, $this);
+        $headingLevel = $headingLevel instanceof HeadingLevel ? $headingLevel->value : $headingLevel;
 
-        return [
+        if (HeadingLevel::tryFrom($headingLevel) === null) {
+            throw new LogicException("Unsupported section heading level [{$headingLevel}].");
+        }
+
+        $props = [
             'heading' => $context->prop('heading', $this->heading, $this),
             'description' => $description === '' ? null : $description,
         ];
+
+        if ($this->headingLevel !== HeadingLevel::H2) {
+            $props['headingLevel'] = $headingLevel;
+        }
+
+        if ($this->isAside !== false) {
+            $props['aside'] = (bool) $context->prop('aside', $this->isAside, $this);
+        }
+
+        return $props;
     }
 }

@@ -34,14 +34,14 @@ final class ListTranslations
 
                 if (! $file->exists($localeCode)) {
                     Prompts\error(
-                        "[{$package->name}] {$file->name} ⋅ Missing ⋅ " . createLink($file->getFileUrl('en'), '↗ Open EN file')
+                        "[{$package->name}] {$file->name} ⋅ Missing ⋅ " . createLink($file->getFileUrl('en'), '↗ Open EN file'),
                     );
 
                     continue;
                 }
 
                 Prompts\info(
-                    "[{$package->name}] {$file->name} ⋅ " . createLink($file->getFileUrl($localeCode), '↗ Open file')
+                    "[{$package->name}] {$file->name} ⋅ " . createLink($file->getFileUrl($localeCode), '↗ Open file'),
                 );
 
                 $originTranslations = $file->getTranslations('en');
@@ -56,7 +56,7 @@ final class ListTranslations
                     $output->writeln(
                         $index++ % 2 === 0
                             ? '<fg=cyan>' . $content . '</>'
-                            : $content
+                            : $content,
                     );
                 }
             }

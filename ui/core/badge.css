@@ -1,4 +1,4 @@
-/* A chosen option of a multiple select. */
+/* Shared badge appearance for schema text and chosen options of a multiple select. */
 .fi-badge {
     @apply rounded-fi-small text-fi-caption inline-flex min-w-6 items-center gap-1 px-2 py-1;
 

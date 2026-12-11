@@ -92,12 +92,16 @@
     --fi-font-size-caption: var(--text-xs, 0.75rem);
     --fi-font-size-body: var(--text-sm, 0.875rem);
     --fi-font-size-title: var(--text-base, 1rem);
+    --fi-font-size-lg: var(--text-lg, 1.125rem);
+    --fi-font-size-xl: var(--text-xl, 1.25rem);
     --fi-font-size-brand: var(--text-lg, 1.125rem);
     --fi-font-size-heading: var(--text-2xl, 1.5rem);
     --fi-line-height-caption: 1rem;
     --fi-line-height-tight: 1.25rem;
     --fi-line-height-body: 1.5rem;
     --fi-line-height-title: 1.5rem;
+    --fi-line-height-lg: 1.75rem;
+    --fi-line-height-xl: 1.75rem;
     --fi-line-height-heading: 2rem;
     --fi-letter-spacing-body: normal;
     --fi-letter-spacing-title: -0.01em;
@@ -207,6 +211,110 @@
         transparent
     );
     --fi-selected-fill: oklch(0 0 0 / 0.035);
+    --fi-sc-text-color: var(--fi-text-color);
+    --fi-sc-badge-bg: var(--fi-selected-fill);
+    --fi-sc-badge-ring-color: var(--fi-surface-ring-color);
+}
+
+/* Schema text selects from the existing semantic palettes. */
+:where(.fi-sc-text.fi-color-primary) {
+    --fi-sc-text-color: var(--primary-700);
+    --fi-sc-badge-bg: var(--primary-50);
+    --fi-sc-badge-ring-color: color-mix(
+        in oklab,
+        var(--primary-600) 10%,
+        transparent
+    );
+}
+
+:where(.fi-sc-text.fi-color-success) {
+    --fi-sc-text-color: var(--success-700);
+    --fi-sc-badge-bg: var(--success-50);
+    --fi-sc-badge-ring-color: color-mix(
+        in oklab,
+        var(--success-600) 10%,
+        transparent
+    );
+}
+
+:where(.fi-sc-text.fi-color-info) {
+    --fi-sc-text-color: var(--info-700);
+    --fi-sc-badge-bg: var(--info-50);
+    --fi-sc-badge-ring-color: color-mix(
+        in oklab,
+        var(--info-600) 10%,
+        transparent
+    );
+}
+
+:where(.fi-sc-text.fi-color-warning) {
+    --fi-sc-text-color: var(--warning-700);
+    --fi-sc-badge-bg: var(--warning-50);
+    --fi-sc-badge-ring-color: color-mix(
+        in oklab,
+        var(--warning-600) 10%,
+        transparent
+    );
+}
+
+:where(.fi-sc-text.fi-color-danger) {
+    --fi-sc-text-color: var(--danger-700);
+    --fi-sc-badge-bg: var(--danger-50);
+    --fi-sc-badge-ring-color: color-mix(
+        in oklab,
+        var(--danger-600) 10%,
+        transparent
+    );
+}
+
+:where(.dark .fi-sc-text.fi-color-primary) {
+    --fi-sc-text-color: var(--primary-400);
+    --fi-sc-badge-bg: color-mix(in oklab, var(--primary-400) 10%, transparent);
+    --fi-sc-badge-ring-color: color-mix(
+        in oklab,
+        var(--primary-400) 30%,
+        transparent
+    );
+}
+
+:where(.dark .fi-sc-text.fi-color-success) {
+    --fi-sc-text-color: var(--success-400);
+    --fi-sc-badge-bg: color-mix(in oklab, var(--success-400) 10%, transparent);
+    --fi-sc-badge-ring-color: color-mix(
+        in oklab,
+        var(--success-400) 30%,
+        transparent
+    );
+}
+
+:where(.dark .fi-sc-text.fi-color-info) {
+    --fi-sc-text-color: var(--info-400);
+    --fi-sc-badge-bg: color-mix(in oklab, var(--info-400) 10%, transparent);
+    --fi-sc-badge-ring-color: color-mix(
+        in oklab,
+        var(--info-400) 30%,
+        transparent
+    );
+}
+
+:where(.dark .fi-sc-text.fi-color-warning) {
+    --fi-sc-text-color: var(--warning-400);
+    --fi-sc-badge-bg: color-mix(in oklab, var(--warning-400) 10%, transparent);
+    --fi-sc-badge-ring-color: color-mix(
+        in oklab,
+        var(--warning-400) 30%,
+        transparent
+    );
+}
+
+:where(.dark .fi-sc-text.fi-color-danger) {
+    --fi-sc-text-color: var(--danger-400);
+    --fi-sc-badge-bg: color-mix(in oklab, var(--danger-400) 10%, transparent);
+    --fi-sc-badge-ring-color: color-mix(
+        in oklab,
+        var(--danger-400) 30%,
+        transparent
+    );
 }
 
 /* Main controls retain a touch floor; embedded clear/remove actions stay independent. */

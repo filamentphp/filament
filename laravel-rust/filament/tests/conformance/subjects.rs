@@ -23,9 +23,10 @@ fn description(context: &Context) -> laravel::Result<String> {
     if context.subject_type().is_none() {
         return Ok("data-only".to_owned());
     }
-    Ok(context
-        .subject::<SubjectPost>()?
-        .map_or_else(|| "type-only".to_owned(), |post| format!("{}:{}", post.id, post.title)))
+    Ok(context.subject::<SubjectPost>()?.map_or_else(
+        || "type-only".to_owned(),
+        |post| format!("{}:{}", post.id, post.title),
+    ))
 }
 
 fn snapshot() -> Text {
@@ -145,51 +146,54 @@ pub(super) fn page() -> Page {
 }
 
 fn probe() -> CustomComponent {
-    CustomComponent::new("text", json!({ "content": "Probe" }))
-        .key("probe")
-        .method(
-            "inspect",
-            |context: Context, _: Value| async move { description(&context) },
-        )
-        .method("readonly", |context: Context, _: Value| async move {
-            context.replace_subject(SubjectPost {
-                id: "read".to_owned(),
-                ..Default::default()
-            })
+    CustomComponent::new(
+        "text",
+        json!({ "content": "Probe", "color": "gray", "size": null, "weight": null, "badge": false }),
+    )
+    .key("probe")
+    .method(
+        "inspect",
+        |context: Context, _: Value| async move { description(&context) },
+    )
+    .method("readonly", |context: Context, _: Value| async move {
+        context.replace_subject(SubjectPost {
+            id: "read".to_owned(),
+            ..Default::default()
         })
-        .method("wrong", |context: Context, _: Value| async move {
-            context.subject::<SubjectUser>()?;
-            Ok(())
+    })
+    .method("wrong", |context: Context, _: Value| async move {
+        context.subject::<SubjectUser>()?;
+        Ok(())
+    })
+    .write_method("replace", |context: Context, _: Value| async move {
+        context.replace_subject(SubjectPost {
+            id: "written".to_owned(),
+            title: "From a method".to_owned(),
+            ..Default::default()
+        })?;
+        description(&context)
+    })
+    .write_method("switch", |context: Context, _: Value| async move {
+        context.set("headline", "second");
+        Ok(())
+    })
+    .write_method("change", |context: Context, _: Value| async move {
+        context.set("headline", "changed");
+        context.replace_subject(SubjectPost {
+            id: "written".to_owned(),
+            title: "From a method".to_owned(),
+            ..Default::default()
+        })?;
+        description(&context)
+    })
+    .write_method("overflow", |context: Context, _: Value| async move {
+        context.set("rows", json!(["a", "b"]));
+        context.replace_subject(SubjectPost {
+            id: "rejected".to_owned(),
+            title: "Too many items".to_owned(),
+            ..Default::default()
         })
-        .write_method("replace", |context: Context, _: Value| async move {
-            context.replace_subject(SubjectPost {
-                id: "written".to_owned(),
-                title: "From a method".to_owned(),
-                ..Default::default()
-            })?;
-            description(&context)
-        })
-        .write_method("switch", |context: Context, _: Value| async move {
-            context.set("headline", "second");
-            Ok(())
-        })
-        .write_method("change", |context: Context, _: Value| async move {
-            context.set("headline", "changed");
-            context.replace_subject(SubjectPost {
-                id: "written".to_owned(),
-                title: "From a method".to_owned(),
-                ..Default::default()
-            })?;
-            description(&context)
-        })
-        .write_method("overflow", |context: Context, _: Value| async move {
-            context.set("rows", json!(["a", "b"]));
-            context.replace_subject(SubjectPost {
-                id: "rejected".to_owned(),
-                title: "Too many items".to_owned(),
-                ..Default::default()
-            })
-        })
+    })
 }
 
 fn methods(subject: Subject) -> Form {
@@ -242,7 +246,9 @@ fn nested(subject: Subject) -> Form {
                 .subject(subject)
                 .schema([Component::from(probe()), snapshot().into()])])
             .into(),
-        Repeater::new("rows").schema([TextInput::new("name")]).into(),
+        Repeater::new("rows")
+            .schema([TextInput::new("name")])
+            .into(),
     ])
 }
 

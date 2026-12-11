@@ -401,6 +401,7 @@ func TestAHookAddedToALaterUpdatedFieldStillRuns(t *testing.T) {
 		filament.NewTextInput("title").AfterStateUpdated(func(ctx *filament.Context) error {
 			ran = append(ran, "title")
 			ctx.Set("mode", "on")
+
 			return nil
 		}),
 		filament.NewTextInput("mode").Default("off"),
@@ -412,6 +413,7 @@ func TestAHookAddedToALaterUpdatedFieldStillRuns(t *testing.T) {
 					return nil
 				})
 			}
+
 			return []filament.Component{extra}, nil
 		}),
 	}))

@@ -39,7 +39,13 @@
                                         "$any",
                                         {
                                             "type": "text",
-                                            "props": { "content": "0:Original" }
+                                            "props": {
+                                                "content": "0:Original",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
                                         },
                                         {
                                             "$etc": true,
@@ -47,7 +53,11 @@
                                                 {
                                                     "type": "text",
                                                     "props": {
-                                                        "content": "0:Original"
+                                                        "content": "0:Original",
+                                                        "color": "gray",
+                                                        "size": null,
+                                                        "weight": null,
+                                                        "badge": false
                                                     }
                                                 }
                                             ]
@@ -58,7 +68,11 @@
                                                 {
                                                     "type": "text",
                                                     "props": {
-                                                        "content": "type-only"
+                                                        "content": "type-only",
+                                                        "color": "gray",
+                                                        "size": null,
+                                                        "weight": null,
+                                                        "badge": false
                                                     }
                                                 }
                                             ]
@@ -69,7 +83,11 @@
                                                 {
                                                     "type": "text",
                                                     "props": {
-                                                        "content": "data-only"
+                                                        "content": "data-only",
+                                                        "color": "gray",
+                                                        "size": null,
+                                                        "weight": null,
+                                                        "badge": false
                                                     }
                                                 }
                                             ]
@@ -80,7 +98,11 @@
                                                 {
                                                     "type": "text",
                                                     "props": {
-                                                        "content": "child-0:Original"
+                                                        "content": "child-0:Original",
+                                                        "color": "gray",
+                                                        "size": null,
+                                                        "weight": null,
+                                                        "badge": false
                                                     }
                                                 }
                                             ]
@@ -92,7 +114,11 @@
                                                 {
                                                     "type": "text",
                                                     "props": {
-                                                        "content": "data-only"
+                                                        "content": "data-only",
+                                                        "color": "gray",
+                                                        "size": null,
+                                                        "weight": null,
+                                                        "badge": false
                                                     }
                                                 }
                                             ]
@@ -105,7 +131,13 @@
                                         "$any",
                                         {
                                             "type": "text",
-                                            "props": { "content": "type-only" }
+                                            "props": {
+                                                "content": "type-only",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
                                         }
                                     ]
                                 },
@@ -114,7 +146,13 @@
                                     "schema": [
                                         {
                                             "type": "text",
-                                            "props": { "content": "data-only" }
+                                            "props": {
+                                                "content": "data-only",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
                                         }
                                     ]
                                 },
