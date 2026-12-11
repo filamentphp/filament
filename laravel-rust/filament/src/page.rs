@@ -53,7 +53,18 @@ impl Page {
 
     pub(crate) async fn props(&self, url: &str, context: &Context) -> laravel::Result<PageProps> {
         let empty = FormState::default();
-        let tree = tree::resolve(&self.schema.components, &[], &[], Mode::Live { context, state: &empty }).await?;
+        let tree = tree::resolve(
+            &self.schema.components,
+            &[],
+            &[],
+            Mode::Live {
+                context,
+                state: &empty,
+                discover_hidden_schemas: false,
+                schemas_hidden: false,
+            },
+        )
+        .await?;
 
         Ok(PageProps {
             title: self.title.clone(),
@@ -118,6 +129,8 @@ impl Page {
             Mode::Live {
                 context: &context,
                 state: &empty,
+                discover_hidden_schemas: false,
+                schemas_hidden: false,
             },
         )
         .await?;

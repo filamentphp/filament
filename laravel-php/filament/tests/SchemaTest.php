@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Context;
+use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Page;
 use Filament\Panel;
@@ -36,14 +37,14 @@ it('renders nested components through the public extension API with absolute key
                     'type' => 'section',
                     'props' => ['heading' => 'Unkeyed', 'description' => null],
                     'schema' => [
-                        ['type' => 'text', 'key' => 'welcome.intro', 'props' => ['content' => 'Choose a page.']],
+                        ['type' => 'text', 'key' => 'welcome.intro', 'props' => ['content' => 'Choose a page.', 'color' => 'gray', 'size' => null, 'weight' => null, 'badge' => false]],
                         ['type' => 'status-card', 'key' => 'welcome.0', 'props' => ['status' => 'Ready'], 'schema' => [
-                            ['type' => 'text', 'props' => ['content' => 'Nested']],
+                            ['type' => 'text', 'props' => ['content' => 'Nested', 'color' => 'gray', 'size' => null, 'weight' => null, 'badge' => false]],
                         ]],
                     ],
                 ]],
             ],
-            ['type' => 'text', 'props' => ['content' => 'Outside']],
+            ['type' => 'text', 'props' => ['content' => 'Outside', 'color' => 'gray', 'size' => null, 'weight' => null, 'badge' => false]],
         ]);
 });
 
@@ -84,6 +85,58 @@ it('resolves callbacks per request and sends no hidden content or children', fun
         ->assertJsonPath('props.page.schema.0.schema.1.props.content', 'Classified')
         ->assertJsonMissingPath('props.page.schema.0.schema.1.hidden');
 });
+
+it('replaces `Text` styling callbacks and clears optional typography', function (): void {
+    $replaced = static fn (): never => throw new RuntimeException('Replaced styling evaluated');
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->schema([
+            Text::make('Reset')
+                ->color($replaced)->color('info')
+                ->size($replaced)->size(null)
+                ->weight($replaced)->weight(null)
+                ->badge($replaced)->badge(false),
+            Text::make('Hidden')->hidden()
+                ->color($replaced)->size($replaced)->weight($replaced)->badge($replaced),
+            Text::make('Truthy')->badge(static fn (): string => 'yes'),
+        ]),
+    ])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props', [
+            'content' => 'Reset', 'color' => 'info', 'size' => null, 'weight' => null, 'badge' => false,
+        ])
+        ->assertJsonMissingPath('props.page.schema.0.expressions')
+        ->assertJsonPath('props.page.schema.1.hidden', true)
+        ->assertJsonMissingPath('props.page.schema.1.props.color')
+        ->assertJsonPath('props.page.schema.2.props.badge', true);
+});
+
+it('rejects non-boolean `Text::badge()` expression results', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->schema([
+            Text::make('Published')->badge(Expression::when(Expression::all(), then: '0', otherwise: '1')),
+        ]),
+    ])->register();
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
+});
+
+it('includes rejected `Text` styling values in errors', function (string $setting, string $value, string $source): void {
+    $configuration = match ($source) {
+        'fixed' => $value,
+        'callback' => static fn (): string => $value,
+        'expression' => Expression::when(Expression::value(true)->is(true), then: $value, otherwise: 'unused'),
+    };
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->schema([Text::make('Invalid')->{$setting}($configuration)]),
+    ])->register();
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, "Unsupported text {$setting} ['{$value}'].");
+})->with([['color', 'red'], ['size', 'huge'], ['weight', 'heavy']])->with(['fixed', 'callback', 'expression']);
 
 it('rejects duplicate static keys without running request callbacks', function (): void {
     expect(fn () => Panel::make('admin')->pages([
@@ -146,6 +199,27 @@ it('replaces schema values and callbacks without running replaced callbacks', fu
 it('rejects non-positive schema columns', function (int $columns): void {
     expect(fn () => Schema::make()->columns($columns))->toThrow(LogicException::class);
 })->with([0, -1]);
+
+it('checks fixed slot keys without evaluating callbacks and injects the owning component', function (): void {
+    $section = Section::make('Billing')->key('billing')
+        ->header(static fn (): never => throw new RuntimeException('Replaced slot evaluated'))
+        ->header([Text::make('Summary')->key('summary')])
+        ->footer(static fn (Section $component): array => [Text::make($component->getKey())]);
+    Schema::validate([$section]);
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([$section])])->register();
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.content', 'billing');
+
+    expect(fn () => Schema::validate([
+        Section::make('Billing')->key('billing')->header([
+            Text::make('First')->key('same'), Text::make('Second')->key('same'),
+        ]),
+    ]))->toThrow(LogicException::class, '[billing.header.same]');
+});
+
+it('rejects invalid slot names', function (string $name): void {
+    expect(fn () => Section::make('Billing')->slot($name, []))->toThrow(LogicException::class);
+})->with(['', '1header', 'header.note', '../header', 'héader']);
 
 it('keeps form root schemas fixed', function (): void {
     expect(fn () => Form::make('settings')->schema(static fn (): Schema => Schema::make()))->toThrow(LogicException::class);

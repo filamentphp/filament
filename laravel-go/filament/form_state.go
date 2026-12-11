@@ -30,6 +30,7 @@ func NewFormState(values map[string]any) *FormState {
 	if copied == nil {
 		copied = map[string]any{}
 	}
+
 	return &FormState{root: copied}
 }
 
@@ -53,6 +54,7 @@ func (s *FormState) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	s.root = values
+
 	return nil
 }
 
@@ -60,6 +62,7 @@ func (s *FormState) values() map[string]any {
 	if s == nil {
 		return nil
 	}
+
 	return s.root
 }
 

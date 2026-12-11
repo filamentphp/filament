@@ -11,6 +11,7 @@ use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Schema\Components\Section;
+use Filament\Schema\Components\Text;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -124,6 +125,64 @@ function postMapping(): ModelPersistence
 {
     return ModelPersistence::make()->authorizeUsing(static fn (): bool => true);
 }
+
+it('loads and persists fields in root and related section slots', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $metadata = $post->metadata()->create(['summary' => 'Original summary']);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())
+        ->persistence(postMapping())->schema([
+            Section::make('Billing')->key('billing')
+                ->header([TextInput::make('headline')->attribute('title')->required()])
+                ->footer([
+                    Section::make('Metadata')->key('metadata')->statePath('metadata')
+                        ->relationship('metadata', postMapping())
+                        ->header([TextInput::make('summary')->required()]),
+                ]),
+        ]));
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state', [
+            'header.headline' => 'Original', 'footer.metadata.header.summary' => 'Original summary',
+        ]);
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'header.headline' => 'Changed', 'footer.metadata.header.summary' => 'Changed summary',
+    ]])->assertOk()->assertJsonMissingPath('errors')->assertJsonStructure(['submitted']);
+    expect($post->fresh()->title)->toBe('Changed');
+    expect($metadata->fresh()->summary)->toBe('Changed summary');
+});
+
+it('loads fixed hidden slot fields without resolving hidden dynamic slots across relationships', function (): void {
+    $post = PersistedPost::create(['title' => 'Trusted title']);
+    $metadata = $post->metadata()->create(['summary' => 'Trusted summary']);
+    $dynamic = static fn (): never => throw new LogicException('A hidden dynamic slot ran.');
+    $witnesses = 0;
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())
+        ->persistence(postMapping())->schema([
+            Section::make('Billing')->key('billing')->hidden()
+                ->header([TextInput::make('headline')->attribute('title')->submittedWhenHidden()])
+                ->footer($dynamic)
+                ->schema([
+                    Section::make('Metadata')->key('metadata')->statePath('metadata')->relationship('metadata', postMapping())
+                        ->header([TextInput::make('summary')->submittedWhenHidden()])
+                        ->footer($dynamic),
+                ]),
+            Text::make('Witness')->content(static function (Context $context) use (&$witnesses): string {
+                expect($context->get('header.headline'))->toBe('Trusted title')
+                    ->and($context->get('metadata.header.summary'))->toBe('Trusted summary');
+                $witnesses++;
+
+                return 'Loaded';
+            }),
+        ]));
+    $response = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk();
+    expect($response->json('props.page.schema.0.props.state'))->not->toHaveKey('header.headline')
+        ->not->toHaveKey('metadata.header.summary');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'header.headline' => 'Forged title', 'metadata.header.summary' => 'Forged summary',
+    ]])->assertOk()->assertJsonMissingPath('errors')->assertJsonStructure(['submitted']);
+    expect($witnesses)->toBeGreaterThan(0)
+        ->and($post->fresh()->title)->toBe('Trusted title')
+        ->and($metadata->fresh()->summary)->toBe('Trusted summary');
+});
 
 it('infers attributes and fills `submitted(false)` fields without writing their input', function (): void {
     $post = PersistedPost::create(['title' => 'Original', 'owner' => 'Trusted']);
@@ -861,7 +920,7 @@ it('gives a removed row\'s subject-bound section its own subject before authoriz
         Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
             TextInput::make('body'),
             // The replies exist only when the section's callback sees the section's own subject.
-            Section::make('Replies')->subject($bound)->schema(static fn (Context $context): array => $context->getSubject() === $bound ? [
+            Section::make('Replies')->subject($bound)->hidden()->header(static fn (Context $context): array => $context->getSubject() === $bound ? [
                 Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
             ] : []),
         ]),

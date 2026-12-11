@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Component, CustomComponent};
+use super::{Component, ComponentSchema, CustomComponent};
 use crate::Context;
 use crate::forms::non_empty;
 use crate::props::{Prop, Props};
@@ -86,6 +86,20 @@ impl Section {
     #[must_use]
     pub fn aside(mut self, aside: impl Into<Prop<bool>>) -> Self {
         self.aside = aside.into();
+        self
+    }
+
+    /// Sets schema content below the heading and description, inside the header.
+    #[must_use]
+    pub fn header<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.component = self.component.slot("header", components);
+        self
+    }
+
+    /// Sets schema content below the section body.
+    #[must_use]
+    pub fn footer<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.component = self.component.slot("footer", components);
         self
     }
 }

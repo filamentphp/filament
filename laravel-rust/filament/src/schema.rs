@@ -19,7 +19,7 @@ use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject};
 
 pub use section::{HeadingLevel, Section};
-pub use text::Text;
+pub use text::{Text, TextSize, TextWeight};
 
 /// A reusable collection of components and its presentation, without a key or state scope.
 #[derive(Clone, Debug)]
@@ -196,6 +196,17 @@ macro_rules! component_builders {
                 self
             }
 
+            /// Replaces a named child schema. The renderer receives it separately from the body.
+            #[must_use]
+            pub fn slot<Kind>(
+                mut self,
+                name: impl Into<String>,
+                components: impl Into<$crate::schema::ComponentSchema<Kind>>,
+            ) -> Self {
+                self.component = self.component.slot(name, components);
+                self
+            }
+
             /// Runs `hook` after a field inside the component changes, as
             /// [`CustomComponent::after_state_updated`]($crate::schema::CustomComponent::after_state_updated)
             /// does.
@@ -269,6 +280,7 @@ pub struct CustomComponent {
     pub(crate) state_path: Option<String>,
     pub(crate) props: NodeProps,
     pub(crate) schema: Prop<Schema>,
+    pub(crate) slots: Vec<Component>,
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
     /// Whether it's hidden, with everything inside it.
@@ -311,6 +323,7 @@ impl CustomComponent {
             state_path: None,
             props: props.into().0,
             schema: Prop::fixed(Schema::default()),
+            slots: Vec::new(),
             methods: BTreeMap::new(),
             after_state_updated: None,
             hidden: Prop::fixed(false),
@@ -498,6 +511,41 @@ impl CustomComponent {
     #[must_use]
     pub fn schema<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
         self.schema = components.into().0;
+        self
+    }
+
+    /// Replaces a named child schema, accepting the same inputs as [`Self::schema`].
+    /// The slot name adds a level to child keys and state paths. Slot callbacks read the
+    /// owner's child state scope; components inside read the slot's nested scope.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless the name starts with an ASCII letter and contains only ASCII letters,
+    /// digits, underscores or hyphens.
+    #[must_use]
+    pub fn slot<Kind>(mut self, name: impl Into<String>, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        let name = name.into();
+        assert!(
+            name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                && name
+                    .bytes()
+                    .all(|character| character.is_ascii_alphanumeric() || character == b'_' || character == b'-'),
+            "invalid slot name"
+        );
+        let mut slot = CustomComponent::new("slot", serde_json::json!({ "slot": name }))
+            .key(&name)
+            .state_path(&name);
+        slot.schema = components.into().0;
+        let component = slot.into();
+        if let Some(existing) = self
+            .slots
+            .iter_mut()
+            .find(|component| matches!(&*component.0, Inner::Node(node) if node.key.as_deref() == Some(&name)))
+        {
+            *existing = component;
+        } else {
+            self.slots.push(component);
+        }
         self
     }
 }

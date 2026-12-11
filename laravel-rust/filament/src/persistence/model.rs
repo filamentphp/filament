@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use super::PersistentForm;
 use crate::forms::{CallbackFuture, FormState, RESOLVE_LIMIT, get_path, set_path, submitted_anyway};
 use crate::props::Prop;
-use crate::schema::Inner;
+use crate::schema::{Component, Inner};
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
 
@@ -104,7 +104,7 @@ pub struct ModelPersistence<M: Model> {
     related: Vec<Related<M>>,
     save: Option<Save<M>>,
     after_save: Option<AfterSave>,
-    schema: Prop<Schema>,
+    schema: RetainedSchema,
     schema_ascend: usize,
     source: Option<Source>,
     plans: Vec<Plan>,
@@ -126,7 +126,7 @@ impl<M: Model> ModelPersistence<M> {
             related: Vec::new(),
             save: None,
             after_save: None,
-            schema: Prop::fixed(Schema::default()),
+            schema: RetainedSchema::fixed(Schema::default()),
             schema_ascend: 0,
             source: None,
             plans: Vec::new(),
@@ -517,7 +517,7 @@ impl<M: Model> ModelPersistence<M> {
             check: Arc::new(move || check.check()),
             load: Arc::new(move |context, schema| {
                 let mut mapping = (*load).clone();
-                mapping.schema = Prop::fixed(schema);
+                mapping.schema = RetainedSchema::fixed(schema);
                 let mapping = Arc::new(mapping);
                 Box::pin(async move {
                     mapping.check()?;
@@ -538,10 +538,20 @@ impl<M: Model> ModelPersistence<M> {
                     container: Vec::new(),
                     item: None,
                 });
-                mapping.plans = vec![Plan::from_tree(&tree, &tree.roots, "", Some(&submitted), &conditions)];
-                let mapping = Arc::new(mapping);
                 Box::pin(async move {
                     paths?;
+                    let state = FormState::new((*tree.values).clone());
+                    let hidden = tree.hidden_schemas(&context, &state, false).await?;
+                    mapping.plans = vec![Plan::from_tree(
+                        &tree,
+                        &tree.roots,
+                        "",
+                        Some(&submitted),
+                        &conditions,
+                        &hidden,
+                        false,
+                    )];
+                    let mapping = Arc::new(mapping);
                     mapping.check()?;
                     let record = context.subject::<M>()?.map(|record| (*record).clone());
                     let connection = match M::META.connection {
@@ -618,7 +628,9 @@ impl<M: Model> ModelPersistence<M> {
             check_record_connection(&record)?;
             let context = parent.for_record(Some(record.clone()));
             authorize_record(mapping.authorize.as_ref(), context.clone(), Operation::Read).await?;
-            let mapping = mapping.resolve(&context, context.state().snapshot(), None).await?;
+            let mapping = mapping
+                .resolve(&context, context.state().snapshot(), None, false)
+                .await?;
             let mut values = Map::new();
             for attribute in &mapping.attributes {
                 if let Some((path, value)) = attribute.read(&record)? {
@@ -659,14 +671,14 @@ impl<M: Model> ModelPersistence<M> {
                     .source
                     .as_ref()
                     .map_or_else(|| context.clone(), |source| source.context(&context));
-                let source = mapping.reconstruct(&source, values.clone()).await?;
+                let source = mapping.reconstruct(&source, values.clone(), false).await?;
                 mapping.source = Some(Source::new(&source));
                 source
             } else {
                 context.clone()
             };
             let mapping = mapping
-                .resolve(&schema_context, schema_context.state().snapshot(), Some(&values))
+                .resolve(&schema_context, schema_context.state().snapshot(), Some(&values), false)
                 .await?;
             for attribute in &mapping.attributes {
                 if attribute.column() == M::META.key.name() && attribute.source(context.clone()).await?.is_some() {
@@ -736,10 +748,12 @@ impl<M: Model> ModelPersistence<M> {
             check_record_connection(&record)?;
             let context = parent.for_record(Some(record.clone()));
             authorize_record(mapping.authorize.as_ref(), context.clone(), Operation::Delete).await?;
-            let context = mapping.reconstruct(&context, Map::new()).await?;
+            let context = mapping.reconstruct(&context, Map::new(), true).await?;
             let mut mapping = (*mapping).clone();
             mapping.source = Some(Source::new(&context));
-            let mapping = mapping.resolve(&context, context.state().snapshot(), None).await?;
+            let mapping = mapping
+                .resolve(&context, context.state().snapshot(), None, true)
+                .await?;
             for relation in &mapping.related {
                 (relation.remove)(context.clone(), record.clone()).await?;
             }
@@ -747,7 +761,12 @@ impl<M: Model> ModelPersistence<M> {
         })
     }
 
-    async fn reconstruct(&self, context: &Context, seed: Map<String, Value>) -> laravel::Result<Context> {
+    async fn reconstruct(
+        &self,
+        context: &Context,
+        seed: Map<String, Value>,
+        discover_hidden_schemas: bool,
+    ) -> laravel::Result<Context> {
         let state = FormState::new(context.state().snapshot());
         state.set(context.container(), Value::Object(seed));
         let context = context.sharing(&state);
@@ -755,7 +774,7 @@ impl<M: Model> ModelPersistence<M> {
         for _ in 0..RESOLVE_LIMIT {
             let before = state.snapshot();
             let owner = context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
-            let components = self.schema.resolve(&owner).await?;
+            let (components, schemas_hidden) = self.schema.resolve(&owner, discover_hidden_schemas).await?;
             let tree = tree::resolve(
                 &components.components,
                 &[],
@@ -763,6 +782,8 @@ impl<M: Model> ModelPersistence<M> {
                 Mode::Live {
                     context: &context,
                     state: &state,
+                    discover_hidden_schemas,
+                    schemas_hidden,
                 },
             )
             .await?;
@@ -805,6 +826,7 @@ impl<M: Model> ModelPersistence<M> {
         context: &Context,
         values: Arc<Map<String, Value>>,
         submitted_values: Option<&Map<String, Value>>,
+        discover_hidden_schemas: bool,
     ) -> laravel::Result<Self> {
         let writing = submitted_values.is_some();
         let plan = if let Some(plan) = self.plans.first() {
@@ -812,13 +834,18 @@ impl<M: Model> ModelPersistence<M> {
         } else {
             let container = context.container_levels();
             let owner = context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
-            let components = self.schema.resolve(&owner).await?;
+            let (components, schemas_hidden) = self.schema.resolve(&owner, discover_hidden_schemas).await?;
             let state = FormState::new((*values).clone());
             let tree = tree::resolve(
                 &components.components,
                 &[],
                 container,
-                Mode::Live { context, state: &state },
+                Mode::Live {
+                    context,
+                    state: &state,
+                    discover_hidden_schemas,
+                    schemas_hidden,
+                },
             )
             .await?;
             Plan::check_paths(&tree)?;
@@ -850,12 +877,19 @@ impl<M: Model> ModelPersistence<M> {
             } else {
                 HashMap::new()
             };
+            let hidden = if discover_hidden_schemas {
+                HashSet::new()
+            } else {
+                tree.hidden_schemas(context, &state, schemas_hidden).await?
+            };
             Plan::from_tree(
                 &tree,
                 &tree.roots,
                 &context.container(),
                 writing.then_some(&submitted),
                 &conditions,
+                &hidden,
+                schemas_hidden,
             )
         };
         let mut mapping = self.clone();
@@ -934,7 +968,59 @@ struct MappedColumn<M, T> {
 }
 
 type AttributeFactory<M> = Arc<dyn Fn(String) -> Arc<dyn Attribute<M>> + Send + Sync>;
-type RelatedFactory<M> = Arc<dyn Fn(String, Prop<Schema>, Vec<Plan>, Option<Source>) -> Related<M> + Send + Sync>;
+type RelatedFactory<M> = Arc<dyn Fn(String, RetainedSchema, Vec<Plan>, Option<Source>) -> Related<M> + Send + Sync>;
+
+#[derive(Clone)]
+struct RetainedSchema {
+    body: Prop<Schema>,
+    slots: Vec<Component>,
+    hidden: Prop<bool>,
+    inherited_hidden: bool,
+}
+
+impl RetainedSchema {
+    fn fixed(schema: Schema) -> Self {
+        Self {
+            body: Prop::fixed(schema),
+            slots: Vec::new(),
+            hidden: Prop::fixed(false),
+            inherited_hidden: false,
+        }
+    }
+
+    fn from_entry(entry: &tree::Entry, index: usize, hidden: &HashSet<usize>, inherited_hidden: bool) -> Self {
+        match entry.component.as_ref().map(|component| &*component.0) {
+            Some(Inner::Node(node)) => Self {
+                body: node.schema.clone(),
+                slots: node.slots.clone(),
+                hidden: node.hidden.clone(),
+                inherited_hidden: inherited_hidden || entry.parent.is_some_and(|parent| hidden.contains(&parent)),
+            },
+            Some(Inner::Field(field)) => Self {
+                body: field
+                    .item_schema()
+                    .cloned()
+                    .unwrap_or_else(|| Prop::fixed(Schema::default())),
+                slots: Vec::new(),
+                hidden: Prop::fixed(false),
+                inherited_hidden: inherited_hidden || hidden.contains(&index),
+            },
+            _ => Self::fixed(Schema::default()),
+        }
+    }
+
+    async fn resolve(&self, context: &Context, discover_hidden_schemas: bool) -> laravel::Result<(Schema, bool)> {
+        let hidden = !discover_hidden_schemas
+            && (self.inherited_hidden || (!self.hidden.is_expression() && self.hidden.resolve(context).await?));
+        let mut schema = if hidden {
+            self.body.value().cloned().unwrap_or_default()
+        } else {
+            self.body.resolve(context).await?
+        };
+        Arc::make_mut(&mut schema.components).splice(0..0, self.slots.iter().cloned());
+        Ok((schema, hidden))
+    }
+}
 
 #[derive(Clone)]
 struct Source {
@@ -1004,6 +1090,8 @@ impl Plan {
         prefix: &str,
         submitted: Option<&HashSet<usize>>,
         conditions: &HashMap<usize, bool>,
+        hidden: &HashSet<usize>,
+        inherited_hidden: bool,
     ) -> Self {
         let mut planned = Vec::new();
         for index in roots {
@@ -1019,25 +1107,16 @@ impl Plan {
                     .and_then(|path| path.strip_prefix('.'))
                     .unwrap_or(path)
             };
-            let (attribute, relationship, schema, collection) =
-                match entry.component.as_ref().map(|component| &*component.0) {
-                    Some(Inner::Node(node)) => (None, node.relationship.as_ref(), node.schema.clone(), false),
-                    Some(Inner::Field(field)) => (
-                        field.base().attribute.as_ref(),
-                        field.base().relationship.as_ref(),
-                        field
-                            .item_schema()
-                            .cloned()
-                            .unwrap_or_else(|| Prop::fixed(Schema::default())),
-                        true,
-                    ),
-                    _ => (None, None, Prop::fixed(Schema::default()), false),
-                };
+            let (attribute, relationship) = match entry.component.as_ref().map(|component| &*component.0) {
+                Some(Inner::Node(node)) => (None, node.relationship.as_ref()),
+                Some(Inner::Field(field)) => (field.base().attribute.as_ref(), field.base().relationship.as_ref()),
+                _ => (None, None),
+            };
             if let Some(relationship) = relationship {
-                if !collection && submitted.is_some() && !conditions.contains_key(index) {
+                if entry.field().is_none() && submitted.is_some() && !conditions.contains_key(index) {
                     continue;
                 }
-                let children = if collection {
+                let children = if entry.field().is_some() {
                     entry
                         .children
                         .iter()
@@ -1050,19 +1129,33 @@ impl Plan {
                                 item.path.as_deref().unwrap_or_default(),
                                 submitted,
                                 conditions,
+                                hidden,
+                                inherited_hidden,
                             );
                             plan.item = item.item.as_ref().map(|key| (key.clone(), position));
                             plan
                         })
                         .collect()
                 } else {
-                    vec![Self::from_tree(tree, &entry.children, path, submitted, conditions)]
+                    vec![Self::from_tree(
+                        tree,
+                        &entry.children,
+                        path,
+                        submitted,
+                        conditions,
+                        hidden,
+                        inherited_hidden,
+                    )]
                 };
                 planned.push(Planned {
                     path: relative.to_owned(),
                     condition: conditions.get(index).copied().unwrap_or(true),
                     attribute: None,
-                    relationship: Some((relationship.clone(), schema, children)),
+                    relationship: Some((
+                        relationship.clone(),
+                        RetainedSchema::from_entry(entry, *index, hidden, inherited_hidden),
+                        children,
+                    )),
                 });
             } else {
                 if let Some(attribute) = attribute {
@@ -1073,7 +1166,18 @@ impl Plan {
                         relationship: None,
                     });
                 }
-                planned.extend(Self::from_tree(tree, &entry.children, prefix, submitted, conditions).entries);
+                planned.extend(
+                    Self::from_tree(
+                        tree,
+                        &entry.children,
+                        prefix,
+                        submitted,
+                        conditions,
+                        hidden,
+                        inherited_hidden,
+                    )
+                    .entries,
+                );
             }
         }
         Self {
@@ -1094,7 +1198,7 @@ struct Planned {
     path: String,
     condition: bool,
     attribute: Option<ColumnBinding>,
-    relationship: Option<(RelationshipSubject, Prop<Schema>, Vec<Plan>)>,
+    relationship: Option<(RelationshipSubject, RetainedSchema, Vec<Plan>)>,
 }
 
 type ReadColumn = Arc<dyn Fn(&Context) -> laravel::Result<Option<Value>> + Send + Sync>;

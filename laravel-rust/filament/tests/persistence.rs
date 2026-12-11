@@ -99,6 +99,152 @@ fn mapping() -> ModelPersistence<Article> {
         .value(Article::owner, "server".to_owned())
 }
 
+#[laravel::test]
+async fn persistence_loads_and_writes_fields_in_root_and_related_section_slots() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let editing = Arc::clone(&selected);
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(
+                ModelPersistence::<Article>::new()
+                    .authorize_using(|_, _| async { Ok(()) })
+                    .record_using(move |_| {
+                        let selected = editing.load(Ordering::SeqCst);
+                        async move { Article::find_or_fail(selected).await }
+                    }),
+            )
+            .schema([Section::new("Billing")
+                .key("billing")
+                .header([TextInput::new("headline").attribute(Article::title).required(true)])
+                .footer([Section::new("Details")
+                    .key("details")
+                    .state_path("details")
+                    .relationship(Article::details)
+                    .header([TextInput::new(Details::summary).required(true)])])])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("Trusted")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        Details::create()
+            .article_id(article.id)
+            .summary("Original summary")
+            .await
+            .expect("details");
+        app.get(PAGE).await.assert_ok().assert_inertia().equals(
+            "page.schema.0.props.state",
+            json!({"header.headline": "Original", "footer.details.header.summary": "Original summary"}),
+        );
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "header.headline": "Changed", "footer.details.header.summary": "Changed summary"
+            })))
+            .await
+            .assert_submitted();
+        let article = Article::find_or_fail(article.id).await.expect("article");
+        assert_eq!(article.title, "Changed");
+        assert_eq!(article.owner, "Trusted");
+        assert_eq!(
+            Details::query().first().await.expect("query").expect("details").summary,
+            "Changed summary"
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn persistence_loads_fixed_hidden_slots_without_resolving_dynamic_slots_across_relationships() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let editing = Arc::clone(&selected);
+    let witnesses = Arc::new(AtomicU64::new(0));
+    let witnessing = Arc::clone(&witnesses);
+    let dynamic = |_: Context| async { Err::<Vec<Component>, _>(laravel::Error::msg("a hidden dynamic slot ran")) };
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(
+                ModelPersistence::<Article>::new()
+                    .authorize_using(|_, _| async { Ok(()) })
+                    .record_using(move |_| {
+                        let selected = editing.load(Ordering::SeqCst);
+                        async move { Article::find_or_fail(selected).await }
+                    }),
+            )
+            .schema([
+                Component::from(
+                    Section::new("Billing")
+                        .key("billing")
+                        .hidden(true)
+                        .header([TextInput::new("headline")
+                            .attribute(Article::title)
+                            .submitted_when_hidden(true)])
+                        .footer(dynamic)
+                        .schema([Section::new("Details")
+                            .key("details")
+                            .state_path("details")
+                            .relationship(Article::details)
+                            .header([TextInput::new(Details::summary).submitted_when_hidden(true)])
+                            .footer(dynamic)]),
+                ),
+                filament::schema::Text::new("Witness")
+                    .content(move |context: Context| {
+                        let witnesses = Arc::clone(&witnessing);
+                        async move {
+                            assert_eq!(context.get_string("header.headline").as_deref(), Some("Trusted title"));
+                            assert_eq!(
+                                context.get_string("details.header.summary").as_deref(),
+                                Some("Trusted summary")
+                            );
+                            witnesses.fetch_add(1, Ordering::SeqCst);
+                            Ok("Loaded".to_owned())
+                        }
+                    })
+                    .into(),
+            ])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Trusted title")
+            .owner("Trusted")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        article
+            .details()
+            .create()
+            .summary("Trusted summary")
+            .await
+            .expect("details");
+        app.get(PAGE)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.props.state", json!({}));
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "header.headline": "Forged title", "details.header.summary": "Forged summary"
+            })))
+            .await
+            .assert_submitted();
+        assert!(witnesses.load(Ordering::SeqCst) > 0);
+        assert_eq!(
+            Article::find_or_fail(article.id).await.expect("article").title,
+            "Trusted title"
+        );
+        assert_eq!(
+            Details::query().first().await.expect("query").expect("details").summary,
+            "Trusted summary"
+        );
+    })
+    .await;
+}
+
 fn fields(details_disabled: Arc<AtomicBool>, deny_delete: Arc<AtomicBool>) -> Vec<Component> {
     vec![
         TextInput::new("headline")
@@ -847,7 +993,8 @@ async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_d
                         Component::from(TextInput::new(Note::body).submitted(false)),
                         TextInput::new("kind").default("threaded").submitted(false).into(),
                         Section::new("Thread")
-                            .schema(move |context: Context| {
+                            .hidden(true)
+                            .header(move |context: Context| {
                                 let denied = Arc::clone(&deleting);
                                 let attempts = Arc::clone(&authorizing);
                                 async move {
@@ -871,7 +1018,7 @@ async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_d
                                                             context.parent_subject::<Note>()?.expect("owning note");
                                                             if operation == Operation::Delete {
                                                                 assert_eq!(
-                                                                    context.get_string("../../../mode").as_deref(),
+                                                                    context.get_string("../../../../mode").as_deref(),
                                                                     Some("shown")
                                                                 );
                                                                 attempts.fetch_add(1, Ordering::SeqCst);

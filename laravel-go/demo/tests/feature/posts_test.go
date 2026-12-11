@@ -21,8 +21,10 @@ func TestCreatingAPostReplacesItsSubjectAndReauthorizesItOnTheNextRequest(t *tes
 	client.AssertDatabaseCount("posts", 0)
 
 	created := browser.PostJSON("/app/posts", map[string]any{
-		"component": "post", "method": "submit", "state": map[string]any{"headline": "First post", "body": nil, "user_id": -1,
-			"notes": []string{"new"}, "notes.new.body": "Review draft"},
+		"component": "post", "method": "submit", "state": map[string]any{
+			"headline": "First post", "body": nil, "user_id": -1,
+			"notes": []string{"new"}, "notes.new.body": "Review draft",
+		},
 	}).AssertOK().AssertJSONMissingPath("errors").AssertJSONPath("submitted.state.headline", "First post")
 	client.AssertDatabaseCount("posts", 1).AssertDatabaseHas("posts", db.Values{"title": "First post", "user_id": user.ID, "body": nil})
 	post, err := model.Query[models.Post]().First(client.Context())
@@ -39,9 +41,11 @@ func TestCreatingAPostReplacesItsSubjectAndReauthorizesItOnTheNextRequest(t *tes
 	browser.Get("/app/posts").AssertOK().AssertProp("page.schema.0.schema.0.schema.2.props.content", fmt.Sprintf("Editing post %d", post.ID)).AssertProp("page.schema.0.schema.0.props.state.headline", "First post")
 
 	browser.PostJSON("/app/posts", map[string]any{
-		"component": "post", "method": "submit", "state": map[string]any{"headline": "Updated post", "body": "A note",
+		"component": "post", "method": "submit", "state": map[string]any{
+			"headline": "Updated post", "body": "A note",
 			"notes": []string{"retained", "new"}, "notes.retained._record": note.ID,
-			"notes.retained.body": "Reviewed", "notes.new.body": "Publish tomorrow"},
+			"notes.retained.body": "Reviewed", "notes.new.body": "Publish tomorrow",
+		},
 	}).AssertOK().AssertJSONPath("submitted.state.headline", "Updated post")
 	client.AssertDatabaseCount("posts", 1).AssertDatabaseHas("posts", db.Values{"title": "Updated post", "body": "A note"})
 	client.AssertDatabaseCount("post_notes", 2).AssertDatabaseHas("post_notes", db.Values{"id": note.ID, "body": "Reviewed"})

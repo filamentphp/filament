@@ -38,6 +38,8 @@ class ModelPersistence
     /** @var list<Component> | Component */
     protected array | Component $schema = [];
 
+    protected bool $schemasHidden = false;
+
     /** @var array<string, mixed> */
     protected array $values = [];
 
@@ -92,10 +94,11 @@ class ModelPersistence
      *
      * @internal
      */
-    public function withSchema(array | Schema | Component $schema): static
+    public function withSchema(array | Schema | Component $schema, bool $schemasHidden = false): static
     {
         $mapping = clone $this;
         $mapping->schema = $schema instanceof Schema ? $schema->getComponents() : $schema;
+        $mapping->schemasHidden = $schemasHidden;
 
         return $mapping;
     }
@@ -644,12 +647,14 @@ class ModelPersistence
      * @param  list<Component> | Schema | null  $schema
      * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, condition: Closure(): bool}>}
      */
-    protected function mapping(?Context $context = null, ?Model $loading = null, array | Schema | null $schema = null, string $container = '', bool $insideAttributeCollection = false, bool $reconstruct = false, bool $hidden = false, bool $disabled = false): array
+    protected function mapping(?Context $context = null, ?Model $loading = null, array | Schema | null $schema = null, string $container = '', bool $insideAttributeCollection = false, bool $reconstruct = false, bool $hidden = false, bool $disabled = false, bool $schemasHidden = false): array
     {
         $attributes = [];
         $relationships = [];
 
         if ($schema === null) {
+            $schemasHidden = $schemasHidden || $this->schemasHidden;
+
             if ($this->schema instanceof Component) {
                 $here = $context;
 
@@ -662,12 +667,13 @@ class ModelPersistence
                     $disabled = $disabled || $this->schema->isDisabled($here);
                 }
 
-                if ($here !== null && $this->schema->getHiddenExpression() === null && $this->schema->isHidden($here)) {
-                    $here = null;
+                if (! $reconstruct && $here !== null && $this->schema->getHiddenExpression() === null) {
+                    $schemasHidden = $schemasHidden || $this->schema->isHidden($here);
                 }
+                $schemaContext = $schemasHidden && ! $reconstruct ? null : $here;
                 $schema = $this->schema instanceof Field
-                    ? ($this->schema->getItemSchema($here) ?? $this->schema->getSchema($here))
-                    : $this->schema->getSchema($here);
+                    ? ($this->schema->getItemSchema($schemaContext) ?? $this->schema->getSchema($schemaContext))
+                    : [...$this->schema->getSlots(), ...$this->schema->getSchema($schemaContext)->getComponents()];
             } else {
                 $schema = $this->schema;
             }
@@ -707,7 +713,7 @@ class ModelPersistence
                 if (isset($relationships[$path])) {
                     throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
                 }
-                $mapping = $relationship['mapping']->withSchema($component);
+                $mapping = $relationship['mapping']->withSchema($component, $schemasHidden);
 
                 if (! $component instanceof Field && $context !== null && $loading === null && ! $reconstruct) {
                     $child = $component->bindSubjectContext(
@@ -780,11 +786,12 @@ class ModelPersistence
                 $childHidden = $childHidden || $component->isHidden($here);
                 $childDisabled = $childDisabled || $component->isDisabled($here);
             }
+            $childSchemasHidden = $schemasHidden;
 
-            if ($here !== null && $component->getHiddenExpression() === null && $component->isHidden($here)) {
-                $here = null;
+            if (! $reconstruct && $here !== null && $component->getHiddenExpression() === null) {
+                $childSchemasHidden = $childSchemasHidden || $component->isHidden($here);
             }
-            $children = $this->mapping($childContext, $loading, $component->getSchema($here), $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled);
+            $children = $this->mapping($childContext, $loading, [...$component->getSlots(), ...$component->getSchema($childSchemasHidden && ! $reconstruct ? null : $here)->getComponents()], $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled, $childSchemasHidden);
             $attributes = array_replace($attributes, $children['attributes']);
 
             if (array_intersect_key($relationships, $children['relationships']) !== []) {

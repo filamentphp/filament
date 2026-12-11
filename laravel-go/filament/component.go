@@ -1,11 +1,14 @@
 package filament
 
+import "slices"
+
 // componentSettings are what every component that isn't a field or a form
 // may have, which the page reads to walk, render and address it.
 type componentSettings struct {
 	key                   string
 	statePath             string
 	schema                Prop[*Schema]
+	slots                 []*slot
 	afterUpdated          func(ctx *Context) error
 	hidden                Prop[bool]
 	disabled              Prop[bool]
@@ -95,6 +98,44 @@ func (c *ComponentBase[Self]) Schema[V []Component | *Schema | func(ctx *Context
 	c.schema = schemaSetting(schema)
 
 	return c.self
+}
+
+// Slot replaces a named child schema, with the same inputs as Schema.
+// The name namespaces child keys and state paths. Its callback reads the
+// owner's child state scope; child callbacks read the slot's nested scope.
+func (c *ComponentBase[Self]) Slot[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](name string, schema V) Self {
+	if name == "" || !slotLetter(name[0]) {
+		panic("filament: invalid slot name")
+	}
+	for index := range len(name) {
+		character := name[index]
+		if !slotLetter(character) && (character < '0' || character > '9') && character != '_' && character != '-' {
+			panic("filament: invalid slot name")
+		}
+	}
+	child := &slot{name: name}
+	child.ComponentBase = NewComponentBase(child)
+	child.Key(name).StatePath(name).Schema(schema)
+	if index := slices.IndexFunc(c.slots, func(existing *slot) bool { return existing.name == name }); index >= 0 {
+		c.slots[index] = child
+	} else {
+		c.slots = append(c.slots, child)
+	}
+
+	return c.self
+}
+
+func slotLetter(character byte) bool {
+	return character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z'
+}
+
+type slot struct {
+	ComponentBase[*slot]
+	name string
+}
+
+func (s *slot) Node() Node {
+	return Node{Type: "slot", Props: map[string]any{"slot": s.name}}
 }
 
 // AfterStateUpdated runs hook after a field inside the component changes,

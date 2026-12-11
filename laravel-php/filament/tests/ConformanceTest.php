@@ -290,6 +290,38 @@ class ConformanceFixture
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
             static::dynamicItemsPage(),
+            static::sectionSlotsPage(),
+            Page::make('text-colors')->schema([static::textColors()]),
+        ]);
+    }
+
+    protected static function textColors(): Form
+    {
+        return Form::make('styling')->schema([
+            TextInput::make('status'),
+            Section::make('Publication')->key('article')->statePath('article')->schema([
+                TextInput::make('status'),
+                Text::make('Default'),
+                Text::make('Published')->color('success')->size('lg')->weight('bold')->badge(),
+                Text::make(Expression::when(Expression::state('status')->is('published'), then: 'Published', otherwise: 'Draft'))
+                    ->color(Expression::when(Expression::state('status')->is('published'), then: 'success', otherwise: 'warning'))
+                    ->size(Expression::when(Expression::state('status')->is('published'), then: 'xl', otherwise: 'xs'))
+                    ->weight(Expression::when(Expression::state('status')->is('published'), then: 'semibold', otherwise: 'medium'))
+                    ->badge(Expression::state('status')->is('published'))
+                    ->hidden(Expression::state('status')->is('hidden')),
+                Text::make('Server color')
+                    ->color(static fn (Context $context): string => $context->getString('status') === 'published' ? 'success' : 'danger'),
+                Text::make('Secret')->color('danger')->hidden(),
+                Text::make('Server typography')
+                    ->size(static fn (Context $context): string => $context->getString('status') === 'published' ? 'md' : 'lg')
+                    ->weight(static fn (Context $context): string => $context->getString('status') === 'published' ? 'bold' : 'normal')
+                    ->badge(static fn (Context $context): bool => $context->getString('status') === 'published'),
+                Text::make('Reset')
+                    ->color(static fn (): never => throw new RuntimeException('Replaced color evaluated'))->color('gray')
+                    ->size(static fn (): never => throw new RuntimeException('Replaced size evaluated'))->size('sm')
+                    ->weight(static fn (): never => throw new RuntimeException('Replaced weight evaluated'))->weight('normal')
+                    ->badge(static fn (): never => throw new RuntimeException('Replaced badge evaluated'))->badge(false),
+            ]),
         ]);
     }
 
@@ -1102,6 +1134,53 @@ class ConformanceFixture
                 ])),
             Form::make('other')->schema([TextInput::make('first')->default('Separate')]),
         ]));
+    }
+
+    protected static function sectionSlotsPage(): Page
+    {
+        $tool = static fn (): Component => (new class extends Component
+        {
+            public function getType(): string
+            {
+                return 'tool';
+            }
+        })->key('tool')->methods(['peek' => Method::make(static fn (Context $context): mixed => $context->get('note'))]);
+
+        return Page::make('section-slots')->schema([static::recordingForm('slots', [
+            Section::make('Billing')->key('billing')->statePath('billing')
+                ->afterStateUpdated(static fn (Context $context) => $context->set('event', $context->get('billing.header.echo')))
+                ->header(static fn (): never => throw new RuntimeException('Replaced slot evaluated'))
+                ->header(static fn (Context $context): Schema => Schema::make()->columns(2)->components($context->getString('mode') === 'empty' ? [] : [
+                    TextInput::make('note')->default('Header')->required()->live()->rendersOnlyItself()
+                        ->afterStateUpdated(static fn (Context $context) => $context->set('echo', 'Seen ' . $context->getString('note'))),
+                    TextInput::make('echo'),
+                    $tool(),
+                    Text::make('Plan')->content(static fn (Context $context): string => 'Plan: ' . $context->getString('../mode'))->key('status'),
+                ]))
+                ->footer([TextInput::make('note')->default('Footer')->required(), $tool()])
+                ->schema([TextInput::make('mode')->default('monthly')->live()->rendersOnly(['header'])]),
+            TextInput::make('event'),
+            Repeater::make('rows')->schema([
+                Section::make('Row')->key('card')->header([TextInput::make('note')->default('Row'), $tool()])
+                    ->footer([Text::make(static fn (Context $context): string => $context->getString('../label'))])
+                    ->schema([TextInput::make('label')]),
+            ]),
+            Section::make('Hidden')->key('secret')->hidden()
+                ->header(static fn (): never => throw new RuntimeException('Hidden slot evaluated'))
+                ->footer([$tool()]),
+            (new class extends Component
+            {
+                public function getType(): string
+                {
+                    return 'section';
+                }
+
+                public function getProps(Context $context): array
+                {
+                    return ['heading' => 'Custom', 'description' => null];
+                }
+            })->key('custom')->slot('header', [Text::make('Custom summary')]),
+        ])->fillUsing(static fn (): array => ['rows' => ['i1' => ['label' => 'First']]])]);
     }
 
     /**

@@ -298,7 +298,11 @@
                                 "type": "text",
                                 "key": "fixed.received",
                                 "props": {
-                                    "content": "rows.0.name: \"Edited\", rows.1.name: \"Grace\""
+                                    "content": "rows.0.name: \"Edited\", rows.1.name: \"Grace\"",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
                                 }
                             }
                         ]

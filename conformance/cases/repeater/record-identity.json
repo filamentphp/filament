@@ -107,7 +107,11 @@
                             { "$etc": true },
                             {
                                 "props": {
-                                    "content": "notes.0._record: 7, notes.0.body: \"First\", notes.0.parts.0._record: 21, notes.0.parts.0.body: \"Nested\", notes.1._record: 13, notes.1.body: \"Second\", notes.1.parts: []"
+                                    "content": "notes.0._record: 7, notes.0.body: \"First\", notes.0.parts.0._record: 21, notes.0.parts.0.body: \"Nested\", notes.1._record: 13, notes.1.body: \"Second\", notes.1.parts: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
                                 },
                                 "$etc": true
                             }
@@ -159,7 +163,11 @@
                             { "$etc": true },
                             {
                                 "props": {
-                                    "content": "notes.0._record: null, notes.0.body: null, notes.0.parts: []"
+                                    "content": "notes.0._record: null, notes.0.body: null, notes.0.parts: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
                                 },
                                 "$etc": true
                             }
@@ -199,7 +207,11 @@
                             { "$etc": true },
                             {
                                 "props": {
-                                    "content": "notes.0._record: \"13\", notes.0.body: \"Second\", notes.0.parts: [], notes.1._record: 7, notes.1.body: \"First\", notes.1.parts.0._record: 21, notes.1.parts.0.body: \"Nested\""
+                                    "content": "notes.0._record: \"13\", notes.0.body: \"Second\", notes.0.parts: [], notes.1._record: 7, notes.1.body: \"First\", notes.1.parts.0._record: 21, notes.1.parts.0.body: \"Nested\"",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
                                 },
                                 "$etc": true
                             }
@@ -234,7 +246,11 @@
                             { "$etc": true },
                             {
                                 "props": {
-                                    "content": "notes.0._record: 7, notes.0.body: \"First\", notes.0.parts.0._record: 21, notes.0.parts.0.body: \"Nested\", notes.1._record: 13, notes.1.body: \"Second\", notes.1.parts: []"
+                                    "content": "notes.0._record: 7, notes.0.body: \"First\", notes.0.parts.0._record: 21, notes.0.parts.0.body: \"Nested\", notes.1._record: 13, notes.1.body: \"Second\", notes.1.parts: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
                                 },
                                 "$etc": true
                             }
@@ -413,7 +429,11 @@
                             { "$etc": true },
                             {
                                 "props": {
-                                    "content": "notes.0._record: 13, notes.0.body: \"Edited\", notes.0.parts.0._record: 21, notes.0.parts.0.body: \"Nested edit\", notes.1._record: null, notes.1.body: \"Created\", notes.1.parts: []"
+                                    "content": "notes.0._record: 13, notes.0.body: \"Edited\", notes.0.parts.0._record: 21, notes.0.parts.0.body: \"Nested edit\", notes.1._record: null, notes.1.body: \"Created\", notes.1.parts: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
                                 },
                                 "$etc": true
                             }

@@ -177,6 +177,10 @@
                                 "type": "text",
                                 "key": "numbers.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "price: \"19.99\", quantity: 3, weight: null"
                                 }
                             }
@@ -239,6 +243,10 @@
                                 "type": "text",
                                 "key": "numbers.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "price: \"10000000.01\", quantity: 3, weight: \"-1000000001\""
                                 }
                             }

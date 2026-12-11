@@ -50,6 +50,8 @@ export interface Page {
  */
 export interface SchemaComponentProps {
     section: SectionProps
+    /** A named child schema. Its key and state scope include the slot name. */
+    slot: { slot: string }
     text: TextProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -198,9 +200,23 @@ export interface SectionProps {
     aside?: boolean
 }
 
+/** A semantic color from the theme's palettes. */
+export type Color =
+    'gray' | 'primary' | 'success' | 'info' | 'warning' | 'danger'
+
+/** A schema text's font size. */
+export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+
+/** A schema text's font weight. */
+export type TextWeight = 'normal' | 'medium' | 'semibold' | 'bold'
+
 /** The `props` of a `text` component. */
 export interface TextProps {
     content: string
+    color: Color
+    size: TextSize | null
+    weight: TextWeight | null
+    badge: boolean
 }
 
 /** The `props` of a `form` component. Its fields are in its `schema`. */

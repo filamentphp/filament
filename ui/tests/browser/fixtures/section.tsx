@@ -46,7 +46,11 @@ const schema: SchemaComponent[] = [
         type: 'form',
         key: 'settings',
         props: {
-            state: { layout: 'card', email: 'billing@example.com' },
+            state: {
+                layout: 'card',
+                email: 'billing@example.com',
+                'footer.note': 'Accounts',
+            },
             submitActionLabel: 'Save billing',
         },
         schema: [
@@ -74,6 +78,24 @@ const schema: SchemaComponent[] = [
                     aside: isLayout('aside'),
                 },
                 schema: [
+                    {
+                        type: 'slot',
+                        key: 'settings.billing.header',
+                        props: { slot: 'header' },
+                        schema: [
+                            {
+                                type: 'text',
+                                props: { content: 'Monthly plan' },
+                                hiddenWhen: isLayout('headerless'),
+                            },
+                        ],
+                    },
+                    {
+                        type: 'slot',
+                        key: 'settings.billing.footer',
+                        props: { slot: 'footer' },
+                        schema: [input('footer.note', 'Footer reference')],
+                    },
                     input('layout', 'Presentation'),
                     input('email', 'Billing email'),
                 ],
@@ -111,11 +133,32 @@ createRoot(document.getElementById('root')!).render(
                         heading="Notifications"
                         description="Choose which workspace updates arrive in your inbox, including important billing and security notices."
                         aside
+                        header={
+                            <TextInput
+                                label="Notification summary"
+                                defaultValue="Weekly updates"
+                            />
+                        }
+                        footer={
+                            <TextInput
+                                label="Notification footer"
+                                defaultValue="Unsubscribe at any time."
+                            />
+                        }
                     >
                         <TextInput
                             label="Notification email"
                             defaultValue="team@example.com"
                         />
+                    </Section>
+                </div>
+                <div data-testid="slot-only-header">
+                    <Section
+                        heading=""
+                        header={<TextInput label="Header without heading" />}
+                        footer="Prices exclude tax."
+                    >
+                        <TextInput label="Slot-only body" />
                     </Section>
                 </div>
                 <Schema schema={schema} />

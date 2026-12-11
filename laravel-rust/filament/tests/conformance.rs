@@ -6,6 +6,8 @@ mod common;
 mod fill_callbacks;
 #[path = "conformance/persistence.rs"]
 mod persistence;
+#[path = "conformance/section_slots.rs"]
+mod section_slots;
 #[path = "conformance/subjects.rs"]
 mod subjects;
 
@@ -24,8 +26,8 @@ use filament::forms::{
     TextInput,
 };
 use filament::props::{Prop, Props};
-use filament::schema::{Component, CustomComponent, HeadingLevel, Section, Text};
-use filament::{Context, Page, Panel, Schema};
+use filament::schema::{Component, CustomComponent, HeadingLevel, Section, Text, TextSize, TextWeight};
+use filament::{Color, Context, Page, Panel, Schema};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
@@ -154,10 +156,12 @@ fn fixture() -> Panel {
         combinations(),
         schema_layout(),
         dynamic_items(),
+        section_slots::page(),
         subjects::page(),
         Page::new("numbers").title("Numbers").schema([numbers()]),
         persistence::page(),
         record_items(),
+        Page::new("text-colors").schema([text_colors()]),
         selects(),
         option_predicates(),
         text_inputs(),
@@ -740,6 +744,77 @@ fn repeater_operations() -> Page {
             async move { Ok(rows) }
         })
         .into(),
+    ])
+}
+
+fn text_colors() -> Form {
+    Form::new("styling").schema([
+        Component::from(TextInput::new("status")),
+        Section::new("Publication")
+            .key("article")
+            .state_path("article")
+            .schema([
+                Component::from(TextInput::new("status")),
+                Text::new("Default").into(),
+                Text::new("Published")
+                    .color(Color::Success)
+                    .size(TextSize::Lg)
+                    .weight(TextWeight::Bold)
+                    .badge(true)
+                    .into(),
+                Text::new("")
+                    .content(when(state("status").is("published"), "Published", "Draft"))
+                    .color(when(state("status").is("published"), Color::Success, Color::Warning))
+                    .size(when(state("status").is("published"), TextSize::Xl, TextSize::Xs))
+                    .weight(when(
+                        state("status").is("published"),
+                        TextWeight::Semibold,
+                        TextWeight::Medium,
+                    ))
+                    .badge(state("status").is("published"))
+                    .hidden(state("status").is("hidden"))
+                    .into(),
+                Text::new("Server color")
+                    .color(|context: Context| async move {
+                        Ok(if context.get_string("status").as_deref() == Some("published") {
+                            Color::Success
+                        } else {
+                            Color::Danger
+                        })
+                    })
+                    .into(),
+                Text::new("Secret").color(Color::Danger).hidden(true).into(),
+                Text::new("Server typography")
+                    .size(|context: Context| async move {
+                        Ok(if context.get_string("status").as_deref() == Some("published") {
+                            TextSize::Md
+                        } else {
+                            TextSize::Lg
+                        })
+                    })
+                    .weight(|context: Context| async move {
+                        Ok(if context.get_string("status").as_deref() == Some("published") {
+                            TextWeight::Bold
+                        } else {
+                            TextWeight::Normal
+                        })
+                    })
+                    .badge(|context: Context| async move {
+                        Ok(context.get_string("status").as_deref() == Some("published"))
+                    })
+                    .into(),
+                Text::new("Reset")
+                    .color(|_: Context| async { Err(laravel::Error::msg("replaced color evaluated")) })
+                    .color(Color::Gray)
+                    .size(|_: Context| async { Err(laravel::Error::msg("replaced size evaluated")) })
+                    .size(TextSize::Sm)
+                    .weight(|_: Context| async { Err(laravel::Error::msg("replaced weight evaluated")) })
+                    .weight(TextWeight::Normal)
+                    .badge(|_: Context| async { Err(laravel::Error::msg("replaced badge evaluated")) })
+                    .badge(false)
+                    .into(),
+            ])
+            .into(),
     ])
 }
 

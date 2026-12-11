@@ -12,7 +12,7 @@ use filament::schema::{Component, CustomComponent, Section, Text};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
-use serde_json::Map;
+use serde_json::{Map, Value};
 
 use common::{METHODS, PAGE, Submission, Submitted};
 
@@ -36,7 +36,7 @@ async fn a_section_and_text_render_with_their_props() {
             {
                 "type": "section",
                 "props": { "heading": "Welcome", "description": "Start here." },
-                "schema": [{ "type": "text", "props": { "content": "Hello" } }],
+                "schema": [{ "type": "text", "props": { "content": "Hello", "color": "gray", "size": null, "weight": null, "badge": false } }],
             },
             { "type": "section", "props": { "heading": "Empty", "description": null } },
         ]),
@@ -56,6 +56,36 @@ async fn a_forms_own_condition_reads_a_repeater_as_its_item_keys() {
         .await
         .assert_inertia()
         .equals("page.schema.0.props.submitActionLabel", json!("Save k1"));
+}
+
+#[laravel::test]
+async fn dynamic_slots_do_not_repeat_ancestor_visibility_callbacks_per_item() {
+    let mut counts = Vec::new();
+    for count in [1, 100] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let checking = Arc::clone(&calls);
+        let rows: Map<String, Value> = (0..count)
+            .map(|index| (format!("r{index}"), json!({"label": "Row"})))
+            .collect();
+        let app = common::form_app(
+            Form::new("settings")
+                .fill_using(move |_| {
+                    let rows = rows.clone();
+                    async move { Ok(json!({"rows": rows})) }
+                })
+                .schema([Section::new("Outer")
+                    .hidden(move |_: Context| {
+                        checking.fetch_add(1, Ordering::SeqCst);
+                        async { Ok(false) }
+                    })
+                    .schema([Repeater::new("rows").schema([Section::new("Row")
+                        .header(|_| async { Ok(vec![Component::from(Text::new("Summary"))]) })
+                        .schema([TextInput::new("label")])])])]),
+        );
+        app.get(PAGE).await.assert_ok();
+        counts.push(calls.load(Ordering::SeqCst));
+    }
+    assert_eq!(counts[1], counts[0], "visibility calls must not grow with item count");
 }
 
 #[laravel::test]
@@ -122,7 +152,7 @@ async fn a_custom_component_renders_its_props_and_children() {
         json!({
             "type": "card",
             "props": { "tone": "info" },
-            "schema": [{ "type": "text", "props": { "content": "Inside" } }],
+            "schema": [{ "type": "text", "props": { "content": "Inside", "color": "gray", "size": null, "weight": null, "badge": false } }],
         }),
     );
 }
@@ -223,7 +253,7 @@ async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_i
                 "type": "callout",
                 "key": "settings.fixed",
                 "props": { "tone": "info" },
-                "schema": [{ "type": "text", "props": { "content": "Inside" } }],
+                "schema": [{ "type": "text", "props": { "content": "Inside", "color": "gray", "size": null, "weight": null, "badge": false } }],
             }),
         )
         .equals("page.schema.0.schema.1.key", json!("settings.followed"))
@@ -321,7 +351,7 @@ async fn text_takes_the_shared_component_builders() {
         )
         .equals(
             "page.schema.1",
-            json!({ "type": "text", "props": { "content": "Shown" } }),
+            json!({ "type": "text", "props": { "content": "Shown", "color": "gray", "size": null, "weight": null, "badge": false } }),
         )
         .equals(
             "page.schema.2.hiddenWhen",

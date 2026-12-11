@@ -48,7 +48,13 @@ const input = (name: string, key?: string): SchemaComponent => ({
 
 const text = (content: string): SchemaComponent => ({
     type: 'text',
-    props: { content },
+    props: {
+        content,
+        color: 'gray',
+        size: 'sm',
+        weight: 'normal',
+        badge: false,
+    },
 })
 
 test('`fieldNames()` collects the names of the fields rendered at any depth, and none under a hidden component', () => {
@@ -62,6 +68,18 @@ test('`fieldNames()` collects the names of the fields rendered at any depth, and
             props: { heading: 'Billing', description: null },
             schema: [
                 input('billing_type', 'form.billing.billing_type'),
+                {
+                    type: 'slot',
+                    key: 'form.billing.header',
+                    props: { slot: 'header' },
+                    schema: [input('header.note')],
+                },
+                {
+                    type: 'slot',
+                    key: 'form.billing.footer',
+                    props: { slot: 'footer' },
+                    schema: [input('footer.note')],
+                },
                 {
                     type: 'repeater-item',
                     key: 'form.members.a',
@@ -89,6 +107,8 @@ test('`fieldNames()` collects the names of the fields rendered at any depth, and
         [
             'title',
             'billing_type',
+            'header.note',
+            'footer.note',
             'members.a.name',
             'notes',
             'notes.a._record',
