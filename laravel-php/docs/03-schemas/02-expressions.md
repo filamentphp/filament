@@ -79,7 +79,7 @@ TextInput::make('contact')
     ));
 ```
 
-## Where expressions are followed
+## Evaluating expressions in the browser and on the server
 
 An expression updates in the browser only when the component sends the rule with its props. A server callback sends its resolved result, not executable PHP. Fields read by a callback need [live updates](../04-forms/05-live-updates.md) when their changes should trigger a new server result.
 

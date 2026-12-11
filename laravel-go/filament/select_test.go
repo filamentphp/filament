@@ -453,6 +453,7 @@ func TestAnEmptyScalarDefaultMeansNoSelectionInTheCurrentMode(t *testing.T) {
 				if value == "" {
 					return "draft", nil
 				}
+
 				return value, nil
 			}),
 		}))

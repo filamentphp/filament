@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "116b755abc14f40ae2242d85363695b3",
+    "content-hash": "3f4b43d65fa85b76cc262bda2c78f076",
     "packages": [
         {
             "name": "brick/math",
@@ -524,7 +524,7 @@
             "dist": {
                 "type": "path",
                 "url": "../filament",
-                "reference": "fae56c4e6347c3b0dadd4ca9128b27eed42515f6"
+                "reference": "0d9cc988a48beac986b2655e9dcee5528996a065"
             },
             "require": {
                 "brick/math": "^1.0",
@@ -539,7 +539,8 @@
                 "opis/json-schema": "^2.6",
                 "orchestra/testbench": "^11.0",
                 "pestphp/pest": "^4.0",
-                "phpstan/phpstan": "^2.1"
+                "phpstan/phpstan": "^2.1",
+                "rector/rector": "^2.0"
             },
             "type": "library",
             "extra": {
@@ -567,6 +568,13 @@
                     "phpstan analyse --memory-limit=512M"
                 ],
                 "cs": [
+                    "@rector",
+                    "@pint"
+                ],
+                "rector": [
+                    "rector process src tests --config=../rector.php"
+                ],
+                "pint": [
                     "pint --config=../../pint.json"
                 ]
             },
@@ -8369,6 +8377,65 @@
             ],
             "time": "2026-07-28T13:58:09+00:00",
             "published-time": "2026-07-28T14:01:28+00:00"
+        },
+        {
+            "name": "rector/rector",
+            "version": "2.9.4",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/rectorphp/rector.git",
+                "reference": "7c28bf98472657d5ab645fcaeea680917727fd28"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/rectorphp/rector/zipball/7c28bf98472657d5ab645fcaeea680917727fd28",
+                "reference": "7c28bf98472657d5ab645fcaeea680917727fd28",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^7.4|^8.0",
+                "phpstan/phpstan": "^2.4"
+            },
+            "conflict": {
+                "rector/rector-doctrine": "*",
+                "rector/rector-downgrade-php": "*",
+                "rector/rector-pest": "*",
+                "rector/rector-phpunit": "*",
+                "rector/rector-symfony": "*"
+            },
+            "bin": [
+                "bin/rector"
+            ],
+            "type": "library",
+            "autoload": {
+                "files": [
+                    "bootstrap.php"
+                ]
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "Instant Upgrade and Automated Refactoring of any PHP code",
+            "homepage": "https://getrector.com/",
+            "keywords": [
+                "automation",
+                "dev",
+                "migration",
+                "refactoring"
+            ],
+            "support": {
+                "issues": "https://github.com/rectorphp/rector/issues",
+                "source": "https://github.com/rectorphp/rector/tree/2.9.4"
+            },
+            "funding": [
+                {
+                    "url": "https://github.com/tomasvotruba",
+                    "type": "github"
+                }
+            ],
+            "time": "2026-12-07T22:25:11+00:00",
+            "published-time": "2026-12-07T22:25:17+00:00"
         },
         {
             "name": "sebastian/cli-parser",

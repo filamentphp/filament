@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `NewForm()`, passing its [key](../schemas/overview#keys), and add it to a page's schema:
+A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `NewForm()`, passing its [key](../schemas/overview#setting-component-keys), and add it to a page's schema:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -37,7 +37,7 @@ func Settings() *filament.Page {
 
 For native model writes, you may opt into [persistence](persistence) instead of `FillUsing()` and `SubmitUsing()`. Each form then creates or updates its own root and mapped owned relationships. [Subjects](subjects) alone remain passive.
 
-## Form fields
+## Adding fields
 
 Filament provides these fields:
 
@@ -47,7 +47,7 @@ Filament provides these fields:
 
 You may also build your own [custom fields](custom-fields).
 
-A field's name is its [state path](../schemas/overview#state-paths) relative to the components around it, and its [key](../schemas/overview#keys) unless you set another.
+A field's name is its [state path](../schemas/overview#nesting-state) relative to the components around it, and its [key](../schemas/overview#setting-component-keys) unless you set another.
 
 ## Filling a form
 
@@ -237,7 +237,7 @@ filament.NewTextInput("username").
 
 Validation stops at a field's first failing check, and each field shows one message. Rules skip a blank value unless they're presence rules such as `rule.Required`. A rule that returns an error other than a `*validation.Failure`, such as a failed query, fails the request. Calling `Rules()` again replaces the previous rules; the built-in checks remain.
 
-Rules check the field's value after its built-in conversion, such as an empty text input's `nil`, and before its `SubmitUsing()` callback. They check it within its container, the repeater item or the component with a [state path](../schemas/overview#state-paths) around it, or the form, so `field.Other()` reads a sibling by its name, as `ctx.Get()` does:
+Rules check the field's value after its built-in conversion, such as an empty text input's `nil`, and before its `SubmitUsing()` callback. They check it within its container, the repeater item or the component with a [state path](../schemas/overview#nesting-state) around it, or the form, so `field.Other()` reads a sibling by its name, as `ctx.Get()` does:
 
 ```go
 import (
@@ -369,7 +369,7 @@ filament.NewTextInput("slug").
 	SubmittedWhenDisabled(true)
 ```
 
-When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
+When a field that isn't disabled shares its [state path](../schemas/overview#nesting-state), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
 
 Do not make a field's protection depend on its own editable value. For example, disabling a status only when it is `approved` can alternate between accepting browser input and restoring the server value. Use an independent controlling field or authorized server state. Browser input that does not settle within 32 passes fails with `422` on `state`; a cycle introduced by a hook or writing method is a server error.
 

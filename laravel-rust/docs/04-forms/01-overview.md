@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `Form::new()`, passing its [key](../schemas/overview#keys), and add it to a page's schema:
+A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `Form::new()`, passing its [key](../schemas/overview#setting-component-keys), and add it to a page's schema:
 
 ```rust
 use filament::Page;
@@ -43,7 +43,7 @@ Replace the placeholder `load()` and `save()` functions with your application's 
 
 For native model writes, you may opt into [persistence](persistence) instead of `fill_using()` and `submit_using()`. Each form then creates or updates its own root and mapped owned relationships. [Subjects](subjects) alone remain passive.
 
-## Form fields
+## Adding fields
 
 Filament provides these fields:
 
@@ -53,7 +53,7 @@ Filament provides these fields:
 
 You may also build your own [custom fields](custom-fields).
 
-A field's name is its [state path](../schemas/overview#state-paths) relative to the components around it, and its [key](../schemas/overview#keys) unless you set another.
+A field's name is its [state path](../schemas/overview#nesting-state) relative to the components around it, and its [key](../schemas/overview#setting-component-keys) unless you set another.
 
 ## Filling a form
 
@@ -365,7 +365,7 @@ TextInput::new("slug")
     .submitted_when_disabled(true)
 ```
 
-When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
+When a field that isn't disabled shares its [state path](../schemas/overview#nesting-state), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
 
 Avoid disabling a field based on its own value: restoring its protected server value can reverse that decision and create a cycle. Read an independent controlling field or authorized server state instead. Browser state that does not settle within 32 passes fails with a `422` error on `state`; a cycle introduced by a hook or writing method is a server error.
 

@@ -159,7 +159,7 @@ class Form extends Component
     protected function initialState(Context $context, string $key): State
     {
         $persistence = $this->getPersistence($context);
-        $filled = $persistence !== null ? $persistence->load($context) : ($this->fillUsing === null ? [] : ($this->evaluate($this->fillUsing, $context->at(new State)) ?? []));
+        $filled = $persistence?->load($context) ?? ($this->fillUsing === null ? [] : ($this->evaluate($this->fillUsing, $context->at(new State)) ?? []));
         $state = new State;
         $this->complete($context, $state, $key, $filled, true);
 
@@ -183,15 +183,7 @@ class Form extends Component
             $seen = [];
 
             foreach ($tree->fields() as $entry) {
-                $fromFill = false;
-
-                foreach ($filledItems as $parent) {
-                    if (str_starts_with($entry->path, $parent . '.')) {
-                        $fromFill = true;
-
-                        break;
-                    }
-                }
+                $fromFill = array_any($filledItems, static fn (string $parent): bool => str_starts_with($entry->path, $parent . '.'));
                 $filling = $convert || $fromFill;
 
                 if (($filling ? isset($filled[$entry->path]) : $state->has($entry->path)) || isset($seen[$entry->path])) {

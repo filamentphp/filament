@@ -49,7 +49,7 @@ pub async fn save(settings: Settings) -> laravel::Result<()> {
 }
 ```
 
-An empty text input submits `null`, so `support_email`, which isn't required, is an `Option`.
+Declare `mod settings;` in `src/lib.rs`. An empty text input submits `null`, so `support_email`, which isn't required, is an `Option`.
 
 ## Building the page
 
@@ -81,6 +81,6 @@ Each field's name is the name of its value in `Settings`. Visit `/admin/settings
 
 ## Continuing with Filament
 
-- Learn what else a [form](../forms/overview) and its [fields](../forms/overview#form-fields) can do.
+- Learn what else a [form](../forms/overview) and its [fields](../forms/overview#adding-fields) can do.
 - Make fields follow each other's values with [expressions](../schemas/expressions).
 - Check what each user may change, as [authorizing users](../security/authorizing-users) explains.

@@ -829,7 +829,7 @@ class ConformanceFixture
     protected static function combinationsPage(): Page
     {
         $log = static fn (string $name): Closure => static fn (Context $context) => $context->set('/log', $context->getString('/log') . $name . ' ');
-        $node = static fn (string $type, string $key): ConformanceNode => (new ConformanceNode($type))->key($key);
+        $node = static fn (string $type, string $key): ConformanceNode => new ConformanceNode($type)->key($key);
         $on = Expression::state('mode')->is('on');
         $labels = 0;
 

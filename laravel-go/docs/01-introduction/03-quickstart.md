@@ -105,6 +105,6 @@ Each field's name is the `json` name of its value in `Settings`. Visit `/admin/s
 
 ## Next steps
 
-- Learn what else a [form](../forms/overview) and its [fields](../forms/overview#form-fields) can do.
+- Learn what else a [form](../forms/overview) and its [fields](../forms/overview#adding-fields) can do.
 - Make fields follow each other's values with [expressions](../schemas/expressions).
 - Check what each user may change, as [authorizing users](../security/authorizing-users) explains.

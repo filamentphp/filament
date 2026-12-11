@@ -7,11 +7,6 @@ use Filament\Support\Colors\Color;
 class ComponentColorMap
 {
     /**
-     * @var array<int, string>
-     */
-    protected array $palette;
-
-    /**
      * @var array<string, int>
      */
     protected array $resolved = [];
@@ -19,10 +14,7 @@ class ComponentColorMap
     /**
      * @param  array<int, string>  $palette
      */
-    final public function __construct(array $palette)
-    {
-        $this->palette = $palette;
-    }
+    final public function __construct(protected array $palette) {}
 
     /**
      * @param  array<int, string>  $palette

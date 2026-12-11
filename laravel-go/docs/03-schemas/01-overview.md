@@ -128,7 +128,7 @@ The `Badge()` setting defaults to `false`. Pass `false` to return to ordinary te
 
 <DynamicSetting language="go" methods="Badge()" expressions="browser" />
 
-## Keys
+## Setting component keys
 
 A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components#adding-methods) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:
 
@@ -151,7 +151,7 @@ filament.NewForm("settings").
 
 Two components with the same absolute key couldn't be told apart, so the panel reports them when the app starts.
 
-## State paths
+## Nesting state
 
 Keys and state paths are fixed configuration, not callbacks or expressions.
 

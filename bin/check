@@ -2,7 +2,7 @@
 
 # Runs the checks CI runs for Neo's Laravel implementations or shared frontend.
 #
-# Usage: bin/check laravel-php|laravel-rust|laravel-go|ui [--db sqlite|mysql|mariadb|pgsql]
+# Usage: bin/check laravel-php|laravel-rust|laravel-go|ui|docs [--db sqlite|mysql|mariadb|pgsql]
 #
 # `--db` (or the `CHECK_DB` environment variable) runs only the Laravel Rust or Laravel Go tests, against
 # that database, as CI's database jobs do. In an orb, start it first with
@@ -16,7 +16,7 @@ stack="${1:-}"
 database="${CHECK_DB:-sqlite}"
 
 usage() {
-    echo 'Usage: bin/check laravel-php|laravel-rust|laravel-go|ui [--db sqlite|mysql|mariadb|pgsql]' >&2
+    echo 'Usage: bin/check laravel-php|laravel-rust|laravel-go|ui|docs [--db sqlite|mysql|mariadb|pgsql]' >&2
     exit 1
 }
 
@@ -68,6 +68,7 @@ check_php() {
         step "$package" composer test
         step "$package" composer analyse
     done
+    step . python3 .agents/skills/writing-neo-docs/scripts/check-php-examples.py
 }
 
 check_rust() {
@@ -92,6 +93,7 @@ check_rust() {
     step laravel-rust/demo env RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps
     step laravel-rust/demo cargo deny --config ../filament/deny.toml check
     check_frontend laravel-rust/demo
+    step . python3 .agents/skills/writing-neo-docs/scripts/check-rust-examples.py
 }
 
 check_go() {
@@ -115,6 +117,7 @@ check_go() {
     step laravel-go/demo env DATABASE_URL=sqlite:storage/database.sqlite go test -race ./...
     step laravel-go/demo "${tool[@]}" govulncheck ./...
     check_frontend laravel-go/demo
+    step . python3 .agents/skills/writing-neo-docs/scripts/check-go-examples.py
 }
 
 check_ui() {
@@ -136,9 +139,15 @@ check_ui() {
     done
 
     step . node --test 'ui/**/*.test.*'
+    step . python3 .agents/skills/writing-neo-docs/scripts/check-typescript-examples.py
 }
 
-[[ "$stack" == laravel-php || "$stack" == laravel-rust || "$stack" == laravel-go || "$stack" == ui ]] || usage
+check_docs() {
+    step . python3 bin/docs/test.py
+    step . python3 bin/docs/check.py
+}
+
+[[ "$stack" == laravel-php || "$stack" == laravel-rust || "$stack" == laravel-go || "$stack" == ui || "$stack" == docs ]] || usage
 shift
 
 while (( $# > 0 )); do
@@ -151,7 +160,7 @@ while (( $# > 0 )); do
 done
 
 case "$stack:$database" in
-    laravel-php:sqlite | laravel-rust:sqlite | laravel-rust:mysql | laravel-rust:mariadb | laravel-rust:pgsql | laravel-go:sqlite | laravel-go:mysql | laravel-go:mariadb | laravel-go:pgsql | ui:sqlite) ;;
+    laravel-php:sqlite | laravel-rust:sqlite | laravel-rust:mysql | laravel-rust:mariadb | laravel-rust:pgsql | laravel-go:sqlite | laravel-go:mysql | laravel-go:mariadb | laravel-go:pgsql | ui:sqlite | docs:sqlite) ;;
     *) usage ;;
 esac
 

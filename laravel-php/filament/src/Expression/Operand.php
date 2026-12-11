@@ -139,13 +139,7 @@ class Operand
                 return false;
             }
 
-            foreach ($left as $index => $value) {
-                if (! self::same($value, $right[$index])) {
-                    return false;
-                }
-            }
-
-            return true;
+            return array_all($left, static fn (mixed $value, int | string $index): bool => self::same($value, $right[$index]));
         }
 
         if ($left instanceof stdClass || $right instanceof stdClass) {
@@ -153,13 +147,7 @@ class Operand
                 return false;
             }
 
-            foreach (get_object_vars($left) as $key => $value) {
-                if (! property_exists($right, (string) $key) || ! self::same($value, $right->{$key})) {
-                    return false;
-                }
-            }
-
-            return true;
+            return array_all(get_object_vars($left), static fn (mixed $value, int | string $key): bool => property_exists($right, (string) $key) && self::same($value, $right->{$key}));
         }
 
         return $left === $right;

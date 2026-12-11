@@ -20,6 +20,7 @@ func selectDefaultsConformancePage() *filament.Page {
 				if !ok || len(choices) != 3 || choices[0] != "b" || choices[1] != "a" || choices[2] != "b" {
 					return nil, errors.New("expected raw default choices")
 				}
+
 				return value, nil
 			}),
 		filament.NewSelect("derived").Multiple(true).Options(options).
@@ -28,6 +29,7 @@ func selectDefaultsConformancePage() *filament.Page {
 				if ctx.String("mode") == "multiple" {
 					return []string{"a", "b"}, nil
 				}
+
 				return []string{"b"}, nil
 			}),
 		filament.NewSelect("null").Multiple(true).Options(options).Default([]string{"b", "a"}),
@@ -45,6 +47,7 @@ func selectDefaultsConformancePage() *filament.Page {
 						options = append(options, filament.NewSelectOption(value, "Person "+value))
 					}
 				}
+
 				return options, nil
 			}),
 		filament.NewRepeater("rows").Schema([]filament.Component{
@@ -56,11 +59,13 @@ func selectDefaultsConformancePage() *filament.Page {
 			if ctx.String("mode") != "extra" {
 				return nil, nil
 			}
+
 			return []filament.Component{filament.NewSelect("introduced").Multiple(true).Options(options).
 				Default(func(ctx *filament.Context) ([]string, error) {
 					if ctx.String("single") == "a" {
 						return []string{"a", "b"}, nil
 					}
+
 					return []string{"b"}, nil
 				})}, nil
 		}),
@@ -79,11 +84,13 @@ func selectDefaultsConformancePage() *filament.Page {
 			SearchOptionsUsing(func(*filament.Context, string) ([]filament.SelectOption, error) { return nil, nil }).
 			ResolveOptionsUsing(func(*filament.Context, []string) ([]filament.SelectOption, error) { return nil, nil }),
 	})
+
 	return filament.NewPage("select-defaults").Schema([]filament.Component{form, invalid})
 }
 
 func selectDefaultEdgesConformancePage() *filament.Page {
 	identity := func(_ *filament.Context, value any) (any, error) { return value, nil }
+
 	return filament.NewPage("select-default-edges").Schema([]filament.Component{
 		filament.NewForm("conversion").FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"filled": []string{"", "b"}, "loaded_null": nil, "loaded_empty": []string{}}, nil
@@ -96,12 +103,14 @@ func selectDefaultEdgesConformancePage() *filament.Page {
 				if !ok || len(choices) != 0 {
 					return nil, errors.New("expected implicit empty choices")
 				}
+
 				return []string{"b"}, nil
 			}),
 			filament.NewSelect("loaded_null").Multiple(true).FillUsing(func(_ *filament.Context, value any) (any, error) {
 				if value != nil {
 					return nil, errors.New("expected raw null")
 				}
+
 				return value, nil
 			}),
 			filament.NewSelect("loaded_empty").Multiple(true).FillUsing(identity),

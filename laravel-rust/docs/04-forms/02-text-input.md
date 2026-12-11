@@ -263,7 +263,7 @@ The whole list is sent to the browser, so only include values the user may see, 
 
 Browsers control the suggestions' appearance and matching. Password inputs show none. The list may not zoom, follow high-contrast mode or be announced by screen readers. Use [helper text](overview#adding-helper-text) for essential instructions rather than relying on suggestions.
 
-## Text input validation
+## Validating text input
 
 As well as [the validation every field has](overview#validating-fields), such as `required()`, the text input validates its own value when the form submits:
 
