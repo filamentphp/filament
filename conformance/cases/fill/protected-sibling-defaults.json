@@ -1,5 +1,5 @@
 {
-    "description": "Defaults for new protected repeater fields read restored siblings, never forged browser values, and refresh after hooks. Top-level protected defaults follow the same rule, and so do defaults of editable fields the browser omits. A default computed in an earlier pass, before a field became protected, never survives into the settled pass. Editable defaults that a protected default reads are recomputed from restored values too.",
+    "description": "Defaults for new protected repeater fields read restored siblings, never forged browser values, and refresh after hooks. Top-level protected defaults follow the same rule, and so do defaults of editable fields the browser omits. A default computed in an earlier pass, before a field became protected, never survives into the settled pass. Editable defaults that a protected default reads are recomputed from restored values too. Fields introduced by hooks also read restored siblings, including chained protection, while explicit hook assignments and nulls are preserved.",
     "steps": [
         {
             "request": {
@@ -409,6 +409,136 @@
                                 "props": {
                                     "$etc": true,
                                     "content": "items.0.code: \"code-label-real\", items.0.label: \"label-real\", plan: \"real\", seen: \"code-label-real\", trigger: \"go\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "new-defaults",
+                    "method": "afterStateUpdated",
+                    "updated": ["phase"],
+                    "state": {
+                        "source": "a",
+                        "secondary_source": "c",
+                        "phase": "advance"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "choice": "b",
+                        "secondary_choice": "d"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "new-defaults",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "source": "a",
+                        "secondary_source": "c",
+                        "phase": "advance"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "choice: \"b\", secondary_choice: \"d\", secondary_source: \"d\", source: \"b\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "new-defaults",
+                    "method": "afterStateUpdated",
+                    "updated": ["phase"],
+                    "state": {
+                        "source": "a",
+                        "secondary_source": "c",
+                        "phase": "clear"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "choice": null,
+                        "secondary_choice": "c"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "new-defaults",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "source": "a",
+                        "secondary_source": "c",
+                        "phase": "assign"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "choice: \"a\", secondary_choice: \"c\", secondary_source: \"c\", source: \"b\""
                                 }
                             }
                         ]

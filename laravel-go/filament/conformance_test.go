@@ -593,7 +593,43 @@ func conformanceFixture() *filament.Panel {
 					return nil
 				}),
 				filament.NewTextInput("seen"),
-			).FillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "real"}, nil })}),
+			).FillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "real"}, nil }),
+			recordingConformanceForm("new-defaults",
+				filament.NewTextInput("source").Disabled(func(ctx *filament.Context) (bool, error) {
+					return ctx.String("phase") == "review", nil
+				}).SubmittedWhenDisabled(true),
+				filament.NewTextInput("secondary_source").Disabled(func(ctx *filament.Context) (bool, error) {
+					return ctx.String("choice") == "b", nil
+				}).SubmittedWhenDisabled(true),
+				filament.NewTextInput("phase").Submitted(false).AfterStateUpdated(func(ctx *filament.Context) error {
+					switch ctx.String("phase") {
+					case "clear":
+						ctx.Set("choice", nil)
+					case "assign":
+						ctx.Set("choice", "a")
+					}
+
+					ctx.Set("phase", "review")
+
+					return nil
+				}),
+				filament.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+					if ctx.String("phase") != "review" {
+						return nil, nil
+					}
+
+					return []filament.Component{
+						filament.NewTextInput("choice").Default(func(ctx *filament.Context) (string, error) {
+							return ctx.String("source"), nil
+						}),
+						filament.NewTextInput("secondary_choice").Default(func(ctx *filament.Context) (string, error) {
+							return ctx.String("secondary_source"), nil
+						}),
+					}, nil
+				}),
+			).FillUsing(func(*filament.Context) (any, error) {
+				return map[string]any{"source": "b", "secondary_source": "d", "phase": "draft"}, nil
+			})}),
 		filament.NewPage("expression-basics").Schema([]filament.Component{recordingConformanceForm("form",
 			filament.NewTextInput("mode"),
 			filament.NewTextInput("secret").Default("server-only").Hidden(true),

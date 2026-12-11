@@ -230,7 +230,28 @@ class ConformanceFixture
                     ]),
                     TextInput::make('trigger')->afterStateUpdated(static fn (Context $context) => $context->set('seen', $context->getString('items.n1.code'))),
                     TextInput::make('seen'),
-                ])->fillUsing(static fn (): array => ['plan' => 'real'])]),
+                ])->fillUsing(static fn (): array => ['plan' => 'real']),
+                static::recordingForm('new-defaults', [
+                    TextInput::make('source')
+                        ->disabled(static fn (Context $context): bool => $context->getString('phase') === 'review')
+                        ->submittedWhenDisabled(),
+                    TextInput::make('secondary_source')
+                        ->disabled(static fn (Context $context): bool => $context->getString('choice') === 'b')
+                        ->submittedWhenDisabled(),
+                    TextInput::make('phase')->submitted(false)->afterStateUpdated(static function (Context $context): void {
+                        if ($context->getString('phase') === 'clear') {
+                            $context->set('choice', null);
+                        } elseif ($context->getString('phase') === 'assign') {
+                            $context->set('choice', 'a');
+                        }
+
+                        $context->set('phase', 'review');
+                    }),
+                    Section::make('Details')->schema(static fn (Context $context): array => $context->getString('phase') !== 'review' ? [] : [
+                        TextInput::make('choice')->default(static fn (Context $context): mixed => $context->get('source')),
+                        TextInput::make('secondary_choice')->default(static fn (Context $context): mixed => $context->get('secondary_source')),
+                    ]),
+                ])->fillUsing(static fn (): array => ['source' => 'b', 'secondary_source' => 'd', 'phase' => 'draft'])]),
             Page::make('expression-basics')->schema([static::recordingForm('form', [
                 TextInput::make('mode'),
                 TextInput::make('secret')->default('server-only')->hidden(),

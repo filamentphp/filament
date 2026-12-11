@@ -699,10 +699,6 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 		return applied{}, true, err
 	}
 
-	if err := f.complete(ctx, key, called.State); err != nil {
-		return applied{}, true, err
-	}
-
 	// A submit validates and submits the values hooks set as the browser
 	// is told it holds them. Other requests only send the browser those
 	// values, which `changedState` converts, and render with them.

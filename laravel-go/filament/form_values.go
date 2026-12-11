@@ -553,15 +553,6 @@ func (f *Form) filled(ctx context.Context, key string) (*FormState, error) {
 	return values, nil
 }
 
-// complete gives each field without a value in state its default, such as
-// those of a repeater's new item, or of fields that a
-// [ComponentBase.Schema] callback returns for the new values.
-func (f *Form) complete(ctx context.Context, key string, state *FormState) error {
-	_, err := f.fillMissing(ctx, key, state, false, nil, func(*Context, *formField, string) (any, bool) { return nil, false })
-
-	return err
-}
-
 // changedState returns the values in after that the browser should set, by
 // state path: those of the form's fields that differ from what it sent in
 // input and aren't locked for after, and those it has none for, a locked
@@ -680,6 +671,9 @@ func flat(ctx context.Context, resolved *tree, state *FormState) (map[string]any
 
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
+		if _, exists := getPath(state, entry.path); !exists {
+			continue
+		}
 
 		hides, err := resolved.withholds(ctx, entry.path, state)
 		if err != nil {

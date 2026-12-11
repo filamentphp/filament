@@ -279,6 +279,55 @@ fn fixture() -> Panel {
                 )
                 .fill_using(|_| async { Ok(json!({ "plan": "real" })) }),
             ),
+            Component::from(
+                recording(
+                    "new-defaults",
+                    vec![
+                        TextInput::new("source")
+                            .disabled(|context: Context| async move { Ok(context.get("phase") == "review") })
+                            .submitted_when_disabled(true)
+                            .into(),
+                        TextInput::new("secondary_source")
+                            .disabled(|context: Context| async move { Ok(context.get("choice") == "b") })
+                            .submitted_when_disabled(true)
+                            .into(),
+                        TextInput::new("phase")
+                            .submitted(false)
+                            .after_state_updated(|context: Context| async move {
+                                if context.get("phase") == "clear" {
+                                    context.set("choice", Value::Null);
+                                } else if context.get("phase") == "assign" {
+                                    context.set("choice", "a");
+                                }
+
+                                context.set("phase", "review");
+                                Ok(())
+                            })
+                            .into(),
+                        Section::new("Details")
+                            .schema(|context: Context| async move {
+                                if context.get("phase") != "review" {
+                                    return Ok(Vec::new());
+                                }
+
+                                Ok(vec![
+                                    TextInput::new("choice")
+                                        .default(|context: Context| async move {
+                                            Ok(context.get_string("source").unwrap_or_default())
+                                        })
+                                        .into(),
+                                    TextInput::new("secondary_choice")
+                                        .default(|context: Context| async move {
+                                            Ok(context.get_string("secondary_source").unwrap_or_default())
+                                        })
+                                        .into(),
+                                ])
+                            })
+                            .into(),
+                    ],
+                )
+                .fill_using(|_| async { Ok(json!({ "source": "b", "secondary_source": "d", "phase": "draft" })) }),
+            ),
         ]),
     ])
 }

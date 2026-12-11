@@ -329,11 +329,8 @@ class Form extends Component
         return false;
     }
 
-    /**
-     * @param  array<string, mixed>  $input
-     * @param  array<string, mixed>  $defaults
-     */
-    protected function browserState(Context $context, string $key, array $input, ?State &$initial, bool $isBrowserInput, array &$defaults): State
+    /** @param array<string, mixed> $input */
+    protected function browserState(Context $context, string $key, array $input, ?State &$initial, bool $isBrowserInput): State
     {
         $source = $input;
         $previousPaths = [];
@@ -347,8 +344,6 @@ class Form extends Component
             $paths = $this->lockedPaths($tree, $context, $state);
 
             if ($paths === $previousPaths) {
-                $defaults = $passDefaults;
-
                 return $state;
             }
 
@@ -490,9 +485,8 @@ class Form extends Component
     {
         $context = $this->bindSubjectContext($context->at(new State)->withSubjectScope(null), $key);
         $initial = null;
-        $defaults = [];
         // Every field of a form that a disabled component encloses holds its initial value, whatever the browser sends.
-        $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $request['state'], $initial, true, $defaults);
+        $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $request['state'], $initial, true);
         $tree = $this->tree($context, $state, $key);
         $entry = $tree->find($request['component']);
         $method = $entry?->component->getMethods()[$request['method']] ?? null;
@@ -585,11 +579,11 @@ class Form extends Component
         }
 
         $this->bubble($context, $state, $key, $updated, $methodChangedState ? $request['component'] : null, $memo);
-        $this->complete($context, $state, $key, defaults: $defaults);
 
         // Hooks and methods cannot overwrite protected values or introduce unknown paths.
         $afterTree = $this->tree($context, $state, $key);
-        $state = $this->browserState($context, $key, $afterTree->flat($context, $state, true), $initial, false, $defaults);
+        $source = array_filter($afterTree->flat($context, $state, true), static fn (string $path): bool => $state->has($path), ARRAY_FILTER_USE_KEY);
+        $state = $this->browserState($context, $key, $source, $initial, false);
         $afterTree = $this->tree($context, $state, $key);
         $locked = array_fill_keys($this->lockedPaths($afterTree, $context, $state), true);
         $browserState = clone $state;

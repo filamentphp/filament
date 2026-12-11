@@ -370,24 +370,6 @@ impl Form {
         Ok(defaults)
     }
 
-    /// Gives each field without a value in `state` its default, such as those of a repeater's
-    /// new item, or of fields that a `schema()` callback returns for the new values.
-    pub(crate) async fn complete(&self, context: &Context, key: &str, state: &FormState) -> laravel::Result<()> {
-        let before = state.snapshot();
-        let mut values = (*before).clone();
-        let tree = self
-            .fill_missing(context, key, &mut values, false, None, |_, _| None)
-            .await?;
-
-        for (_, _, path) in tree.fields() {
-            if get_path(&before, path).is_none() {
-                state.set(path, get_path(&values, path).cloned().unwrap_or(Value::Null));
-            }
-        }
-
-        Ok(())
-    }
-
     /// The values in `after` that the browser should set, by state path: those of the form's
     /// fields that differ from what it sent in `input` and don't hold the server's value for
     /// `after`, as [`Tree::path_from_server`] says, and those it has none for, with protected
@@ -464,9 +446,12 @@ impl Form {
     /// The form's state as the browser holds it: each field's, by state path, and a
     /// repeater's as its item keys in order.
     pub(crate) fn flat(tree: &Tree, state: &FormState) -> Map<String, Value> {
+        let values = state.snapshot();
         let mut flat = Map::new();
         for (_, field, path) in tree.fields() {
-            flatten(field, path, state.get(path), &mut flat);
+            if let Some(value) = get_path(&values, path) {
+                flatten(field, path, value.clone(), &mut flat);
+            }
         }
         flat
     }

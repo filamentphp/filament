@@ -755,7 +755,6 @@ impl Form {
         }
 
         self.run_bubbled(called, key, &bubbling).await?;
-        self.complete(called, key, called.state()).await?;
 
         Ok(Some((result, render)))
     }
