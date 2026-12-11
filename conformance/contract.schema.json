@@ -61,6 +61,13 @@
                 "title": {
                     "type": "string"
                 },
+                "colors": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ColorRegistration"
+                    },
+                    "description": "Registered names and formats; color values live in the stylesheet."
+                },
                 "methodsUrl": {
                     "type": "string",
                     "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any."
@@ -83,6 +90,55 @@
             ],
             "additionalProperties": false,
             "description": "The panel page being shown, sent as the `page` prop."
+        },
+        "ColorRegistration": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string"
+                        },
+                        "format": {
+                            "type": "string",
+                            "enum": [
+                                "single",
+                                "pair"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "name",
+                        "format"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string"
+                        },
+                        "format": {
+                            "type": "string",
+                            "const": "palette"
+                        },
+                        "shades": {
+                            "type": "array",
+                            "items": {
+                                "type": "number"
+                            }
+                        }
+                    },
+                    "required": [
+                        "name",
+                        "format",
+                        "shades"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "A registered color, using `--{name}`, `--{name}-light/dark`, or `--{name}-{shade}`."
         },
         "SchemaComponent": {
             "anyOf": [
@@ -788,15 +844,7 @@
         },
         "Color": {
             "type": "string",
-            "enum": [
-                "gray",
-                "primary",
-                "success",
-                "info",
-                "warning",
-                "danger"
-            ],
-            "description": "A semantic color from the theme's palettes."
+            "description": "A built-in semantic color or a registered stylesheet name."
         },
         "TextSize": {
             "type": "string",

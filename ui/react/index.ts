@@ -2,6 +2,7 @@
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export type {
     Color,
+    ColorRegistration,
     Expression,
     CustomSchemaComponent,
     FieldProps,
@@ -31,4 +32,5 @@ export { evaluate } from '../core/expression'
 export { Schema } from './schema'
 export { Section } from './section'
 export { Text } from './text'
+export { Colors } from './colors'
 export { TextInput, type TextInputProps } from './text-input'

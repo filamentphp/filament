@@ -2,6 +2,7 @@ package filament
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -12,6 +13,7 @@ type Page struct {
 	title         string
 	schema        []Component
 	schemaColumns int
+	colors        []colorRegistration
 }
 
 // NewPage returns a page with this slug, which is also its title until
@@ -36,15 +38,33 @@ func (p *Page) Schema[V []Component | *Schema](components V) *Page {
 	return p
 }
 
+// Colors registers stylesheet names and formats for this page.
+func (p *Page) Colors(colors ...ColorRegistration) *Page {
+	registrations := make([]colorRegistration, 0, len(colors))
+	seen := map[string]bool{}
+	for _, color := range colors {
+		if color.format == "" || seen[color.name] {
+			panic("filament: invalid or duplicate color registration " + color.name)
+		}
+		seen[color.name] = true
+		registrations = append(registrations, colorRegistration{color.name, color.format, slices.Clone(color.shades)})
+	}
+	p.colors = registrations
+
+	return p
+}
+
 type pageProps struct {
-	Title         string     `json:"title"`
-	MethodsURL    string     `json:"methodsUrl"`
-	Schema        []wireNode `json:"schema"`
-	SchemaColumns int        `json:"schemaColumns,omitzero"`
+	Title         string              `json:"title"`
+	MethodsURL    string              `json:"methodsUrl"`
+	Schema        []wireNode          `json:"schema"`
+	SchemaColumns int                 `json:"schemaColumns,omitzero"`
+	Colors        []colorRegistration `json:"colors,omitempty"`
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	ctx = withMemo(ctx)
+	ctx = context.WithValue(ctx, colorRegistryKey{}, p.colors)
 
 	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
 	if err != nil {
@@ -53,7 +73,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 
 	schema, err := resolved.renderRoots(ctx, NewFormState(nil))
 
-	return pageProps{Title: p.title, MethodsURL: url, Schema: schema, SchemaColumns: p.schemaColumns}, err
+	return pageProps{Title: p.title, MethodsURL: url, Schema: schema, SchemaColumns: p.schemaColumns, Colors: p.colors}, err
 }
 
 // methodResponse is what a component's method sends back, as
@@ -81,6 +101,7 @@ type submittedForm struct {
 // the component is hidden.
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
 	ctx = withMemo(ctx)
+	ctx = context.WithValue(ctx, colorRegistryKey{}, p.colors)
 
 	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
 	if err != nil {

@@ -13,7 +13,7 @@ mod subject;
 mod tree;
 mod vite;
 
-pub use color::Color;
+pub use color::{Color, ColorRegistration};
 pub use context::Context;
 pub use page::Page;
 pub use panel::Panel;

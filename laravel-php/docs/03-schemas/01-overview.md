@@ -111,6 +111,8 @@ Text::make('Publication status')
     ));
 ```
 
+You may also pass a typed `Color::single()`, `Color::pair()` or `Color::palette()` choice to `color()` after registering it on the page. See [registering colors](../../../ui/docs/06-colors.md) for the API, stylesheet variables and contrast boundaries.
+
 ## Sizing and weighting text
 
 You may set the font size and weight independently:

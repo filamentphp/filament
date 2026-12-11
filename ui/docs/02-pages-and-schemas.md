@@ -15,6 +15,8 @@ Every panel page renders the Inertia page `filament/Page`, which [`createPageRes
 
 The page and visible component nodes may also send `schemaColumns`, a positive integer configuring their immediate child grid. Omitted means one column. The configured count applies from 64rem; smaller viewports use one column. Nested schemas default independently. A repeater's template columns appear on its generated `repeater-item` nodes, so they arrange fields within each item rather than the item list.
 
+Pages may also send `page.colors`, the [custom color registrations](06-colors.md) supplied to their schemas by Laravel Rust, Laravel Go or Laravel PHP.
+
 Always use the server-advertised `page.methodsUrl`, which targets the page's POST route and preserves its query context. The same path's GET route renders the page. Do not substitute `window.location` or append `/methods`. Send form values and method arguments only in the JSON body, with `Accept: application/json` and the CSRF token, as the shared method client does. Do not send `X-Inertia`: method calls return JSON rather than an Inertia page, and a JSON method request carrying that header fails with `400`.
 
 ### Resolving Filament's pages
@@ -81,12 +83,12 @@ A `text` node's `TextProps` contains these required props:
 | Prop | Type | Default |
 | --- | --- | --- |
 | `content` | `string`, rendered as escaped text | The builder's content |
-| `color` | `gray \| primary \| success \| info \| warning \| danger` | `gray` |
+| `color` | Built-in semantic or registered name (`string`) | `gray` |
 | `size` | `xs \| sm \| md \| lg \| xl \| null` | `null` |
 | `weight` | `normal \| medium \| semibold \| bold \| null` | `null` |
 | `badge` | `boolean` | `false` |
 
-All three backends send every prop. A `null` size or weight uses the shared typography defaults: body size and normal weight for ordinary text, caption size and medium weight for badges. Explicit sizes and weights apply in either presentation. Gray uses the ordinary text color or the shared neutral badge colors; other colors use the corresponding theme palette with light- and dark-mode shades and a tinted badge background.
+All three backends send every prop. A `null` size or weight uses the shared typography defaults: body size and normal weight for ordinary text, caption size and medium weight for badges. Explicit sizes and weights apply in either presentation. Unregistered semantic colors keep the component's existing styling: gray uses the ordinary text color or shared neutral badge colors; primary, success, info, warning and danger use the corresponding theme palettes and tinted badge backgrounds. Registered names use the [shared measured rendering rules](06-colors.md#selecting-derived-roles-and-preserving-authored-roles) instead, without changing typography.
 
 Like other component props, each setting may have an entry in the node's `expressions`; the generic schema renderer applies these as form values change. Custom components can use the exported `Color`, `TextSize`, and `TextWeight` types and the same expression mechanism.
 

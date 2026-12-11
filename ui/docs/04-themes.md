@@ -206,6 +206,8 @@ Use `--fi-text-color` for content, `--fi-label-color` for labels, `--fi-muted-co
 
 Schema text uses `--fi-sc-text-color`; colored badges also use `--fi-sc-badge-bg` and `--fi-sc-badge-ring-color`. Its `fi-color-*` hooks select light and dark values from the configured semantic palette. Override these roles on the text hook when you need a component-specific treatment. Gray text and badges retain the shared neutral text and badge appearance.
 
+Registered custom colors use `--fi-color-mode` (`light` or `dark`) to select their mode-specific values and `--fi-color-surface` to measure foreground contrast. The surface defaults to `--fi-body-bg`; sections set it to `--fi-surface-bg`. When you change a containing surface, declare its opaque sRGB color through `--fi-color-surface` on that container. See [registering custom colors](06-colors.md) for compositing limits and authored-color diagnostics.
+
 Filament UI's colors are CSS variables with shades from `50` to `950`:
 
 | Color | Default |
@@ -249,6 +251,8 @@ The primary button uses `--fi-button-bg`, `--fi-button-hover-bg` and `--fi-butto
 ```
 
 ## Supporting dark mode
+
+To add exact colors, light/dark pairs or numbered palettes for Text and passive badges, see [registering colors](06-colors.md). Registered custom colors use measured label selection; the existing semantic Text colors keep their component-specific styling unless explicitly registered.
 
 Dark mode follows the `dark` class on `<html>`. Your application sets this class; the styles don't read or persist a preference. The panel theme also sets `color-scheme` so native controls follow it; component-only imports leave that to your application.
 

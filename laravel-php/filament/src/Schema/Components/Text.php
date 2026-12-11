@@ -3,6 +3,7 @@
 namespace Filament\Schema\Components;
 
 use Closure;
+use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Schema;
@@ -10,8 +11,8 @@ use LogicException;
 
 class Text extends Component
 {
-    /** @var string | Expression<string> | Closure(mixed ...): string */
-    protected string | Expression | Closure $color = 'gray';
+    /** @var string | Color | Expression<string> | Closure(mixed ...): (string | Color) */
+    protected string | Color | Expression | Closure $color = 'gray';
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $size = null;
@@ -39,8 +40,8 @@ class Text extends Component
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure $color */
-    public function color(string | Expression | Closure $color): static
+    /** @param string | Color | Expression<string> | Closure $color */
+    public function color(string | Color | Expression | Closure $color): static
     {
         $this->color = $color;
 
@@ -91,7 +92,10 @@ class Text extends Component
         $size = $context->prop('size', $this->size, $this);
         $weight = $context->prop('weight', $this->weight, $this);
 
-        if (! in_array($color, ['gray', 'primary', 'success', 'info', 'warning', 'danger'], true)) {
+        if ($color instanceof Color) {
+            $color = $color->jsonSerialize();
+        } elseif (! in_array($color, ['gray', 'primary', 'success', 'info', 'warning', 'danger'], true)
+            && ! ($this->color instanceof Expression && in_array($color, $context->colorNames, true))) {
             throw new LogicException(sprintf('Unsupported text color [%s].', var_export($color, true)));
         }
 

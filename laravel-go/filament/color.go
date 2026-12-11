@@ -1,6 +1,6 @@
 package filament
 
-// Color is a semantic color from the theme's palettes.
+// Color selects a semantic palette or a registered stylesheet name.
 type Color string
 
 const (
