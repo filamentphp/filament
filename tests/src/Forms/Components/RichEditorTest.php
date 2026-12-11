@@ -56,8 +56,8 @@ describe('configuration and state', function (): void {
                     'content' => '',
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $errors = $exception->validator->errors()->get($field->getStatePath());
+        } catch (ValidationException $validationException) {
+            $errors = $validationException->validator->errors()->get($field->getStatePath());
         }
 
         expect($errors)

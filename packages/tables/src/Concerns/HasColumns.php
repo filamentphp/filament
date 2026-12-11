@@ -74,9 +74,9 @@ trait HasColumns
 
         try {
             $column->validate($input);
-        } catch (ValidationException $exception) {
+        } catch (ValidationException $validationException) {
             return [
-                'error' => $exception->getMessage(),
+                'error' => $validationException->getMessage(),
             ];
         }
 

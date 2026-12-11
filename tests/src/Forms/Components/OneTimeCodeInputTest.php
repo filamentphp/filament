@@ -100,8 +100,8 @@ it('validates integer-backed enum state before digit validation', function (stri
 
     try {
         $schema->validate();
-    } catch (ValidationException $exception) {
-        $rules = array_keys(Arr::first($exception->validator->failed()));
+    } catch (ValidationException $validationException) {
+        $rules = array_keys(Arr::first($validationException->validator->failed()));
     }
 
     expect($rules)->toBe(['Digits']);

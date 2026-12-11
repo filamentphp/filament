@@ -39,11 +39,11 @@ trait ResolvesDynamicLivewireProperties
             } finally {
                 $this->propertyValueBeingResolved = $previousPropertyValueBeingResolved;
             }
-        } catch (PropertyNotFoundException $exception) {
+        } catch (PropertyNotFoundException $propertyNotFoundException) {
             // Client-supplied property names must not discover schemas or mount actions.
             $value = ($this instanceof HasSchemas ? $this->getCachedSchema($property) : null)
                 ?? ($this instanceof HasActions ? ($this->cachedActions[$property] ?? null) : null)
-                ?? throw $exception;
+                ?? throw $propertyNotFoundException;
         }
 
         return Str::contains($name, '.') ? data_get($value, Str::after($name, '.')) : $value;
@@ -59,11 +59,11 @@ trait ResolvesDynamicLivewireProperties
     {
         try {
             return parent::__get($property);
-        } catch (PropertyNotFoundException $exception) {
+        } catch (PropertyNotFoundException $propertyNotFoundException) {
         }
 
         if ($property === $this->propertyValueBeingResolved) {
-            throw $exception;
+            throw $propertyNotFoundException;
         }
 
         if (
@@ -93,6 +93,6 @@ trait ResolvesDynamicLivewireProperties
             }
         }
 
-        throw $exception;
+        throw $propertyNotFoundException;
     }
 }

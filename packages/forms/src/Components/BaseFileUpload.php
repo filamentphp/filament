@@ -229,7 +229,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             if (! $file->exists()) {
                 return null;
             }
-        } catch (UnableToCheckFileExistence $exception) {
+        } catch (UnableToCheckFileExistence $unableToCheckFileExistence) {
             return null;
         }
 
@@ -255,11 +255,11 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                     ]);
 
                     $hasMoved = true;
-                } catch (UnableToMoveFile $exception) {
-                    throw_if($disk->getConfig()['throw'] ?? false, $exception);
+                } catch (UnableToMoveFile $unableToMoveFile) {
+                    throw_if($disk->getConfig()['throw'] ?? false, $unableToMoveFile);
 
                     if ($disk->getConfig()['report'] ?? false) {
-                        report($exception);
+                        report($unableToMoveFile);
                     }
 
                     $hasMoved = false;

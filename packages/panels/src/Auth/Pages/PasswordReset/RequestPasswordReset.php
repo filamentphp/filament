@@ -65,8 +65,8 @@ class RequestPasswordReset extends SimplePage
     {
         try {
             $this->rateLimit(2);
-        } catch (TooManyRequestsException $exception) {
-            $this->getRateLimitedNotification($exception)?->send();
+        } catch (TooManyRequestsException $tooManyRequestsException) {
+            $this->getRateLimitedNotification($tooManyRequestsException)?->send();
 
             return;
         }
@@ -110,13 +110,13 @@ class RequestPasswordReset extends SimplePage
                         event(new PasswordResetLinkSent($user));
                     }
                 });
-            } catch (QueryException $exception) {
+            } catch (QueryException $queryException) {
                 // Laravel 11 and 12 do not report SQL Server primary key violations as a `UniqueConstraintViolationException`.
-                $isUniqueConstraintViolation = ($exception instanceof UniqueConstraintViolationException)
-                    || str_contains($exception->getMessage(), 'Cannot insert duplicate key in object');
+                $isUniqueConstraintViolation = ($queryException instanceof UniqueConstraintViolationException)
+                    || str_contains($queryException->getMessage(), 'Cannot insert duplicate key in object');
 
                 if ($isTokenCreated || (! $isUniqueConstraintViolation)) {
-                    throw $exception;
+                    throw $queryException;
                 }
 
                 // A concurrent request for the same user created a token after this request checked for one.

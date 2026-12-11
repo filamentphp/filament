@@ -170,8 +170,8 @@ it('propagates the original throwable from row formatting', function (Throwable 
 
         try {
             $helper->export(new User);
-        } catch (Throwable $caughtException) {
-            expect($caughtException)->toBe($exception);
+        } catch (Throwable $throwable) {
+            expect($throwable)->toBe($exception);
 
             return;
         }
@@ -189,8 +189,8 @@ it('propagates the original exception while resolving the exporter', function ()
 
     try {
         RowTestExporter::test();
-    } catch (Throwable $caughtException) {
-        expect($caughtException)->toBe($exception);
+    } catch (Throwable $throwable) {
+        expect($throwable)->toBe($exception);
 
         return;
     }

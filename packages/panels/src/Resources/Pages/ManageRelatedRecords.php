@@ -143,8 +143,8 @@ class ManageRelatedRecords extends Page implements Tables\Contracts\HasTable
 
         try {
             return authorize('viewAny', $model, static::shouldCheckPolicyExistence())->allowed();
-        } catch (AuthorizationException $exception) {
-            return $exception->toResponse()->allowed();
+        } catch (AuthorizationException $authorizationException) {
+            return $authorizationException->toResponse()->allowed();
         }
     }
 

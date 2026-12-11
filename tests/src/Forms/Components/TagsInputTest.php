@@ -261,8 +261,8 @@ describe('validation', function (): void {
 
         try {
             $schema->validate();
-        } catch (ValidationException $exception) {
-            expect($exception->validator->failed())->toBe([$invalidStatePath => ['In' => ['one', 'two']]]);
+        } catch (ValidationException $validationException) {
+            expect($validationException->validator->failed())->toBe([$invalidStatePath => ['In' => ['one', 'two']]]);
 
             return;
         }
@@ -282,8 +282,8 @@ describe('validation', function (): void {
 
         try {
             $schema->validate();
-        } catch (ValidationException $exception) {
-            expect($exception->validator->failed()['data.tags'])->toHaveKey('Array');
+        } catch (ValidationException $validationException) {
+            expect($validationException->validator->failed()['data.tags'])->toHaveKey('Array');
 
             return;
         }

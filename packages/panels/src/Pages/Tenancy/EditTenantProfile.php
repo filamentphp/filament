@@ -259,8 +259,8 @@ abstract class EditTenantProfile extends Page
     {
         try {
             return authorize('update', $tenant)->allowed();
-        } catch (AuthorizationException $exception) {
-            return $exception->toResponse()->allowed();
+        } catch (AuthorizationException $authorizationException) {
+            return $authorizationException->toResponse()->allowed();
         }
     }
 
