@@ -199,8 +199,8 @@ it('asserts no matching export was dispatched without rejecting other exports', 
 
     try {
         $fake->assertNotDispatched(ActionPostExporter::class, static fn (): bool => throw $exception);
-    } catch (LogicException $caughtException) {
-        expect($caughtException)->toBe($exception);
+    } catch (LogicException $logicException) {
+        expect($logicException)->toBe($exception);
 
         return;
     }

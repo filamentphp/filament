@@ -609,12 +609,12 @@ trait InteractsWithSchemas
     {
         try {
             return parent::validate($rules, $messages, $attributes);
-        } catch (ValidationException $exception) {
-            $this->onValidationError($exception);
+        } catch (ValidationException $validationException) {
+            $this->onValidationError($validationException);
 
             $this->dispatch('form-validation-error', livewireId: $this->getId());
 
-            throw $exception;
+            throw $validationException;
         }
     }
 
@@ -631,12 +631,12 @@ trait InteractsWithSchemas
     {
         try {
             return parent::validateOnly($field, $rules, $messages, $attributes, $dataOverrides);
-        } catch (ValidationException $exception) {
-            $this->onValidationError($exception);
+        } catch (ValidationException $validationException) {
+            $this->onValidationError($validationException);
 
             $this->dispatch('form-validation-error', livewireId: $this->getId());
 
-            throw $exception;
+            throw $validationException;
         }
     }
 

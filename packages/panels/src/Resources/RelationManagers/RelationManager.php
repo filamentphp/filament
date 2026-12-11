@@ -332,8 +332,8 @@ class RelationManager extends Component implements HasActions, HasRenderHookScop
 
         try {
             return authorize('viewAny', $model, static::shouldCheckPolicyExistence())->allowed();
-        } catch (AuthorizationException $exception) {
-            return $exception->toResponse()->allowed();
+        } catch (AuthorizationException $authorizationException) {
+            return $authorizationException->toResponse()->allowed();
         }
     }
 

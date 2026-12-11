@@ -1308,11 +1308,11 @@ describe('item schemas', function (): void {
 
         try {
             $schema->getState();
-        } catch (ValidationException $exception) {
-            expect($exception->errors())->toHaveKey("data.content.{$unsafeItemKeyReplacement}.data.url");
+        } catch (ValidationException $validationException) {
+            expect($validationException->errors())->toHaveKey("data.content.{$unsafeItemKeyReplacement}.data.url");
         }
 
-        expect(isset($exception))->toBeTrue();
+        expect(isset($validationException))->toBeTrue();
 
         $items = $builder->getRawState();
         $items[$unsafeItemKeyReplacement]['data']['url'] = 'https://example.com';

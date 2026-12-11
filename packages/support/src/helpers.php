@@ -598,8 +598,8 @@ if (! function_exists('Filament\Support\discover_app_classes')) {
             }
 
             $classLoader->addClassMap($classMapGenerator->getClassMap()->getMap());
-        } catch (Throwable $exception) {
-            $onIndexingFailure?->__invoke($exception);
+        } catch (Throwable $throwable) {
+            $onIndexingFailure?->__invoke($throwable);
         }
 
         return collect($classLoader->getClassMap())

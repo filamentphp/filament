@@ -207,8 +207,8 @@ it('propagates unexpected exceptions unchanged and clears prior captured failure
     try {
         $importer->import(['name' => 'Ada Lovelace', 'email' => 'ada@example.com', 'exception' => $exception]);
         $this->fail('Expected the importer exception.');
-    } catch (Throwable $caughtException) {
-        expect($caughtException)->toBe($exception);
+    } catch (Throwable $throwable) {
+        expect($throwable)->toBe($exception);
     }
 
     $importer->assertHasNoErrors()->assertHasNoRowFailure();
@@ -241,8 +241,8 @@ it('returns `null` from `getRecord()` for a skipped row without retaining the pr
     try {
         $importer->import(['resolutionException' => $exception]);
         $this->fail('Expected the importer exception.');
-    } catch (RuntimeException $caughtException) {
-        expect($caughtException)->toBe($exception);
+    } catch (RuntimeException $runtimeException) {
+        expect($runtimeException)->toBe($exception);
     }
 
     expect(fn () => $importer->assertImported())->toThrow(AssertionFailedError::class)
@@ -263,8 +263,8 @@ it('rejects both completed outcome assertions after exceptions and recovers on r
         if ((! $exception instanceof ValidationException) && (! $exception instanceof RowImportFailedException)) {
             $this->fail('Expected the importer exception.');
         }
-    } catch (Throwable $caughtException) {
-        expect($caughtException)->toBe($exception)
+    } catch (Throwable $throwable) {
+        expect($throwable)->toBe($exception)
             ->not->toBeInstanceOf(ValidationException::class)
             ->not->toBeInstanceOf(RowImportFailedException::class);
     }

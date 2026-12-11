@@ -30,8 +30,8 @@ describe('basic validation', function (): void {
                         ->required(),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $rules = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $rules = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($rules)
@@ -51,8 +51,8 @@ describe('basic validation', function (): void {
                 ])
                 ->fill()
                 ->validate();
-        } catch (ValidationException $exception) {
-            $rules = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $rules = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($rules)
@@ -70,8 +70,8 @@ describe('basic validation', function (): void {
                         ->required($isRequired),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $rules = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $rules = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         if ($isRequired) {
@@ -140,9 +140,9 @@ describe('basic validation', function (): void {
                 ])
                 ->fill()
                 ->validate();
-        } catch (ValidationException $exception) {
-            $rules = array_keys($exception->validator->failed()[$field->getStatePath()]);
-            $errors = $exception->validator->errors()->get($field->getStatePath());
+        } catch (ValidationException $validationException) {
+            $rules = array_keys($validationException->validator->failed()[$field->getStatePath()]);
+            $errors = $validationException->validator->errors()->get($field->getStatePath());
         }
 
         expect($rules)
@@ -167,9 +167,9 @@ describe('basic validation', function (): void {
                 ])
                 ->fill()
                 ->validate();
-        } catch (ValidationException $exception) {
-            $rules = array_keys($exception->validator->failed()[$field->getStatePath()]);
-            $errors = $exception->validator->errors()->get($field->getStatePath());
+        } catch (ValidationException $validationException) {
+            $rules = array_keys($validationException->validator->failed()[$field->getStatePath()]);
+            $errors = $validationException->validator->errors()->get($field->getStatePath());
         }
 
         expect($rules)
@@ -199,8 +199,8 @@ describe('string validation rules', function (): void {
                         ->in($allowed),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $filamentFails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $filamentFails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         try {
@@ -213,8 +213,8 @@ describe('string validation rules', function (): void {
                             : $allowed)),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $laravelFails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $laravelFails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($filamentFails)
@@ -295,8 +295,8 @@ describe('string validation rules', function (): void {
                         ->in(['bar'], false),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $fails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $fails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($fails)
@@ -320,8 +320,8 @@ describe('string validation rules', function (): void {
                         ->notIn($allowed),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $filamentFails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $filamentFails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         try {
@@ -334,8 +334,8 @@ describe('string validation rules', function (): void {
                             : $allowed)),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $laravelFails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $laravelFails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($filamentFails)
@@ -420,8 +420,8 @@ describe('string validation rules', function (): void {
                         ->notIn(['bar'], false),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $fails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $fails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($fails)
@@ -445,8 +445,8 @@ describe('string validation rules', function (): void {
                         ->startsWith($allowed),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $filamentFails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $filamentFails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         $field = (new Field($fieldName));
@@ -468,8 +468,8 @@ describe('string validation rules', function (): void {
                     $field->rule('starts_with:' . $allowed),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $laravelFails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $laravelFails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($filamentFails)
@@ -554,8 +554,8 @@ describe('string validation rules', function (): void {
                         ->startsWith(['bar'], false),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $fails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $fails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($fails)
@@ -579,8 +579,8 @@ describe('string validation rules', function (): void {
                         ->doesntStartWith($allowed),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $filamentFails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $filamentFails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         $field = (new Field($fieldName));
@@ -602,8 +602,8 @@ describe('string validation rules', function (): void {
                     $field->rule('doesnt_start_with:' . $allowed),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $laravelFails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $laravelFails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($filamentFails)
@@ -688,8 +688,8 @@ describe('string validation rules', function (): void {
                         ->doesntStartWith(['bar'], false),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $fails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $fails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($fails)
@@ -713,8 +713,8 @@ describe('string validation rules', function (): void {
                         ->endsWith($allowed),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $filamentFails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $filamentFails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         $field = (new Field($fieldName));
@@ -736,8 +736,8 @@ describe('string validation rules', function (): void {
                     $field->rule('ends_with:' . $allowed),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $laravelFails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $laravelFails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($filamentFails)
@@ -822,8 +822,8 @@ describe('string validation rules', function (): void {
                         ->endsWith(['bar'], false),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $fails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $fails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($fails)
@@ -847,8 +847,8 @@ describe('string validation rules', function (): void {
                         ->doesntEndWith($allowed),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $filamentFails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $filamentFails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         $field = (new Field($fieldName));
@@ -870,8 +870,8 @@ describe('string validation rules', function (): void {
                     $field->rule('doesnt_end_with:' . $allowed),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $laravelFails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $laravelFails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($filamentFails)
@@ -956,8 +956,8 @@ describe('string validation rules', function (): void {
                         ->doesntEndWith(['bar'], false),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $fails = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $fails = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($fails)
@@ -980,8 +980,8 @@ describe('scoped database validation rules', function (): void {
                         ->scopedUnique(User::class),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $errors = $exception->validator->errors()->get($field->getStatePath());
+        } catch (ValidationException $validationException) {
+            $errors = $validationException->validator->errors()->get($field->getStatePath());
         }
 
         expect($errors)
@@ -1002,8 +1002,8 @@ describe('scoped database validation rules', function (): void {
                         ->scopedUnique(),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $errors = $exception->validator->errors()->get($field->getStatePath());
+        } catch (ValidationException $validationException) {
+            $errors = $validationException->validator->errors()->get($field->getStatePath());
         }
 
         expect($errors)
@@ -1023,8 +1023,8 @@ describe('scoped database validation rules', function (): void {
                         ->scopedExists(User::class),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $errors = $exception->validator->errors()->get($field->getStatePath());
+        } catch (ValidationException $validationException) {
+            $errors = $validationException->validator->errors()->get($field->getStatePath());
         }
 
         expect($errors)
@@ -1045,8 +1045,8 @@ describe('scoped database validation rules', function (): void {
                         ->scopedExists(),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $errors = $exception->validator->errors()->get($field->getStatePath());
+        } catch (ValidationException $validationException) {
+            $errors = $validationException->validator->errors()->get($field->getStatePath());
         }
 
         expect($errors)
@@ -1067,8 +1067,8 @@ describe('scoped database validation rules', function (): void {
                     ->validate();
 
                 return [];
-            } catch (ValidationException $exception) {
-                return $exception->validator->errors()->get($field->getStatePath());
+            } catch (ValidationException $validationException) {
+                return $validationException->validator->errors()->get($field->getStatePath());
             }
         };
 
@@ -1094,8 +1094,8 @@ describe('scoped database validation rules', function (): void {
                     ->validate();
 
                 return [];
-            } catch (ValidationException $exception) {
-                return $exception->validator->errors()->get($field->getStatePath());
+            } catch (ValidationException $validationException) {
+                return $validationException->validator->errors()->get($field->getStatePath());
             }
         };
 
@@ -1121,8 +1121,8 @@ describe('scoped database validation rules', function (): void {
                     ->validate();
 
                 return [];
-            } catch (ValidationException $exception) {
-                return $exception->validator->errors()->get($field->getStatePath());
+            } catch (ValidationException $validationException) {
+                return $validationException->validator->errors()->get($field->getStatePath());
             }
         };
 
@@ -1148,8 +1148,8 @@ describe('scoped database validation rules', function (): void {
                     ->validate();
 
                 return [];
-            } catch (ValidationException $exception) {
-                return $exception->validator->errors()->get($field->getStatePath());
+            } catch (ValidationException $validationException) {
+                return $validationException->validator->errors()->get($field->getStatePath());
             }
         };
 
@@ -1182,8 +1182,8 @@ describe('enum validation', function (): void {
                 ])
                 ->fill()
                 ->validate();
-        } catch (ValidationException $exception) {
-            $rules = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $rules = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($rules)->not->toBeEmpty();
@@ -1207,8 +1207,8 @@ describe('enum validation', function (): void {
                         ->{$rule}([StringBackedEnum::One, StringBackedEnum::Two]),
                 ])
                 ->validate();
-        } catch (ValidationException $exception) {
-            $rules = array_keys($exception->validator->failed()[$field->getStatePath()]);
+        } catch (ValidationException $validationException) {
+            $rules = array_keys($validationException->validator->failed()[$field->getStatePath()]);
         }
 
         expect($rules)->not->toBeEmpty();

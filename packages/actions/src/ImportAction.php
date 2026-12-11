@@ -106,10 +106,10 @@ class ImportAction extends Action
 
                     try {
                         $livewire->validateOnly($component->getStatePath());
-                    } catch (ValidationException $exception) {
+                    } catch (ValidationException $validationException) {
                         $component->state([]);
 
-                        throw $exception;
+                        throw $validationException;
                     }
 
                     $csvStream = $this->getUploadedFileStream($state);

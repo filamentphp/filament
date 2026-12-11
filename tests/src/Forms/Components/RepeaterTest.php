@@ -1060,11 +1060,11 @@ describe('item schemas', function (): void {
 
         try {
             $schema->getState();
-        } catch (ValidationException $exception) {
-            expect($exception->errors())->toHaveKey("data.items.{$unsafeItemKeyReplacement}.url");
+        } catch (ValidationException $validationException) {
+            expect($validationException->errors())->toHaveKey("data.items.{$unsafeItemKeyReplacement}.url");
         }
 
-        expect(isset($exception))->toBeTrue();
+        expect(isset($validationException))->toBeTrue();
 
         $items = $repeater->getRawState();
         $items[$unsafeItemKeyReplacement]['url'] = 'https://example.com';

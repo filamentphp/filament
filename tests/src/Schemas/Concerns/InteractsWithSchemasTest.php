@@ -264,8 +264,8 @@ describe('upload validation', function (): void {
             ], 'local');
 
             $this->fail('The oversized temporary upload should fail validation.');
-        } catch (ValidationException $exception) {
-            $errorsInJson = json_encode(['errors' => $exception->errors()]);
+        } catch (ValidationException $validationException) {
+            $errorsInJson = json_encode(['errors' => $validationException->errors()]);
         }
 
         $component = livewire(UploadValidationTestComponent::class, [
