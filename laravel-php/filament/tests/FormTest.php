@@ -337,6 +337,46 @@ it('injects scoped utilities into fills, settings, hooks, transforms and submit 
     expect($saved)->toBe(['address' => ['city' => 'YORK:Paris to York'], 'summary' => 'Paris to York']);
 });
 
+it('preserves overflowing numeric fills instead of producing unencodable state', function (): void {
+    $value = str_repeat('9', 400);
+    Panel::make('admin')->pages([Page::make('numbers')->schema([
+        Form::make('numbers')->schema([
+            TextInput::make('amount')->numeric()->default($value),
+            TextInput::make('quantity')->integer()->default('-' . $value),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/numbers', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state', ['amount' => $value, 'quantity' => '-' . $value]);
+});
+
+it('applies native size rules to numeric values instead of their character counts', function (): void {
+    $submitted = null;
+    Panel::make('admin')->pages([Page::make('numbers')->schema([
+        Form::make('numbers')->schema([
+            TextInput::make('amount')->numeric()->rules(['min:5', 'max:20']),
+            TextInput::make('quantity')->integer()->rules(['min:5', 'max:20']),
+        ])->submitUsing(function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        }),
+    ])])->register();
+
+    $this->postJson('/admin/numbers', [
+        'component' => 'numbers', 'method' => 'submit', 'state' => ['amount' => 10, 'quantity' => 10],
+    ])->assertOk()->assertJsonMissingPath('errors');
+
+    expect($submitted)->toBe(['amount' => '10', 'quantity' => 10]);
+
+    foreach ([4, 21] as $value) {
+        $submitted = null;
+        $this->postJson('/admin/numbers', [
+            'component' => 'numbers', 'method' => 'submit', 'state' => ['amount' => $value, 'quantity' => $value],
+        ])->assertOk()->assertJsonStructure(['errors' => ['amount', 'quantity']]);
+
+        expect($submitted)->toBeNull();
+    }
+});
+
 it('keeps method arguments separate from contextual injections and reading methods isolated', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('profile')->schema([

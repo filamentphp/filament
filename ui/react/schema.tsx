@@ -13,11 +13,11 @@ import {
 } from './components'
 import { Form, FormContext } from './form'
 import { RepeaterField, RepeaterItem } from './repeater'
-import { renderKeys } from './schema-values'
+import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
 import { SelectField } from './select'
 import { Text } from './text'
-import { TextInputField } from './text-input'
+import { convertTextInputValue, TextInputField } from './text-input'
 
 registerBuiltIns({
     section: (props: SchemaComponentProps['section'], children) => (
@@ -33,8 +33,11 @@ registerBuiltIns({
     ) => (
         <Form {...props} componentKey={key} schema={schema} columns={columns} />
     ),
-    'text-input': (props: SchemaComponentProps['text-input']) => (
-        <TextInputField {...props} />
+    'text-input': Object.assign(
+        (props: SchemaComponentProps['text-input']) => (
+            <TextInputField {...props} />
+        ),
+        { convertValue: convertTextInputValue },
     ),
     select: (
         props: SchemaComponentProps['select'],
@@ -101,17 +104,7 @@ export function Schema({
                 }
 
                 const props = component.expressions
-                    ? {
-                          ...component.props,
-                          ...Object.fromEntries(
-                              Object.entries(component.expressions).map(
-                                  ([name, expression]) => [
-                                      name,
-                                      evaluate(expression, values),
-                                  ],
-                              ),
-                          ),
-                      }
+                    ? componentProps(component, values)
                     : component.props
 
                 return (

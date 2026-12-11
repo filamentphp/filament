@@ -1,4 +1,116 @@
 import type { FormValue, SchemaComponent } from '../core/contract'
+import { evaluate, sameValue } from '../core/expression'
+import { ownValue } from '../core/object'
+import { type ComponentRenderer, components } from './components'
+
+/** Resolves a component's browser expressions against the fields the server shows. */
+export function componentProps(
+    component: Exclude<SchemaComponent, { hidden: true }>,
+    values: Record<string, FormValue>,
+): Record<string, unknown> {
+    return {
+        ...component.props,
+        ...Object.fromEntries(
+            Object.entries(component.expressions ?? {}).map(
+                ([name, expression]) => [name, evaluate(expression, values)],
+            ),
+        ),
+    }
+}
+
+/** Converts changed field representations as one transaction, without scheduling requests. */
+export function reconcileValues(
+    previousSchema: SchemaComponent[],
+    previousValues: Record<string, FormValue>,
+    schema: SchemaComponent[],
+    values: Record<string, FormValue>,
+): { values: Record<string, FormValue>; changed: Set<string> } {
+    const fields = (
+        schema: SchemaComponent[],
+        values: Record<string, FormValue>,
+    ) => {
+        const shown = shownValues(values, fieldNames(schema))
+        const found = new Map<
+            string,
+            {
+                type: string
+                props: Record<string, unknown>
+                convert: NonNullable<ComponentRenderer['convertValue']>
+            }
+        >()
+        const collect = (schema: SchemaComponent[], parent: string[]) => {
+            const keys = renderKeys(schema)
+            schema.forEach((component, index) => {
+                if (component.hidden) {
+                    return
+                }
+                const identity = [...parent, keys[index]!]
+                const convert = (
+                    components.get(component.type) as
+                        ComponentRenderer | undefined
+                )?.convertValue
+                if (convert) {
+                    const props = componentProps(component, shown)
+                    if (typeof props.name === 'string') {
+                        found.set(JSON.stringify(identity), {
+                            type: component.type,
+                            props,
+                            convert,
+                        })
+                    }
+                }
+                collect(component.schema ?? [], identity)
+            })
+        }
+        collect(schema, [])
+
+        return found
+    }
+    let previous = fields(previousSchema, previousValues)
+    let current = fields(schema, values)
+    const changed = new Set<string>()
+    const limit = Math.max(100, previous.size + current.size + 1)
+
+    for (let iteration = 0; iteration < limit; iteration++) {
+        let converted = values
+        for (const [identity, field] of current) {
+            const before = previous.get(identity)
+            if (
+                !before ||
+                before.type !== field.type ||
+                before.props.name !== field.props.name
+            ) {
+                continue
+            }
+            const name = field.props.name as string
+            const value = ownValue(values, name) ?? null
+            const next = field.convert(before.props, field.props, value)
+            if (sameValue(value, next)) {
+                continue
+            }
+            if (converted === values) {
+                converted = { ...values }
+            }
+            Object.defineProperty(converted, name, {
+                value: next,
+                enumerable: true,
+                configurable: true,
+                writable: true,
+            })
+            changed.add(name)
+        }
+        if (converted === values) {
+            return { values, changed }
+        }
+        previous = current
+        values = converted
+        current = fields(schema, values)
+    }
+
+    throw new Error(
+        'Filament cannot settle the field representations. Check for cyclic or excessively interdependent dynamic input types.',
+    )
+}
 
 /**
  * The state paths of the fields that `schema` renders, at any depth, by the

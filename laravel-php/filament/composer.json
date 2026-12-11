@@ -5,6 +5,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.4",
+        "brick/math": "^1.0",
         "illuminate/database": "^13.0",
         "illuminate/support": "^13.0",
         "illuminate/validation": "^13.0",

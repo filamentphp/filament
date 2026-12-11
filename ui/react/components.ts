@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { SchemaComponent } from '../core/contract'
+import type { FormValue, SchemaComponent } from '../core/contract'
 
 /**
  * Renders a schema component of one `type` from its `props`, its rendered
@@ -9,13 +9,16 @@ import type { SchemaComponent } from '../core/contract'
  * `key`, which addresses its methods, or `''` when it has none. `columns`
  * configures the immediate child grid when rendering the raw schema yourself.
  */
-export type ComponentRenderer<Props = Record<string, unknown>> = (
+export type ComponentRenderer<Props = Record<string, unknown>> = ((
     props: Props,
     children: ReactNode,
     schema: SchemaComponent[],
     key: string,
     columns: number,
-) => ReactNode
+) => ReactNode) & {
+    /** Converts a surviving field's value when its effective props change, before requests read it. */
+    convertValue?: (previous: Props, next: Props, value: FormValue) => FormValue
+}
 
 /**
  * Each schema component `type` that the server may send, and how to render

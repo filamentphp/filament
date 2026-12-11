@@ -1,3 +1,4 @@
+use bigdecimal::{BigDecimal, Zero};
 use laravel::validation::{Rule, Rules, ValidationError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -308,10 +309,13 @@ impl Field for TextInput {
     fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             Ok(match (self.input_type.resolve(context).await?, value) {
-                (InputType::Numeric, Value::Number(number)) => {
-                    number.as_f64().map_or(Value::Null, |number| Value::String(number.to_string()))
-                }
-                #[expect(clippy::cast_possible_truncation, reason = "validation rejects integers beyond ±(2⁵³ − 1)")]
+                (InputType::Numeric, Value::Number(number)) => number
+                    .as_f64()
+                    .map_or(Value::Null, |number| Value::String(number.to_string())),
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "validation rejects integers beyond ±(2⁵³ − 1)"
+                )]
                 (InputType::Integer, Value::Number(number)) => {
                     number.as_f64().map_or(Value::Null, |number| Value::from(number as i64))
                 }
@@ -415,7 +419,9 @@ impl TextInput {
 
         if input_type == InputType::Integer {
             if number.fract() != 0.0 {
-                return Ok(Some(field.validation_message("integer", "The :attribute field must be an integer.")));
+                return Ok(Some(
+                    field.validation_message("integer", "The :attribute field must be an integer."),
+                ));
             }
 
             if number.abs() > MAX_SAFE_INTEGER {
@@ -492,12 +498,17 @@ fn significant_digits(number: f64) -> usize {
     digits.trim_start_matches('0').trim_end_matches('0').len().max(1)
 }
 
-/// Whether `number` lands on a step of `step` from `base`, allowing for the float's rounding,
-/// as the browser counts steps.
+/// Compare decimal values, so the tolerance cannot grow to accept off-step numbers.
 fn on_step(number: f64, base: f64, step: f64) -> bool {
-    let steps = (number - base) / step;
+    let (Ok(number), Ok(base), Ok(step)) = (
+        number.to_string().parse::<BigDecimal>(),
+        base.to_string().parse::<BigDecimal>(),
+        step.to_string().parse::<BigDecimal>(),
+    ) else {
+        return false;
+    };
 
-    (steps - steps.round()).abs() <= 1e-9 * steps.abs().max(1.0)
+    ((number - base) % step).is_zero()
 }
 
 /// `step`, or `1` when it isn't positive.
