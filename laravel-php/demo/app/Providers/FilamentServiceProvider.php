@@ -39,6 +39,25 @@ class FilamentServiceProvider extends ServiceProvider
                             ->description('Your workspace, built with Laravel PHP.')
                             ->schema([
                                 Text::make('Choose a page from the navigation to get started.'),
+                                Form::make('styling')->schema([
+                                    Select::make('status')
+                                        ->default('draft')
+                                        ->options(['draft' => 'Draft', 'published' => 'Published', 'hidden' => 'Hidden']),
+                                    Text::make(Expression::when(
+                                        Expression::state('status')->is('published'),
+                                        then: 'Ready for readers',
+                                        otherwise: 'Not published yet',
+                                    ))
+                                        ->color(Expression::when(
+                                            Expression::state('status')->is('published'),
+                                            then: 'success',
+                                            otherwise: 'warning',
+                                        ))
+                                        ->size('lg')
+                                        ->weight('semibold')
+                                        ->badge(Expression::state('status')->is('published'))
+                                        ->hidden(Expression::state('status')->is('hidden')),
+                                ]),
                             ]),
                     ]),
                 Page::make('sections')

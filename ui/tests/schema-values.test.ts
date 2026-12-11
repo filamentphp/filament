@@ -48,7 +48,13 @@ const input = (name: string, key?: string): SchemaComponent => ({
 
 const text = (content: string): SchemaComponent => ({
     type: 'text',
-    props: { content },
+    props: {
+        content,
+        color: 'gray',
+        size: 'sm',
+        weight: 'normal',
+        badge: false,
+    },
 })
 
 test('`fieldNames()` collects the names of the fields rendered at any depth, and none under a hidden component', () => {

@@ -188,6 +188,10 @@
                                             "type": "text",
                                             "key": "teams.received",
                                             "props": {
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false,
                                                 "content": "Nothing received"
                                             }
                                         }

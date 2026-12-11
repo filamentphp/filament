@@ -31,7 +31,9 @@ func newSubjectProbe() *subjectProbe {
 }
 
 func (*subjectProbe) Node() filament.Node {
-	return filament.Node{Type: "text", Props: map[string]any{"content": "Probe"}}
+	return filament.Node{Type: "text", Props: map[string]any{
+		"content": "Probe", "color": "gray", "size": nil, "weight": nil, "badge": false,
+	}}
 }
 
 func (*subjectProbe) Methods() map[string]filament.Method {

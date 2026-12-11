@@ -19,9 +19,9 @@ Section::make('Welcome')
 
 Sections accept `heading()` and nullable `description()` settings; an empty description is sent as `null`. Text accepts `content()`. Content is plain text and is escaped by React, not rendered as HTML.
 
-<DynamicSetting language="php" methods="heading() description() content()" expressions="browser" />
-
 Schema components live in `Filament\Schema\Components`; form components and their field base class live in `Filament\Forms\Components`. Non-component helpers keep their own namespaces, such as `Filament\Forms\Get`, `Filament\Forms\State` and `Filament\Forms\SelectOption`.
+
+<DynamicSetting language="php" methods="heading() description() content()" expressions="browser" />
 
 ### Configuring section presentation
 
@@ -59,6 +59,71 @@ Use `aside(false)` to restore a standard card. This setting does not configure c
 
 Use `Section::make()` or an empty heading for a headerless card. A description can appear on its own; when both heading and description are empty or whitespace, the header is omitted. The card and its fields remain visible and participate in the form normally. An aside section without header content renders as a headerless card. Changing presentation does not clear child field values.
 
+## Coloring text
+
+You may set a text's semantic color using `color()`:
+
+```php
+use Filament\Schema\Components\Text;
+
+Text::make('Published')
+    ->color('success');
+```
+
+Choose `gray` (the default), `primary`, `success`, `info`, `warning`, or `danger`. Gray keeps the ordinary text color. The other colors use the theme's palettes in light and dark mode. Include meaningful text rather than conveying a status through color alone. If you override the palettes, preserve readable contrast against their backgrounds.
+
+<DynamicSetting language="php" methods="color()" expressions="browser" />
+
+For example, you may change the color when a field's value changes:
+
+```php
+use Filament\Expression;
+use Filament\Schema\Components\Text;
+
+Text::make('Publication status')
+    ->color(Expression::when(
+        Expression::state('status')->is('published'),
+        then: 'success',
+        otherwise: 'warning',
+    ));
+```
+
+## Sizing and weighting text
+
+You may set the font size and weight independently:
+
+```php
+use Filament\Schema\Components\Text;
+
+Text::make('Publication summary')
+    ->size('lg')
+    ->weight('semibold');
+```
+
+Sizes are `xs`, `sm`, `md`, `lg`, and `xl`. Weights are `normal`, `medium`, `semibold`, and `bold`. Pass `null` to clear a size or weight override. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+
+<DynamicSetting language="php" methods="size() weight()" expressions="browser" />
+
+Unsupported color, size or weight values fail rendering with an error that includes the rejected value. This also applies to values returned by callbacks or expressions.
+
+## Showing text as a badge
+
+You may present text as a noninteractive badge:
+
+```php
+use Filament\Schema\Components\Text;
+
+Text::make('Published')
+    ->color('success')
+    ->badge();
+```
+
+Badges use the shared badge typography unless you set `size()` or `weight()`. Gray badges use the theme's neutral badge colors. A badge is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
+
+The `badge()` setting defaults to `false`. Pass `false` to return to ordinary text. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
+
+<DynamicSetting language="php" methods="badge()" expressions="browser" />
+
 ## Configuring the layout
 
 Pass a `Schema` instead of an array to configure its components and columns together:
@@ -85,7 +150,7 @@ Use `Schema` with page, form, repeater, section and custom-component `schema()` 
 
 ## Resolving settings from the request
 
-Content, headings, descriptions, visibility and child schemas may use callbacks. Request only the arguments you need, in any order. Filament injects the current `Context`, native Laravel `Request` and component by type or by the names `$context`, `$request` and `$component`. Other class dependencies resolve through Laravel's container:
+Content, text styling, headings, descriptions, visibility and child schemas may use callbacks. Request only the arguments you need, in any order. Filament injects the current `Context`, native Laravel `Request` and component by type or by the names `$context`, `$request` and `$component`. Other class dependencies resolve through Laravel's container:
 
 ```php
 use Filament\Context;

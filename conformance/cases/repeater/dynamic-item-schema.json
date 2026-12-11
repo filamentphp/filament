@@ -46,7 +46,11 @@
                                         {
                                             "$etc": true,
                                             "props": {
-                                                "content": "a:0:outside"
+                                                "content": "a:0:outside",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
                                             }
                                         },
                                         {
@@ -67,7 +71,11 @@
                                                         {
                                                             "$etc": true,
                                                             "props": {
-                                                                "content": "p:0"
+                                                                "content": "p:0",
+                                                                "color": "gray",
+                                                                "size": null,
+                                                                "weight": null,
+                                                                "badge": false
                                                             }
                                                         }
                                                     ]
@@ -84,7 +92,11 @@
                                         {
                                             "$etc": true,
                                             "props": {
-                                                "content": "b:1:outside"
+                                                "content": "b:1:outside",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
                                             }
                                         },
                                         {
@@ -136,7 +148,11 @@
                                 "type": "text",
                                 "key": "items.received",
                                 "props": {
-                                    "content": "prefix: \"outside\", rows.0.kind: \"person\", rows.0.name: \"Edited\", rows.0.parts: [], rows.1.company: \"Acme Ltd\", rows.1.kind: \"company\", rows.1.parts.0.value: \"Kept\""
+                                    "content": "prefix: \"outside\", rows.0.kind: \"person\", rows.0.name: \"Edited\", rows.0.parts: [], rows.1.company: \"Acme Ltd\", rows.1.kind: \"company\", rows.1.parts.0.value: \"Kept\"",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
                                 }
                             }
                         ]
@@ -181,7 +197,11 @@
                                         {
                                             "$etc": true,
                                             "props": {
-                                                "content": "b:0:outside"
+                                                "content": "b:0:outside",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
                                             }
                                         },
                                         {
@@ -200,7 +220,11 @@
                                         {
                                             "$etc": true,
                                             "props": {
-                                                "content": "a:1:outside"
+                                                "content": "a:1:outside",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
                                             }
                                         },
                                         {
@@ -271,7 +295,11 @@
                                         {
                                             "$etc": true,
                                             "props": {
-                                                "content": "b:2:outside"
+                                                "content": "b:2:outside",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
                                             }
                                         },
                                         "$any",
@@ -340,7 +368,11 @@
                                                         {
                                                             "$etc": true,
                                                             "props": {
-                                                                "content": "p:0"
+                                                                "content": "p:0",
+                                                                "color": "gray",
+                                                                "size": null,
+                                                                "weight": null,
+                                                                "badge": false
                                                             }
                                                         }
                                                     ]

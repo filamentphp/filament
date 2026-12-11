@@ -693,13 +693,76 @@
             "properties": {
                 "content": {
                     "type": "string"
+                },
+                "color": {
+                    "$ref": "#/definitions/Color"
+                },
+                "size": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextSize"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "weight": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextWeight"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "badge": {
+                    "type": "boolean"
                 }
             },
             "required": [
-                "content"
+                "content",
+                "color",
+                "size",
+                "weight",
+                "badge"
             ],
             "additionalProperties": false,
             "description": "The `props` of a `text` component."
+        },
+        "Color": {
+            "type": "string",
+            "enum": [
+                "gray",
+                "primary",
+                "success",
+                "info",
+                "warning",
+                "danger"
+            ],
+            "description": "A semantic color from the theme's palettes."
+        },
+        "TextSize": {
+            "type": "string",
+            "enum": [
+                "xs",
+                "sm",
+                "md",
+                "lg",
+                "xl"
+            ],
+            "description": "A schema text's font size."
+        },
+        "TextWeight": {
+            "type": "string",
+            "enum": [
+                "normal",
+                "medium",
+                "semibold",
+                "bold"
+            ],
+            "description": "A schema text's font weight."
         },
         "FormProps": {
             "type": "object",

@@ -73,3 +73,21 @@ Every field's props extend `FieldProps`:
 | `live` | `{ onBlur, debounce } \| null` | How a live field sends its changes at once, or `null` for a field that isn't live. `debounce` is in milliseconds. |
 
 A field's value is a `FormValue`: any JSON value, such as text, a select's chosen values, a repeater's item keys or a custom field's number.
+
+## Receiving text props
+
+A `text` node's `TextProps` contains these required props:
+
+| Prop | Type | Default |
+| --- | --- | --- |
+| `content` | `string`, rendered as escaped text | The builder's content |
+| `color` | `gray \| primary \| success \| info \| warning \| danger` | `gray` |
+| `size` | `xs \| sm \| md \| lg \| xl \| null` | `null` |
+| `weight` | `normal \| medium \| semibold \| bold \| null` | `null` |
+| `badge` | `boolean` | `false` |
+
+All three backends send every prop. A `null` size or weight uses the shared typography defaults: body size and normal weight for ordinary text, caption size and medium weight for badges. Explicit sizes and weights apply in either presentation. Gray uses the ordinary text color or the shared neutral badge colors; other colors use the corresponding theme palette with light- and dark-mode shades and a tinted badge background.
+
+Like other component props, each setting may have an entry in the node's `expressions`; the generic schema renderer applies these as form values change. Custom components can use the exported `Color`, `TextSize`, and `TextWeight` types and the same expression mechanism.
+
+A badge is a plain span inside the text's paragraph, without interactive roles, a tab stop or live-region semantics. It does not accept HTML content. Color alone does not convey a status accessibly: provide meaningful content, and preserve contrast when overriding theme palettes.
