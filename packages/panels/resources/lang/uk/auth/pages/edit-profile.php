@@ -11,7 +11,7 @@ return [
         ],
 
         'name' => [
-            'label' => 'Ім\'я',
+            'label' => "Ім'я",
         ],
 
         'password' => [

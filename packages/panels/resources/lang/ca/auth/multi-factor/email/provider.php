@@ -8,7 +8,7 @@ return [
 
             'label' => 'Codis de verificació per correu electrònic',
 
-            'below_content' => 'Rep un codi temporal al teu correu electrònic per verificar la teva identitat durant l\'inici de sessió.',
+            'below_content' => "Rep un codi temporal al teu correu electrònic per verificar la teva identitat durant l'inici de sessió.",
 
             'messages' => [
                 'enabled' => 'Activats',
@@ -25,7 +25,7 @@ return [
 
         'code' => [
 
-            'label' => 'Introdueix el codi de 6 dígits que t\'enviem per correu electrònic',
+            'label' => "Introdueix el codi de 6 dígits que t'enviem per correu electrònic",
 
             'validation_attribute' => 'codi',
 
@@ -38,7 +38,7 @@ return [
                     'notifications' => [
 
                         'resent' => [
-                            'title' => 'T\'hem enviat un codi nou per correu electrònic.',
+                            'title' => "T'hem enviat un codi nou per correu electrònic.",
                         ],
 
                         'throttled' => [

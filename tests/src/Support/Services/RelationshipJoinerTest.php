@@ -371,7 +371,7 @@ it('leaves binding-free pivot constraints and other relationships intact', funct
     expect($preparedQuery->getRawBindings()['join'])->toBe([])
         ->and($preparedQuery->getRawBindings()['where'])->toBe(['Excluded']);
 });
-it('removes only the relationship\'s own constraints', function (string $model, string $relationshipName): void {
+it("removes only the relationship's own constraints", function (string $model, string $relationshipName): void {
     $record = match ($model) {
         User::class => User::factory()->create(['team_id' => Team::factory()->create()->id]),
         Team::class => Team::factory()->create(),
@@ -405,7 +405,7 @@ it('keeps the constraints of other relationships used to create the relationship
     expect($relationship->getBindings())->toBe([$user->team_id]);
 });
 
-it('hydrates the related records\' keys when ordered by a pivot column with the same name', function (): void {
+it("hydrates the related records' keys when ordered by a pivot column with the same name", function (): void {
     $user = User::factory()->create();
     [$firstTeam, $secondTeam] = Team::factory()->count(2)->create();
     $user->teams()->attach($secondTeam);

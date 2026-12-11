@@ -62,7 +62,7 @@ return [
         ],
 
         'bulk_select_record' => [
-            'label' => 'Seleccionar/desseleccionar l\'element :key per accions massives.',
+            'label' => "Seleccionar/desseleccionar l'element :key per accions massives.",
         ],
 
         'bulk_select_group' => [
@@ -135,7 +135,7 @@ return [
 
     'empty' => [
 
-        'heading' => 'No s\'han trobat registres',
+        'heading' => "No s'han trobat registres",
 
         'description' => 'Crea un :model per començar.',
 
@@ -228,11 +228,11 @@ return [
         'actions' => [
 
             'select_all' => [
-                'label' => 'Selecciona\'ls tots :count',
+                'label' => "Selecciona'ls tots :count",
             ],
 
             'deselect_all' => [
-                'label' => 'Desselecciona\'ls tots',
+                'label' => "Desselecciona'ls tots",
             ],
 
         ],

@@ -38,7 +38,7 @@ return [
                     'notifications' => [
 
                         'resent' => [
-                            'title' => 'We\'ve sent you a new code by email',
+                            'title' => "We've sent you a new code by email",
                         ],
 
                         'throttled' => [

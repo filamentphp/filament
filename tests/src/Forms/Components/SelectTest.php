@@ -2694,7 +2694,7 @@ describe('browser interactions', function (): void {
         $page = visit('/select-browser-test?fallbackLabels=1');
 
         $page->assertSeeIn($single, $fallback)
-            ->assertScript('document.querySelector(\'' . $single . '\').textContent', $fallback)
+            ->assertScript("document.querySelector('" . $single . "').textContent", $fallback)
             ->assertScript('Array.from(document.querySelectorAll(\'[data-testid="fallback-multiple"] [data-value]\')).some(badge => badge.textContent === ' . Js::from($fallback) . ')', true)
             ->assertScript('Array.from(document.querySelectorAll(\'[data-testid="fallback-multiple"] button[aria-label]\')).some(button => button.getAttribute("aria-label").endsWith(' . Js::from($fallback) . '))', true)
             ->assertSeeIn('[data-testid="fallback-multiple"] b', 'Known & trusted')
@@ -2711,7 +2711,7 @@ describe('browser interactions', function (): void {
             ->assertSeeIn($refreshed . ' b', 'Callback & trusted')
             ->click('[data-testid="fallback-refreshed"] button[aria-label="Refresh label"]')
             ->assertSeeIn($refreshed, $fallback)
-            ->assertScript('document.querySelector(\'' . $refreshed . '\').textContent', $fallback)
+            ->assertScript("document.querySelector('" . $refreshed . "').textContent", $fallback)
             ->assertScript('window.fallbackMarker ?? null', null)
             ->assertMissing('[data-testid^="fallback-"] svg[onload]')
             ->assertNoAccessibilityIssues();
@@ -2731,7 +2731,7 @@ describe('browser interactions', function (): void {
         $page->assertSeeIn($launcher . ' b', 'Stale & trusted')
             ->click($toggle)
             ->assertMissing($launcher . ' b')
-            ->assertScript('document.querySelector(\'' . $launcher . '\').textContent', 'stale')
+            ->assertScript("document.querySelector('" . $launcher . "').textContent", 'stale')
             ->click($launcher)
             ->type($search, 'trusted')
             ->assertSeeIn($field . ' [role="option"][data-value="other"]', 'Other & trusted')
@@ -2744,7 +2744,7 @@ describe('browser interactions', function (): void {
             ->type($search, 'Stale')
             ->assertSeeIn($option, 'Stale & trusted')
             ->clear($search)
-            ->assertScript('Array.from(document.querySelectorAll(\'' . $field . ' [role="option"]\')).map(option => option.dataset.value)', ['stale', 'other']);
+            ->assertScript("Array.from(document.querySelectorAll('" . $field . ' [role="option"]\')).map(option => option.dataset.value)', ['stale', 'other']);
 
         if ($isGrouped) {
             $page->assertSeeIn($field . ' [role="group"][aria-label="Stale group"] [role="option"]', 'Stale & trusted')

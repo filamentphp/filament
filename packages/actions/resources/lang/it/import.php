@@ -15,7 +15,7 @@ return [
                 'placeholder' => 'Carica un file CSV',
 
                 'rules' => [
-                    'duplicate_columns' => '{0} Il file non deve contenere più di un\'intestazione di colonna vuota.|{1,*} Il file non deve contenere intestazioni di colonna duplicate: :columns.',
+                    'duplicate_columns' => "{0} Il file non deve contenere più di un'intestazione di colonna vuota.|{1,*} Il file non deve contenere intestazioni di colonna duplicate: :columns.",
                 ],
             ],
 
@@ -49,7 +49,7 @@ return [
             'actions' => [
 
                 'download_failed_rows_csv' => [
-                    'label' => 'Scarica le informazioni riguardo le righe fallite|Scarica l\'informazione riguardo la riga fallita',
+                    'label' => "Scarica le informazioni riguardo le righe fallite|Scarica l'informazione riguardo la riga fallita",
                 ],
 
             ],
@@ -62,8 +62,8 @@ return [
         ],
 
         'started' => [
-            'title' => 'L\'importazione è iniziata',
-            'body' => 'L\'importazione è iniziata e 1 riga verrà elaborata in background.|L\'importazione è iniziata e :count righe verranno elaborate in background.',
+            'title' => "L'importazione è iniziata",
+            'body' => "L'importazione è iniziata e 1 riga verrà elaborata in background.|L'importazione è iniziata e :count righe verranno elaborate in background.",
         ],
 
     ],
