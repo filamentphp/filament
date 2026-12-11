@@ -10,7 +10,7 @@ class ScopedModelPropertiesComponentHook extends ComponentHook
 {
     public function skip(): bool
     {
-        return ! (($this->component instanceof ResourcePage) || ($this->component instanceof EditTenantProfile));
+        return ! ($this->component instanceof ResourcePage) && ! ($this->component instanceof EditTenantProfile);
     }
 
     public function hydrate(): void
