@@ -14,7 +14,12 @@ use Rector\CodeQuality\Rector\If_\ExplicitNullableObjectInstanceRector;
 use Rector\CodeQuality\Rector\If_\SimplifyIfReturnBoolRector;
 use Rector\CodingStyle\Rector\Assign\SplitDoubleAssignRector;
 use Rector\Config\RectorConfig;
+use Rector\DeadCode\Rector\Assign\RemoveUnusedVariableAssignRector;
+use Rector\DeadCode\Rector\Class_\RemoveParentDelegatingClassMethodRector;
+use Rector\DeadCode\Rector\ClassMethod\RemoveUnusedPrivateMethodRector;
 use Rector\DeadCode\Rector\Concat\RemoveConcatAutocastRector;
+use Rector\DeadCode\Rector\If_\UnwrapFutureCompatibleIfPhpVersionRector;
+use Rector\DeadCode\Rector\MethodCall\RemoveNullArgOnNullDefaultParamRector;
 use Rector\DeadCode\Rector\MethodCall\RemoveNullNamedArgOnNullDefaultParamRector;
 use Rector\DeadCode\Rector\PropertyProperty\RemoveNullPropertyInitializationRector;
 use Rector\DeadCode\Rector\Ternary\TernaryToBooleanOrFalseToBooleanAndRector;
@@ -53,7 +58,7 @@ return RectorConfig::configure()
     )
     ->withPhpSets()
     ->withTypeCoverageLevel(0)
-    ->withDeadCodeLevel(0)
+    ->withPreparedSets(deadCode: true)
     ->withCodeQualityLevel(0)
     ->withRules([
         ScopePestTestHelpersRector::class,
@@ -95,6 +100,23 @@ return RectorConfig::configure()
         // Resolved from the container with the `char` argument name.
         ClassPropertyAssignToConstructorPromotionRector::class => [
             __DIR__ . '/packages/forms/src/Components/RichEditor/MentionProvider.php',
+        ],
+        // Getters in render methods mirror the other affix components, and inline HTML reads `$loop`.
+        RemoveUnusedVariableAssignRector::class,
+        // Checks the PHP version of the project being upgraded, not of Filament.
+        UnwrapFutureCompatibleIfPhpVersionRector::class => [
+            __DIR__ . '/packages/upgrade/src/check-compatibility.php',
+        ],
+        // Test fixtures, kept on purpose to test exposed and inherited methods.
+        RemoveUnusedPrivateMethodRector::class => [
+            __DIR__ . '/tests/src/Schemas/Components/ExposedMethodsTest.php',
+        ],
+        RemoveParentDelegatingClassMethodRector::class => [
+            __DIR__ . '/tests/src/Support/Attributes/UnexposedTest.php',
+        ],
+        // Tests the `null` content explicitly.
+        RemoveNullArgOnNullDefaultParamRector::class => [
+            __DIR__ . '/tests/src/Forms/Components/RichEditor/RichContentRendererTest.php',
         ],
         // Kept uninitialized on purpose to test unset properties.
         RestoreDefaultNullToNullableTypePropertyRector::class => [
