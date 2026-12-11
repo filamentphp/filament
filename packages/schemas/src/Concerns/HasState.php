@@ -696,7 +696,7 @@ trait HasState
                 $state = data_get($state, $statePath) ?? [];
             }
 
-            if ($afterValidate) {
+            if ($afterValidate instanceof Closure) {
                 value($afterValidate, $state);
 
                 if ($shouldCallHooksBefore && (! $this->isDisabled())) {

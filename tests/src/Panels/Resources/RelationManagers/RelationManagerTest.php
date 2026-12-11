@@ -355,7 +355,7 @@ describe('rendering and authorization', function (): void {
 
             $actionGroup = $action->getGroup();
 
-            while ($actionGroup) {
+            while ($actionGroup instanceof ActionGroup) {
                 expect($actionGroup->getRecord(withDefault: false))->toBeNull();
 
                 $actionGroup = $actionGroup->getGroup();

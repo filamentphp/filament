@@ -1043,7 +1043,7 @@ describe('custom data summaries', function (): void {
         Post::factory()->create(['is_published' => true, 'rating' => 7]);
         Post::factory()->create(['is_published' => false, 'rating' => 13]);
         $summarizer = Tables\Columns\Summarizers\Summarizer::make('summary')
-            ->visible(fn (?Builder $query): bool => $query === null)
+            ->visible(fn (?Builder $query): bool => ! $query instanceof Builder)
             ->query(fn ($query) => $query)
             ->using(fn ($query): int => $query?->sum('rating') ?? 17);
         $column = Tables\Columns\TextColumn::make('rating')->summarize($summarizer);
@@ -1081,7 +1081,7 @@ class TestTableWithCustomDataSummaries extends Component implements HasActions, 
                         ->using(fn ($query): int => $query === null ? 7 : 0),
                     Tables\Columns\Summarizers\Summarizer::make('nullable')
                         ->label('Nullable query summary')
-                        ->visible(fn (?Builder $query): bool => $query === null)
+                        ->visible(fn (?Builder $query): bool => ! $query instanceof Builder)
                         ->using(fn (): int => 11),
                     Tables\Columns\Summarizers\Summarizer::make('component')
                         ->label('Typed component summary')

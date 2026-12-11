@@ -549,6 +549,7 @@ it('inherits disabling across a form boundary without changing the shared form i
     $this->get('/admin/settings', ['X-Inertia' => 'true', 'X-Editable' => 'yes'])->assertOk()
         ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.disabled', false)
         ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.live', ['onBlur' => false, 'debounce' => null]);
+
     foreach (['afterStateUpdated', 'submit'] as $method) {
         $this->postJson('/admin/settings', ['component' => 'locked.inner', 'method' => $method])->assertForbidden();
     }
@@ -838,6 +839,7 @@ it('uses runtime configuration and middleware for methods after route caching', 
         Form::make('profile')->schema([TextInput::make('name')->required()]),
     ])])->register();
     $routes = Route::getRoutes();
+
     foreach ($routes as $route) {
         $route->prepareForSerialization();
     }
@@ -935,6 +937,7 @@ it('rejects negative live debounce from fixed values and callbacks', function (b
 
 it('refuses too many hooked changes before invoking any hook', function (): void {
     $fields = [];
+
     for ($index = 0; $index < 101; $index++) {
         $fields[] = TextInput::make('field' . $index)->afterStateUpdated(static fn (): never => throw new RuntimeException('Hook ran'));
     }

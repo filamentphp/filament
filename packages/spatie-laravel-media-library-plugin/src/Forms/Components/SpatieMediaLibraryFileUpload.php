@@ -176,7 +176,7 @@ class SpatieMediaLibraryFileUpload extends FileUpload
                 static fn (string $uuid): bool => array_key_exists($uuid, $recordMediaUuids),
             ));
 
-            if (empty($uuids)) {
+            if ($uuids === []) {
                 return $rawState;
             }
 

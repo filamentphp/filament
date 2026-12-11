@@ -29,9 +29,12 @@ class Set
 
         $state = $this->component->evaluate($state);
 
-        if ($component) {
+        if ($component instanceof Component) {
             $component->state($state);
-            $shouldCallUpdatedHooks && $component->callAfterStateUpdated();
+
+            if ($shouldCallUpdatedHooks) {
+                $component->callAfterStateUpdated();
+            }
         } else {
             data_set($livewire, $path, $state);
 

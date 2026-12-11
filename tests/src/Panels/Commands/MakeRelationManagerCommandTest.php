@@ -235,6 +235,7 @@ it('can generate a relation manager with a generated form schema and table colum
     ]);
 
     assertFileExists($path = app_path('Filament/Resources/Users/RelationManagers/TeamsRelationManager.php'));
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();

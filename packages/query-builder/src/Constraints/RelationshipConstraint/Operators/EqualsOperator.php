@@ -2,6 +2,7 @@
 
 namespace Filament\QueryBuilder\Constraints\RelationshipConstraint\Operators;
 
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\TextInput;
@@ -69,7 +70,7 @@ class EqualsOperator extends Operator
             (int) $count,
             'and',
             function (Builder $query) use ($modifyRelationshipQueryUsing): Builder {
-                if ($modifyRelationshipQueryUsing) {
+                if ($modifyRelationshipQueryUsing instanceof Closure) {
                     $query = $this->evaluate($modifyRelationshipQueryUsing, [
                         'query' => $query,
                     ]) ?? $query;

@@ -114,12 +114,14 @@ it('can generate a Livewire form component with generated fields', function (): 
     ]);
 
     assertFileExists($path = app_path('Livewire/CreatePostWithFields.php'));
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
     }
 
     assertFileExists($viewPath = resource_path('views/livewire/create-post-with-fields.blade.php'));
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($viewPath))
             ->toMatchSnapshot();

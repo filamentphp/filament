@@ -325,7 +325,7 @@ trait HasBulkActions
 
             if ($table->checksIfRecordIsSelectable()) {
                 $resolvedSelectedRecords = $resolvedSelectedRecords->filter(
-                    fn (Model | array $record): bool => $table->isRecordSelectable($record)
+                    fn (Model | array $record): bool => $table->isRecordSelectable($record),
                 );
             }
 
@@ -383,7 +383,7 @@ trait HasBulkActions
 
         if ($table->checksIfRecordIsSelectable()) {
             $resolvedSelectedRecords = $resolvedSelectedRecords->filter(
-                fn (Model | array $record): bool => $table->isRecordSelectableUsingCallback($record)
+                fn (Model | array $record): bool => $table->isRecordSelectableUsingCallback($record),
             );
         }
 

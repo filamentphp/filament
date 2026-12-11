@@ -88,6 +88,7 @@ it('submits a real form and completes a synchronous export using the configured 
         $reader = new Reader;
         $reader->open(Storage::disk('local')->path($export->getFileDirectory() . '/selected-posts.xlsx'));
         $rows = [];
+
         foreach ($reader->getSheetIterator() as $sheet) {
             foreach ($sheet->getRowIterator() as $row) {
                 $rows[] = $row->toArray();
@@ -185,6 +186,7 @@ it('preserves job construction and serialized chain ordering and configuration',
     Bus::fake();
     ExportActions::$formats = $formats;
     $constructed = [];
+
     foreach ([PrepareCsvExport::class, CreateXlsxFile::class, ExportCompletion::class] as $jobClass) {
         app()->resolving($jobClass, function (object $job) use (&$constructed): void {
             $constructed[] = $job::class;

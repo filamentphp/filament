@@ -121,8 +121,8 @@ class MakeFieldCommand extends Command
 
                 return static::FAILURE;
             }
-
-            $this->framework = $framework = $frameworks[0] ?? null;
+            $this->framework = $frameworks[0] ?? null;
+            $framework = $frameworks[0] ?? null;
             $this->isTypeScript = $this->option('typescript') || $this->option('ts');
             $this->rendererFiles = [];
 

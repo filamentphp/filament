@@ -52,7 +52,7 @@ class UsersQueryBuilderTable extends Component implements HasActions, HasSchemas
                             ->selectable(
                                 IsRelatedToOperator::make()
                                     ->titleAttribute('title')
-                                    ->searchable()
+                                    ->searchable(),
                             ),
                     ]),
             ])

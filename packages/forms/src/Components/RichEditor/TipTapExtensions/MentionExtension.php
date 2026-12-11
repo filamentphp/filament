@@ -3,6 +3,7 @@
 namespace Filament\Forms\Components\RichEditor\TipTapExtensions;
 
 use DOMElement;
+use DOMNode;
 use Tiptap\Core\Node;
 use Tiptap\Utils\HTML;
 
@@ -30,7 +31,7 @@ class MentionExtension extends Node
     {
         $removeContent = static function (DOMElement $element): array {
             // `mention` nodes are leaves; their display text comes from attributes.
-            while ($element->firstChild !== null) {
+            while ($element->firstChild instanceof DOMNode) {
                 $element->removeChild($element->firstChild);
             }
 

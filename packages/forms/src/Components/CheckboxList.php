@@ -205,7 +205,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
             if ($component->hasOptionLabelFromRecordUsingCallback() || $component->hasOptionDescriptionFromRecordUsingCallback()) {
                 $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
-                if ($modifyQueryUsing) {
+                if ($modifyQueryUsing instanceof Closure) {
                     $relationshipQuery = $component->evaluate($modifyQueryUsing, [
                         'query' => $relationshipQuery,
                     ]) ?? $relationshipQuery;
@@ -238,7 +238,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
 
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
-            if ($modifyQueryUsing) {
+            if ($modifyQueryUsing instanceof Closure) {
                 $relationshipQuery = $component->evaluate($modifyQueryUsing, [
                     'query' => $relationshipQuery,
                 ]) ?? $relationshipQuery;

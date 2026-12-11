@@ -182,6 +182,8 @@ When deleting an owned record, Filament recursively deletes its mapped owned des
 
 An omitted row has no browser item state. Filament reconstructs its deletion schema from stored native attributes and field defaults, retaining the full root source state in a separate synthetic row container. Relationship declarations that control recursive deletion must be reproducible from that server data. Do not make them depend on transient per-item browser values or hook-only state that disappears when an item is removed; use a stored discriminator, a stable default, or fixed relationship containers instead.
 
+Reconstructed item callbacks still receive an item key and zero-based index. Rows added by a trusted collection transform use a synthetic key and their submitted position. An omitted row without a source item uses a synthetic key and its position in the related-record traversal. Neither identifies a persisted record: choose deletion schemas from stored values and defaults, never item keys or positions.
+
 ### Conditioning singular relationship writes
 
 Use `RelationshipCondition(false)` on a singular relationship layout to skip creating its owned record, or to delete an existing record through the root write permission, optional child `PersistenceOperationDelete` checks and recursive deletion. The default is `true`, which creates or updates submitted relationship data normally:

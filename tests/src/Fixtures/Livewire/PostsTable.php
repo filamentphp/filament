@@ -245,10 +245,10 @@ class PostsTable extends Component implements HasActions, HasSchemas, Tables\Con
             ->recordActions([
                 ActionGroup::make([
                     Action::make('groupedWithVisibleGroupCondition'),
-                ])->visible(fn (?Model $record): bool => $record !== null),
+                ])->visible(fn (?Model $record): bool => $record instanceof Model),
                 ActionGroup::make([
                     Action::make('groupedWithHiddenGroupCondition'),
-                ])->hidden(fn (?Model $record): bool => $record !== null),
+                ])->hidden(fn (?Model $record): bool => $record instanceof Model),
                 EditAction::make(),
                 DeleteAction::make(),
                 ForceDeleteAction::make(),

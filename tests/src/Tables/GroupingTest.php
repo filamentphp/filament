@@ -140,7 +140,7 @@ it('can group records by relationship', function (): void {
             User::query()
                 ->select('name')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();
@@ -184,7 +184,7 @@ it('can group records by nested relationship', function (): void {
                 ->whereColumn('teams.id', 'users.team_id')
                 ->join('users', 'users.team_id', '=', 'teams.id')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();
@@ -197,10 +197,11 @@ it('can group records by nested relationship', function (): void {
 it('can group records by `BelongsTo` -> `HasOne` relationship', function (): void {
     // Create posts with unique profile bios
     $bios = ['Alpha bio', 'Beta bio', 'Gamma bio', 'Delta bio', 'Epsilon bio'];
+
     foreach ($bios as $bio) {
         $user = User::factory()->has(
             Profile::factory()->state(['bio' => $bio]),
-            'profile'
+            'profile',
         )->create();
         Post::factory()->create(['author_id' => $user->id]);
     }
@@ -212,7 +213,7 @@ it('can group records by `BelongsTo` -> `HasOne` relationship', function (): voi
                 ->whereColumn('profiles.user_id', 'users.id')
                 ->join('users', 'users.id', '=', 'profiles.user_id')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();
@@ -225,11 +226,12 @@ it('can group records by `BelongsTo` -> `HasOne` relationship', function (): voi
 it('can group records by `BelongsTo` -> `HasOne` -> `BelongsTo` relationship', function (): void {
     // Create posts with users that have profiles linked to companies
     $companyNames = ['Acme Corp', 'Beta Inc', 'Gamma LLC', 'Delta Co', 'Epsilon Ltd'];
+
     foreach ($companyNames as $companyName) {
         $company = Company::factory()->create(['name' => $companyName]);
         $user = User::factory()->has(
             Profile::factory()->for($company, 'company'),
-            'profile'
+            'profile',
         )->create();
         Post::factory()->create(['author_id' => $user->id]);
     }
@@ -242,7 +244,7 @@ it('can group records by `BelongsTo` -> `HasOne` -> `BelongsTo` relationship', f
                 ->join('profiles', 'profiles.company_id', '=', 'companies.id')
                 ->join('users', 'users.id', '=', 'profiles.user_id')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();
@@ -255,11 +257,12 @@ it('can group records by `BelongsTo` -> `HasOne` -> `BelongsTo` relationship', f
 it('can group records by `HasOne` -> `BelongsTo` relationship', function (): void {
     // Create users with profiles linked to different companies
     $companyNames = ['Alpha Corp', 'Beta Corp', 'Gamma Corp', 'Delta Corp', 'Epsilon Corp'];
+
     foreach ($companyNames as $companyName) {
         $company = Company::factory()->create(['name' => $companyName]);
         User::factory()->has(
             Profile::factory()->for($company, 'company'),
-            'profile'
+            'profile',
         )->create();
     }
 
@@ -270,7 +273,7 @@ it('can group records by `HasOne` -> `BelongsTo` relationship', function (): voi
                 ->whereColumn('companies.id', 'profiles.company_id')
                 ->join('profiles', 'profiles.company_id', '=', 'companies.id')
                 ->whereColumn('profiles.user_id', 'users.id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('users.id')
         ->get();
@@ -283,13 +286,14 @@ it('can group records by `HasOne` -> `BelongsTo` relationship', function (): voi
 it('can group records by `HasOne` -> `HasOne` relationship', function (): void {
     // Create users with profiles that have settings
     $themes = ['alpha-theme', 'beta-theme', 'gamma-theme', 'delta-theme', 'epsilon-theme'];
+
     foreach ($themes as $theme) {
         User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['theme' => $theme]),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
     }
 
@@ -300,7 +304,7 @@ it('can group records by `HasOne` -> `HasOne` relationship', function (): void {
                 ->whereColumn('settings.profile_id', 'profiles.id')
                 ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                 ->whereColumn('profiles.user_id', 'users.id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('users.id')
         ->get();
@@ -312,6 +316,7 @@ it('can group records by `HasOne` -> `HasOne` relationship', function (): void {
 
 it('can group records by `MorphOne` relationship', function (): void {
     $urls = ['alpha.jpg', 'beta.jpg', 'gamma.jpg', 'delta.jpg', 'epsilon.jpg'];
+
     foreach ($urls as $url) {
         $user = User::factory()->create();
         Image::factory()->create([
@@ -327,7 +332,7 @@ it('can group records by `MorphOne` relationship', function (): void {
                 ->select('url')
                 ->whereColumn('images.imageable_id', 'users.id')
                 ->where('images.imageable_type', User::class)
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('users.id')
         ->get();
@@ -357,12 +362,12 @@ it('can group records with nullable `BelongsTo` relationship', function (): void
 it('can group records with nullable `HasOne` relationship', function (): void {
     $userWithProfile1 = User::factory()->has(
         Profile::factory()->state(['bio' => 'Alpha bio']),
-        'profile'
+        'profile',
     )->create();
 
     $userWithProfile2 = User::factory()->has(
         Profile::factory()->state(['bio' => 'Beta bio']),
-        'profile'
+        'profile',
     )->create();
 
     $userWithoutProfile1 = User::factory()->create();
@@ -405,7 +410,7 @@ it('can group records with nullable `MorphOne` relationship', function (): void 
 it('can group records with nullable nested `BelongsTo` -> `HasOne` relationship', function (): void {
     $userWithProfile = User::factory()->has(
         Profile::factory()->state(['bio' => 'Alpha bio']),
-        'profile'
+        'profile',
     )->create();
     $postWithAuthorAndProfile = Post::factory()->create(['author_id' => $userWithProfile->id]);
 
@@ -426,13 +431,13 @@ it('can group records with nullable nested `BelongsTo` -> `HasOne` -> `BelongsTo
     $company = Company::factory()->create(['name' => 'Acme Corp']);
     $userWithProfileAndCompany = User::factory()->has(
         Profile::factory()->for($company, 'company'),
-        'profile'
+        'profile',
     )->create();
     $postComplete = Post::factory()->create(['author_id' => $userWithProfileAndCompany->id]);
 
     $userWithProfileNoCompany = User::factory()->has(
         Profile::factory()->state(['company_id' => null]),
-        'profile'
+        'profile',
     )->create();
     $postNoCompany = Post::factory()->create(['author_id' => $userWithProfileNoCompany->id]);
 
@@ -452,13 +457,14 @@ it('can group records with nullable nested `BelongsTo` -> `HasOne` -> `BelongsTo
 it('can group records by `HasOneThrough` relationship', function (): void {
     // Create users with profiles that have settings with unique themes
     $themes = ['alpha-theme', 'beta-theme', 'gamma-theme', 'delta-theme', 'epsilon-theme'];
+
     foreach ($themes as $theme) {
         User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['theme' => $theme]),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
     }
 
@@ -468,7 +474,7 @@ it('can group records by `HasOneThrough` relationship', function (): void {
                 ->select('theme')
                 ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                 ->whereColumn('profiles.user_id', 'users.id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('users.id')
         ->get();
@@ -483,15 +489,15 @@ it('can group records with nullable `HasOneThrough` relationship', function (): 
     $userWithSetting = User::factory()->has(
         Profile::factory()->has(
             Setting::factory()->state(['theme' => 'dark']),
-            'setting'
+            'setting',
         ),
-        'profile'
+        'profile',
     )->create();
 
     // User with profile but no setting
     $userWithProfileNoSetting = User::factory()->has(
         Profile::factory(),
-        'profile'
+        'profile',
     )->create();
 
     // User without profile (no setting possible)
@@ -508,13 +514,14 @@ it('can group records with nullable `HasOneThrough` relationship', function (): 
 it('can group records by `BelongsTo` -> `HasOneThrough` relationship', function (): void {
     // Create posts with authors that have settings via HasOneThrough
     $themes = ['alpha-theme', 'beta-theme', 'gamma-theme', 'delta-theme', 'epsilon-theme'];
+
     foreach ($themes as $theme) {
         $user = User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['theme' => $theme]),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
 
         Post::factory()->create(['author_id' => $user->id]);
@@ -527,7 +534,7 @@ it('can group records by `BelongsTo` -> `HasOneThrough` relationship', function 
                 ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                 ->join('users', 'users.id', '=', 'profiles.user_id')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();
@@ -542,16 +549,16 @@ it('can group records with nullable `BelongsTo` -> `HasOneThrough` relationship'
     $userWithSetting = User::factory()->has(
         Profile::factory()->has(
             Setting::factory()->state(['theme' => 'dark']),
-            'setting'
+            'setting',
         ),
-        'profile'
+        'profile',
     )->create();
     $postWithSetting = Post::factory()->create(['author_id' => $userWithSetting->id]);
 
     // Post with author with profile but no setting
     $userWithProfileNoSetting = User::factory()->has(
         Profile::factory(),
-        'profile'
+        'profile',
     )->create();
     $postNoSetting = Post::factory()->create(['author_id' => $userWithProfileNoSetting->id]);
 
@@ -809,7 +816,7 @@ it('can group records by `BelongsTo` relationship that uses `withTrashed()` when
                 ->select('id')
                 ->withTrashed()
                 ->whereColumn('tickets.id', 'ticket_messages.ticket_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('ticket_messages.id')
         ->get();
@@ -821,10 +828,11 @@ it('can group records by `BelongsTo` relationship that uses `withTrashed()` when
 
 it('can group records by `HasOne` relationship', function (): void {
     $bios = ['Alpha bio', 'Beta bio', 'Gamma bio', 'Delta bio', 'Epsilon bio'];
+
     foreach ($bios as $bio) {
         User::factory()->has(
             Profile::factory()->state(['bio' => $bio]),
-            'profile'
+            'profile',
         )->create();
     }
 
@@ -833,7 +841,7 @@ it('can group records by `HasOne` relationship', function (): void {
             Profile::query()
                 ->select('bio')
                 ->whereColumn('profiles.user_id', 'users.id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('users.id')
         ->get();
@@ -845,6 +853,7 @@ it('can group records by `HasOne` relationship', function (): void {
 
 it('can group records by `BelongsToThrough` relationship', function (): void {
     $companyNames = ['Alpha Co', 'Beta Co', 'Gamma Co', 'Delta Co', 'Epsilon Co'];
+
     foreach ($companyNames as $companyName) {
         $company = Company::factory()->create(['name' => $companyName]);
         $team = Team::factory()->create(['company_id' => $company->id]);
@@ -857,7 +866,7 @@ it('can group records by `BelongsToThrough` relationship', function (): void {
                 ->select('companies.name')
                 ->join('teams', 'teams.company_id', '=', 'companies.id')
                 ->whereColumn('teams.id', 'users.team_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('users.id')
         ->get();
@@ -869,6 +878,7 @@ it('can group records by `BelongsToThrough` relationship', function (): void {
 
 it('can group records by `BelongsTo` -> `BelongsToThrough` relationship', function (): void {
     $companyNames = ['Acme Corp', 'Beta Inc', 'Gamma LLC', 'Delta Co', 'Epsilon Ltd'];
+
     foreach ($companyNames as $companyName) {
         $company = Company::factory()->create(['name' => $companyName]);
         $team = Team::factory()->create(['company_id' => $company->id]);
@@ -883,7 +893,7 @@ it('can group records by `BelongsTo` -> `BelongsToThrough` relationship', functi
                 ->join('teams', 'teams.company_id', '=', 'companies.id')
                 ->join('users', 'users.team_id', '=', 'teams.id')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();
@@ -921,14 +931,15 @@ it('can group records with nullable `BelongsTo` -> `BelongsToThrough` relationsh
 
 it('can group records by `HasOneThrough` -> `BelongsTo` relationship', function (): void {
     $languageNames = ['Alpha Lang', 'Beta Lang', 'Gamma Lang', 'Delta Lang', 'Epsilon Lang'];
+
     foreach ($languageNames as $languageName) {
         $language = Language::factory()->create(['name' => $languageName]);
         User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['language_id' => $language->id]),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
     }
 
@@ -939,7 +950,7 @@ it('can group records by `HasOneThrough` -> `BelongsTo` relationship', function 
                 ->join('settings', 'settings.language_id', '=', 'languages.id')
                 ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                 ->whereColumn('profiles.user_id', 'users.id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('users.id')
         ->get();
@@ -955,24 +966,24 @@ it('can group records with nullable `HasOneThrough` -> `BelongsTo` relationship'
     $userWithLanguage = User::factory()->has(
         Profile::factory()->has(
             Setting::factory()->state(['language_id' => $language->id]),
-            'setting'
+            'setting',
         ),
-        'profile'
+        'profile',
     )->create();
 
     // User with profile and setting but no language
     $userWithSettingNoLanguage = User::factory()->has(
         Profile::factory()->has(
             Setting::factory()->state(['language_id' => null]),
-            'setting'
+            'setting',
         ),
-        'profile'
+        'profile',
     )->create();
 
     // User with profile but no setting
     $userWithProfileNoSetting = User::factory()->has(
         Profile::factory(),
-        'profile'
+        'profile',
     )->create();
 
     // User without profile
@@ -987,14 +998,15 @@ it('can group records with nullable `HasOneThrough` -> `BelongsTo` relationship'
 
 it('can group records by `BelongsTo` -> `HasOneThrough` -> `BelongsTo` relationship', function (): void {
     $languageNames = ['Alpha Lang', 'Beta Lang', 'Gamma Lang', 'Delta Lang', 'Epsilon Lang'];
+
     foreach ($languageNames as $languageName) {
         $language = Language::factory()->create(['name' => $languageName]);
         $user = User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['language_id' => $language->id]),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
         Post::factory()->create(['author_id' => $user->id]);
     }
@@ -1007,7 +1019,7 @@ it('can group records by `BelongsTo` -> `HasOneThrough` -> `BelongsTo` relations
                 ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                 ->join('users', 'users.id', '=', 'profiles.user_id')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();
@@ -1037,7 +1049,7 @@ it('can group records by `HasOne` relationship that uses a custom `where()` cons
                 ->select('posts.title')
                 ->whereColumn('posts.author_id', 'users.id')
                 ->where('posts.is_published', true)
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('users.id')
         ->get();
@@ -1056,9 +1068,9 @@ it('can group records by `HasOneThrough` -> `BelongsTo` relationship that uses `
         User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['language_id' => $language->id]),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
     }
 
@@ -1073,7 +1085,7 @@ it('can group records by `HasOneThrough` -> `BelongsTo` relationship that uses `
                 ->join('settings', 'settings.language_id', '=', 'languages.id')
                 ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                 ->whereColumn('profiles.user_id', 'users.id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('users.id')
         ->get();

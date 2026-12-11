@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use ReflectionClass;
 use ReflectionException;
+use ReflectionType;
 
 trait CanReadModelSchemas
 {
@@ -74,7 +75,7 @@ trait CanReadModelSchemas
             $type = $modelInstanceReflection->getMethod($guessedRelationshipName)->getReturnType();
 
             if (
-                (! $type) ||
+                (! $type instanceof ReflectionType) ||
                 (! method_exists($type, 'getName')) ||
                 ($type->getName() !== BelongsTo::class)
             ) {

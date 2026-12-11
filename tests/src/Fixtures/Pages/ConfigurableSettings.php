@@ -28,14 +28,14 @@ class ConfigurableSettings extends Page
 
     public function mount(): void
     {
-        if ($configuration = static::getConfiguration()) {
+        if (($configuration = static::getConfiguration()) instanceof ConfigurableSettingsConfiguration) {
             $this->settingsCategory = $configuration->getSettingsCategory();
         }
     }
 
     public static function getNavigationLabel(): string
     {
-        if ($configuration = static::getConfiguration()) {
+        if (($configuration = static::getConfiguration()) instanceof ConfigurableSettingsConfiguration) {
             if ($label = $configuration->getNavigationLabel()) {
                 return $label;
             }
@@ -46,7 +46,7 @@ class ConfigurableSettings extends Page
 
     public static function getNavigationGroup(): string | UnitEnum | null
     {
-        if ($configuration = static::getConfiguration()) {
+        if (($configuration = static::getConfiguration()) instanceof ConfigurableSettingsConfiguration) {
             if ($group = $configuration->getNavigationGroup()) {
                 return $group;
             }
@@ -57,7 +57,7 @@ class ConfigurableSettings extends Page
 
     public static function getNavigationSort(): ?int
     {
-        if ($configuration = static::getConfiguration()) {
+        if (($configuration = static::getConfiguration()) instanceof ConfigurableSettingsConfiguration) {
             if ($sort = $configuration->getNavigationSort()) {
                 return $sort;
             }

@@ -538,6 +538,7 @@ func conformanceFixture() *filament.Panel {
 		subjectConformancePage(),
 		persistenceConformancePage(),
 		conformanceSelects(),
+		conformanceSections(),
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
@@ -1141,6 +1142,36 @@ func optionPredicatesConformancePage() *filament.Page {
 			filament.NewSelect("local").Options(options).DisableOptionWhen(disable), remote("remote"),
 		}),
 	)})
+}
+
+func conformanceSections() *filament.Page {
+	return filament.NewPage("sections").Schema([]filament.Component{
+		filament.NewSection("Default"),
+		filament.NewSection("").Description("Description only"),
+		filament.NewSection("Billing").HeadingLevel(filament.HeadingLevelH3).Aside(true),
+		filament.NewSection("Reset").
+			HeadingLevel(func(*filament.Context) (filament.HeadingLevel, error) {
+				panic("replaced heading level ran")
+			}).
+			HeadingLevel(filament.HeadingLevelH2).
+			Aside(func(*filament.Context) (bool, error) { panic("replaced aside ran") }).Aside(false),
+		filament.NewForm("presentation").Schema([]filament.Component{
+			filament.NewTextInput("layout").Default("card").Live(true),
+			filament.NewSection("Billing").Key("expression").
+				Heading(filament.When(filament.State("layout").Is("headerless"), "", "Billing")).
+				HeadingLevel(filament.When(filament.State("layout").Is("aside"), filament.HeadingLevelH4, filament.HeadingLevelH3)).
+				Aside(filament.State("layout").Is("aside")).
+				Schema([]filament.Component{filament.NewTextInput("name").Default("Ada")}),
+			filament.NewSection("Notes").Key("callback").
+				HeadingLevel(func(ctx *filament.Context) (filament.HeadingLevel, error) {
+					if ctx.String("layout") == "aside" {
+						return filament.HeadingLevelH5, nil
+					}
+					return filament.HeadingLevelH2, nil
+				}).
+				Aside(func(ctx *filament.Context) (bool, error) { return ctx.String("layout") == "aside", nil }),
+		}),
+	})
 }
 
 // conformanceCombinations returns the page whose forms cover combinations of

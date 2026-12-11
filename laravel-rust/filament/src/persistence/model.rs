@@ -342,7 +342,8 @@ impl<M: Model> ModelPersistence<M> {
                     }
                     for record in query.order_by(N::META.key.asc()).get().await? {
                         let key = serde_json::to_value(N::META.key.get(&record))?;
-                        let source = related_context::<N>(&context, &path, Some((&key, values.len().to_string())));
+                        let source =
+                            related_context::<N>(&context, &path, Some((&key, values.len().to_string(), values.len())));
                         let mut attributes = mapping.load(source, record).await?;
                         attributes.insert("_record".to_owned(), key);
                         values.push(Value::Object(attributes));
@@ -404,17 +405,15 @@ impl<M: Model> ModelPersistence<M> {
                             Source {
                                 values: source.state().snapshot(),
                                 container: plan.container.clone(),
+                                item: plan.item.clone(),
                             }
                         } else {
                             let created = related_context::<N>(
                                 &source,
                                 &path,
-                                Some((&Value::Null, format!("__created_{position}"))),
+                                Some((&Value::Null, format!("__created_{position}"), position)),
                             );
-                            Source {
-                                values: created.state().snapshot(),
-                                container: created.container_levels().to_vec(),
-                            }
+                            Source::new(&created)
                         });
                         item_mapping.plans = plan.into_iter().collect();
                         let record = Arc::new(item_mapping)
@@ -426,8 +425,11 @@ impl<M: Model> ModelPersistence<M> {
                     for (position, record) in relation(&parent).get().await?.into_iter().enumerate() {
                         if !retained.contains(N::META.key.get(&record)) {
                             let key = serde_json::to_value(N::META.key.get(&record))?;
-                            let context =
-                                related_context::<N>(&source, &path, Some((&key, format!("__deleted_{position}"))));
+                            let context = related_context::<N>(
+                                &source,
+                                &path,
+                                Some((&key, format!("__deleted_{position}"), position)),
+                            );
                             mapping.delete(context, record).await?;
                         }
                     }
@@ -439,8 +441,11 @@ impl<M: Model> ModelPersistence<M> {
                 Box::pin(async move {
                     for (position, record) in relation(&parent).get().await?.into_iter().enumerate() {
                         let key = serde_json::to_value(N::META.key.get(&record))?;
-                        let source =
-                            related_context::<N>(&context, &path, Some((&key, format!("__deleted_{position}"))));
+                        let source = related_context::<N>(
+                            &context,
+                            &path,
+                            Some((&key, format!("__deleted_{position}"), position)),
+                        );
                         mapping.delete(source, record).await?;
                     }
                     Ok(())
@@ -531,6 +536,7 @@ impl<M: Model> ModelPersistence<M> {
                 mapping.source = Some(Source {
                     values: Arc::clone(&tree.values),
                     container: Vec::new(),
+                    item: None,
                 });
                 mapping.plans = vec![Plan::from_tree(&tree, &tree.roots, "", Some(&submitted), &conditions)];
                 let mapping = Arc::new(mapping);
@@ -654,10 +660,7 @@ impl<M: Model> ModelPersistence<M> {
                     .as_ref()
                     .map_or_else(|| context.clone(), |source| source.context(&context));
                 let source = mapping.reconstruct(&source, values.clone()).await?;
-                mapping.source = Some(Source {
-                    values: source.state().snapshot(),
-                    container: source.container_levels().to_vec(),
-                });
+                mapping.source = Some(Source::new(&source));
                 source
             } else {
                 context.clone()
@@ -726,10 +729,7 @@ impl<M: Model> ModelPersistence<M> {
     fn delete(self: &Arc<Self>, parent: Context, record: M) -> CallbackFuture<()> {
         let mut mapping = (**self).clone();
         mapping.plans.clear();
-        mapping.source = Some(Source {
-            values: parent.state().snapshot(),
-            container: parent.container_levels().to_vec(),
-        });
+        mapping.source = Some(Source::new(&parent));
         let mapping = Arc::new(mapping);
         Box::pin(async move {
             mapping.check()?;
@@ -738,10 +738,7 @@ impl<M: Model> ModelPersistence<M> {
             authorize_record(mapping.authorize.as_ref(), context.clone(), Operation::Delete).await?;
             let context = mapping.reconstruct(&context, Map::new()).await?;
             let mut mapping = (*mapping).clone();
-            mapping.source = Some(Source {
-                values: context.state().snapshot(),
-                container: context.container_levels().to_vec(),
-            });
+            mapping.source = Some(Source::new(&context));
             let mapping = mapping.resolve(&context, context.state().snapshot(), None).await?;
             for relation in &mapping.related {
                 (relation.remove)(context.clone(), record.clone()).await?;
@@ -943,11 +940,27 @@ type RelatedFactory<M> = Arc<dyn Fn(String, Prop<Schema>, Vec<Plan>, Option<Sour
 struct Source {
     values: Arc<Map<String, Value>>,
     container: Vec<String>,
+    item: Option<(String, usize)>,
 }
 
 impl Source {
+    fn new(context: &Context) -> Self {
+        Self {
+            values: context.state().snapshot(),
+            container: context.container_levels().to_vec(),
+            item: context
+                .item_key()
+                .zip(context.item_index())
+                .map(|(key, index)| (key.to_owned(), index)),
+        }
+    }
+
     fn context(&self, context: &Context) -> Context {
-        context.with_state(Arc::clone(&self.values)).at(&self.container)
+        let context = context.with_state(Arc::clone(&self.values)).at(&self.container);
+        match &self.item {
+            Some((key, index)) => context.with_item(key, *index),
+            None => context,
+        }
     }
 }
 
@@ -956,6 +969,7 @@ struct Plan {
     entries: Vec<Planned>,
     container: Vec<String>,
     selector: Option<Value>,
+    item: Option<(String, usize)>,
 }
 
 impl Plan {
@@ -1027,15 +1041,18 @@ impl Plan {
                     entry
                         .children
                         .iter()
-                        .map(|index| {
+                        .enumerate()
+                        .map(|(position, index)| {
                             let item = &tree.entries[*index];
-                            Self::from_tree(
+                            let mut plan = Self::from_tree(
                                 tree,
                                 &item.children,
                                 item.path.as_deref().unwrap_or_default(),
                                 submitted,
                                 conditions,
-                            )
+                            );
+                            plan.item = item.item.as_ref().map(|key| (key.clone(), position));
+                            plan
                         })
                         .collect()
                 } else {
@@ -1067,6 +1084,7 @@ impl Plan {
                 .map(str::to_owned)
                 .collect(),
             selector: get_path(&tree.values, &format!("{prefix}._record")).cloned(),
+            item: None,
         }
     }
 }
@@ -1269,13 +1287,12 @@ fn check_record_connection<M: Model>(record: &M) -> laravel::Result<()> {
     Ok(())
 }
 
-fn related_context<M: Model>(context: &Context, path: &str, item: Option<(&Value, String)>) -> Context {
+fn related_context<M: Model>(context: &Context, path: &str, item: Option<(&Value, String, usize)>) -> Context {
     let mut container = context.container_levels().to_vec();
     container.extend(path.split('.').map(str::to_owned));
     let mut context = context.clone();
-    if let Some((selector, fallback)) = item {
+    if let Some((selector, fallback, mut position)) = item {
         let state = context.state().snapshot();
-        let mut position = fallback.parse::<usize>().ok();
         let key = get_path(&state, &container.join("."))
             .and_then(Value::as_object)
             .and_then(|items| {
@@ -1283,7 +1300,7 @@ fn related_context<M: Model>(context: &Context, path: &str, item: Option<(&Value
                     let existing = value.get("_record")?;
                     let matches = record_key::<M>(existing).ok()? == record_key::<M>(selector).ok()?;
                     matches.then(|| {
-                        position = Some(index);
+                        position = index;
                         key.clone()
                     })
                 })
@@ -1295,9 +1312,7 @@ fn related_context<M: Model>(context: &Context, path: &str, item: Option<(&Value
                 }
                 key
             });
-        if let Some(position) = position {
-            context = context.with_item(&key, position);
-        }
+        context = context.with_item(&key, position);
         container.push(key);
     }
     context.at(&container)

@@ -101,6 +101,7 @@ class Context
         if ($this->subject === null) {
             return null;
         }
+
         if ($subjectType !== null && $subjectType !== $this->subject->type) {
             throw new LogicException('The requested subject type does not match the configured subject.');
         }
@@ -119,6 +120,7 @@ class Context
         if ($this->subjectReplacements === null || $this->subject === null) {
             throw new LogicException('Subjects may only be replaced by submit handlers and writing methods with a subject.');
         }
+
         if (! $subject instanceof $this->subject->type) {
             throw new LogicException('A replacement subject must match the configured subject type.');
         }
@@ -153,6 +155,7 @@ class Context
     public function publishSubjects(bool &$published = false): Closure
     {
         $before = [];
+
         foreach ($this->subjectReplacements ?? [] as $scope => $subject) {
             $before[] = [$scope, $scope->instance, $scope->revision];
             $scope->instance = $subject;
@@ -227,6 +230,7 @@ class Context
             'parentSubject' => $this->getParentSubject(),
         ];
         $objects = [$this, $this->request, $this->state];
+
         if (($subject = $this->getSubject()) !== null) {
             $objects[] = $subject;
         }

@@ -98,7 +98,6 @@ class MakeSettingsPageCommand extends Command
             ),
             new InputOption(
                 name: 'panel',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The panel to create the resource in',
             ),

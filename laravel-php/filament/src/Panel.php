@@ -136,6 +136,7 @@ class Panel
             }
 
             $methodsUrl = $this->url($page);
+
             if (($queryString = $request->getQueryString()) !== null) {
                 $methodsUrl .= '?' . $queryString;
             }

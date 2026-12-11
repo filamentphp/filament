@@ -183,7 +183,7 @@ trait CanManipulateFiles
     {
         $newlySkippedColumns = array_diff_key($skippedColumns, $this->reportedSkippedColumns);
 
-        if (empty($newlySkippedColumns)) {
+        if ($newlySkippedColumns === []) {
             return;
         }
 

@@ -153,7 +153,7 @@ trait CanReorderRecords
         return new Expression(
             'case ' . $this->getTableReorderKeys($order)
                 ->map(fn (int | string $recordKey, int $recordIndex): string => 'when ' . $wrappedKeyColumn . ' = ' . ((is_string($recordKey) && ($connection->getDriverName() === 'sqlsrv')) ? 'N' : '') . $connection->escape($recordKey) . ' then ' . ($recordIndex + 1))
-                ->implode(' ') . ' end'
+                ->implode(' ') . ' end',
         );
     }
 
