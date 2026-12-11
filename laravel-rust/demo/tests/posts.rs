@@ -3,7 +3,9 @@ use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 
 #[laravel::test]
-async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_request(app: Application) {
+async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_request(
+    app: Application,
+) {
     let user = User::factory().create().await.expect("user");
     app.get("/app/posts")
         .acting_as(&user)
@@ -27,11 +29,18 @@ async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_re
     assert_eq!(post.title, "First post");
     assert_eq!(post.user_id, user.id);
     assert!(post.body.is_none());
-    let note = PostNote::query().first().await.expect("query").expect("note");
+    let note = PostNote::query()
+        .first()
+        .await
+        .expect("query")
+        .expect("note");
     assert_eq!(note.post_id, post.id);
     assert_eq!(note.body, "Review draft");
     created.assert_json_fragment(json!({"notes.0._record": note.id}));
-    created.assert_json_path("submitted.schema.2.props.content", format!("Editing post {}", post.id));
+    created.assert_json_path(
+        "submitted.schema.2.props.content",
+        format!("Editing post {}", post.id),
+    );
     app.get("/app/posts")
         .acting_as(&user)
         .with_cookies_from(&created)
@@ -60,14 +69,21 @@ async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_re
     post = Post::find_or_fail(post.id).await.expect("post");
     assert_eq!(post.title, "Updated post");
     assert_eq!(PostNote::query().count().await.expect("count"), 2);
-    assert_eq!(PostNote::find_or_fail(note.id).await.expect("note").body, "Reviewed");
+    assert_eq!(
+        PostNote::find_or_fail(note.id).await.expect("note").body,
+        "Reviewed"
+    );
     app.post("/app/posts").acting_as(&user).with_cookies_from(&updated)
         .json(json!({"component": "post", "method": "submit", "state": {"title": "Updated post", "body": "A note", "notes": []}}))
         .await.assert_ok().assert_json_missing_path("errors");
     assert_eq!(PostNote::query().count().await.expect("count"), 0);
 
     let other_user = User::factory().create().await.expect("user");
-    update!(post { user_id: other_user.id }).await.expect("transfer");
+    update!(post {
+        user_id: other_user.id
+    })
+    .await
+    .expect("transfer");
     app.get("/app/posts")
         .acting_as(&user)
         .with_cookies_from(&updated)
@@ -78,7 +94,11 @@ async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_re
 #[laravel::test]
 async fn only_the_server_selected_owned_post_can_be_edited(app: Application) {
     let user = User::factory().create().await.expect("user");
-    let owned = Post::factory().for_(Post::user, &user).create().await.expect("owned");
+    let owned = Post::factory()
+        .for_(Post::user, &user)
+        .create()
+        .await
+        .expect("owned");
     let foreign = create!(Post::factory() { title: "Other user's post" })
         .await
         .expect("foreign");
@@ -89,11 +109,17 @@ async fn only_the_server_selected_owned_post_can_be_edited(app: Application) {
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.state.title", owned.title.clone());
+        .equals(
+            "page.schema.0.schema.0.props.state.title",
+            owned.title.clone(),
+        );
     app.post("/app/posts").acting_as(&user).with_session(selection)
         .json(json!({ "component": "post", "method": "submit", "state": { "title": "Owned update", "body": null, "id": foreign.id } }))
         .await.assert_ok().assert_json_missing_path("errors");
-    assert_eq!(Post::find_or_fail(owned.id).await.expect("owned").title, "Owned update");
+    assert_eq!(
+        Post::find_or_fail(owned.id).await.expect("owned").title,
+        "Owned update"
+    );
     assert_eq!(
         Post::find_or_fail(foreign.id).await.expect("foreign").title,
         foreign.title
@@ -109,7 +135,9 @@ async fn only_the_server_selected_owned_post_can_be_edited(app: Application) {
         app.post("/app/posts")
             .acting_as(&user)
             .with_session(selection)
-            .json(json!({ "component": "post", "method": "submit", "state": { "title": "Denied" } }))
+            .json(
+                json!({ "component": "post", "method": "submit", "state": { "title": "Denied" } }),
+            )
             .await
             .assert_status(404);
     }

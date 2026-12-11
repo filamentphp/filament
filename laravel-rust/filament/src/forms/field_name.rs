@@ -32,7 +32,10 @@ impl From<&String> for FieldName {
 
 impl fmt::Debug for FieldName {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_tuple("FieldName").field(&self.name).finish()
+        formatter
+            .debug_tuple("FieldName")
+            .field(&self.name)
+            .finish()
     }
 }
 
@@ -40,7 +43,13 @@ impl fmt::Debug for FieldName {
 impl<M, T> From<laravel::model::Column<M, T>> for FieldName
 where
     M: laravel::model::Model,
-    T: serde::Serialize + serde::de::DeserializeOwned + laravel::db::IntoExpr + Clone + Send + Sync + 'static,
+    T: serde::Serialize
+        + serde::de::DeserializeOwned
+        + laravel::db::IntoExpr
+        + Clone
+        + Send
+        + Sync
+        + 'static,
 {
     fn from(column: laravel::model::Column<M, T>) -> Self {
         Self {

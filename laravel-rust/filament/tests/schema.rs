@@ -85,7 +85,10 @@ async fn dynamic_slots_do_not_repeat_ancestor_visibility_callbacks_per_item() {
         app.get(PAGE).await.assert_ok();
         counts.push(calls.load(Ordering::SeqCst));
     }
-    assert_eq!(counts[1], counts[0], "visibility calls must not grow with item count");
+    assert_eq!(
+        counts[1], counts[0],
+        "visibility calls must not grow with item count"
+    );
 }
 
 #[laravel::test]
@@ -94,14 +97,19 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "plan": "pro", "members": [{}] })) })
-            .submit_action_label(move |context: Context| async move { Ok(format!("Save {}", plan(context))) })
+            .submit_action_label(move |context: Context| async move {
+                Ok(format!("Save {}", plan(context)))
+            })
             .schema([
                 Component::from(TextInput::new("plan").live(true)),
                 Section::new("Plan")
-                    .heading(move |context: Context| async move { Ok(format!("The {} plan", plan(context))) })
+                    .heading(move |context: Context| async move {
+                        Ok(format!("The {} plan", plan(context)))
+                    })
                     .description(|_| async { Ok(String::new()) })
-                    .schema([Text::new("")
-                        .content(move |context: Context| async move { Ok(format!("You're on {}.", plan(context))) })])
+                    .schema([Text::new("").content(move |context: Context| async move {
+                        Ok(format!("You're on {}.", plan(context)))
+                    })])
                     .into(),
                 Repeater::new("members")
                     .add_action_label(|context: Context| async move {
@@ -122,17 +130,32 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
             "page.schema.0.schema.1.props",
             json!({ "heading": "The pro plan", "description": null }),
         )
-        .equals("page.schema.0.schema.1.schema.0.props.content", json!("You're on pro."))
-        .equals("page.schema.0.schema.2.props.addActionLabel", json!("Add member 2"))
-        .equals("page.schema.0.schema.3.props.addActionLabel", json!("Add to guests"));
+        .equals(
+            "page.schema.0.schema.1.schema.0.props.content",
+            json!("You're on pro."),
+        )
+        .equals(
+            "page.schema.0.schema.2.props.addActionLabel",
+            json!("Add member 2"),
+        )
+        .equals(
+            "page.schema.0.schema.3.props.addActionLabel",
+            json!("Add to guests"),
+        );
 
     let response = app
         .post(METHODS)
-        .json(common::update("plan", &json!({ "plan": "team", "members": ["0"] })))
+        .json(common::update(
+            "plan",
+            &json!({ "plan": "team", "members": ["0"] }),
+        ))
         .await
         .assert_ok()
         .json();
-    assert_eq!(response["schema"][1]["props"]["heading"], json!("The team plan"));
+    assert_eq!(
+        response["schema"][1]["props"]["heading"],
+        json!("The team plan")
+    );
     assert_eq!(
         response["schema"][1]["schema"][0]["props"]["content"],
         json!("You're on team.")
@@ -362,7 +385,10 @@ async fn text_takes_the_shared_component_builders() {
 #[laravel::test]
 async fn a_failing_custom_component_fails_the_page() {
     let app = app(vec![
-        CustomComponent::new("broken", |_: Context| async { Err::<(), _>(laravel::abort(503)) }).into(),
+        CustomComponent::new("broken", |_: Context| async {
+            Err::<(), _>(laravel::abort(503))
+        })
+        .into(),
     ]);
 
     app.get("/admin/home").await.assert_status(503);
@@ -396,7 +422,9 @@ async fn a_form_inside_a_custom_component_renders_and_submits() {
 #[laravel::test]
 async fn a_section_hides_or_disables_everything_inside_it() {
     let submitted = Submitted::default();
-    let company = |context: Context| async move { Ok(context.get_string("type").as_deref() == Some("company")) };
+    let company = |context: Context| async move {
+        Ok(context.get_string("type").as_deref() == Some("company"))
+    };
     let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
         Component::from(
             submitted
@@ -409,14 +437,17 @@ async fn a_section_hides_or_disables_everything_inside_it() {
                             .default("person"),
                     ),
                     Component::from(
-                        Section::new("Company").key("company").visible(company).schema([
-                            Component::from(TextInput::new("vat").required(true)),
-                            Component::from(
-                                Repeater::new("directors")
-                                    .required(true)
-                                    .schema([TextInput::new("name")]),
-                            ),
-                        ]),
+                        Section::new("Company")
+                            .key("company")
+                            .visible(company)
+                            .schema([
+                                Component::from(TextInput::new("vat").required(true)),
+                                Component::from(
+                                    Repeater::new("directors")
+                                        .required(true)
+                                        .schema([TextInput::new("name")]),
+                                ),
+                            ]),
                     ),
                     Component::from(Section::new("Billing").disabled(true).schema([
                         Component::from(TextInput::new("plan")),
@@ -453,7 +484,10 @@ async fn a_section_hides_or_disables_everything_inside_it() {
     assert_eq!(submitted.get(), Some(json!({ "type": "person" })));
 
     app.post(METHODS)
-        .json(common::submit(common::holding(state, json!({ "type": "company" }))))
+        .json(common::submit(common::holding(
+            state,
+            json!({ "type": "company" }),
+        )))
         .await
         .assert_errors(&["vat", "directors"]);
 
@@ -476,17 +510,15 @@ async fn a_section_hides_or_disables_everything_inside_it() {
 #[laravel::test]
 async fn a_form_inside_a_disabled_component_is_disabled() {
     let submitted = Submitted::default();
-    let app = common::app([
-        Panel::new("admin").pages([
-            Page::new("settings").schema([Section::new("Locked").disabled(true).schema([submitted
-                .form()
-                .fill_using(|_| async { Ok(json!({ "plan": "free" })) })
-                .schema([
-                    Component::from(TextInput::new("plan")),
-                    Component::from(Repeater::new("seats").schema([TextInput::new("email")])),
-                ])])]),
-        ]),
-    ]);
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
+        Section::new("Locked").disabled(true).schema([submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "plan": "free" })) })
+            .schema([
+                Component::from(TextInput::new("plan")),
+                Component::from(Repeater::new("seats").schema([TextInput::new("email")])),
+            ])]),
+    ])])]);
 
     app.get(PAGE)
         .await
@@ -544,7 +576,10 @@ async fn a_schema_callback_changes_the_fields_with_the_forms_state() {
             "page.schema.0.props.state",
             json!({ "type": "person", "first_name": "" }),
         )
-        .equals("page.schema.0.schema.1.schema.0.key", "settings.details.first_name");
+        .equals(
+            "page.schema.0.schema.1.schema.0.key",
+            "settings.details.first_name",
+        );
 
     // A live change renders the new fields, and the browser gets their defaults.
     app.post(METHODS)
@@ -598,12 +633,14 @@ async fn rendering_reuses_the_schema_resolved_for_the_request() {
 
 #[laravel::test]
 async fn two_components_a_schema_callback_returns_with_one_key_fail_the_request() {
-    let app = common::form_app(
-        Submitted::default()
-            .form()
-            .schema([CustomComponent::new("group", json!({}))
-                .schema(|_| async { Ok(vec![TextInput::new("name").into(), TextInput::new("name").into()]) })]),
-    );
+    let app = common::form_app(Submitted::default().form().schema([
+        CustomComponent::new("group", json!({})).schema(|_| async {
+            Ok(vec![
+                TextInput::new("name").into(),
+                TextInput::new("name").into(),
+            ])
+        }),
+    ]));
 
     app.post(METHODS)
         .json(common::submit(json!({})))

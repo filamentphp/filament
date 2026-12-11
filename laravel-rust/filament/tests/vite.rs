@@ -17,10 +17,16 @@ impl inertia::Middleware for HandleInertiaRequests {
 
 fn app(mode: &str) -> Application {
     Application::configure()
-        .for_testing(format!("{}/tests/fixtures/vite/{mode}", env!("CARGO_MANIFEST_DIR")))
+        .for_testing(format!(
+            "{}/tests/fixtures/vite/{mode}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
         .with_env("APP_DEBUG", "true")
         .with_views(|views, _| {
-            views.namespace("assets", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/vite"));
+            views.namespace(
+                "assets",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/vite"),
+            );
         })
         .with_providers(|providers| {
             providers.add(Panel::new("default"));
@@ -28,7 +34,9 @@ fn app(mode: &str) -> Application {
         })
         .with_routing(|routing, _| {
             routing.web(|route| {
-                route.get("/", || async { inertia::render("Welcome", serde_json::json!({})) });
+                route.get("/", || async {
+                    inertia::render("Welcome", serde_json::json!({}))
+                });
             });
         })
         .with_middleware(|middleware, _| {
@@ -44,7 +52,10 @@ async fn the_helper_keeps_hot_panel_and_application_entries_isolated_and_ordered
     let app = app("hot");
 
     for (path, theme) in [
-        ("/default/dashboard", "node_modules/@filament-hq/ui/core/theme.css"),
+        (
+            "/default/dashboard",
+            "node_modules/@filament-hq/ui/core/theme.css",
+        ),
         ("/admin/dashboard", "resources/css/admin.css"),
         ("/", "resources/css/app.css"),
     ] {
@@ -53,7 +64,11 @@ async fn the_helper_keeps_hot_panel_and_application_entries_isolated_and_ordered
         let html = response.text();
         assert_eq!(html.matches("/@react-refresh").count(), 1);
         assert_eq!(html.matches("/@vite/client").count(), 1);
-        assert_eq!(html.matches(&format!("http://localhost:5173/{theme}")).count(), 1);
+        assert_eq!(
+            html.matches(&format!("http://localhost:5173/{theme}"))
+                .count(),
+            1
+        );
         let refresh = html.find("/@react-refresh").unwrap();
         let style = html.find(theme).unwrap();
         let entry = html.find("resources/js/console.tsx").unwrap();
@@ -62,7 +77,12 @@ async fn the_helper_keeps_hot_panel_and_application_entries_isolated_and_ordered
             assert!(!html.contains("@filament-hq"));
             assert!(!html.contains("resources/css/admin.css"));
         } else {
-            assert!(entry < html.find("node_modules/@filament-hq/ui/react/pages/page.tsx").unwrap());
+            assert!(
+                entry
+                    < html
+                        .find("node_modules/@filament-hq/ui/react/pages/page.tsx")
+                        .unwrap()
+            );
             assert!(!html.contains("resources/css/app.css"));
         }
         assert!(html.contains("nonce=\"asset-nonce\""));

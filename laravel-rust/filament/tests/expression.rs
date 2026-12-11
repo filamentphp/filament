@@ -17,7 +17,9 @@ use common::{METHODS, PAGE};
 fn app(expressions: Vec<(&'static str, Expression<bool>)>) -> Application {
     common::form_app(
         Form::new("settings")
-            .fill_using(|_| async { Ok(json!({ "first": "pro", "second": "pro", "other": "free" })) })
+            .fill_using(|_| async {
+                Ok(json!({ "first": "pro", "second": "pro", "other": "free" }))
+            })
             .schema([
                 TextInput::new("first").into(),
                 TextInput::new("second").into(),
@@ -91,9 +93,15 @@ async fn negative_predicates_negate_equality_and_membership_for_scalars_and_list
         ("operand", state("first").is_not(value("pro"))),
         ("member", value("fr").is_not_in(["fr", "gb"])),
         ("nonmember", value("us").is_not_in(["fr", "gb"])),
-        ("overlapping_list", value(["fr", "us"]).is_not_in(["fr", "gb"])),
+        (
+            "overlapping_list",
+            value(["fr", "us"]).is_not_in(["fr", "gb"]),
+        ),
         ("disjoint_list", value(["us", "ca"]).is_not_in(["fr", "gb"])),
-        ("empty_list", value(Vec::<String>::new()).is_not_in(["fr", "gb"])),
+        (
+            "empty_list",
+            value(Vec::<String>::new()).is_not_in(["fr", "gb"]),
+        ),
         ("empty_options", value("fr").is_not_in(Vec::<String>::new())),
         ("null", value(json!(null)).is_not(json!(null))),
         ("typed", value("1").is_not(1)),
@@ -187,7 +195,10 @@ async fn chained_copies_leave_the_original_expression_and_repeated_renders_uncha
     let original = state("first").is(state("second"));
     let app = app(vec![
         ("original", original.clone()),
-        ("and", original.clone().and(state("first").is(state("other")))),
+        (
+            "and",
+            original.clone().and(state("first").is(state("other"))),
+        ),
         ("or", original.or(state("first").is(state("other")))),
     ]);
 
@@ -201,7 +212,10 @@ async fn chained_copies_leave_the_original_expression_and_repeated_renders_uncha
             "page.schema.0.schema.3.props",
             json!({ "original": true, "and": false, "or": true }),
         )
-        .equals("page.schema.0.schema.3.expressions.original", original_wire.clone())
+        .equals(
+            "page.schema.0.schema.3.expressions.original",
+            original_wire.clone(),
+        )
         .equals(
             "page.schema.0.schema.3.expressions.and",
             json!({ "all": [original_wire, other_wire] }),

@@ -21,3 +21,4 @@ phpunit.xml
 /tests/**/Screenshots
 /.amp/portals/
 /conformance/node_modules
+/ui/node_modules

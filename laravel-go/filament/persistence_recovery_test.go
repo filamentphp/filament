@@ -38,6 +38,7 @@ func seedRecoveryTree(ctx context.Context, t *testing.T, title string) recoveryT
 			t.Fatal(err)
 		}
 	}
+
 	return tree
 }
 
@@ -108,6 +109,7 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 					if fail {
 						return int64(999999), nil
 					}
+
 					return selected, nil
 				})
 			} else {
@@ -123,6 +125,7 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 					if fail {
 						return nil, errors.New("custom details save failed after writing")
 					}
+
 					return record, nil
 				})
 			}

@@ -13,7 +13,8 @@ use crate::props::{Prop, Props};
 use crate::schema::Method;
 
 type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
-type ResolveFn = Arc<dyn Fn(Context, Vec<String>) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
+type ResolveFn =
+    Arc<dyn Fn(Context, Vec<String>) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
 type DisableOptionFn = Arc<dyn Fn(Context, String, String) -> CallbackFuture<bool> + Send + Sync>;
 
 /// One option of a [`Select`]: the value the form submits and the label the user sees.
@@ -216,7 +217,10 @@ impl Select {
     /// or the page's language when omitted, then uses `other`, which every message needs.
     /// An empty map keeps the English one.
     #[must_use]
-    pub fn search_results_message(mut self, message: impl Into<Prop<BTreeMap<String, String>>>) -> Self {
+    pub fn search_results_message(
+        mut self,
+        message: impl Into<Prop<BTreeMap<String, String>>>,
+    ) -> Self {
         self.messages.search_results = message.into();
         self
     }
@@ -287,7 +291,9 @@ impl Select {
         F: Fn(Context, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
     {
-        self.search = Some(Arc::new(move |context, query| Box::pin(search(context, query))));
+        self.search = Some(Arc::new(move |context, query| {
+            Box::pin(search(context, query))
+        }));
         self
     }
 
@@ -300,7 +306,9 @@ impl Select {
         F: Fn(Context, Vec<String>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
     {
-        self.resolve_options = Some(Arc::new(move |context, values| Box::pin(resolve(context, values))));
+        self.resolve_options = Some(Arc::new(move |context, values| {
+            Box::pin(resolve(context, values))
+        }));
         self
     }
 
@@ -379,11 +387,16 @@ impl Select {
         Ok(options)
     }
 
-    async fn selected_options(&self, context: &Context, values: &[&str]) -> laravel::Result<Vec<SelectOption>> {
+    async fn selected_options(
+        &self,
+        context: &Context,
+        values: &[&str],
+    ) -> laravel::Result<Vec<SelectOption>> {
         if let Some(resolve) = &self.resolve_options {
             if values.is_empty() {
                 return Ok(Vec::new());
             }
+
             let mut options = resolve(
                 context.with_state(context.state().snapshot()),
                 values.iter().map(|value| (*value).to_owned()).collect(),
@@ -391,19 +404,68 @@ impl Select {
             .await?;
             let requested: HashSet<&str> = values.iter().copied().collect();
             options.retain(|option| requested.contains(option.value.as_str()));
+
             let mut matched = HashMap::new();
+
             for option in options {
-                if matched.get(&option.value).is_some_and(|previous| previous != &option) {
+                if matched
+                    .get(&option.value)
+                    .is_some_and(|previous| previous != &option)
+                {
                     return Err(laravel::Error::msg(
                         "the select resolver returned conflicting options for the same value",
                     ));
                 }
+
                 matched.insert(option.value.clone(), option);
             }
-            let options = values.iter().filter_map(|value| matched.remove(*value)).collect();
+
+            let options = values
+                .iter()
+                .filter_map(|value| matched.remove(*value))
+                .collect();
             return self.apply_option_disabling(context, options).await;
         }
+
         self.loaded_options(context).await
+    }
+
+    async fn option_labels(
+        &self,
+        context: &Context,
+        field: &ResolvedField,
+        options: &[SelectOption],
+    ) -> laravel::Result<Map<String, Value>> {
+        let mut option_labels = Map::new();
+
+        // The browser decides which values the state holds, and each label may query the
+        // database, so each value is looked up once, and only the first ones.
+        let state = context.state().get(field.state_path());
+        let mut values = Self::values(&state);
+        let mut seen = BTreeSet::new();
+        values.retain(|value| seen.insert(*value));
+        values.truncate(MAX_LABELS);
+        let resolved_options;
+        let selected_options = if self.search.is_some() {
+            resolved_options = self.selected_options(context, &values).await?;
+            &resolved_options
+        } else {
+            options
+        };
+        let mut labels = enabled_labels(selected_options);
+        for option in selected_options {
+            labels
+                .entry(option.value.as_str())
+                .or_insert(option.label.as_str());
+        }
+
+        for value in values {
+            if let Some(label) = labels.get(value) {
+                option_labels.insert(value.to_owned(), Value::String((*label).to_owned()));
+            }
+        }
+
+        Ok(option_labels)
     }
 
     fn values(value: &Value) -> Vec<&str> {
@@ -443,33 +505,7 @@ impl Field for Select {
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             let options = self.loaded_options(context).await?;
-            let mut option_labels = Map::new();
-
-            // The browser decides which values the state holds, and each label may query the
-            // database, so each value is looked up once, and only the first ones.
-            let state = context.state().get(field.state_path());
-            let mut values = Self::values(&state);
-            let mut seen = BTreeSet::new();
-            values.retain(|value| seen.insert(*value));
-            values.truncate(MAX_LABELS);
-            let resolved_options;
-            let selected_options = if self.search.is_some() {
-                resolved_options = self.selected_options(context, &values).await?;
-                &resolved_options
-            } else {
-                &options
-            };
-            let mut labels = enabled_labels(selected_options);
-            for option in selected_options {
-                labels.entry(option.value.as_str()).or_insert(option.label.as_str());
-            }
-
-            for value in values {
-                if let Some(label) = labels.get(value) {
-                    option_labels.insert(value.to_owned(), Value::String((*label).to_owned()));
-                }
-            }
-
+            let option_labels = self.option_labels(context, field, &options).await?;
             let messages = &self.messages;
             let props = Props::new()
                 .prop_map("placeholder", &self.placeholder, context, non_empty)
@@ -489,15 +525,33 @@ impl Field for Select {
                 .await?
                 .prop_map("searchingMessage", &messages.searching, context, non_empty)
                 .await?
-                .prop_map("searchFailedMessage", &messages.search_failed, context, non_empty)
+                .prop_map(
+                    "searchFailedMessage",
+                    &messages.search_failed,
+                    context,
+                    non_empty,
+                )
                 .await?
-                .prop_map("searchResultsMessage", &messages.search_results, context, |forms| {
-                    Some(forms).filter(|forms| !forms.is_empty())
-                })
+                .prop_map(
+                    "searchResultsMessage",
+                    &messages.search_results,
+                    context,
+                    |forms| Some(forms).filter(|forms| !forms.is_empty()),
+                )
                 .await?
-                .prop_map("searchPlaceholder", &messages.search_placeholder, context, non_empty)
+                .prop_map(
+                    "searchPlaceholder",
+                    &messages.search_placeholder,
+                    context,
+                    non_empty,
+                )
                 .await?
-                .prop_map("searchInputLabel", &messages.search_input_label, context, non_empty)
+                .prop_map(
+                    "searchInputLabel",
+                    &messages.search_input_label,
+                    context,
+                    non_empty,
+                )
                 .await?
                 .prop_map(
                     "removeOptionActionLabel",
@@ -506,7 +560,12 @@ impl Field for Select {
                     non_empty,
                 )
                 .await?
-                .prop_map("clearActionLabel", &messages.clear_action_label, context, non_empty)
+                .prop_map(
+                    "clearActionLabel",
+                    &messages.clear_action_label,
+                    context,
+                    non_empty,
+                )
                 .await?
                 .prop("multiple", &self.multiple, context)
                 .await?
@@ -579,7 +638,11 @@ impl Field for Select {
         Box::pin(async move {
             Ok(match value {
                 Value::Null if self.multiple.resolve(context).await? => Value::Array(Vec::new()),
-                Value::String(text) if text.is_empty() && !self.multiple.resolve(context).await? => Value::Null,
+                Value::String(text)
+                    if text.is_empty() && !self.multiple.resolve(context).await? =>
+                {
+                    Value::Null
+                }
                 value => value,
             })
         })
@@ -593,9 +656,10 @@ impl Field for Select {
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
             let invalid = || {
-                Ok(Some(
-                    field.validation_message("in", "The selected :attribute is invalid."),
-                ))
+                Ok(Some(field.validation_message(
+                    "in",
+                    "The selected :attribute is invalid.",
+                )))
             };
             // A multiple select the browser still holds as `null`, such as when the field that
             // makes it multiple isn't live, is empty.
@@ -631,7 +695,10 @@ impl Field for Select {
             if self.search.is_some() && values.len() > MAX_LABELS {
                 return Ok(Some(
                     field
-                        .validation_message("max_items", "The :attribute field must not have more than :max items.")
+                        .validation_message(
+                            "max_items",
+                            "The :attribute field must not have more than :max items.",
+                        )
                         .replace(":max", &MAX_LABELS.to_string()),
                 ));
             }
@@ -674,7 +741,9 @@ impl Field for Select {
                                 .into());
                         };
 
-                        let options = search_using(context.with_state(context.state().snapshot()), search).await?;
+                        let options =
+                            search_using(context.with_state(context.state().snapshot()), search)
+                                .await?;
                         select.apply_option_disabling(&context, options).await
                     }
                 }),
@@ -699,15 +768,21 @@ impl Field for Select {
             _ => {}
         }
 
-        if self.multiple.value() == Some(&true) && self.default.value().is_some_and(|value| !value.is_empty()) {
+        if self.multiple.value() == Some(&true)
+            && self.default.value().is_some_and(|value| !value.is_empty())
+        {
             problems.push("it has default(), which a multiple select doesn't support".to_owned());
         }
 
-        if let Some(forms) = self.messages.search_results.value().filter(|forms| !forms.is_empty()) {
-            for category in forms
-                .keys()
-                .filter(|category| category.as_str() != "locale" && !PLURAL_CATEGORIES.contains(&category.as_str()))
-            {
+        if let Some(forms) = self
+            .messages
+            .search_results
+            .value()
+            .filter(|forms| !forms.is_empty())
+        {
+            for category in forms.keys().filter(|category| {
+                category.as_str() != "locale" && !PLURAL_CATEGORIES.contains(&category.as_str())
+            }) {
                 problems.push(format!(
                     "its search_results_message() has the form \"{category}\", which isn't one of {}",
                     PLURAL_CATEGORIES.join(", ")
@@ -715,8 +790,10 @@ impl Field for Select {
             }
 
             if !forms.contains_key("other") {
-                problems
-                    .push("its search_results_message() has no \"other\" form, which every language uses".to_owned());
+                problems.push(
+                    "its search_results_message() has no \"other\" form, which every language uses"
+                        .to_owned(),
+                );
             }
         }
 
@@ -734,7 +811,9 @@ fn enabled_labels(options: &[SelectOption]) -> HashMap<&str, &str> {
     let mut labels = HashMap::new();
 
     for option in options.iter().filter(|option| !option.disabled) {
-        labels.entry(option.value.as_str()).or_insert(option.label.as_str());
+        labels
+            .entry(option.value.as_str())
+            .or_insert(option.label.as_str());
     }
 
     labels

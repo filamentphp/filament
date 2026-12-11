@@ -27,7 +27,9 @@ fn app() -> Application {
             Select::new("city")
                 .options(|context: Context| async move {
                     Ok(match context.state().get_string("country").as_deref() {
-                        Some(country) => vec![SelectOption::new(format!("{country}-capital"), "Capital")],
+                        Some(country) => {
+                            vec![SelectOption::new(format!("{country}-capital"), "Capital")]
+                        }
                         None => vec![SelectOption::new("none", "Choose a country first")],
                     })
                 })
@@ -38,7 +40,11 @@ fn app() -> Application {
                         "1",
                         format!(
                             "{search} in {}",
-                            context.state().get_string("country").as_deref().unwrap_or("-")
+                            context
+                                .state()
+                                .get_string("country")
+                                .as_deref()
+                                .unwrap_or("-")
                         ),
                     )])
                 })
@@ -106,7 +112,9 @@ async fn a_method_needs_a_component_at_its_address_that_has_it() {
         ("settings.city", "options"),
     ] {
         app.post(METHODS)
-            .json(json!({ "component": component, "method": method, "arguments": { "search": "x" } }))
+            .json(
+                json!({ "component": component, "method": method, "arguments": { "search": "x" } }),
+            )
             .await
             .assert_not_found();
     }
@@ -120,10 +128,13 @@ struct Greeting {
 fn greeter() -> Component {
     CustomComponent::new("greeter", json!({}))
         .key("greeter")
-        .method("greet", |context: Context, arguments: Greeting| async move {
-            let name = context.state().get_string("name").unwrap_or_default();
-            Ok(json!({ "text": format!("{}, {name}", arguments.greeting) }))
-        })
+        .method(
+            "greet",
+            |context: Context, arguments: Greeting| async move {
+                let name = context.state().get_string("name").unwrap_or_default();
+                Ok(json!({ "text": format!("{}, {name}", arguments.greeting) }))
+            },
+        )
         .into()
 }
 
@@ -199,10 +210,12 @@ impl tracing::Subscriber for Logs {
     fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
 
     fn event(&self, event: &tracing::Event<'_>) {
-        event.record(&mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
-            let line = format!("{}={value:?}\n", field.name());
-            self.0.lock().expect("lock").push_str(&line);
-        });
+        event.record(
+            &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                let line = format!("{}={value:?}\n", field.name());
+                self.0.lock().expect("lock").push_str(&line);
+            },
+        );
     }
 
     fn enter(&self, _: &tracing::span::Id) {}
@@ -238,7 +251,10 @@ async fn a_methods_body_of_the_wrong_shape_names_the_field() {
         (json!({ "component": 1, "method": "options" }), "component"),
         (json!({ "component": "settings.city" }), "method"),
         (json!({ "component": "", "method": "options" }), "component"),
-        (json!({ "component": "settings.city", "method": "" }), "method"),
+        (
+            json!({ "component": "settings.city", "method": "" }),
+            "method",
+        ),
         (
             json!({ "component": "settings.city", "method": "options", "arguments": [1] }),
             "arguments",
@@ -309,7 +325,11 @@ async fn a_method_request_over_its_size_value_or_depth_limit_fails() {
             .assert_json_path("message", "The POST data is too large.");
     };
     let nested = |depth: usize| (1..depth).fold(json!("x"), |value, _| json!([value]));
-    let values = |count: usize| -> Value { (0..count).map(|index| (format!("v{index}"), json!(""))).collect() };
+    let values = |count: usize| -> Value {
+        (0..count)
+            .map(|index| (format!("v{index}"), json!("")))
+            .collect()
+    };
     let body = |state: Value, old: Value, arguments: Value| json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "old": old, "arguments": arguments });
 
     // Within the limits: 1,000 values in the body, its own five members, `component` to
@@ -339,20 +359,29 @@ async fn a_method_request_over_its_size_value_or_depth_limit_fails() {
         .json(body(json!({}), json!({}), json!({ "deep": nested(64) })))
         .await
         .assert_bad_request()
-        .assert_json_path("message", "The request body is nested more than 64 levels deep.");
+        .assert_json_path(
+            "message",
+            "The request body is nested more than 64 levels deep.",
+        );
     too_large(
         app.post(METHODS)
-            .json(body(json!({ "big": "x".repeat(512 * 1024) }), json!({}), json!({})))
+            .json(body(
+                json!({ "big": "x".repeat(512 * 1024) }),
+                json!({}),
+                json!({}),
+            ))
             .await,
     );
 }
 
 #[laravel::test]
 async fn a_method_requests_value_limit_follows_server_max_input_vars() {
-    let app = common::configure([Panel::new("admin")
-        .pages([Page::new("settings").schema([Form::new("settings").schema([TextInput::new("name")])])])])
-    .with_env("SERVER_MAX_INPUT_VARS", "8")
-    .create();
+    let app =
+        common::configure([Panel::new("admin")
+            .pages([Page::new("settings")
+                .schema([Form::new("settings").schema([TextInput::new("name")])])])])
+        .with_env("SERVER_MAX_INPUT_VARS", "8")
+        .create();
     let body = |updated: Value| json!({ "component": "settings", "method": "afterStateUpdated", "state": { "name": "x" }, "updated": updated });
 
     // The body's four members, `name` and the changes count.
@@ -398,8 +427,8 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "locked": "kept" })) })
             .schema([
-                Component::from(
-                    TextInput::new("title").after_state_updated(|context: Context| async move {
+                Component::from(TextInput::new("title").after_state_updated(
+                    |context: Context| async move {
                         let state = context.state();
                         let title = state.get_string("title").unwrap_or_default();
 
@@ -412,8 +441,8 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
                         assert_eq!(state.get("owner_id"), json!(5));
 
                         Ok(())
-                    }),
-                ),
+                    },
+                )),
                 TextInput::new("slug").into(),
                 Select::new("owner_id").options([("5", "Five")]).into(),
                 TextInput::new("locked")
@@ -456,7 +485,9 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
     // Changes reach the server through the form: fields have no `afterStateUpdated` of their own.
     for field in ["settings.title", "settings.slug"] {
         app.post(METHODS)
-            .json(json!({ "component": field, "method": "afterStateUpdated", "updated": ["title"] }))
+            .json(
+                json!({ "component": field, "method": "afterStateUpdated", "updated": ["title"] }),
+            )
             .await
             .assert_not_found();
     }
@@ -469,14 +500,16 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
     let panics = |_: Context| async { panic!("the hook of a disabled or hidden field ran") };
     let app = common::form_app(
         Form::new("settings").schema([
-            Component::from(TextInput::new("title").after_state_updated(move |context: Context| {
-                runs.fetch_add(1, Ordering::SeqCst);
-                async move {
-                    let title = context.state().get_string("title").unwrap_or_default();
-                    context.state().set("slug", title.to_lowercase());
-                    Ok(())
-                }
-            })),
+            Component::from(TextInput::new("title").after_state_updated(
+                move |context: Context| {
+                    runs.fetch_add(1, Ordering::SeqCst);
+                    async move {
+                        let title = context.state().get_string("title").unwrap_or_default();
+                        context.state().set("slug", title.to_lowercase());
+                        Ok(())
+                    }
+                },
+            )),
             // Sees the slug the title's hook set before it.
             TextInput::new("slug")
                 .after_state_updated(|context: Context| async move {
@@ -490,7 +523,10 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
                 .disabled(true)
                 .after_state_updated(panics)
                 .into(),
-            TextInput::new("secret").hidden(true).after_state_updated(panics).into(),
+            TextInput::new("secret")
+                .hidden(true)
+                .after_state_updated(panics)
+                .into(),
             Select::new("owner")
                 .search_options_using(|context: Context, _: String| async move {
                     let path = context.state().get_string("path").unwrap_or_default();
@@ -546,10 +582,8 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
     assert_eq!(title_runs.load(Ordering::SeqCst), 1);
 }
 
-#[laravel::test]
-async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_one_request() {
-    let submitted = Submitted::default();
-    let app = common::form_app(
+fn addressed_app(submitted: &Submitted) -> Application {
+    common::form_app(
         submitted.form().schema([
             // A key nests keys, and a state path nests state, each on its own.
             Component::from(
@@ -558,8 +592,13 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
                     .state_path("address")
                     .schema([TextInput::new("city").required(true).after_state_updated(
                         |context: Context| async move {
-                            let city = context.state().get_string("address.city").unwrap_or_default();
-                            context.state().set("address.postcode", format!("{}1", &city[..1]));
+                            let city = context
+                                .state()
+                                .get_string("address.city")
+                                .unwrap_or_default();
+                            context
+                                .state()
+                                .set("address.postcode", format!("{}1", &city[..1]));
                             Ok(())
                         },
                     )]),
@@ -573,21 +612,36 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
                 .into(),
             TextInput::new("address.postcode").into(),
         ]),
-    );
+    )
+}
+
+#[laravel::test]
+async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_one_request() {
+    let submitted = Submitted::default();
+    let app = addressed_app(&submitted);
 
     app.get(PAGE)
         .await
         .assert_inertia()
         .equals("page.schema.0.key", "settings")
         .equals("page.schema.0.schema.0.key", "settings.billing")
-        .equals("page.schema.0.schema.0.schema.0.key", "settings.billing.city")
+        .equals(
+            "page.schema.0.schema.0.schema.0.key",
+            "settings.billing.city",
+        )
         .equals("page.schema.0.schema.0.schema.0.props.name", "address.city")
         // A section without a key adds nothing to the keys inside it.
         .equals("page.schema.0.schema.1.schema.0.key", "settings.email")
-        .equals("page.schema.0.schema.1.schema.0.props.name", "contact.email")
+        .equals(
+            "page.schema.0.schema.1.schema.0.props.name",
+            "contact.email",
+        )
         // `key()` replaces the name in the key, not in the state path.
         .equals("page.schema.0.schema.1.schema.1.key", "settings.postcode")
-        .equals("page.schema.0.schema.1.schema.1.props.name", "contact.address.postcode")
+        .equals(
+            "page.schema.0.schema.1.schema.1.props.name",
+            "contact.address.postcode",
+        )
         .equals("page.schema.0.schema.2.key", "settings.address.postcode")
         .equals(
             "page.schema.0.props.state",
@@ -601,8 +655,7 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
 
     // The form runs a field's hook, which sets state by state path, and a component is only
     // found at its absolute key.
-    let empty =
-        json!({ "address.city": "", "contact.email": "", "contact.address.postcode": "", "address.postcode": "" });
+    let empty = json!({ "address.city": "", "contact.email": "", "contact.address.postcode": "", "address.postcode": "" });
     app.post(METHODS)
         .json(common::update(
             "address.city",
@@ -650,7 +703,10 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
         .assert_ok()
         .json();
     assert!(response.get("errors").is_none(), "{response}");
-    assert_eq!(response["submitted"]["schema"][0]["key"], "settings.billing");
+    assert_eq!(
+        response["submitted"]["schema"][0]["key"],
+        "settings.billing"
+    );
     assert_eq!(
         submitted.get(),
         Some(json!({
@@ -670,12 +726,16 @@ async fn a_submit_handlers_validation_errors_show_under_the_fields_and_others_fa
         )
     };
 
-    let response = app(|| InvalidInput::new().with("name", "The name is taken.").into())
-        .post(METHODS)
-        .json(common::submit(json!({ "name": "Dan" })))
-        .await
-        .assert_ok()
-        .json();
+    let response = app(|| {
+        InvalidInput::new()
+            .with("name", "The name is taken.")
+            .into()
+    })
+    .post(METHODS)
+    .json(common::submit(json!({ "name": "Dan" })))
+    .await
+    .assert_ok()
+    .json();
     assert_eq!(response["errors"], json!({ "name": "The name is taken." }));
     assert!(response.get("submitted").is_none(), "{response}");
 
@@ -695,9 +755,9 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
 
         TextInput::new("price")
             .key(key)
-            .visible(
-                move |context: Context| async move { Ok(context.state().get_string("plan").as_deref() == Some(plan)) },
-            )
+            .visible(move |context: Context| async move {
+                Ok(context.state().get_string("plan").as_deref() == Some(plan))
+            })
             .renders_only_itself(true)
             .after_state_updated(move |context: Context| {
                 hooks.lock().expect("lock").push(plan);
@@ -722,7 +782,10 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
     // but each field at the path renders.
     let response = app
         .post(METHODS)
-        .json(common::update("price", &json!({ "plan": "paid", "price": "30" })))
+        .json(common::update(
+            "price",
+            &json!({ "plan": "paid", "price": "30" }),
+        ))
         .await
         .assert_ok()
         .json();
@@ -774,9 +837,9 @@ async fn a_hook_that_hides_another_field_at_its_state_path_skips_that_fields_hoo
                 .into(),
             TextInput::new("price")
                 .key("second")
-                .visible(
-                    |context: Context| async move { Ok(context.state().get_string("plan").as_deref() == Some("paid")) },
-                )
+                .visible(|context: Context| async move {
+                    Ok(context.state().get_string("plan").as_deref() == Some("paid"))
+                })
                 .after_state_updated(hook("second", None))
                 .into(),
         ]),
@@ -784,7 +847,10 @@ async fn a_hook_that_hides_another_field_at_its_state_path_skips_that_fields_hoo
 
     let response = app
         .post(METHODS)
-        .json(common::update("price", &json!({ "plan": "paid", "price": "30" })))
+        .json(common::update(
+            "price",
+            &json!({ "plan": "paid", "price": "30" }),
+        ))
         .await
         .assert_ok()
         .json();

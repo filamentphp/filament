@@ -54,6 +54,9 @@ async fn a_text_input_sends_its_props() {
                     "maxLength": 255,
                     "datalist": ["example.com", "example.org"],
                     "revealable": false,
+                    "minValue": null,
+                    "maxValue": null,
+                    "step": 1.0,
                 "live": null,
                 },
             }),
@@ -73,6 +76,9 @@ async fn a_text_input_sends_its_props() {
                 "maxLength": null,
                 "datalist": [],
                 "revealable": false,
+                "minValue": null,
+                "maxValue": null,
+                "step": 1.0,
                 "live": null,
             }),
         );
@@ -80,7 +86,9 @@ async fn a_text_input_sends_its_props() {
 
 #[laravel::test]
 async fn a_required_text_input_rejects_empty_whitespace_and_null_values() {
-    let app = common::form_app(Form::new("settings").schema([TextInput::new("name").label("Site URL").required(true)]));
+    let app = common::form_app(
+        Form::new("settings").schema([TextInput::new("name").label("Site URL").required(true)]),
+    );
 
     for value in [json!(""), json!("   "), json!(null)] {
         app.post(METHODS)
@@ -91,8 +99,9 @@ async fn a_required_text_input_rejects_empty_whitespace_and_null_values() {
     }
 
     // A label that starts with an acronym keeps its case.
-    let acronym =
-        common::form_app(Form::new("settings").schema([TextInput::new("name").label("URL slug").required(true)]));
+    let acronym = common::form_app(
+        Form::new("settings").schema([TextInput::new("name").label("URL slug").required(true)]),
+    );
     acronym
         .post(METHODS)
         .json(common::submit(json!({ "name": "" })))
@@ -119,13 +128,17 @@ async fn a_text_input_accepts_only_strings() {
             .json(common::submit(json!({ "support_email": value })))
             .await
             .assert_ok()
-            .assert_json_path("errors.support_email", "The support email field must be a string.");
+            .assert_json_path(
+                "errors.support_email",
+                "The support email field must be a string.",
+            );
     }
 }
 
 #[laravel::test]
 async fn a_text_input_limits_its_length_in_characters() {
-    let app = common::form_app(Form::new("settings").schema([TextInput::new("code").max_length(3)]));
+    let app =
+        common::form_app(Form::new("settings").schema([TextInput::new("code").max_length(3)]));
 
     app.post(METHODS)
         .json(common::submit(json!({ "code": "äöü" })))
@@ -135,12 +148,16 @@ async fn a_text_input_limits_its_length_in_characters() {
         .json(common::submit(json!({ "code": "abcd" })))
         .await
         .assert_ok()
-        .assert_json_path("errors.code", "The code field must not be greater than 3 characters.");
+        .assert_json_path(
+            "errors.code",
+            "The code field must not be greater than 3 characters.",
+        );
 }
 
 #[laravel::test]
 async fn an_email_text_input_accepts_only_email_addresses() {
-    let app = common::form_app(Form::new("settings").schema([TextInput::new("contact.email").email()]));
+    let app =
+        common::form_app(Form::new("settings").schema([TextInput::new("contact.email").email()]));
 
     for value in [
         "not-an-email",
@@ -231,7 +248,9 @@ async fn a_text_inputs_type_and_default_can_come_from_a_callback() {
         Form::new("settings").schema([
             Component::from(TextInput::new("method")),
             TextInput::new("contact")
-                .default(|context: Context| async move { Ok(format!("from {}", context.request().path())) })
+                .default(|context: Context| async move {
+                    Ok(format!("from {}", context.request().path()))
+                })
                 .input_type(|context: Context| async move {
                     Ok(match context.get_string("method").as_deref() {
                         Some("email") => InputType::Email,
@@ -246,16 +265,26 @@ async fn a_text_inputs_type_and_default_can_come_from_a_callback() {
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.props.state.contact", json!("from /admin/settings"))
+        .equals(
+            "page.schema.0.props.state.contact",
+            json!("from /admin/settings"),
+        )
         .equals("page.schema.0.schema.1.props.type", json!("text"));
 
     app.post(METHODS)
-        .json(common::submit(json!({ "method": "email", "contact": "0123" })))
+        .json(common::submit(
+            json!({ "method": "email", "contact": "0123" }),
+        ))
         .await
         .assert_ok()
-        .assert_json_path("errors.contact", "The contact field must be a valid email address.");
+        .assert_json_path(
+            "errors.contact",
+            "The contact field must be a valid email address.",
+        );
     app.post(METHODS)
-        .json(common::submit(json!({ "method": "phone", "contact": "0123" })))
+        .json(common::submit(
+            json!({ "method": "phone", "contact": "0123" }),
+        ))
         .await
         .assert_submitted();
 }
@@ -263,11 +292,10 @@ async fn a_text_inputs_type_and_default_can_come_from_a_callback() {
 #[laravel::test]
 async fn an_empty_text_input_submits_null() {
     let submitted = Submitted::default();
-    let app = common::form_app(
-        submitted
-            .form()
-            .schema([Component::from(TextInput::new("name")), TextInput::new("bio").into()]),
-    );
+    let app = common::form_app(submitted.form().schema([
+        Component::from(TextInput::new("name")),
+        TextInput::new("bio").into(),
+    ]));
 
     app.post(METHODS)
         .json(common::submit(json!({ "name": "Ada", "bio": "" })))

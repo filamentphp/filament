@@ -24,7 +24,9 @@ pub(super) fn page() -> Page {
                     context.set("event", context.get("billing.header.echo"));
                     Ok(())
                 })
-                .header(|_| async { Err::<Vec<Component>, _>(laravel::Error::msg("replaced slot evaluated")) })
+                .header(|_| async {
+                    Err::<Vec<Component>, _>(laravel::Error::msg("replaced slot evaluated"))
+                })
                 .header(|context: Context| async move {
                     let children = if context.get_string("mode").as_deref() == Some("empty") {
                         vec![]
@@ -38,7 +40,10 @@ pub(super) fn page() -> Page {
                                 .after_state_updated(|context: Context| async move {
                                     context.set(
                                         "echo",
-                                        format!("Seen {}", context.get_string("note").unwrap_or_default()),
+                                        format!(
+                                            "Seen {}",
+                                            context.get_string("note").unwrap_or_default()
+                                        ),
                                     );
                                     Ok(())
                                 })
@@ -47,7 +52,10 @@ pub(super) fn page() -> Page {
                             tool(),
                             Text::new("Plan")
                                 .content(|context: Context| async move {
-                                    Ok(format!("Plan: {}", context.get_string("../mode").unwrap_or_default()))
+                                    Ok(format!(
+                                        "Plan: {}",
+                                        context.get_string("../mode").unwrap_or_default()
+                                    ))
                                 })
                                 .key("status")
                                 .into(),
@@ -55,7 +63,13 @@ pub(super) fn page() -> Page {
                     };
                     Ok(Schema::new(children).columns(2))
                 })
-                .footer([TextInput::new("note").default("Footer").required(true).into(), tool()])
+                .footer([
+                    TextInput::new("note")
+                        .default("Footer")
+                        .required(true)
+                        .into(),
+                    tool(),
+                ])
                 .schema([TextInput::new("mode")
                     .default("monthly")
                     .live(true)
@@ -74,7 +88,9 @@ pub(super) fn page() -> Page {
             Section::new("Hidden")
                 .key("secret")
                 .hidden(true)
-                .header(|_| async { Err::<Vec<Component>, _>(laravel::Error::msg("hidden slot evaluated")) })
+                .header(|_| async {
+                    Err::<Vec<Component>, _>(laravel::Error::msg("hidden slot evaluated"))
+                })
                 .footer([tool()])
                 .into(),
             CustomComponent::new("section", json!({"heading": "Custom", "description": null}))

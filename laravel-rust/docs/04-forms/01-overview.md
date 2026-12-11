@@ -304,6 +304,11 @@ Filament's built-in constraints use these keys:
 - `string`: a text input's value isn't text.
 - `max_length`: a text input's value is longer than its `max_length()`.
 - `email`, `url` and `tel`: a text input's value isn't an email address, a URL or a phone number.
+- `numeric` and `integer`: a [numeric or integer input](text-input#accepting-numbers)'s value isn't a number, or isn't a whole number.
+- `between`: an integer input's value is beyond what the browser holds exactly, with `:min` and `:max`.
+- `significant_digits`: a numeric input's value has more significant digits than the browser holds exactly, with `:max`.
+- `min_value` and `max_value`: a number is below its `min_value()`, with `:min`, or above its `max_value()`, with `:max`.
+- `step`: a number doesn't land on a `step()`, with `:step` and `:min`, the minimum the steps count from.
 - `in`: a select's value isn't one of its options.
 - `max_items`: a select that searches the server holds more values than it can check.
 - `list`: a field with items, such as a repeater, doesn't hold a list.

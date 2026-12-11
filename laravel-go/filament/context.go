@@ -58,6 +58,7 @@ func (c *Context) ItemIndex() int {
 	if c.itemKey == "" {
 		return -1
 	}
+
 	return c.itemIndex
 }
 
@@ -153,6 +154,7 @@ func copyState(state *FormState) *FormState {
 	if values == nil {
 		values = map[string]any{}
 	}
+
 	return &FormState{root: values}
 }
 
@@ -162,6 +164,7 @@ func cloneValue(value any) any {
 	if value == nil {
 		return nil
 	}
+
 	return cloneReflect(reflect.ValueOf(value), map[cloneVisit]reflect.Value{}, false).Interface()
 }
 
@@ -171,6 +174,7 @@ func cloneStateValue(value any) any {
 	if value == nil {
 		return nil
 	}
+
 	return cloneReflect(reflect.ValueOf(value), map[cloneVisit]reflect.Value{}, true).Interface()
 }
 
@@ -189,8 +193,10 @@ func cloneReflect(value reflect.Value, visited map[cloneVisit]reflect.Value, nor
 			if normalized == nil {
 				return reflect.Zero(reflect.TypeFor[any]())
 			}
+
 			return reflect.ValueOf(normalized)
 		}
+
 		return cloneReflect(value, visited, false)
 	}
 
@@ -201,6 +207,7 @@ func cloneReflect(value reflect.Value, visited map[cloneVisit]reflect.Value, nor
 		}
 		copied := reflect.New(value.Type()).Elem()
 		copied.Set(cloneReflect(value.Elem(), visited, normalizeOpaque))
+
 		return copied
 	case reflect.Map, reflect.Slice, reflect.Pointer:
 		if value.IsNil() {
@@ -236,6 +243,7 @@ func cloneReflect(value reflect.Value, visited map[cloneVisit]reflect.Value, nor
 		case reflect.Pointer:
 			copied.Elem().Set(cloneReflect(value.Elem(), visited, normalizeOpaque))
 		}
+
 		return copied
 	case reflect.Struct, reflect.Array:
 		copied := reflect.New(value.Type()).Elem()
@@ -251,6 +259,7 @@ func cloneReflect(value reflect.Value, visited map[cloneVisit]reflect.Value, nor
 				}
 			}
 		}
+
 		return copied
 	default:
 		return value

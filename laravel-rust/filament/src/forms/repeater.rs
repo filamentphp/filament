@@ -52,6 +52,8 @@ pub struct Repeater {
     duplicable: Prop<bool>,
     reorderable: Prop<bool>,
     record_identity: bool,
+    /// The name of the one field each item holds, while [`Repeater::simple`] sets it.
+    simple_item: Option<String>,
 }
 
 field_builders!(Repeater);
@@ -79,14 +81,30 @@ impl Repeater {
             duplicable: Prop::fixed(true),
             reorderable: Prop::fixed(true),
             record_identity: false,
+            simple_item: None,
         }
     }
 
     /// Sets each item's components, fixed or resolved inside that item from its current state.
     /// Components of different types need `.into()`. Callbacks never run during startup checks.
+    /// It replaces [`Repeater::simple`].
     #[must_use]
     pub fn schema<Kind>(mut self, schema: impl Into<ComponentSchema<Kind>>) -> Self {
         self.schema = schema.into().0;
+        self.simple_item = None;
+        self
+    }
+
+    /// Makes each item hold only `field`, shown beside its actions where space allows without its label, so the
+    /// repeater's value is a flat list of the field's values, such as a list of email addresses.
+    /// The form fills the items from that list and submits them as one. Inside an item, the
+    /// value is still under the field's name, so `context.get("email")` reads it and a hook
+    /// sets the items as objects, such as `[{ "email": "dan@example.com" }]`. It replaces
+    /// [`Repeater::schema`].
+    #[must_use]
+    pub fn simple(mut self, field: impl Field) -> Self {
+        self.simple_item = Some(field.base().name.clone());
+        self.schema = Prop::fixed(Schema::new([field]));
         self
     }
 
@@ -189,10 +207,14 @@ impl Field for Repeater {
             .clone()
             .or_if_blank(format!("Add to {}", field.validation_label()));
 
-        let add_between_action_label = self.add_between_action_label.clone().or_if_blank("Insert between");
+        let add_between_action_label = self
+            .add_between_action_label
+            .clone()
+            .or_if_blank("Insert between");
 
         Box::pin(async move {
             Props::new()
+                .insert("simple", self.simple_item.is_some())
                 .prop("addActionLabel", &label, context)
                 .await?
                 .prop("addable", &self.addable, context)
@@ -237,6 +259,21 @@ impl Field for Repeater {
         Some(&self.schema)
     }
 
+    fn simple_item(&self) -> Option<&str> {
+        self.simple_item.as_deref()
+    }
+
+    fn problems(&self) -> Vec<String> {
+        if self.simple_item.is_some() && self.item_identity().is_some() {
+            return vec![
+                "it has simple() with relationship() or record_identity(), which need items that are objects"
+                    .to_owned(),
+            ];
+        }
+
+        Vec::new()
+    }
+
     fn item_identity(&self) -> Option<&str> {
         #[cfg(feature = "database")]
         if self.field.relationship.is_some() {
@@ -255,7 +292,10 @@ impl Repeater {
     }
 
     fn item_limit(&self) -> Limit {
-        self.field.max_items.clone().unwrap_or(Limit::from(DEFAULT_MAX_ITEMS))
+        self.field
+            .max_items
+            .clone()
+            .unwrap_or(Limit::from(DEFAULT_MAX_ITEMS))
     }
 
     fn add(&self) -> Method {
@@ -269,7 +309,8 @@ impl Repeater {
 
         Method::write(move |context: Context, Add { after }: Add| {
             let path = path(&context);
-            let (max_items, addable, add_between) = (max_items.clone(), addable.clone(), add_between.clone());
+            let (max_items, addable, add_between) =
+                (max_items.clone(), addable.clone(), add_between.clone());
             async move {
                 let mut items = items(&context, &path);
 
@@ -298,7 +339,8 @@ impl Repeater {
     }
 
     fn delete(&self) -> Method {
-        let (path, name, deletable) = (self.path(), self.field.name.clone(), self.deletable.clone());
+        let (path, name, deletable) =
+            (self.path(), self.field.name.clone(), self.deletable.clone());
 
         Method::write(move |context: Context, Item { item }: Item| {
             let path = path(&context);
@@ -306,7 +348,9 @@ impl Repeater {
             async move {
                 let mut items = items(&context, &path);
 
-                if !items.contains_key(&item) || !deletable.resolve(&inside(&context, &name, &item)).await? {
+                if !items.contains_key(&item)
+                    || !deletable.resolve(&inside(&context, &name, &item)).await?
+                {
                     return Ok(Value::Null);
                 }
 
@@ -324,7 +368,8 @@ impl Repeater {
 
         Method::write(move |context: Context, Item { item }: Item| {
             let path = path(&context);
-            let (name, max_items, duplicable) = (name.clone(), max_items.clone(), duplicable.clone());
+            let (name, max_items, duplicable) =
+                (name.clone(), max_items.clone(), duplicable.clone());
             async move {
                 if copies_records {
                     return Err(laravel::abort(403));
@@ -398,7 +443,12 @@ struct Item {
 }
 
 /// `items` with `value` under `key` right after the item `after`, or `None` when it's gone.
-fn insert_after(items: Map<String, Value>, after: &str, key: &str, value: Value) -> Option<Map<String, Value>> {
+fn insert_after(
+    items: Map<String, Value>,
+    after: &str,
+    key: &str,
+    value: Value,
+) -> Option<Map<String, Value>> {
     if !items.contains_key(after) {
         return None;
     }
@@ -438,7 +488,12 @@ fn inside(context: &Context, name: &str, item: &str) -> Context {
 
 /// Adds the prop `name` with `setting` unless it's always `true`, which the browser assumes
 /// when the prop is left out.
-async fn unless_allowed(props: Props, name: &str, setting: &Prop<bool>, context: &Context) -> laravel::Result<Props> {
+async fn unless_allowed(
+    props: Props,
+    name: &str,
+    setting: &Prop<bool>,
+    context: &Context,
+) -> laravel::Result<Props> {
     if setting.value() == Some(&true) {
         return Ok(props);
     }

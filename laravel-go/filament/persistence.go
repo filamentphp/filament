@@ -343,6 +343,7 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 			if err != nil || record == nil {
 				return err
 			}
+
 			return p.authorizeRecord(recordContext(rootPersistenceContext(ctx), record), PersistenceOperationRead)
 		},
 		save: func(ctx *Context, declared []Component) error {
@@ -662,6 +663,7 @@ func newRelationship[Parent, Related any](name string, policies []*ModelPersiste
 			if boundary == PersistenceOperationCreate || boundary == PersistenceOperationUpdate {
 				return nil
 			}
+
 			return errors.New("filament: related persistence requires an authorized form boundary")
 		}
 	}
@@ -707,8 +709,10 @@ func newRelationship[Parent, Related any](name string, policies []*ModelPersiste
 		if err := policy.authorizeRecord(recordContext(ctx, &record), PersistenceOperationRead); err != nil {
 			return nil, err
 		}
+
 		return &record, nil
 	}
+
 	return &relationshipSetting{
 		parent:  reflect.TypeFor[Parent](),
 		subject: subject,
@@ -726,6 +730,7 @@ func newRelationship[Parent, Related any](name string, policies []*ModelPersiste
 				return nil, false, err
 			}
 			value, err := relation.load(ctx, parent)
+
 			return value, true, err
 		},
 		build: func(path string, schema []Component, itemSchemas [][]Component, itemSelectors []any, source *Context, reconstruct, condition bool) any {
@@ -739,6 +744,7 @@ func newRelationship[Parent, Related any](name string, policies []*ModelPersiste
 			if collection {
 				return hasMany[Parent](path, name, &local)
 			}
+
 			return hasOne[Parent](path, name, &local, condition)
 		},
 	}
@@ -799,6 +805,7 @@ func (p *ModelPersistence[T]) scoped(ctx *Context, record *T, index int) *Contex
 	here.where.container = persistenceContainer(path)
 	here.where.path = path
 	here.where.tree = p.source.where.tree
+
 	return &here
 }
 
@@ -806,6 +813,7 @@ func persistenceContainer(path string) []string {
 	if path == "" {
 		return nil
 	}
+
 	return strings.Split(path, ".")
 }
 
@@ -824,6 +832,7 @@ func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
 			return nil, present, err
 		}
 		value, err = normalize(value)
+
 		return value, true, err
 	}
 	if ctx.subject == nil {
@@ -847,6 +856,7 @@ func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
 	if err != nil || !submitted {
 		return nil, false, err
 	}
+
 	return nil, false, fmt.Errorf("filament: %s has no column %q", ctx.SubjectType(), column)
 }
 
@@ -974,6 +984,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 								return columnError
 							}
 						}
+
 						continue
 					}
 					if loading && record != nil {
@@ -1001,6 +1012,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 							if _, present := getPath(state, join(base, path)); !present {
 								state.Set(join(base, path), value)
 							}
+
 							continue
 						}
 						value, err := normalize(column.Value(reflect.ValueOf(record).Elem()).Interface())
@@ -1015,6 +1027,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 					if !loading {
 						local.attributes = append(local.attributes, attribute)
 					}
+
 					continue
 				}
 				if itemSchema == nil {
@@ -1156,6 +1169,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				return err
 			}
 		}
+
 		return nil
 	}
 	// Each configured owner has its own scope, including same-path rows in
@@ -1184,11 +1198,13 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 		local.schema = schema
 		local.reconstruct = false
 		local.attributes = slices.Clone(p.attributes)
+
 		return local.configured(&here, record, values)
 	}
 	if err := local.check(); err != nil {
 		return nil, err
 	}
+
 	return &local, nil
 }
 
@@ -1263,8 +1279,10 @@ func (p *ModelPersistence[T]) reconstructedSchema(ctx *Context) ([]Component, er
 				indexes = append(indexes, index)
 			}
 		}
+
 		return resolved.persistenceSchema(ctx, state, indexes, submitted)
 	}
+
 	return nil, errors.New("filament: reconstructed persistence defaults kept changing the schema")
 }
 
@@ -1284,6 +1302,7 @@ func ownedRelationship[T, R any](name, kind string) error {
 		if related == reflect.TypeFor[R]() {
 			return nil
 		}
+
 		break
 	}
 
