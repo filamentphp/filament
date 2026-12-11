@@ -21,6 +21,7 @@ use Rector\DeadCode\Rector\Ternary\TernaryToBooleanOrFalseToBooleanAndRector;
 use Rector\EarlyReturn\Rector\If_\ChangeIfElseValueAssignToEarlyReturnRector;
 use Rector\EarlyReturn\Rector\If_\RemoveAlwaysElseRector;
 use Rector\Php55\Rector\String_\StringClassNameToClassConstantRector;
+use Rector\Php71\Rector\FuncCall\RemoveExtraParametersRector;
 use Rector\Php74\Rector\Closure\ClosureToArrowFunctionRector;
 use Rector\Php74\Rector\Property\RestoreDefaultNullToNullableTypePropertyRector;
 use Rector\Php80\Rector\Class_\ClassPropertyAssignToConstructorPromotionRector;
@@ -80,6 +81,8 @@ return RectorConfig::configure()
         AddClosureParamTypeForArrayReduceRector::class,
     ])
     ->withSkip([
+        // Testing macros accept parameters on their returned closures.
+        RemoveExtraParametersRector::class,
         // Applied only to a part of the code, see #21363.
         ClosureToArrowFunctionRector::class,
         // Class names in upgrade rules are kept as strings, as old ones no longer exist;

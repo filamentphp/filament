@@ -73,11 +73,7 @@ trait InteractsWithRelationshipTable
     #[Unexposed]
     public static function getRelationshipName(): string
     {
-        if (isset(static::$relationship)) {
-            return static::$relationship;
-        }
-
-        return static::getRelatedResource()::getParentResourceRegistration()->getRelationshipName();
+        return static::$relationship ?? static::getRelatedResource()::getParentResourceRegistration()->getRelationshipName();
     }
 
     #[Unexposed]
