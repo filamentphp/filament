@@ -403,6 +403,233 @@ fn fixture() -> Panel {
                     Ok(json!({ "source": "b", "secondary_source": "d", "phase": "draft" }))
                 }),
             ),
+            Component::from(
+                recording(
+                    "converted-defaults",
+                    vec![
+                        TextInput::new("mode").into(),
+                        TextInput::new("source")
+                            .disabled(|context: Context| async move { Ok(context.get("mode") == "7") })
+                            .submitted_when_disabled(true)
+                            .into(),
+                        TextInput::new("phase")
+                            .submitted(false)
+                            .after_state_updated(|context: Context| async move {
+                                if context.get("phase") == "assign" || context.get("phase") == "invalid" {
+                                    context.set("pick", 7);
+                                    context.set("cleared", Value::Null);
+                                    context.set("switching", json!([7, 8]));
+                                    context.set("rows", json!([{ "name": "written", "clear": null }]));
+                                }
+                                if context.get("phase") == "invalid" {
+                                    context.set("confirmation", Value::Null);
+                                }
+                                context.set("mode", 7);
+                                context.set("phase", "review");
+                                Ok(())
+                            })
+                            .into(),
+                        Section::new("Details")
+                            .schema(|context: Context| async move {
+                                if context.get("phase") != "review" {
+                                    return Ok(Vec::new());
+                                }
+                                Ok(vec![
+                                    TextInput::new("choice")
+                                        .default(|context: Context| async move {
+                                            Ok(context.get_string("source").unwrap_or_default())
+                                        })
+                                        .into(),
+                                    Select::new("switching")
+                                        .multiple(|context: Context| async move { Ok(context.get("choice") == "b") })
+                                        .options([("7", "Seven"), ("8", "Eight")])
+                                        .into(),
+                                    Section::new("Converted")
+                                        .schema(|context: Context| async move {
+                                            if context.get("mode") != "7" {
+                                                return Ok(Vec::new());
+                                            }
+                                            Ok(vec![
+                                                TextInput::new("after_conversion")
+                                                    .required(true)
+                                                    .default(|context: Context| async move {
+                                                        Ok(context.get_string("source").unwrap_or_default())
+                                                    })
+                                                    .into(),
+                                                Select::new("pick").options([("7", "Seven")]).default("7").into(),
+                                                EmptyList::new("cleared").into(),
+                                                TextInput::new("confirmation")
+                                                    .required(true)
+                                                    .default("confirmed")
+                                                    .into(),
+                                                Repeater::new("rows")
+                                                    .schema([
+                                                        TextInput::new("name").default("fallback").fill_using(
+                                                            |_: Context, value: Value| async move {
+                                                                Ok(Value::String(format!(
+                                                                    "filled:{}",
+                                                                    value.as_str().unwrap_or_default()
+                                                                )))
+                                                            },
+                                                        ),
+                                                        TextInput::new("clear").default("fallback"),
+                                                        TextInput::new("derived").default(
+                                                            |context: Context| async move {
+                                                                Ok(context
+                                                                    .get_string("../../source")
+                                                                    .unwrap_or_default())
+                                                            },
+                                                        ),
+                                                    ])
+                                                    .into(),
+                                            ])
+                                        })
+                                        .into(),
+                                ])
+                            })
+                            .into(),
+                    ],
+                )
+                .fill_using(|_| async { Ok(json!({ "mode": "draft", "source": "b", "phase": "draft" })) }),
+            ),
+            Component::from(
+                recording(
+                    "protected-numbers",
+                    vec![
+                        TextInput::new("mode").submitted(false).into(),
+                        TextInput::new("phase")
+                            .submitted(false)
+                            .after_state_updated(|context: Context| async move {
+                                context.set("mode", "review");
+
+                                Ok(())
+                            })
+                            .into(),
+                        TextInput::new("source")
+                            .input_type(|context: Context| async move {
+                                Ok(if context.get("mode") == "review"
+                                    && context.get("trigger") == json!(7)
+                                {
+                                    InputType::Integer
+                                } else {
+                                    InputType::Text
+                                })
+                            })
+                            .disabled(|context: Context| async move {
+                                Ok(context.get("mode") == "review")
+                            })
+                            .submitted_when_disabled(true)
+                            .fill_using(|_: Context, value: Value| async move {
+                                let number = value
+                                    .as_str()
+                                    .and_then(|text| text.parse::<i64>().ok())
+                                    .or_else(|| value.as_i64())
+                                    .unwrap_or_default();
+
+                                Ok(Value::from(number + 1))
+                            })
+                            .into(),
+                        Select::new("choices")
+                            .options([("7", "Seven"), ("8", "Eight")])
+                            .multiple(|context: Context| async move {
+                                Ok(context.get("mode") != "review"
+                                    || context.get("trigger") == json!(7))
+                            })
+                            .disabled(|context: Context| async move {
+                                Ok(context.get("mode") == "review")
+                            })
+                            .submitted_when_disabled(true)
+                            .into(),
+                        TextInput::new("trigger")
+                            .input_type(|context: Context| async move {
+                                Ok(if context.get("mode") == "review" {
+                                    InputType::Integer
+                                } else {
+                                    InputType::Text
+                                })
+                            })
+                            .disabled(|context: Context| async move {
+                                Ok(context.get("mode") == "review")
+                            })
+                            .submitted(false)
+                            .into(),
+                        TextInput::new("reverse")
+                            .input_type(|context: Context| async move {
+                                Ok(if context.get("mode") == "review" {
+                                    InputType::Text
+                                } else {
+                                    InputType::Integer
+                                })
+                            })
+                            .hidden(|context: Context| async move {
+                                Ok(context.get("mode") == "review")
+                            })
+                            .submitted_when_hidden(true)
+                            .into(),
+                        Repeater::new("rows")
+                            .disabled(|context: Context| async move {
+                                Ok(context.get("mode") == "review")
+                            })
+                            .submitted_when_disabled(true)
+                            .schema([TextInput::new("quantity").input_type(
+                                |context: Context| async move {
+                                    Ok(if context.get("../../mode") == "review" {
+                                        InputType::Integer
+                                    } else {
+                                        InputType::Text
+                                    })
+                                },
+                            )])
+                            .into(),
+                        Section::new("Details")
+                            .schema(|context: Context| async move {
+                                if context.get("mode") != "review" {
+                                    return Ok(Vec::new());
+                                }
+
+                                Ok(vec![
+                                    TextInput::new("derived")
+                                        .default(|context: Context| async move {
+                                            Ok(if context.get("source") == json!(7)
+                                                && context.get("reverse") == "23"
+                                                && context.get("rows.0.quantity") == json!(11)
+                                            {
+                                                "converted"
+                                            } else {
+                                                "stale"
+                                            }
+                                            .to_owned())
+                                        })
+                                        .into(),
+                                    TextInput::new("protected_derived")
+                                        .disabled(true)
+                                        .submitted_when_disabled(true)
+                                        .default(|context: Context| async move {
+                                            Ok(if context.get("source") == json!(7) {
+                                                "converted"
+                                            } else {
+                                                "stale"
+                                            }
+                                            .to_owned())
+                                        })
+                                        .into(),
+                                    TextInput::new("confirmation").required(true).into(),
+                                ])
+                            })
+                            .into(),
+                    ],
+                )
+                .fill_using(|_| async {
+                    Ok(json!({
+                        "mode": "draft",
+                        "source": "6",
+                        "choices": [7, 8],
+                        "trigger": "7",
+                        "reverse": 23,
+                        "rows": [{ "quantity": "11" }],
+                    }))
+                }),
+            ),
         ]),
     ])
 }
@@ -2338,6 +2565,43 @@ impl Field for Bag {
 
     fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async { Ok(Props::new()) })
+    }
+}
+
+#[derive(Clone, Debug)]
+struct EmptyList {
+    field: FieldBase,
+}
+
+filament::field_builders!(EmptyList);
+
+impl EmptyList {
+    fn new(name: &str) -> Self {
+        Self {
+            field: FieldBase::new("emptyList", name),
+        }
+    }
+}
+
+impl Field for EmptyList {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+
+    fn default_state<'a>(&'a self, _: &'a Context) -> BoxFuture<'a, Value> {
+        Box::pin(async { Ok(json!(["fallback"])) })
+    }
+
+    fn browser_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move { Ok(if value.is_null() { json!([]) } else { value }) })
     }
 }
 

@@ -576,7 +576,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	submitting := request.Component == key && request.Method == submit
 
 	if applied.restore {
-		applied.state, err = f.stateAfterChanges(ctx, key, state, applied.state, submitting)
+		applied.state, err = f.stateAfterChanges(ctx, key, state, applied.state)
 		if err != nil {
 			return response, true, err
 		}
@@ -708,7 +708,7 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 	}, true, nil
 }
 
-func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after *FormState, submitting bool) (*FormState, error) {
+func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after *FormState) (*FormState, error) {
 	// A sibling's default may reveal a field a hook already set. Look up its
 	// value when the field appears, keeping repeater rows keyed for their children.
 	source := func(field *formField, path string) (any, bool) {
@@ -727,63 +727,71 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after 
 
 		return value, ok
 	}
-	restored, err := f.restoreState(ctx, key, false, source)
-	if err != nil || !submitting {
-		return restored, err
-	}
 
-	resolved, err := f.tree(ctx, key, restored)
-	if err != nil {
-		return nil, err
-	}
+	// Keep each write's source: a later sibling may change its conversion settings.
+	originals := map[string]any{}
 
-	converted := false
-	seen := map[string]bool{}
-
-	for _, index := range resolved.fields() {
-		entry := &resolved.entries[index]
-		if entry.itemSchema() != nil || seen[entry.path] {
-			continue
-		}
-
-		seen[entry.path] = true
-
-		value, has := getPath(after, entry.path)
-		previous, had := getPath(before, entry.path)
-
-		if !has || had && reflect.DeepEqual(value, previous) {
-			continue
-		}
-
-		if locked, err := resolved.pathLocked(ctx, entry.path, restored); err != nil {
-			return nil, err
-		} else if locked {
-			continue
-		}
-
-		original := value
-		if value, err = normalize(value); err != nil {
-			return nil, fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
-		}
-
-		if value, err = entry.field.toBrowser(resolved.contextFor(ctx, index, restored), restored, value); err != nil {
+	for range resolveLimit {
+		restored, err := f.restoreState(ctx, key, false, source)
+		if err != nil {
 			return nil, err
 		}
 
-		if !reflect.DeepEqual(value, original) {
-			after.Set(entry.path, value)
-			restored.Set(entry.path, value)
-			resolved.forget()
-			converted = true
+		resolved, err := f.tree(ctx, key, restored)
+		if err != nil {
+			return nil, err
+		}
+
+		converted := false
+		seen := map[string]bool{}
+
+		for _, index := range resolved.fields() {
+			entry := &resolved.entries[index]
+			if entry.itemSchema() != nil || seen[entry.path] {
+				continue
+			}
+
+			seen[entry.path] = true
+
+			value, has := originals[entry.path]
+			if !has {
+				value, has = getPath(after, entry.path)
+				previous, had := getPath(before, entry.path)
+				if !has || had && reflect.DeepEqual(value, previous) {
+					continue
+				}
+			}
+
+			if locked, err := resolved.pathLocked(ctx, entry.path, restored); err != nil {
+				return nil, err
+			} else if locked {
+				continue
+			}
+
+			originals[entry.path] = value
+
+			if value, err = normalize(value); err != nil {
+				return nil, fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
+			}
+
+			if value, err = entry.field.toBrowser(resolved.contextFor(ctx, index, restored), restored, value); err != nil {
+				return nil, err
+			}
+
+			if !reflect.DeepEqual(value, restored.Get(entry.path)) {
+				after.Set(entry.path, value)
+				restored.Set(entry.path, value)
+				resolved.forget()
+				converted = true
+			}
+		}
+
+		if !converted {
+			return restored, nil
 		}
 	}
 
-	// A converted value can change which siblings hold server values.
-	if converted {
-		return f.restoreState(ctx, key, false, source)
-	}
-
-	return restored, nil
+	return nil, fmt.Errorf("filament: the values of the form %q kept changing as they converted to browser representation", key)
 }
 
 // runMethod runs the writing method of the component at request.Component

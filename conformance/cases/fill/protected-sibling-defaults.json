@@ -545,6 +545,252 @@
                     }
                 }
             }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "converted-defaults",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "draft",
+                        "source": "edited",
+                        "phase": "advance"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "after_conversion: \"b\", choice: \"b\", cleared.0: \"fallback\", confirmation: \"confirmed\", mode: \"7\", pick: \"7\", rows: [], source: \"b\", switching: []"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "converted-defaults",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "draft",
+                        "source": "edited",
+                        "phase": "assign"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "after_conversion: \"b\", choice: \"b\", cleared: [], confirmation: \"confirmed\", mode: \"7\", pick: \"7\", rows.0.clear: null, rows.0.derived: \"b\", rows.0.name: \"written\", source: \"b\", switching.0: \"7\", switching.1: \"8\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "converted-defaults",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "draft",
+                        "source": "edited",
+                        "phase": "invalid"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "confirmation": "$any" },
+                    "state": {
+                        "$etc": true,
+                        "mode": "7",
+                        "choice": "b",
+                        "switching": ["7", "8"],
+                        "after_conversion": "b",
+                        "pick": "7",
+                        "cleared": [],
+                        "rows": ["0"],
+                        "rows.0.name": "written",
+                        "rows.0.clear": null,
+                        "rows.0.derived": "b"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "converted-defaults",
+                    "method": "afterStateUpdated",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "draft",
+                        "source": "edited",
+                        "phase": "assign"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "mode": "7",
+                        "choice": "b",
+                        "switching": ["7", "8"],
+                        "after_conversion": "b",
+                        "pick": "7",
+                        "cleared": [],
+                        "rows": ["0"],
+                        "rows.0.name": "written",
+                        "rows.0.clear": null,
+                        "rows.0.derived": "b"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "protected-numbers",
+                    "method": "afterStateUpdated",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "draft",
+                        "phase": "advance",
+                        "source": "99",
+                        "reverse": 42,
+                        "rows": ["forged"],
+                        "rows.forged.quantity": "80"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": { "$etc": true, "derived": "converted" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "protected-numbers",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "draft",
+                        "phase": "advance",
+                        "source": "99",
+                        "reverse": 42,
+                        "rows": ["forged"],
+                        "rows.forged.quantity": "80"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "confirmation": "$any" },
+                    "state": { "$etc": true, "derived": "converted" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "protected-numbers",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "review",
+                        "phase": "advance",
+                        "source": "99",
+                        "reverse": 42,
+                        "rows": ["forged"],
+                        "rows.forged.quantity": "80",
+                        "confirmation": "confirmed"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "choices.0: \"7\", choices.1: \"8\", confirmation: \"confirmed\", derived: \"converted\", protected_derived: \"converted\", reverse: \"23\", rows.0.quantity: 11, source: 7"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
         }
     ]
 }

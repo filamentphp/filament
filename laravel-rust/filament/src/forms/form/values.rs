@@ -70,6 +70,10 @@ impl Form {
     /// browser's input, and the items it places add to that running total across calls, so a
     /// request's passes share the form's limit. Returns the form's components for the final
     /// values.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "protected sources normalize without reapplying fill callbacks"
+    )]
     async fn fill_missing(
         &self,
         context: &Context,
@@ -78,6 +82,7 @@ impl Form {
         convert: bool,
         mut browser: Option<&mut usize>,
         mut source: impl FnMut(&dyn Field, &str) -> Option<Value> + Send,
+        protected: Option<&BTreeMap<String, Value>>,
     ) -> laravel::Result<Arc<Tree>> {
         let form_max = self.max_items.resolve(context).await?;
         let mut own = 0;
@@ -160,6 +165,8 @@ impl Form {
                 };
                 let value = if normalize || field.item_schema().is_some() {
                     field.to_browser(&here, &placed, value).await?
+                } else if let Some(original) = protected.and_then(|sources| sources.get(path)) {
+                    field.to_browser(&here, &placed, original.clone()).await?
                 } else {
                     value
                 };
@@ -241,9 +248,15 @@ impl Form {
 
         let mut values = Map::new();
         let tree = self
-            .fill_missing(context, key, &mut values, true, None, |_, path| {
-                get_path(&filled, path).cloned()
-            })
+            .fill_missing(
+                context,
+                key,
+                &mut values,
+                true,
+                None,
+                |_, path| get_path(&filled, path).cloned(),
+                None,
+            )
             .await?;
 
         Ok(FormState::new(collect(&tree, &values)))
@@ -272,6 +285,8 @@ impl Form {
         // value. Each pass starts again from the browser's values, so a field that a value the
         // server then held locked is unlocked once it no longer is.
         let mut locked: BTreeMap<String, Value> = BTreeMap::new();
+        let mut originals = BTreeMap::new();
+        let mut projected = Map::new();
         let mut initial = None;
         let mut defaulted = Map::new();
         // The protected paths that `defaulted` was filled for.
@@ -292,19 +307,32 @@ impl Form {
                     false,
                     browser.then_some(&mut total),
                     |field, path| {
+                        if field.item_schema().is_none()
+                            && originals.contains_key(path)
+                            && let Some(value) = get_path(&projected, path)
+                        {
+                            return Some(value.clone());
+                        }
+
                         locked
                             .get(path)
                             .cloned()
                             .or_else(|| input.value(field, path))
                     },
+                    Some(&originals),
                 )
                 .await?;
+
+            let converted = originals.iter().any(|(path, original)| {
+                get_path(&values, path)
+                    .is_some_and(|value| value != get_path(&projected, path).unwrap_or(original))
+            });
             let state = FormState::new(values.clone());
             let mut found: Vec<&str> = Vec::new();
-            let mut protected = HashSet::new();
+            let mut seen = HashSet::new();
 
             for (_, _, path) in tree.fields() {
-                if protected.insert(path) && tree.path_from_server(path, context, &state).await? {
+                if seen.insert(path) && tree.path_from_server(path, context, &state).await? {
                     found.push(path);
                 }
             }
@@ -313,9 +341,10 @@ impl Form {
             // have become the server's, so it can't settle this pass.
             let protecting: BTreeSet<String> =
                 found.iter().map(|path| (*path).to_owned()).collect();
-            if defaulted_for
-                .as_ref()
-                .is_some_and(|paths| *paths != protecting)
+            if converted
+                || defaulted_for
+                    .as_ref()
+                    .is_some_and(|paths| *paths != protecting)
             {
                 defaulted.clear();
                 defaulted_for = None;
@@ -332,6 +361,14 @@ impl Form {
             let initial = initial
                 .as_deref()
                 .expect("protected paths load initial values");
+
+            projected.clear();
+
+            for path in originals.keys() {
+                if let Some(value) = get_path(&values, path) {
+                    set_path(&mut projected, path, value.clone());
+                }
+            }
 
             let mut restored = values.clone();
             let mut restored_roots = HashSet::new();
@@ -378,7 +415,17 @@ impl Form {
                 // so only sent and restored values are reused; the rest are defaulted again.
                 let reused = |path: &str| input.contains(path) || within(path, &restored_roots);
                 let defaults = self
-                    .fill_protected_defaults(context, key, &current, &restored, reused, &missing)
+                    .fill_protected_defaults(
+                        context,
+                        key,
+                        &current,
+                        &restored,
+                        reused,
+                        &missing,
+                        initial,
+                        &originals,
+                        &mut projected,
+                    )
                     .await?;
                 for path in &missing {
                     let value = get_path(&defaults, path).cloned().unwrap_or(Value::Null);
@@ -389,7 +436,15 @@ impl Form {
                 self.tree(context, key, &FormState::new(restored.clone()))
                     .await?
             };
-            locked = protected_values(&current, context, &restored, initial, &defaulted).await?;
+            locked = protected_values(
+                &current,
+                context,
+                &restored,
+                initial,
+                &defaulted,
+                &mut originals,
+            )
+            .await?;
         }
 
         if browser {
@@ -407,6 +462,10 @@ impl Form {
     /// Fills missing protected roots together, excluding their subtrees so a parent's fill
     /// callback supplies its children's raw values. Values in `restored` that `reused` rejects
     /// are defaulted again. Returns the filled values, which the caller caches for later passes.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "fallback defaults need restored sources and their previous representations"
+    )]
     async fn fill_protected_defaults(
         &self,
         context: &Context,
@@ -415,12 +474,28 @@ impl Form {
         restored: &Map<String, Value>,
         reused: impl Fn(&str) -> bool,
         missing: &HashSet<String>,
+        initial: &Map<String, Value>,
+        originals: &BTreeMap<String, Value>,
+        projected: &mut Map<String, Value>,
     ) -> laravel::Result<Map<String, Value>> {
         let mut defaults = Map::new();
+        let mut sources = BTreeMap::new();
+        let state = FormState::new(restored.clone());
+
         for (_, field, path) in tree.fields() {
             if within(path, missing) || !reused(path) {
                 continue;
             }
+
+            if field.item_schema().is_none()
+                && tree.path_from_server(path, context, &state).await?
+                && let Some(value) = initial_value(tree, initial, restored, path)?
+            {
+                sources.insert(path.to_owned(), value.clone());
+
+                continue;
+            }
+
             let value = get_path(restored, path).cloned().unwrap_or(Value::Null);
             let value = if field.item_schema().is_some() {
                 field.item_skeleton(&value)
@@ -429,8 +504,34 @@ impl Form {
             };
             set_path(&mut defaults, path, value);
         }
-        self.fill_missing(context, key, &mut defaults, false, None, |_, _| None)
-            .await?;
+
+        self.fill_missing(
+            context,
+            key,
+            &mut defaults,
+            false,
+            None,
+            |_, path| {
+                let original = sources.get(path)?;
+
+                Some(
+                    originals
+                        .get(path)
+                        .filter(|previous| *previous == original)
+                        .and_then(|_| get_path(projected, path))
+                        .unwrap_or(original)
+                        .clone(),
+                )
+            },
+            Some(&sources),
+        )
+        .await?;
+
+        for path in sources.keys() {
+            if let Some(value) = get_path(&defaults, path) {
+                set_path(projected, path, value.clone());
+            }
+        }
 
         Ok(defaults)
     }
@@ -618,16 +719,25 @@ async fn protected_values(
     restored: &Map<String, Value>,
     initial: &Map<String, Value>,
     defaulted: &Map<String, Value>,
+    originals: &mut BTreeMap<String, Value>,
 ) -> laravel::Result<BTreeMap<String, Value>> {
     let state = FormState::new(restored.clone());
     let mut locked = BTreeMap::new();
+    originals.clear();
 
-    for (_, _, path) in tree.fields() {
+    for (_, field, path) in tree.fields() {
         if !tree.path_from_server(path, context, &state).await? {
             continue;
         }
 
         let loaded = initial_value(tree, initial, restored, path)?;
+
+        if field.item_schema().is_none()
+            && let Some(value) = loaded
+        {
+            originals.insert(path.to_owned(), value.clone());
+        }
+
         if let Some(value) = loaded.or_else(|| get_path(defaulted, path)) {
             locked.insert(path.to_owned(), value.clone());
         }

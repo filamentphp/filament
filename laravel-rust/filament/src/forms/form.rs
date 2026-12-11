@@ -670,7 +670,7 @@ impl Form {
         };
 
         let after = self
-            .submitted_state(context, key, Input::State(called.state()), false)
+            .state_after_changes(context, key, &state, called.state())
             .await?;
         let changes = self.changed_state(context, key, &input, &after).await?;
         let mut response = json!({ "result": result });
@@ -682,7 +682,7 @@ impl Form {
         if component == key
             && name == SUBMIT
             && self
-                .submit_into(&mut response, context, key, &state, called.state(), after)
+                .submit_into(&mut response, context, key, &after)
                 .await?
         {
             return Ok(Some(response));
@@ -825,50 +825,79 @@ impl Form {
         Ok(total > self.max_items.resolve(context).await?)
     }
 
-    /// Validates `after`, the values once the request's changes ran from `before`, and submits
-    /// them as the browser holds them, adding the validation messages to `response` as `errors`,
-    /// or, once the handler succeeded, the form's state and schema as they load again as
-    /// `submitted`. Returns whether it submitted.
+    async fn state_after_changes(
+        &self,
+        context: &Context,
+        key: &str,
+        before: &FormState,
+        written: &FormState,
+    ) -> laravel::Result<FormState> {
+        let before = before.snapshot();
+        let held = FormState::new(written.snapshot());
+
+        // Keep each write's source: a later sibling may change its conversion settings.
+        let mut originals = HashMap::new();
+
+        for _ in 0..RESOLVE_LIMIT {
+            let after = self
+                .submitted_state(context, key, Input::State(&held), false)
+                .await?;
+            let tree = self.tree(context, key, &after).await?;
+            let mut converted = false;
+            let mut seen = HashSet::new();
+
+            for (index, field, path) in tree.fields() {
+                if field.item_schema().is_some() || !seen.insert(path) {
+                    continue;
+                }
+
+                let value = originals
+                    .get(path)
+                    .cloned()
+                    .or_else(|| get_path(&held.snapshot(), path).cloned());
+                let Some(value) = value else {
+                    continue;
+                };
+
+                if get_path(&before, path) == Some(&value)
+                    || tree.path_from_server(path, context, &after).await?
+                {
+                    continue;
+                }
+
+                originals.insert(path.to_owned(), value.clone());
+                let value = field
+                    .to_browser(&tree.at(context, index), &after, value)
+                    .await?;
+
+                if value != after.get(path) {
+                    held.set(path, value.clone());
+                    after.set(path, value);
+                    converted = true;
+                }
+            }
+
+            if !converted {
+                return Ok(after);
+            }
+        }
+
+        Err(laravel::Error::msg(format!(
+            "the values of the form `{key}` kept changing as they converted to browser representation"
+        )))
+    }
+
+    /// Validates `after` and submits it as the browser holds it, adding the validation messages
+    /// to `response` as `errors`, or, once the handler succeeded, the form's state and schema as
+    /// they load again as `submitted`. Returns whether it submitted.
     async fn submit_into(
         &self,
         response: &mut Value,
         context: &Context,
         key: &str,
-        before: &FormState,
-        written: &FormState,
-        mut after: FormState,
+        after: &FormState,
     ) -> laravel::Result<bool> {
-        let tree = self.tree(context, key, &after).await?;
-        let source = written.snapshot();
-        let held = FormState::new(Arc::clone(&source));
-
-        // A hook's writes convert in schema order, with the new fields' defaults in place.
-        // The browser's input and defaults already in browser representation stay as they are.
-        for (index, field, path) in tree.fields() {
-            if field.item_schema().is_none()
-                && let Some(value) = get_path(&source, path)
-                && before.get(path) != *value
-                && !tree.path_from_server(path, context, &after).await?
-            {
-                let converted = field
-                    .to_browser(&tree.at(context, index), &after, value.clone())
-                    .await?;
-
-                if converted != *value {
-                    held.set(path, converted.clone());
-                    after.set(path, converted);
-                }
-            }
-        }
-
-        // A converted value can change which siblings hold server values.
-        if !held.holds(&source) {
-            after = self
-                .submitted_state(context, key, Input::State(&held), false)
-                .await?;
-        }
-
-        if let Some(errors) = self.handle_submit(context, key, &after).await? {
+        if let Some(errors) = self.handle_submit(context, key, after).await? {
             response["errors"] = Value::Object(errors);
 
             return Ok(false);

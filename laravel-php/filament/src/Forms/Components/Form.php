@@ -170,7 +170,7 @@ class Form extends Component
      * @param  array<array-key, mixed> | Closure(string, ?Field=): array{bool, mixed}  $source
      * @param  array<string, mixed>  $defaults
      */
-    protected function complete(Context $context, State $state, string $key, array | Closure $source = [], bool $convert = false, bool $isBrowserInput = false, array &$defaults = []): void
+    protected function complete(Context $context, State $state, string $key, array | Closure $source = [], bool $convert = false, bool $isBrowserInput = false, array &$defaults = [], ?Closure $convertProtected = null): void
     {
         $filled = [];
         $filledItems = [];
@@ -255,6 +255,8 @@ class Form extends Component
                     $value = $cachedDefault ? $defaults[$entry->path] : ($defaults[$entry->path] = $field->getDefault($here));
                 } elseif ($filling) {
                     $value = $field->fillValue($here, $value);
+                } elseif ($field->getItemSchema() === null && $convertProtected !== null) {
+                    $value = $convertProtected($entry->path, $field, $here, $value);
                 } elseif ($field->getItemSchema() !== null) {
                     $value = Items::browser($value);
 
@@ -264,6 +266,7 @@ class Form extends Component
                         }
                     }
                 }
+
                 $filled[$entry->path] = true;
 
                 if (($filling || ! $has) && ! $cachedDefault && $field->getItemSchema() !== null) {
@@ -336,12 +339,20 @@ class Form extends Component
     {
         $locked = [];
         $restored = new State;
+        $projected = new State;
+        $loadedRoots = [];
         $previousPaths = [];
 
         for ($pass = 0; $pass < 32; $pass++) {
             // Read a field only when the schema declares it. A sibling's default may reveal a field a hook already set.
-            $source = function (string $path, ?Field $field = null) use ($input, $locked, $restored): array {
-                $values = (isset($locked[$path]) || $this->hasAncestorPath($locked, $path)) ? $restored : $input;
+            $source = function (string $path, ?Field $field = null) use ($input, $locked, $restored, $projected, $loadedRoots): array {
+                $isLocked = isset($locked[$path]) || $this->hasAncestorPath($locked, $path);
+                $values = $isLocked ? $restored : $input;
+
+                // Later siblings start from the last projection, while conversion keeps its original source.
+                if ($isLocked && $field?->getItemSchema() === null && $restored->has($path) && $projected->has($path) && (isset($loadedRoots[$path]) || $this->hasAncestorPath($loadedRoots, $path))) {
+                    return [true, $projected->get($path)];
+                }
 
                 if (is_array($values)) {
                     return [array_key_exists($path, $values), $values[$path] ?? null];
@@ -361,20 +372,45 @@ class Form extends Component
 
                 return [true, $value];
             };
+
             $state = new State;
             $passDefaults = [];
-            $this->complete($context, $state, $key, $source, isBrowserInput: is_array($input), defaults: $passDefaults);
+            $converted = false;
+            $nextProjected = new State;
+            $this->complete(
+                $context,
+                $state,
+                $key,
+                $source,
+                isBrowserInput: is_array($input),
+                defaults: $passDefaults,
+                convertProtected: function (string $path, Field $field, Context $here, mixed $value) use ($restored, $loadedRoots, $nextProjected, &$converted): mixed {
+                    if (! isset($loadedRoots[$path]) && ! $this->hasAncestorPath($loadedRoots, $path)) {
+                        return $value;
+                    }
+
+                    $normalized = $field->toBrowser($here, $restored->get($path));
+                    $converted = $converted || $normalized !== $value;
+                    $nextProjected->set($path, $normalized);
+
+                    return $normalized;
+                },
+            );
+
             $tree = $this->tree($context, $state, $key);
             $paths = $this->lockedPaths($tree, $context, $state);
 
-            if ($paths === $previousPaths) {
+            if ($paths === $previousPaths && ! $converted) {
                 return $state;
             }
 
             $initial ??= $this->initialState($context, $key);
             $previousPaths = $paths;
             $pathSet = array_fill_keys($paths, true);
+            $projected = $nextProjected;
+            $conversionSources = $restored;
             $restored = clone $state;
+            $loadedRoots = [];
             $roots = [];
             $missing = [];
 
@@ -392,6 +428,7 @@ class Form extends Component
 
                 if ($hasInitial) {
                     $restored->set($entry->path, $initialValue);
+                    $loadedRoots[$entry->path] = true;
                 } else {
                     $missing[] = $entry->path;
                 }
@@ -400,6 +437,7 @@ class Form extends Component
             if ($missing !== []) {
                 // Fill missing protected subtrees together, without their browser descendants.
                 $defaultState = new State;
+                $fallbackSources = new State;
                 $missingSet = array_fill_keys($missing, true);
                 $current = $this->tree($context, $restored, $key);
 
@@ -411,14 +449,47 @@ class Form extends Component
                     if (isset($missingSet[$path]) || $this->hasAncestorPath($missingSet, $path) || $isEditableDefault) {
                         continue;
                     }
+
                     /** @var Field $field */
                     $field = $entry->component;
                     $value = $restored->get($path);
+
+                    if ($field->getItemSchema() === null && (isset($loadedRoots[$path]) || $this->hasAncestorPath($loadedRoots, $path)) && $restored->has($path)) {
+                        $fallbackSources->set($path, $value);
+
+                        continue;
+                    }
+
                     $defaultState->set($path, $field->getItemSchema() === null ? $value : Items::skeleton(Items::keyed($value), $field->getItemIdentity()));
                 }
+
                 // Compute them again on every pass, as an earlier pass may have read values that were protected only later.
                 $protectedDefaults = [];
-                $this->complete($context, $defaultState, $key, defaults: $protectedDefaults);
+                $this->complete(
+                    $context,
+                    $defaultState,
+                    $key,
+                    source: static function (string $path) use ($fallbackSources, $conversionSources, $nextProjected): array {
+                        if (! $fallbackSources->has($path)) {
+                            return [false, null];
+                        }
+
+                        $value = $fallbackSources->get($path);
+
+                        return [true, $conversionSources->has($path) && $conversionSources->get($path) === $value && $nextProjected->has($path) ? $nextProjected->get($path) : $value];
+                    },
+                    defaults: $protectedDefaults,
+                    convertProtected: static function (string $path, Field $field, Context $here, mixed $value) use ($fallbackSources, $nextProjected): mixed {
+                        if (! $fallbackSources->has($path)) {
+                            return $value;
+                        }
+
+                        $normalized = $field->toBrowser($here, $fallbackSources->get($path));
+                        $nextProjected->set($path, $normalized);
+
+                        return $normalized;
+                    },
+                );
 
                 foreach ($missing as $path) {
                     $restored->set($path, $defaultState->get($path));
@@ -589,20 +660,65 @@ class Form extends Component
 
         $this->bubble($context, $state, $key, $updated, $methodChangedState ? $request['component'] : null, $memo);
 
-        // Hooks and methods cannot overwrite protected values or introduce unknown paths.
-        $state = $this->browserState($context, $key, $state, $initial);
-        $afterTree = $this->tree($context, $state, $key);
-        $locked = array_fill_keys($this->lockedPaths($afterTree, $context, $state), true);
+        // Keep writes separate from defaults: conversion can reveal fields or protect values that defaults read.
+        $written = $state;
+        $originals = [];
+
+        for ($pass = 0; $pass < 32; $pass++) {
+            // Hooks and methods cannot overwrite protected values or introduce unknown paths.
+            $state = $this->browserState($context, $key, $written, $initial);
+            $afterTree = $this->tree($context, $state, $key);
+            $locked = array_fill_keys($this->lockedPaths($afterTree, $context, $state), true);
+            $converted = false;
+            $seen = [];
+
+            foreach ($afterTree->fields() as $field) {
+                $path = $field->path;
+
+                if (isset($seen[$path]) || isset($locked[$path]) || $this->hasAncestorPath($locked, $path) || ! $written->has($path)) {
+                    continue;
+                }
+
+                $original = array_key_exists($path, $originals) ? $originals[$path] : $written->get($path);
+
+                if ($before->has($path) && $original === $before->get($path)) {
+                    continue;
+                }
+
+                /** @var Field $component */
+                $component = $field->component;
+
+                if ($component->getItemSchema() !== null) {
+                    continue;
+                }
+
+                $seen[$path] = true;
+
+                // Reconvert the original write when settings change, rather than a potentially lossy representation.
+                $originals[$path] = $original;
+                $value = $component->toBrowser($field->context($context, $state), $original);
+
+                if ($value !== $state->get($path)) {
+                    $written->set($path, $value);
+                    $state->set($path, $value);
+                    $converted = true;
+                }
+            }
+
+            if (! $converted) {
+                break;
+            }
+        }
+
+        if ($converted) {
+            throw new LogicException("The values of form [{$key}] kept changing as they converted to browser representation.");
+        }
+
+        // Normalize outgoing browser edits without changing the input used for validation.
         $browserState = clone $state;
 
         foreach ($afterTree->fields() as $field) {
-            if (isset($locked[$field->path])) {
-                continue;
-            }
-
-            $changed = $state->get($field->path) !== $before->get($field->path);
-
-            if (! $changed && ! array_key_exists($field->path, $request['state'])) {
+            if (isset($seen[$field->path]) || isset($locked[$field->path]) || $this->hasAncestorPath($locked, $field->path) || ! array_key_exists($field->path, $request['state'])) {
                 continue;
             }
 
@@ -612,13 +728,10 @@ class Form extends Component
             if ($component->getItemSchema() !== null) {
                 continue;
             }
+
+            $seen[$field->path] = true;
             $value = $component->toBrowser($field->context($context, $state), $state->get($field->path));
             $browserState->set($field->path, $value);
-
-            // Validate browser input as received; only server writes need representation conversion.
-            if ($changed) {
-                $state->set($field->path, $value);
-            }
         }
 
         $afterTree = $this->tree($context, $browserState, $key);
