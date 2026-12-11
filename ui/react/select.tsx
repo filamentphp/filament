@@ -63,8 +63,17 @@ export interface SelectProps {
     multiple?: boolean
     /** Lets the user filter the options by typing. */
     searchable?: boolean
-    /** Loads the options that match what the user types, instead of filtering `options`. */
+    /**
+     * Loads the options that match what the user types, instead of filtering
+     * `options`, which then show until the user types.
+     */
     search?: (query: string, signal: AbortSignal) => Promise<SelectOption[]>
+    /** How long typing must pause before `search` runs, in milliseconds, as the select mounts. Defaults to 300. */
+    searchDebounce?: number
+    /** The most matching options the list shows while the user can filter it. */
+    optionsLimit?: number | null
+    /** Whether filtering `options` matches letter case. It ignores accents either way. */
+    caseSensitiveSearch?: boolean
     placeholder?: string
     helperText?: string
     /** The validation message from the server. */
@@ -109,6 +118,9 @@ export function Select({
     multiple = false,
     searchable = false,
     search,
+    searchDebounce,
+    optionsLimit,
+    caseSensitiveSearch = false,
     placeholder,
     helperText,
     error,
@@ -129,8 +141,15 @@ export function Select({
     const results = useAsyncOptions<SelectOption>(
         (query, { signal }) =>
             search ? search(query, signal) : Promise.resolve([]),
-        { debounce: 300, minLength: 1 },
+        {
+            debounce:
+                Number.isFinite(searchDebounce) && searchDebounce! >= 0
+                    ? searchDebounce
+                    : 300,
+            minLength: 1,
+        },
     )
+    const [query, setQuery] = useState('')
     // Remembers the labels of options the user chose, which a new search may not include.
     const [chosenLabels, setChosenLabels] = useState<Record<string, string>>({})
     // Whether an uncontrolled multiple select has chosen values, to hide the placeholder.
@@ -141,7 +160,19 @@ export function Select({
         value === undefined
             ? hasDefaultChoices
             : [value ?? []].flat().length > 0
-    const items = search ? results.items : options
+    // A multiple select always filters as the user types in it.
+    const filterable = searchable || multiple || search !== undefined
+    const matches = search
+        ? query.trim()
+            ? results.items
+            : options
+        : filterable
+          ? matchOptions(options, query, caseSensitiveSearch)
+          : options
+    const items =
+        filterable && Number.isInteger(optionsLimit) && optionsLimit! > 0
+            ? matches.slice(0, optionsLimit!)
+            : matches
     // The server's labels come last, so they replace remembered ones when it sends new ones.
     const labels: Record<string, string> = {
         ...chosenLabels,
@@ -168,11 +199,20 @@ export function Select({
             }))
             onValueChange?.(next)
         },
-        ...(search && {
-            filter: false as const,
-            status: results.status,
-            onQueryChange: (query: string) => results.setQuery(query),
-        }),
+        // The select matches and limits the options itself, and a server
+        // search matches its own.
+        filter: false as const,
+        status: search ? results.status : undefined,
+        onQueryChange: (next: string, details?: { composing?: boolean }) => {
+            // Text an input method is still composing keeps the current matches.
+            if (!details?.composing) {
+                setQuery(next)
+            }
+
+            if (search) {
+                results.setQuery(next, details)
+            }
+        },
     }
     const messages = (
         empty: typeof SelectEmpty | typeof ComboboxEmpty,
@@ -185,7 +225,9 @@ export function Select({
             <>
                 <Empty className="fi-select-input-message">
                     {(state) =>
-                        !state.empty || state.loading
+                        !state.empty ||
+                        state.loading ||
+                        (search && results.status === 'error')
                             ? null
                             : search && !state.query
                               ? searchPrompt || 'Start typing to search.'
@@ -378,6 +420,24 @@ export function Select({
             )}
         </Field>
     )
+}
+
+/** The options whose labels contain the query, ignoring accents, and case unless `caseSensitive`. */
+function matchOptions(
+    options: SelectOption[],
+    query: string,
+    caseSensitive: boolean,
+) {
+    const fold = (text: string) => {
+        const bare = text.normalize('NFD').replace(/\p{M}/gu, '')
+
+        return caseSensitive ? bare : bare.toLocaleLowerCase()
+    }
+    const needle = fold(query.trim())
+
+    return needle
+        ? options.filter((option) => fold(option.label).includes(needle))
+        : options
 }
 
 function fill(message: string, label: string) {

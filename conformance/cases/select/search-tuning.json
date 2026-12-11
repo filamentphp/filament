@@ -1,0 +1,97 @@
+{
+    "description": "A select sends its search debounce, options limit and case-sensitive matching, which default to 300 milliseconds, every match and ignoring case. A select that searches the server preloads the results of an empty search as its options, still searches for typed text, and labels a chosen value it didn't preload. A local select's limit leaves every option and the chosen value's label on the wire, and doesn't limit what it accepts.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/selects",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "key": "tuning",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "tuning.preloaded",
+                                            "props": {
+                                                "$etc": true,
+                                                "searchable": true,
+                                                "searchesServer": true,
+                                                "options": [
+                                                    { "value": "1", "label": "Ada" },
+                                                    { "value": "2", "label": "Grace" }
+                                                ],
+                                                "optionLabels": { "7": "User 7" },
+                                                "searchDebounce": 500,
+                                                "optionsLimit": null,
+                                                "caseSensitiveSearch": false
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "tuning.limited",
+                                            "props": {
+                                                "$etc": true,
+                                                "searchable": true,
+                                                "searchesServer": false,
+                                                "options": [
+                                                    { "value": "a", "label": "Alpha" },
+                                                    { "value": "b", "label": "Beta" }
+                                                ],
+                                                "optionLabels": { "b": "Beta" },
+                                                "searchDebounce": 300,
+                                                "optionsLimit": 1,
+                                                "caseSensitiveSearch": true
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/selects",
+                "json": {
+                    "component": "tuning.preloaded",
+                    "method": "search",
+                    "arguments": { "search": "Ada" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": [{ "value": "3", "label": "Match Ada" }] }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/selects",
+                "json": {
+                    "component": "tuning",
+                    "method": "submit",
+                    "state": { "preloaded": "3", "limited": "b" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "result": null, "submitted": "$any" }
+            }
+        }
+    ]
+}

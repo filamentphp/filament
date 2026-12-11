@@ -32,6 +32,16 @@ When a text input changes between text and a numeric type, the form converts its
 
 Dynamic input types must settle after their values are converted. Avoid choosing numeric for the string `'12'` and text for the number `12`, for example: each conversion would reverse the input type. Filament rejects cyclic or excessively interdependent conversions without publishing the intermediate values. If a server response introduces this configuration, reload the page before sending further changes.
 
+## Tuning select search
+
+A `select` node's `searchDebounce`, `optionsLimit` and `caseSensitiveSearch` props change how the list narrows as the user types. The exported React `Select` component accepts the same props.
+
+- `searchDebounce` is how many milliseconds typing must pause before a remote search runs. The component reads it when it mounts. Each new search cancels the one still loading.
+- `optionsLimit` caps how many matching options the open list shows while the user can filter it, as a searchable, multiple or remote select. `null` or a value below 1 shows every match. Chosen values keep their labels outside the limit, and the limit doesn't change which values the form accepts.
+- `caseSensitiveSearch` makes local filtering match letter case. Local filtering keeps options whose labels contain the trimmed search text, ignoring accents. A remote select doesn't filter its results again: the server decides what matches.
+
+A remote select's `options` hold the results it preloaded, if any. They show while the search input is empty, before typing and after clearing the search.
+
 ## Customizing select text
 
 Select text has three roles: placeholders inside empty controls, messages in the open options panel, and accessible labels for controls. The `select` node's props use the same names across all backends; the exported React `Select` component also accepts these text props.
@@ -42,7 +52,7 @@ Select text has three roles: placeholders inside empty controls, messages in the
 | `searchPlaceholder` | Inside a single select's empty search input in the open panel, with local or server search enabled. | `Search…` |
 | `noOptionsMessage` | In a local select's panel when there are no options and no search text. | `No options available.` |
 | `noSearchResultsMessage` | In the panel when a nonempty local or server search has no matches. | `No options match your search.` |
-| `searchPrompt` | In a remote select's panel while the search input is empty, initially and after clearing the search. | `Start typing to search.` |
+| `searchPrompt` | In a remote select's panel while the search input is empty, initially and after clearing the search, unless it preloaded `options`. | `Start typing to search.` |
 | `searchingMessage` | In a remote select's panel while a search loads. | `Searching…` |
 | `searchFailedMessage` | In a remote select's panel when a search fails. | `The search failed. Try again.` |
 | `searchResultsMessage` | In a remote select's status when results are available, with `:count` replaced by the number of results. | `1 result` or `:count results` |

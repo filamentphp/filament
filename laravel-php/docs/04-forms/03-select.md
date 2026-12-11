@@ -101,6 +101,38 @@ Select::make('country')
     ->searchable();
 ```
 
+Matching ignores accents and letter case. Use `caseSensitiveSearch()` when case distinguishes options, such as codes:
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('currency')
+    ->options(['usd' => 'USD', 'usd-legacy' => 'usd'])
+    ->searchable()
+    ->caseSensitiveSearch();
+```
+
+<DynamicSetting language="php" methods="caseSensitiveSearch()" expressions="browser" />
+
+It applies to options the browser filters. A [server search](#searching-the-server) matches in its own callback, so make that query case-sensitive or not yourself.
+
+### Limiting the shown options
+
+`optionsLimit()` shows at most that many matching options while the user can filter the list, as a searchable or multiple select. It narrows the list as the user types, so long lists stay quick to scan:
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('country')
+    ->options($countries)
+    ->searchable()
+    ->optionsLimit(20);
+```
+
+<DynamicSetting language="php" methods="optionsLimit()" expressions="browser" />
+
+The limit only changes what the list shows. Every option still reaches the browser, chosen values keep their labels when they fall outside the limit, and submission accepts any enabled option. It does not limit what a search callback returns: bound that query yourself. `null` shows every match, and a callback or expression that returns `0` does the same. A fixed limit below 1 fails when the panel registers.
+
 ### Searching the server
 
 Use `searchOptionsUsing()` to load matching options as the user types. Its `$search` argument is injected separately from the form's state. You must also provide `resolveOptionsUsing()` to return canonical options for chosen IDs, including values loaded by the form:
@@ -124,7 +156,50 @@ The resolver receives a list of exact string IDs as `$values`, even for a single
 
 Return options in any order: Filament matches exact returned IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored, identical duplicate results coalesce, and conflicting labels or disabled flags for the same ID raise an error. Missing results retain the selected state with a raw-ID display fallback during hydration, but fail submission. Disabled results retain their labels and fail submission too. Callback errors propagate rather than being treated as missing results.
 
-Both callbacks can inject the request, `Context`, `Get` and application services. Source and predicate writes are isolated from each other and the form. The search text and form state come from the browser unvalidated. Apply authorization and bound your database query in the application; Filament does not add a result limit to the search callback. Remote selects always allow searching, ignore `options()` and send no initial options. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return the canonical eligibility, or use `disableOptionWhen()` for the shared rule.
+Both callbacks can inject the request, `Context`, `Get` and application services. Source and predicate writes are isolated from each other and the form. The search text and form state come from the browser unvalidated. Apply authorization and bound your database query in the application; Filament does not add a result limit to the search callback. Remote selects always allow searching and ignore `options()`. They send no initial options unless they [preload](#preloading-the-first-results) them. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return the canonical eligibility, or use `disableOptionWhen()` for the shared rule.
+
+#### Preloading the first results
+
+`preload()` runs the search callback with an empty `$search` when the form renders, and shows those results until the user types. Clearing the search shows them again:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+
+Select::make('owner')
+    ->searchOptionsUsing(static fn (string $search): array => User::query()
+        ->where('name', 'like', "%{$search}%")
+        ->orderBy('name')
+        ->limit(20)
+        ->pluck('name', 'id')
+        ->all())
+    ->resolveOptionsUsing(static fn (array $values): array => User::query()
+        ->whereKey($values)
+        ->pluck('name', 'id')
+        ->all())
+    ->preload();
+```
+
+<DynamicSetting language="php" methods="preload()" expressions="none" />
+
+The callback runs on every render of the select, including live partial renders, so keep the empty search bounded and cheap, as the `limit(20)` does. Preloading applies `disableOptionWhen()` like any search. It only applies to a select that searches the server; a local select's options are already loaded, and `preload()` without `searchOptionsUsing()` fails when the panel registers.
+
+#### Changing the search debounce
+
+A select that searches the server waits until typing pauses for 300 milliseconds before it sends a search. Use `searchDebounce()` to change the delay:
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('owner')
+    ->searchOptionsUsing($search)
+    ->resolveOptionsUsing($resolve)
+    ->searchDebounce(500);
+```
+
+<DynamicSetting language="php" methods="searchDebounce()" expressions="none" />
+
+A longer delay sends fewer requests; a shorter one shows results sooner. `0` searches after every keystroke. The browser reads the delay when the select first renders, so a callback's later results apply only after the page loads again. Each new search cancels the one still loading, and the list keeps only the latest results. A failed search shows [`searchFailedMessage()`](#customizing-the-messages).
 
 ## Choosing several options
 

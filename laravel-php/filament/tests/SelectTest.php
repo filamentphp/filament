@@ -269,6 +269,14 @@ it('leaves callback settings unevaluated at startup and checks dynamically intro
     $this->withoutExceptionHandling()->get('/admin/settings');
 })->throws(LogicException::class, 'A select must configure searchOptionsUsing() and resolveOptionsUsing() together');
 
+it('rejects `preload()` without server search and a fixed `optionsLimit()` below 1 at startup', function (Select $select, string $message): void {
+    expect(fn () => Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$select])])])->register())
+        ->toThrow(LogicException::class, $message);
+})->with([
+    'preload' => [fn (): Select => Select::make('owner')->options(['1' => 'Ada'])->preload(), 'preload() only applies'],
+    'limit' => [fn (): Select => Select::make('owner')->options(['1' => 'Ada'])->optionsLimit(0), 'optionsLimit() must be a positive integer'],
+]);
+
 it('protects search methods with field and ancestor visibility and disabling', function (bool $hidden, bool $disabled, bool $ancestor, int $status): void {
     $select = Select::make('owner')->searchOptionsUsing(static fn (): array => ['1' => 'Ada'])->resolveOptionsUsing(static fn (): array => ['1' => 'Ada']);
     $component = $ancestor ? Section::make('Container')->key('container')->schema([$select]) : $select;

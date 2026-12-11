@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // SelectOption is one option of a [Select]: the value the form submits and
@@ -40,6 +41,10 @@ type Select struct {
 	search         func(ctx *Context, search string) ([]SelectOption, error)
 	resolveOptions func(ctx *Context, values []string) ([]SelectOption, error)
 	disableOption  func(ctx *Context, value, label string) (bool, error)
+	searchDebounce Prop[time.Duration]
+	preload        Prop[bool]
+	optionsLimit   Prop[int]
+	caseSensitive  Prop[bool]
 	clearable      Prop[bool]
 	messages       selectMessages
 }
@@ -67,7 +72,7 @@ var pluralCategories = []string{"zero", "one", "two", "few", "many", "other"}
 // [Select.Label] sets one, its label comes from the name: `owner_id` is
 // labelled "Owner id".
 func NewSelect(name string) *Select {
-	field := &Select{clearable: fixed(true)}
+	field := &Select{clearable: fixed(true), searchDebounce: fixed(300 * time.Millisecond)}
 	field.FieldBase = NewFieldBase(field, "select", name)
 
 	return field
@@ -110,6 +115,46 @@ func (s *Select) Searchable[V bool | func(ctx *Context) (bool, error) | Expressi
 // authorize the user with ctx before querying with them.
 func (s *Select) SearchOptionsUsing(search func(ctx *Context, search string) ([]SelectOption, error)) *Select {
 	s.search = search
+
+	return s
+}
+
+// SearchDebounce sets how long typing must pause before a server search
+// runs, 300 milliseconds until you set it: a duration or a callback. The
+// browser reads it when the select first renders.
+func (s *Select) SearchDebounce[V time.Duration | func(ctx *Context) (time.Duration, error)](debounce V) *Select {
+	s.searchDebounce = NewProp[time.Duration](debounce)
+
+	return s
+}
+
+// Preload sets whether a select that searches the server runs its search
+// with an empty text when the form renders, and shows those results until
+// the user types: a bool or a callback. Bound the results in the search
+// callback, which receives "".
+func (s *Select) Preload[V bool | func(ctx *Context) (bool, error)](preload V) *Select {
+	s.preload = NewProp[bool](preload)
+
+	return s
+}
+
+// OptionsLimit sets the most matching options the list shows while the
+// user can filter it, such as 20: an int, a callback, or an [Expression] the
+// browser follows. Zero shows every match. It limits what the browser
+// shows, not what a search callback returns, and chosen values keep their
+// labels.
+func (s *Select) OptionsLimit[V int | func(ctx *Context) (int, error) | Expression[int]](limit V) *Select {
+	s.optionsLimit = NewProp[int](limit)
+
+	return s
+}
+
+// CaseSensitiveSearch sets whether filtering loaded options matches letter
+// case, which it doesn't until this is true: a bool, a callback, or an
+// [Expression] the browser follows. Matching ignores accents either way. A
+// server search matches in its own callback.
+func (s *Select) CaseSensitiveSearch[V bool | func(ctx *Context) (bool, error) | Expression[bool]](caseSensitive V) *Select {
+	s.caseSensitive = NewProp[bool](caseSensitive)
 
 	return s
 }
@@ -449,6 +494,18 @@ func (s *Select) Problems() []string {
 		problems = append(problems, "it has ResolveOptionsUsing without SearchOptionsUsing, which is the only kind of select that uses it")
 	}
 
+	if debounce, ok := s.searchDebounce.Value(); ok && debounce < 0 {
+		problems = append(problems, "its SearchDebounce is negative")
+	}
+
+	if limit, ok := s.optionsLimit.Value(); ok && limit < 0 {
+		problems = append(problems, "its OptionsLimit is negative; use 0 to show every match")
+	}
+
+	if preload, ok := s.preload.Value(); s.search == nil && (!ok || preload) {
+		problems = append(problems, "it has Preload without SearchOptionsUsing, whose options are already loaded")
+	}
+
 	if multiple, ok := s.multiple.Value(); ok && multiple && s.defaulted {
 		problems = append(problems, "it has Default, which a multiple select doesn't support")
 	}
@@ -513,8 +570,16 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		}
 	}
 
+	debounce, err := s.searchDebounce.resolve(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+
 	props := map[string]any{
-		"placeholder":    MapProp(s.placeholder, textOrNull),
+		"searchDebounce":      max(debounce.Milliseconds(), 0),
+		"optionsLimit":        MapProp(s.optionsLimit, limitOrNull),
+		"caseSensitiveSearch": s.caseSensitive,
+		"placeholder":         MapProp(s.placeholder, textOrNull),
 		"multiple":       s.multiple,
 		"searchable":     s.searchable,
 		"searchesServer": s.search != nil,
@@ -544,11 +609,30 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	return props, nil
 }
 
-// loadedOptions returns the options the page shows: none for a select that
-// searches the server, since they come from each search.
+// limitOrNull returns an options limit, or nil for every match.
+func limitOrNull(limit int) any {
+	if limit <= 0 {
+		return nil
+	}
+
+	return limit
+}
+
+// loadedOptions returns the options the page shows. A select that searches
+// the server shows its preloaded results, an empty search, or none.
 func (s *Select) loadedOptions(ctx context.Context, state *FormState) ([]SelectOption, error) {
 	if s.search != nil {
-		return []SelectOption{}, nil
+		preload, err := s.preload.resolve(ctx, state)
+		if err != nil || !preload {
+			return []SelectOption{}, err
+		}
+
+		options, err := s.search(newContext(ctx, state), "")
+		if err != nil {
+			return nil, err
+		}
+
+		return s.applyOptionDisabling(ctx, options, state)
 	}
 
 	options, err := s.options.resolve(ctx, state)

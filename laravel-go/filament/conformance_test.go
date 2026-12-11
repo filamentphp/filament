@@ -1214,7 +1214,33 @@ func conformanceSelects() *filament.Page {
 			Clearable(portuguese()).
 			NoSearchResultsMessage(filament.When(portuguese(), "Nenhuma opção.", "")).
 			SearchResultsMessage(filament.When(portuguese(), plural("pt", ":count resultado", ":count resultados"), map[string]string{})),
-	)})
+	), acceptingConformanceForm("tuning",
+		filament.NewSelect("preloaded").
+			SearchDebounce(500*time.Millisecond).
+			Preload(true).
+			SearchOptionsUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
+				if search == "" {
+					return []filament.SelectOption{filament.NewSelectOption("1", "Ada"), filament.NewSelectOption("2", "Grace")}, nil
+				}
+
+				return []filament.SelectOption{filament.NewSelectOption("3", "Match "+search)}, nil
+			}).
+			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+				options := make([]filament.SelectOption, 0, len(values))
+				for _, value := range values {
+					options = append(options, filament.NewSelectOption(value, "User "+value))
+				}
+
+				return options, nil
+			}),
+		filament.NewSelect("limited").
+			Searchable(true).
+			OptionsLimit(1).
+			CaseSensitiveSearch(true).
+			Options([]filament.SelectOption{filament.NewSelectOption("a", "Alpha"), filament.NewSelectOption("b", "Beta")}),
+	).FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"preloaded": "7", "limited": "b"}, nil
+	})})
 }
 
 func optionPredicatesConformancePage() *filament.Page {

@@ -583,6 +583,11 @@ class ConformanceFixture
                     then: ['locale' => 'pt', 'one' => ':count resultado', 'other' => ':count resultados'],
                     otherwise: (object) [],
                 )),
+        ]), Form::make('tuning')->fillUsing(static fn (): array => ['preloaded' => '7', 'limited' => 'b'])->schema([
+            Select::make('preloaded')->searchDebounce(500)->preload()
+                ->searchOptionsUsing(static fn (string $search): array => $search === '' ? ['1' => 'Ada', '2' => 'Grace'] : ['3' => 'Match ' . $search])
+                ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
+            Select::make('limited')->searchable()->optionsLimit(1)->caseSensitiveSearch()->options(['a' => 'Alpha', 'b' => 'Beta']),
         ])]);
     }
 

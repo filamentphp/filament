@@ -277,6 +277,44 @@ function RemoteExample() {
     )
 }
 
+function TuningExample() {
+    return (
+        <main>
+            <h1>Select tuning</h1>
+            <Select
+                name="country"
+                label="Country"
+                searchable
+                optionsLimit={2}
+                defaultValue="se"
+                options={[
+                    { value: 'fr', label: 'France' },
+                    { value: 'de', label: 'Germany' },
+                    { value: 'at', label: 'Österreich' },
+                    { value: 'se', label: 'Sweden' },
+                ]}
+            />
+            <Select
+                name="code"
+                label="Code"
+                searchable
+                caseSensitiveSearch
+                options={[
+                    { value: 'upper', label: 'ABC' },
+                    { value: 'lower', label: 'abc' },
+                ]}
+            />
+            <Select
+                name="owner"
+                label="Owner"
+                search={search}
+                searchDebounce={600}
+                options={[{ value: 'ada', label: 'Ada' }]}
+            />
+        </main>
+    )
+}
+
 if (location.pathname === '/translated') {
     document.documentElement.lang = 'pl'
 } else if (['/fallback', '/localized'].includes(location.pathname)) {
@@ -288,6 +326,8 @@ createRoot(document.getElementById('root')!).render(
         <LocalExample />
     ) : location.pathname === '/messages' ? (
         <MessagesExample />
+    ) : location.pathname === '/tuning' ? (
+        <TuningExample />
     ) : (
         <RemoteExample />
     ),

@@ -110,6 +110,38 @@ filament.NewSelect("country").
 	Searchable(true)
 ```
 
+Matching ignores accents and letter case. Use `CaseSensitiveSearch()` when case distinguishes options, such as codes:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSelect("currency").
+	Options([]filament.SelectOption{filament.NewSelectOption("usd", "USD"), filament.NewSelectOption("usd-legacy", "usd")}).
+	Searchable(true).
+	CaseSensitiveSearch(true)
+```
+
+<DynamicSetting language="go" methods="CaseSensitiveSearch()" expressions="browser" />
+
+It applies to options the browser filters. A [server search](#searching-the-server) matches in its own callback, so make that query case-sensitive or not yourself.
+
+### Limiting the shown options
+
+`OptionsLimit()` shows at most that many matching options while the user can filter the list, as a searchable or multiple select. It narrows the list as the user types, so long lists stay quick to scan:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSelect("country").
+	Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
+	Searchable(true).
+	OptionsLimit(20)
+```
+
+<DynamicSetting language="go" methods="OptionsLimit()" expressions="browser" />
+
+The limit only changes what the list shows. Every option still reaches the browser, chosen values keep their labels when they fall outside the limit, and submission accepts any enabled option. It does not limit what a search callback returns: bound that query yourself. `0`, the default, shows every match. A fixed negative limit is reported when the panel starts.
+
 ### Searching the server
 
 When there are too many options to send with the page, use `SearchOptionsUsing()` to search as the user types. You must also use `ResolveOptionsUsing()` to return canonical options for chosen IDs, including values loaded by the form:
@@ -156,10 +188,56 @@ The resolver receives exact string IDs as a slice, even for a single select. Ret
 
 Return options in any order: Filament matches exact returned IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored, identical duplicate results coalesce, and conflicting labels or disabled flags for the same ID raise an error. Missing results retain the selected state with a raw-ID display fallback during hydration, but fail submission. Disabled results retain their labels and fail submission too. Callback errors propagate rather than being treated as missing results. Source and predicate writes are isolated from each other and the form.
 
-Remote selects always allow searching, ignore `Options()` and send no initial options. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `DisableOptionWhen()` for the shared rule.
+Remote selects always allow searching and ignore `Options()`. They send no initial options unless they [preload](#preloading-the-first-results) them. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `DisableOptionWhen()` for the shared rule.
 
 > [!WARNING]
 > The search and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them. Bound search queries in your application; Filament does not add a result limit.
+
+#### Preloading the first results
+
+`Preload()` runs the search callback with an empty search when the form renders, and shows those results until the user types. Clearing the search shows them again:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSelect("owner").
+	SearchOptionsUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
+		// Bound the empty search too, such as to the first 20 records.
+		return []filament.SelectOption{filament.NewSelectOption("1", "Ada Lovelace "+search)}, nil
+	}).
+	ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+		options := make([]filament.SelectOption, 0, len(values))
+		for _, value := range values {
+			options = append(options, filament.NewSelectOption(value, "Ada Lovelace"))
+		}
+
+		return options, nil
+	}).
+	Preload(true)
+```
+
+<DynamicSetting language="go" methods="Preload()" expressions="none" />
+
+The callback runs on every render of the select, including live partial renders, so keep the empty search bounded and cheap. Preloading applies `DisableOptionWhen()` like any search. It only applies to a select that searches the server; a local select's options are already loaded, and `Preload()` without `SearchOptionsUsing()` is reported when the panel starts.
+
+#### Changing the search debounce
+
+A select that searches the server waits until typing pauses for 300 milliseconds before it sends a search. Use `SearchDebounce()` to change the delay:
+
+```go
+import (
+	"time"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+filament.NewSelect("owner").
+	SearchDebounce(500 * time.Millisecond)
+```
+
+<DynamicSetting language="go" methods="SearchDebounce()" expressions="none" />
+
+A longer delay sends fewer requests; a shorter one shows results sooner. `0` searches after every keystroke. The browser reads the delay when the select first renders, so a callback's later results apply only after the page loads again. Each new search cancels the one still loading, and the list keeps only the latest results. A failed search shows [`SearchFailedMessage()`](#customizing-the-messages).
 
 ## Choosing several options
 

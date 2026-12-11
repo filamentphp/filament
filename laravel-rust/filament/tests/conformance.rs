@@ -396,7 +396,37 @@ fn schema_layout() -> Page {
 fn selects() -> Page {
     let portuguese = || state("mode").is("pt");
 
-    Page::new("selects").schema([accepting(
+    let tuning = accepting(
+        "tuning",
+        vec![
+            Select::new("preloaded")
+                .search_debounce(std::time::Duration::from_millis(500))
+                .preload(true)
+                .search_options_using(|_, search: String| async move {
+                    Ok(if search.is_empty() {
+                        vec![SelectOption::new("1", "Ada"), SelectOption::new("2", "Grace")]
+                    } else {
+                        vec![SelectOption::new("3", format!("Match {search}"))]
+                    })
+                })
+                .resolve_options_using(|_, values: Vec<String>| async move {
+                    Ok(values
+                        .into_iter()
+                        .map(|value| SelectOption::new(value.clone(), format!("User {value}")))
+                        .collect())
+                })
+                .into(),
+            Select::new("limited")
+                .searchable(true)
+                .options_limit(1)
+                .case_sensitive_search(true)
+                .options([("a", "Alpha"), ("b", "Beta")])
+                .into(),
+        ],
+    )
+    .fill_using(|_| async { Ok(json!({ "preloaded": "7", "limited": "b" })) });
+
+    Page::new("selects").schema([Component::from(accepting(
         "messages",
         vec![
             Component::from(TextInput::new("mode")),
@@ -448,7 +478,7 @@ fn selects() -> Page {
                 ))
                 .into(),
         ],
-    )])
+    )), Component::from(tuning)])
 }
 
 fn option_predicates() -> Page {

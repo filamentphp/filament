@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
@@ -82,6 +83,24 @@ impl<O: Into<SelectOption>, const N: usize> From<[O; N]> for Prop<Vec<SelectOpti
     }
 }
 
+impl From<u32> for Prop<Option<u32>> {
+    fn from(limit: u32) -> Self {
+        Self::fixed(Some(limit))
+    }
+}
+
+impl From<Option<u32>> for Prop<Option<u32>> {
+    fn from(limit: Option<u32>) -> Self {
+        Self::fixed(limit)
+    }
+}
+
+impl From<Duration> for Prop<Duration> {
+    fn from(debounce: Duration) -> Self {
+        Self::fixed(debounce)
+    }
+}
+
 /// A field for choosing one option, or several with [`Select::multiple`].
 ///
 /// Options can be fixed, depend on other fields' values, or come from a server search as the
@@ -98,6 +117,10 @@ pub struct Select {
     pub(super) search: Option<SearchFn>,
     resolve_options: Option<ResolveFn>,
     disable_option: Option<DisableOptionFn>,
+    search_debounce: Prop<Duration>,
+    preload: Prop<bool>,
+    options_limit: Prop<Option<u32>>,
+    case_sensitive_search: Prop<bool>,
     pub(super) clearable: Prop<bool>,
     pub(super) messages: Messages,
 }
@@ -156,6 +179,10 @@ impl Select {
             search: None,
             resolve_options: None,
             disable_option: None,
+            search_debounce: Prop::fixed(Duration::from_millis(300)),
+            preload: Prop::fixed(false),
+            options_limit: Prop::fixed(None),
+            case_sensitive_search: Prop::fixed(false),
             clearable: Prop::fixed(true),
             messages: Messages::default(),
         }
@@ -297,6 +324,42 @@ impl Select {
         self
     }
 
+    /// Sets how long typing must pause before a server search runs, 300 milliseconds until you
+    /// set it: a [`Duration`] or a closure. The browser reads it when the select first renders.
+    #[must_use]
+    pub fn search_debounce(mut self, debounce: impl Into<Prop<Duration>>) -> Self {
+        self.search_debounce = debounce.into();
+        self
+    }
+
+    /// Sets whether a select that searches the server runs its search with an empty text when
+    /// the form renders, and shows those results until the user types: a `bool` or a closure.
+    /// Bound the results in the search callback, which receives `""`.
+    #[must_use]
+    pub fn preload(mut self, preload: impl Into<Prop<bool>>) -> Self {
+        self.preload = preload.into();
+        self
+    }
+
+    /// Sets the most matching options the list shows while the user can filter it, such as
+    /// `20`, `None` for every match, a closure, or an [`Expression`](crate::expression::Expression).
+    /// It limits what the browser shows, not what a search callback returns, and chosen values
+    /// keep their labels. A closure's `Some(0)` shows every match.
+    #[must_use]
+    pub fn options_limit(mut self, limit: impl Into<Prop<Option<u32>>>) -> Self {
+        self.options_limit = limit.into();
+        self
+    }
+
+    /// Sets whether filtering loaded options matches letter case, which it doesn't until this
+    /// is `true`: a `bool`, a closure, or an [`Expression`](crate::expression::Expression). Matching
+    /// ignores accents either way. A server search matches in its own callback.
+    #[must_use]
+    pub fn case_sensitive_search(mut self, case_sensitive: impl Into<Prop<bool>>) -> Self {
+        self.case_sensitive_search = case_sensitive.into();
+        self
+    }
+
     /// Resolves up to 100 exact chosen IDs in one batch, including for a single select.
     /// Return canonical options in any order, omitting unknown or unauthorized IDs. Missing
     /// and disabled options fail validation. Use the same access scope as the search.
@@ -356,11 +419,16 @@ impl Select {
         self
     }
 
-    /// The options the page shows: none for a select that searches the server, since they come
-    /// from each search.
+    /// The options the page shows. A select that searches the server shows its preloaded
+    /// results, an empty search, or none.
     async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
-        if self.search.is_some() {
-            return Ok(Vec::new());
+        if let Some(search) = &self.search {
+            if !self.preload.resolve(context).await? {
+                return Ok(Vec::new());
+            }
+
+            let options = search(context.with_state(context.state().snapshot()), String::new()).await?;
+            return self.apply_option_disabling(context, options).await;
         }
 
         self.apply_option_disabling(context, self.options.resolve(context).await?)
@@ -570,7 +638,18 @@ impl Field for Select {
                 .prop("multiple", &self.multiple, context)
                 .await?
                 .insert("searchesServer", self.search.is_some())
-                .insert("optionLabels", option_labels);
+                .insert("optionLabels", option_labels)
+                .insert(
+                    "searchDebounce",
+                    u32::try_from(self.search_debounce.resolve(context).await?.as_millis())
+                        .unwrap_or(u32::MAX),
+                )
+                .prop_map("optionsLimit", &self.options_limit, context, |limit| {
+                    limit.filter(|limit| *limit > 0)
+                })
+                .await?
+                .prop("caseSensitiveSearch", &self.case_sensitive_search, context)
+                .await?;
 
             // A select that searches the server always filters, and its options come from each
             // search.
@@ -766,6 +845,19 @@ impl Field for Select {
                     .to_owned(),
             ),
             _ => {}
+        }
+
+        if self.options_limit.value() == Some(&Some(0)) {
+            problems.push(
+                "its options_limit() is 0; use None to show every match".to_owned(),
+            );
+        }
+
+        if self.search.is_none() && self.preload.value() != Some(&false) {
+            problems.push(
+                "it has preload() without search_options_using(), whose options are already loaded"
+                    .to_owned(),
+            );
         }
 
         if self.multiple.value() == Some(&true)

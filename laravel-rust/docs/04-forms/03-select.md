@@ -111,6 +111,38 @@ Select::new("country")
     .searchable(true)
 ```
 
+Matching ignores accents and letter case. Use `case_sensitive_search()` when case distinguishes options, such as codes:
+
+```rust
+use filament::forms::Select;
+
+Select::new("currency")
+    .options([("usd", "USD"), ("usd-legacy", "usd")])
+    .searchable(true)
+    .case_sensitive_search(true)
+```
+
+<DynamicSetting language="rust" methods="case_sensitive_search()" expressions="browser" />
+
+It applies to options the browser filters. A [server search](#searching-the-server) matches in its own callback, so make that query case-sensitive or not yourself.
+
+### Limiting the shown options
+
+`options_limit()` shows at most that many matching options while the user can filter the list, as a searchable or multiple select. It narrows the list as the user types, so long lists stay quick to scan:
+
+```rust
+use filament::forms::Select;
+
+Select::new("country")
+    .options([("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")])
+    .searchable(true)
+    .options_limit(20)
+```
+
+<DynamicSetting language="rust" methods="options_limit()" expressions="browser" />
+
+The limit only changes what the list shows. Every option still reaches the browser, chosen values keep their labels when they fall outside the limit, and submission accepts any enabled option. It does not limit what a search callback returns: bound that query yourself. `None` shows every match, and a closure or expression that returns `Some(0)` or `0` does the same. A fixed `0` is reported when the panel starts.
+
 ### Searching the server
 
 When there are too many options to send with the page, use `search_options_using()` to search as the user types. You must also use `resolve_options_using()` to return canonical options for chosen IDs, including values loaded by the form:
@@ -144,10 +176,49 @@ The resolver receives exact string IDs as a vector, even for a single select. Re
 
 Return options in any order: Filament matches exact returned IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored, identical duplicate results coalesce, and conflicting labels or disabled flags for the same ID raise an error. Missing results retain the selected state with a raw-ID display fallback during hydration, but fail submission. Disabled results retain their labels and fail submission too. Callback errors propagate rather than being treated as missing results. Source and predicate writes are isolated from each other and the form.
 
-Remote selects always allow searching, ignore `options()` and send no initial options. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `disable_option_when()` for the shared rule.
+Remote selects always allow searching and ignore `options()`. They send no initial options unless they [preload](#preloading-the-first-results) them. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `disable_option_when()` for the shared rule.
 
 > [!WARNING]
 > The search and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them. Bound search queries in your application; Filament does not add a result limit.
+
+#### Preloading the first results
+
+`preload()` runs the search callback with an empty search when the form renders, and shows those results until the user types. Clearing the search shows them again:
+
+```rust
+use filament::forms::{Select, SelectOption};
+
+Select::new("owner")
+    .search_options_using(|_, search: String| async move {
+        // Bound the empty search too, such as to the first 20 records.
+        Ok(vec![SelectOption::new("1", format!("Ada Lovelace {search}"))])
+    })
+    .resolve_options_using(|_, values: Vec<String>| async move {
+        Ok(values.into_iter().map(|value| SelectOption::new(value, "Ada Lovelace")).collect())
+    })
+    .preload(true)
+```
+
+<DynamicSetting language="rust" methods="preload()" expressions="none" />
+
+The callback runs on every render of the select, including live partial renders, so keep the empty search bounded and cheap. Preloading applies `disable_option_when()` like any search. It only applies to a select that searches the server; a local select's options are already loaded, and `preload()` without `search_options_using()` is reported when the panel starts.
+
+#### Changing the search debounce
+
+A select that searches the server waits until typing pauses for 300 milliseconds before it sends a search. Use `search_debounce()` to change the delay:
+
+```rust
+use std::time::Duration;
+
+use filament::forms::Select;
+
+Select::new("owner")
+    .search_debounce(Duration::from_millis(500))
+```
+
+<DynamicSetting language="rust" methods="search_debounce()" expressions="none" />
+
+A longer delay sends fewer requests; a shorter one shows results sooner. `Duration::ZERO` searches after every keystroke. The browser reads the delay when the select first renders, so a closure's later results apply only after the page loads again. Each new search cancels the one still loading, and the list keeps only the latest results. A failed search shows [`search_failed_message()`](#customizing-the-messages).
 
 ## Choosing several options
 

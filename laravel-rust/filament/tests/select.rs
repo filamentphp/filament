@@ -60,6 +60,9 @@ async fn a_select_sends_its_props_and_options() {
                 "searchInputLabel": null,
                 "removeOptionActionLabel": null,
                 "clearActionLabel": null,
+                "searchDebounce": 300,
+                "optionsLimit": null,
+                "caseSensitiveSearch": false,
             },
         }),
     );

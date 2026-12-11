@@ -107,6 +107,52 @@ test('a searchable `Select` filters local options, handles no matches, and prese
     await expect(control).toHaveText('Published')
 })
 
+test('a `Select` limits its matches, keeps the chosen label, ignores accents, matches case when asked, and preloads remote options until its debounce passes', async (context) => {
+    const queries = []
+    const page = await renderSelect(
+        context,
+        (route) => {
+            const { query } = route.request().postDataJSON()
+            queries.push(query)
+
+            return route.fulfill({
+                json: [{ value: query, label: `Person ${query}` }],
+            })
+        },
+        '/tuning',
+    )
+    const country = page.getByRole('combobox', { name: 'Country', exact: true })
+
+    await expect(country).toHaveText('Sweden')
+    await country.click()
+    await expect(page.getByRole('option')).toHaveText(['France', 'Germany'])
+    const countrySearch = page.getByLabel('Search country', { exact: true })
+    await countrySearch.fill('swe')
+    await expect(page.getByRole('option')).toHaveText([/^Sweden/])
+    await expect(page.getByRole('option')).toHaveAttribute(
+        'aria-selected',
+        'true',
+    )
+    await countrySearch.fill('osterr')
+    await expect(page.getByRole('option')).toHaveText(['Österreich'])
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('combobox', { name: 'Code', exact: true }).click()
+    await page.getByLabel('Search code', { exact: true }).fill('abc')
+    await expect(page.getByRole('option')).toHaveText(['abc'])
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('combobox', { name: 'Owner', exact: true }).click()
+    await expect(page.getByRole('option')).toHaveText(['Ada'])
+    await expect(page.getByText('Start typing to search.')).toHaveCount(0)
+    await page.getByLabel('Search owner', { exact: true }).fill('Gr')
+    await page.clock.runFor(400)
+    assert.deepEqual(queries, [])
+    await page.clock.runFor(300)
+    await expect(page.getByRole('option')).toHaveText(['Person Gr'])
+    assert.deepEqual(queries, ['Gr'])
+})
+
 test('a multiple `Select` filters, adds and removes chips, restores its placeholder, and resets', async (context) => {
     const page = await renderSelect(context, undefined, '/local')
     const control = page.getByRole('combobox', { name: 'Topics', exact: true })

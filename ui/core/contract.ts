@@ -306,9 +306,22 @@ export interface SelectFieldProps extends FieldProps {
     searchable: boolean
     /** Whether typing searches the server instead of filtering `options`. */
     searchesServer: boolean
+    /**
+     * The options. A select that searches the server sends the results it
+     * preloaded, which show until the user types, or none.
+     */
     options: SelectOption[]
     /** Labels of chosen values that aren't in `options`, such as server search results. */
     optionLabels: Record<string, string>
+    /** How long typing must pause before a server search runs. */
+    searchDebounce: SelectSearchDebounce
+    /**
+     * The most matching options the list shows while the user can filter
+     * it, or `null` for every match. Chosen values keep their labels.
+     */
+    optionsLimit: SelectOptionsLimit | null
+    /** Whether filtering `options` matches letter case. It ignores accents either way. */
+    caseSensitiveSearch: boolean
     /**
      * Whether a single select has a button that returns it to nothing
      * chosen. Clearing a required select still fails on submit.
@@ -340,6 +353,19 @@ export interface SelectFieldProps extends FieldProps {
     /** The accessible label of a single select's clear button, in which `:label` is the field's label. */
     clearActionLabel: string | null
 }
+
+/**
+ * Milliseconds.
+ * @minimum 0
+ * @asType integer
+ */
+export type SelectSearchDebounce = number
+
+/**
+ * @minimum 1
+ * @asType integer
+ */
+export type SelectOptionsLimit = number
 
 /** Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback. */
 export type SelectPluralMessage = Partial<
