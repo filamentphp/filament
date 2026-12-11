@@ -1220,7 +1220,7 @@
                 },
                 "simple": {
                     "type": "boolean",
-                    "description": "Whether each item holds one field, shown on one line without its label."
+                    "description": "Whether each item holds one field, shown beside its actions where space allows, without its label."
                 }
             },
             "required": [

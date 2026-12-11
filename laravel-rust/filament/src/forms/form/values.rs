@@ -570,7 +570,11 @@ async fn protected_values(
 /// item, as [`keyed_items`] says.
 fn keyed(value: Value, simple: Option<&str>) -> Value {
     let item = |value: Value| match simple {
-        Some(name) => Value::Object(Map::from_iter([(name.to_owned(), value)])),
+        Some(name) => {
+            let mut values = Map::new();
+            set_path(&mut values, name, value);
+            Value::Object(values)
+        }
         None => value,
     };
 

@@ -413,7 +413,11 @@ impl Form {
                 Some(Value::Object(items)) => items
                     .values()
                     .map(|item| match field.simple_item() {
-                        Some(name) => item.get(name).cloned().unwrap_or(Value::Null),
+                        Some(name) => item
+                            .as_object()
+                            .and_then(|values| get_path(values, name))
+                            .cloned()
+                            .unwrap_or(Value::Null),
                         None => item.clone(),
                     })
                     .collect(),

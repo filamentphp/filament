@@ -85,7 +85,7 @@ class Repeater extends Field
     }
 
     /**
-     * Makes each item hold only `$field`, shown on one line without its label, so the repeater's value is a flat list
+     * Makes each item hold only `$field`, shown beside its actions where space allows without its label, so its value is a flat list
      * of the field's values. Inside an item, the value is still under the field's name, so hooks set the items as
      * arrays such as `[['email' => 'dan@example.com']]`. It replaces `schema()`.
      */

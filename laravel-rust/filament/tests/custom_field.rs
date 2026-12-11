@@ -449,7 +449,9 @@ async fn a_custom_field_with_simple_items_fills_and_submits_a_flat_list() {
         json!({ "tags": ["0", "1"], "tags.0.tag": "news", "tags.1.tag": "rust" }),
     );
     app.post(METHODS)
-        .json(common::submit(json!({ "tags": ["1", "0"], "tags.0.tag": "news", "tags.1.tag": "go" })))
+        .json(common::submit(
+            json!({ "tags": ["1", "0"], "tags.0.tag": "news", "tags.1.tag": "go" }),
+        ))
         .await
         .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "tags": ["go", "news"] })));

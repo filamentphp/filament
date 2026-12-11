@@ -283,6 +283,13 @@ class ConformanceFixture
             ]),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
+            Page::make('repeater-simple-invalid')->schema([
+                Form::make('form')->schema([
+                    Section::make('Dynamic')->schema(static fn (): array => [
+                        Repeater::make('items')->simple(TextInput::make('value'))->recordIdentity(),
+                    ]),
+                ]),
+            ]),
             static::dynamicItemsPage(),
             static::repeaterSimplePage(),
             Page::make('text-colors')->schema([static::textColors()]),
@@ -1066,6 +1073,17 @@ class ConformanceFixture
             static::recordingForm('hooked', [
                 TextInput::make('seed')->live()->afterStateUpdated(static fn (Context $context) => $context->set('tags', [['tag' => $context->get('seed')]])),
                 Repeater::make('tags')->simple(TextInput::make('tag')),
+            ]),
+            static::recordingForm('paths', [
+                Repeater::make('emails')->simple(TextInput::make('contact.email')),
+                Repeater::make('rows')->simple(Repeater::make('meta.cells')->simple(TextInput::make('value.cell'))),
+                Repeater::make('contacts')->simple(TextInput::make('obsolete'))->schema(static fn (): array => [TextInput::make('email')]),
+                Repeater::make('tags')->schema(static fn (): array => throw new RuntimeException('The replaced schema callback ran.'))->simple(TextInput::make('tag')),
+            ])->fillUsing(static fn (): array => [
+                'emails' => ['first@example.com', 'second@example.com'],
+                'rows' => [['north', 'east'], ['south']],
+                'contacts' => [['email' => 'alpha@example.com'], ['email' => 'beta@example.com']],
+                'tags' => ['red', 'blue'],
             ]),
         ]);
     }

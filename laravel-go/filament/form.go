@@ -451,7 +451,8 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 		list := make([]any, 0, len(items))
 		for _, item := range items {
 			if simple != "" {
-				list = append(list, item.Values[simple])
+				value, _ := getPath(item.Values, simple)
+				list = append(list, value)
 			} else {
 				list = append(list, item.Values)
 			}

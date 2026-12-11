@@ -53,7 +53,7 @@ pub struct Repeater {
     reorderable: Prop<bool>,
     record_identity: bool,
     /// The name of the one field each item holds, while [`Repeater::simple`] sets it.
-    simple: Option<String>,
+    simple_item: Option<String>,
 }
 
 field_builders!(Repeater);
@@ -81,7 +81,7 @@ impl Repeater {
             duplicable: Prop::fixed(true),
             reorderable: Prop::fixed(true),
             record_identity: false,
-            simple: None,
+            simple_item: None,
         }
     }
 
@@ -91,11 +91,11 @@ impl Repeater {
     #[must_use]
     pub fn schema<Kind>(mut self, schema: impl Into<ComponentSchema<Kind>>) -> Self {
         self.schema = schema.into().0;
-        self.simple = None;
+        self.simple_item = None;
         self
     }
 
-    /// Makes each item hold only `field`, shown on one line without its label, so the
+    /// Makes each item hold only `field`, shown beside its actions where space allows without its label, so the
     /// repeater's value is a flat list of the field's values, such as a list of email addresses.
     /// The form fills the items from that list and submits them as one. Inside an item, the
     /// value is still under the field's name, so `context.get("email")` reads it and a hook
@@ -103,7 +103,7 @@ impl Repeater {
     /// [`Repeater::schema`].
     #[must_use]
     pub fn simple(mut self, field: impl Field) -> Self {
-        self.simple = Some(field.base().name.clone());
+        self.simple_item = Some(field.base().name.clone());
         self.schema = Prop::fixed(Schema::new([field]));
         self
     }
@@ -211,7 +211,7 @@ impl Field for Repeater {
 
         Box::pin(async move {
             Props::new()
-                .insert("simple", self.simple.is_some())
+                .insert("simple", self.simple_item.is_some())
                 .prop("addActionLabel", &label, context)
                 .await?
                 .prop("addable", &self.addable, context)
@@ -257,13 +257,14 @@ impl Field for Repeater {
     }
 
     fn simple_item(&self) -> Option<&str> {
-        self.simple.as_deref()
+        self.simple_item.as_deref()
     }
 
     fn problems(&self) -> Vec<String> {
-        if self.simple.is_some() && self.item_identity().is_some() {
+        if self.simple_item.is_some() && self.item_identity().is_some() {
             return vec![
-                "it has simple() with relationship() or record_identity(), which need items that are objects".to_owned(),
+                "it has simple() with relationship() or record_identity(), which need items that are objects"
+                    .to_owned(),
             ];
         }
 

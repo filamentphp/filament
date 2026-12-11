@@ -265,6 +265,9 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent}
 		var relationship *relationshipSetting
 		if field, ok := component.(Field); ok {
+			if mode.live && field.SimpleItem() != "" && field.ItemIdentity() != "" {
+				return errors.New("filament: a simple collection cannot have item identity, which needs items that are maps")
+			}
 			relationship = field.base().relationship
 		} else if settings := settingsOf(component); settings != nil {
 			relationship = settings.relationship
@@ -847,14 +850,19 @@ func (t *tree) duplicateKeys() []string {
 // among those that a [ComponentBase.Schema] callback returns, which a
 // static tree doesn't hold.
 func (t *tree) mayBeDynamic(key string) bool {
+	target := strings.Split(key, ".")
 	for _, entry := range t.entries {
 		if !entry.dynamic {
 			continue
 		}
 
 		scope := cmp.Or(entry.key, strings.Join(entry.keys, "."))
+		parts := strings.Split(scope, ".")
 
-		if scope == "" || strings.HasPrefix(key, scope+".") {
+		// Static repeater items use `*` for any one item key.
+		if scope == "" || len(target) > len(parts) && slices.EqualFunc(parts, target[:len(parts)], func(part, value string) bool {
+			return part == "*" || part == value
+		}) {
 			return true
 		}
 	}

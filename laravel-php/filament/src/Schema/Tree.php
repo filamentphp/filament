@@ -76,6 +76,10 @@ class Tree
         foreach ($components as $index => $component) {
             $component->validate();
 
+            if ($component instanceof Field && $component->getSimpleItem() !== null && $component->getItemIdentity() !== null) {
+                throw new LogicException('A simple collection cannot have item identity, which needs items that are arrays.');
+            }
+
             if ($component->getRelationship() !== null) {
                 foreach ($ancestors as $ancestor) {
                     if ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null && $ancestor->component->getRelationship() === null) {

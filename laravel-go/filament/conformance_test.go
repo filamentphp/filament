@@ -613,6 +613,15 @@ func conformanceFixture() *filament.Panel {
 		textInputsConformancePage(),
 		repeaterOperationsConformancePage(),
 		repeaterSimpleConformancePage(),
+		filament.NewPage("repeater-simple-invalid").Schema([]filament.Component{
+			filament.NewForm("form").Schema([]filament.Component{
+				filament.NewSection("Dynamic").Schema(func(*filament.Context) ([]filament.Component, error) {
+					return []filament.Component{
+						filament.NewRepeater("items").Simple(filament.NewTextInput("value")).RecordIdentity(true),
+					}, nil
+				}),
+			}),
+		}),
 		filament.NewPage("record-items").Schema([]filament.Component{recordingConformanceForm("form",
 			filament.NewRepeater("notes").RecordIdentity(true).
 				Duplicable(filament.State("body").IsNot("locked")).
@@ -1033,6 +1042,22 @@ func repeaterSimpleConformancePage() *filament.Page {
 			}),
 			filament.NewRepeater("tags").Simple(filament.NewTextInput("tag")),
 		),
+		recordingConformanceForm("paths",
+			filament.NewRepeater("emails").Simple(filament.NewTextInput("contact.email")),
+			filament.NewRepeater("rows").Simple(filament.NewRepeater("meta.cells").Simple(filament.NewTextInput("value.cell"))),
+			filament.NewRepeater("contacts").Simple(filament.NewTextInput("obsolete")).
+				Schema(func(*filament.Context) ([]filament.Component, error) {
+					return []filament.Component{filament.NewTextInput("email")}, nil
+				}),
+			filament.NewRepeater("tags").Schema(func(*filament.Context) ([]filament.Component, error) {
+				return nil, errors.New("the replaced schema callback ran")
+			}).Simple(filament.NewTextInput("tag")),
+		).FillUsing(fill(map[string]any{
+			"emails":   []any{"first@example.com", "second@example.com"},
+			"rows":     []any{[]any{"north", "east"}, []any{"south"}},
+			"contacts": []any{map[string]any{"email": "alpha@example.com"}, map[string]any{"email": "beta@example.com"}},
+			"tags":     []any{"red", "blue"},
+		})),
 	})
 }
 

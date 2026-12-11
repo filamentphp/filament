@@ -184,17 +184,51 @@ func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 }
 
 func TestPartialRenderTargetsInsideDynamicItemsAreDeferredWithoutRunningCallbacks(t *testing.T) {
-	panel := filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
-		filament.NewForm("settings").Schema([]filament.Component{
-			filament.NewTextInput("trigger").Live(true).RendersOnly([]string{"rows.stable.name"}),
-			filament.NewRepeater("rows").Schema(func(*filament.Context) ([]filament.Component, error) {
-				t.Fatal("item schemas must not run at startup")
-				return nil, nil
-			}),
-		}),
-	}))
-	if err := startupError(panel); err != nil {
-		t.Fatal(err)
+	dynamic := func(name string) *filament.Repeater {
+		return filament.NewRepeater(name).Schema(func(*filament.Context) ([]filament.Component, error) {
+			t.Fatal("item schemas must not run at startup")
+			return nil, nil
+		})
+	}
+	for _, scenario := range []struct {
+		name     string
+		target   string
+		repeater *filament.Repeater
+	}{
+		{"top-level", "rows.stable.name", dynamic("rows")},
+		{"simple", "rows.stable.cells.0.name", filament.NewRepeater("rows").Simple(dynamic("cells"))},
+		{"schema", "rows.stable.cells.0.name", filament.NewRepeater("rows").Schema([]filament.Component{dynamic("cells")})},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			panel := filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
+				filament.NewForm("settings").Schema([]filament.Component{
+					filament.NewTextInput("trigger").Live(true).RendersOnly([]string{scenario.target}),
+					scenario.repeater,
+				}),
+			}))
+			if err := startupError(panel); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestDynamicItemsDoNotAllowPartialRenderTargetsOutsideTheirScope(t *testing.T) {
+	for _, target := range []string{"rows.stable.cells_extra.0.name", "rows.stable.extra.cells.0.name", "other.stable.cells.0.name"} {
+		t.Run(target, func(t *testing.T) {
+			panel := filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
+				filament.NewForm("settings").Schema([]filament.Component{
+					filament.NewTextInput("trigger").Live(true).RendersOnly([]string{target}),
+					filament.NewRepeater("rows").Simple(filament.NewRepeater("cells").Schema(func(*filament.Context) ([]filament.Component, error) {
+						t.Fatal("item schemas must not run at startup")
+						return nil, nil
+					})),
+				}),
+			}))
+			if err := startupError(panel); err == nil || !strings.Contains(err.Error(), "RendersOnly names") {
+				t.Fatalf("expected an invalid target error, got %v", err)
+			}
+		})
 	}
 }
 

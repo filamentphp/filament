@@ -55,20 +55,55 @@ fn schema_columns_must_be_positive() {
 
 #[laravel::test]
 async fn partial_render_targets_inside_dynamic_items_are_deferred_without_running_callbacks() {
-    common::configure([
-        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings").schema([
-            Component::from(TextInput::new("trigger").live(true).renders_only(["rows.stable.name"])),
-            Repeater::new("rows")
-                .schema(|_: Context| async {
-                    Err::<Schema, _>(laravel::Error::msg("item schemas must not run at startup"))
-                })
-                .into(),
-        ])])]),
-    ])
-    .create()
-    .boot()
-    .await
-    .expect("dynamic targets are checked at runtime");
+    let dynamic = |name| {
+        Repeater::new(name).schema(|_: Context| async {
+            Err::<Schema, _>(laravel::Error::msg("item schemas must not run at startup"))
+        })
+    };
+    for (target, repeater) in [
+        ("rows.stable.name", dynamic("rows")),
+        (
+            "rows.stable.cells.0.name",
+            Repeater::new("rows").simple(dynamic("cells")),
+        ),
+        (
+            "rows.stable.cells.0.name",
+            Repeater::new("rows").schema([dynamic("cells")]),
+        ),
+    ] {
+        common::configure([
+            Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings").schema([
+                Component::from(TextInput::new("trigger").live(true).renders_only([target])),
+                repeater.into(),
+            ])])]),
+        ])
+        .create()
+        .boot()
+        .await
+        .expect("dynamic targets are checked at runtime");
+    }
+}
+
+#[laravel::test]
+async fn dynamic_items_do_not_allow_partial_render_targets_outside_their_scope() {
+    for target in [
+        "rows.stable.cells_extra.0.name",
+        "rows.stable.extra.cells.0.name",
+        "other.stable.cells.0.name",
+    ] {
+        let error = boot_error(
+            Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings").schema([
+                Component::from(TextInput::new("trigger").live(true).renders_only([target])),
+                Repeater::new("rows")
+                    .simple(Repeater::new("cells").schema(|_: Context| async {
+                        Err::<Schema, _>(laravel::Error::msg("item schemas must not run at startup"))
+                    }))
+                    .into(),
+            ])])]),
+        )
+        .await;
+        assert!(error.contains("renders_only() names"), "{error}");
+    }
 }
 
 #[test]

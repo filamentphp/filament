@@ -259,7 +259,7 @@ func (f *Form) initialState(ctx context.Context, key string) (*FormState, error)
 func keyedItems(value any, simple string) Items {
 	item := func(value any) map[string]any {
 		if simple != "" {
-			return map[string]any{simple: value}
+			return setIn(map[string]any{}, strings.Split(simple, "."), value).(map[string]any)
 		}
 
 		values, _ := value.(map[string]any)

@@ -351,7 +351,7 @@ export interface RepeaterFieldProps extends FieldProps {
     addBetweenActionLabel: string
     /** Where the add button sits under the items. */
     addActionAlignment: 'start' | 'center' | 'end'
-    /** Whether each item holds one field, shown on one line without its label. */
+    /** Whether each item holds one field, shown beside its actions where space allows, without its label. */
     simple: boolean
 }
 
