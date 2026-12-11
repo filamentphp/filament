@@ -82,10 +82,12 @@ return RectorConfig::configure()
     ->withSkip([
         // Applied only to a part of the code, see #21363.
         ClosureToArrowFunctionRector::class,
-        // Class names in upgrade rules are kept as strings, as old ones no longer exist.
+        // Class names in upgrade rules are kept as strings, as old ones no longer exist;
+        // the generator test names a class to be generated.
         StringClassNameToClassConstantRector::class => [
             __DIR__ . '/packages/upgrade',
             __DIR__ . '/tests/src/Rector',
+            __DIR__ . '/tests/src/Panels/Commands/PanelProviderClassGeneratorTest.php',
         ],
         // Resolved from the container with the `char` argument name.
         ClassPropertyAssignToConstructorPromotionRector::class => [
