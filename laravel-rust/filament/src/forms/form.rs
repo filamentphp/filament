@@ -23,7 +23,7 @@ use crate::schema::{Component, Inner, Method, Node};
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
-use values::inside;
+use values::{Input, inside};
 
 pub(crate) use values::{RESOLVE_LIMIT, keyed_items};
 
@@ -566,7 +566,7 @@ impl Form {
         } = request;
         let input = input.unwrap_or_default();
         let arguments = arguments.unwrap_or_default();
-        let state = self.submitted_state(context, key, &input, true).await?;
+        let state = self.submitted_state(context, key, Input::Flat(&input), true).await?;
         let tree = self.tree(context, key, &state).await?;
 
         let write = if component == key {
@@ -623,7 +623,10 @@ impl Form {
             return Ok(None);
         };
 
-        let changes = self.changed_state(context, key, &input, called.state()).await?;
+        let after = self
+            .submitted_state(context, key, Input::State(called.state()), false)
+            .await?;
+        let changes = self.changed_state(context, key, &input, &after).await?;
         let mut response = json!({ "result": result });
 
         if !changes.is_empty() {
@@ -633,7 +636,7 @@ impl Form {
         if component == key
             && name == SUBMIT
             && self
-                .submit_into(&mut response, context, key, &state, called.state())
+                .submit_into(&mut response, context, key, &state, called.state(), after)
                 .await?
         {
             return Ok(Some(response));
@@ -782,30 +785,37 @@ impl Form {
         context: &Context,
         key: &str,
         before: &FormState,
-        after: &FormState,
+        written: &FormState,
+        mut after: FormState,
     ) -> laravel::Result<bool> {
-        let tree = self.tree(context, key, after).await?;
-        // A copy, so the request's state stays as the hooks left it.
-        let held = FormState::new(after.snapshot());
+        let tree = self.tree(context, key, &after).await?;
+        let source = written.snapshot();
+        let held = FormState::new(Arc::clone(&source));
 
-        // A value a hook set validates as the type the browser is told the field holds, such
-        // as a number set on a text input as its text. What the browser sent stays as it is.
-        // Each conversion reads the fields before it converted, as a fill's does.
+        // A hook's writes convert in schema order, with the new fields' defaults in place.
+        // The browser's input and defaults already in browser representation stay as they are.
         for (index, field, path) in tree.fields() {
-            let value = after.get(path);
-
-            if field.item_schema().is_none() && before.get(path) != value {
-                let converted = field.to_browser(&tree.at(context, index), &held, value).await?;
-                held.set(path, converted);
+            if field.item_schema().is_none()
+                && let Some(value) = get_path(&source, path)
+                && before.get(path) != *value
+                && !tree.path_from_server(path, context, &after).await?
+            {
+                let converted = field
+                    .to_browser(&tree.at(context, index), &after, value.clone())
+                    .await?;
+                if converted != *value {
+                    held.set(path, converted.clone());
+                    after.set(path, converted);
+                }
             }
         }
 
-        let held = Self::flat(&tree, &held);
+        // A converted value can change which siblings hold server values.
+        if !held.holds(&source) {
+            after = self.submitted_state(context, key, Input::State(&held), false).await?;
+        }
 
-        // Disabled fields keep their values whatever the hooks set.
-        let submitted = self.submitted_state(context, key, &held, false).await?;
-
-        if let Some(errors) = self.handle_submit(context, key, &submitted).await? {
+        if let Some(errors) = self.handle_submit(context, key, &after).await? {
             response["errors"] = Value::Object(errors);
 
             return Ok(false);
@@ -837,7 +847,7 @@ impl Form {
             return Ok(());
         }
 
-        let rendered = self.submitted_state(context, key, held, false).await?;
+        let rendered = self.submitted_state(context, key, Input::Flat(held), false).await?;
         let tree = self.tree(context, key, &rendered).await?;
 
         match render {

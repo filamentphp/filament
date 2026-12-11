@@ -167,10 +167,10 @@ class Form extends Component
     }
 
     /**
-     * @param  array<array-key, mixed>  $source
+     * @param  array<array-key, mixed> | Closure(string, ?Field=): array{bool, mixed}  $source
      * @param  array<string, mixed>  $defaults
      */
-    protected function complete(Context $context, State $state, string $key, array $source = [], bool $convert = false, bool $isBrowserInput = false, array &$defaults = []): void
+    protected function complete(Context $context, State $state, string $key, array | Closure $source = [], bool $convert = false, bool $isBrowserInput = false, array &$defaults = []): void
     {
         $filled = [];
         $filledItems = [];
@@ -201,20 +201,20 @@ class Form extends Component
                 $seen[$entry->path] = true;
 
                 // Place source values first, so defaults can read later filled fields.
+                /** @var Field $field */
+                $field = $entry->component;
+
                 if ($fromFill) {
                     $has = $itemSources->has($entry->path);
                     $value = $itemSources->get($entry->path);
-                } elseif ($convert) {
+                } elseif ($source instanceof Closure) {
+                    [$has, $value] = $source($entry->path, $field);
+                } else {
                     $has = Arr::has($source, $entry->path);
                     $value = Arr::get($source, $entry->path);
-                } else {
-                    $has = array_key_exists($entry->path, $source);
-                    $value = $source[$entry->path] ?? null;
                 }
 
                 if ($filling && ! $has && $this->persistence !== null) {
-                    /** @var Field $field */
-                    $field = $entry->component;
                     $hasRecordScope = true;
 
                     foreach (array_reverse($entry->ancestors) as $ancestor) {
@@ -250,17 +250,19 @@ class Form extends Component
                 $field = $entry->component;
                 $here = $entry->context($context, $state);
                 $cachedDefault = ! $has && array_key_exists($entry->path, $defaults);
-                $value = $has
-                    ? ($filling ? $field->fillValue($here, $value) : ($field->getItemSchema() === null ? $value : Items::browser($value)))
-                    : (array_key_exists($entry->path, $defaults) ? $defaults[$entry->path] : ($defaults[$entry->path] = $field->getDefault($here)));
 
-                if (! $filling && $has && ($identity = $field->getItemIdentity()) !== null && is_array($value)) {
-                    $value = Items::keyed($value);
+                if (! $has) {
+                    $value = $cachedDefault ? $defaults[$entry->path] : ($defaults[$entry->path] = $field->getDefault($here));
+                } elseif ($filling) {
+                    $value = $field->fillValue($here, $value);
+                } elseif ($field->getItemSchema() !== null) {
+                    $value = Items::browser($value);
 
-                    foreach ($value as $itemKey => &$item) {
-                        $item[$identity] = $source[$entry->path . '.' . $itemKey . '.' . $identity] ?? null;
+                    if (($identity = $field->getItemIdentity()) !== null && $source instanceof Closure) {
+                        foreach (array_keys($value) as $itemKey) {
+                            $value[$itemKey][$identity] = $source("{$entry->path}.{$itemKey}.{$identity}")[1];
+                        }
                     }
-                    unset($item);
                 }
                 $filled[$entry->path] = true;
 
@@ -329,17 +331,39 @@ class Form extends Component
         return false;
     }
 
-    /** @param array<string, mixed> $input */
-    protected function browserState(Context $context, string $key, array $input, ?State &$initial, bool $isBrowserInput): State
+    /** @param array<string, mixed> | State $input */
+    protected function browserState(Context $context, string $key, array | State $input, ?State &$initial): State
     {
-        $source = $input;
+        $locked = [];
+        $restored = new State;
         $previousPaths = [];
 
         for ($pass = 0; $pass < 32; $pass++) {
-            // Each pass starts again from the browser's values, with protected subtrees taken from the restored values, so defaults never read a forged protected value.
+            // Read a field only when the schema declares it. A sibling's default may reveal a field a hook already set.
+            $source = function (string $path, ?Field $field = null) use ($input, $locked, $restored): array {
+                $values = (isset($locked[$path]) || $this->hasAncestorPath($locked, $path)) ? $restored : $input;
+
+                if (is_array($values)) {
+                    return [array_key_exists($path, $values), $values[$path] ?? null];
+                }
+
+                if (! $values->has($path)) {
+                    return [false, null];
+                }
+
+                $value = $values->get($path);
+
+                if ($field?->getItemSchema() !== null) {
+                    $items = Items::fromState($value);
+                    $values->set($path, $items);
+                    $value = array_map(strval(...), array_keys($items));
+                }
+
+                return [true, $value];
+            };
             $state = new State;
             $passDefaults = [];
-            $this->complete($context, $state, $key, $source, isBrowserInput: $isBrowserInput, defaults: $passDefaults);
+            $this->complete($context, $state, $key, $source, isBrowserInput: is_array($input), defaults: $passDefaults);
             $tree = $this->tree($context, $state, $key);
             $paths = $this->lockedPaths($tree, $context, $state);
 
@@ -411,24 +435,9 @@ class Form extends Component
                     $locked[$path] = true;
                 }
             }
-
-            // The next pass reads protected subtrees from the restored values, in the browser's flat shape, and everything else from the browser.
-            $source = [];
-
-            foreach ($input as $path => $value) {
-                if (! isset($locked[$path]) && ! $this->hasAncestorPath($locked, (string) $path)) {
-                    $source[$path] = $value;
-                }
-            }
-
-            foreach ($current->flat($context, $restored, true) as $path => $value) {
-                if ((isset($locked[$path]) || $this->hasAncestorPath($locked, $path)) && $restored->has($path)) {
-                    $source[$path] = $value;
-                }
-            }
         }
 
-        if ($isBrowserInput) {
+        if (is_array($input)) {
             throw ValidationException::withMessages(['state' => "The form's protected values could not be resolved."]);
         }
 
@@ -486,7 +495,7 @@ class Form extends Component
         $context = $this->bindSubjectContext($context->at(new State)->withSubjectScope(null), $key);
         $initial = null;
         // Every field of a form that a disabled component encloses holds its initial value, whatever the browser sends.
-        $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $request['state'], $initial, true);
+        $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $request['state'], $initial);
         $tree = $this->tree($context, $state, $key);
         $entry = $tree->find($request['component']);
         $method = $entry?->component->getMethods()[$request['method']] ?? null;
@@ -581,9 +590,7 @@ class Form extends Component
         $this->bubble($context, $state, $key, $updated, $methodChangedState ? $request['component'] : null, $memo);
 
         // Hooks and methods cannot overwrite protected values or introduce unknown paths.
-        $afterTree = $this->tree($context, $state, $key);
-        $source = array_filter($afterTree->flat($context, $state, true), static fn (string $path): bool => $state->has($path), ARRAY_FILTER_USE_KEY);
-        $state = $this->browserState($context, $key, $source, $initial, false);
+        $state = $this->browserState($context, $key, $state, $initial);
         $afterTree = $this->tree($context, $state, $key);
         $locked = array_fill_keys($this->lockedPaths($afterTree, $context, $state), true);
         $browserState = clone $state;

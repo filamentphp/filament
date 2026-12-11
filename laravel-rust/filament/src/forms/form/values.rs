@@ -9,6 +9,59 @@ use crate::Context;
 use crate::forms::{Field, FormState, get_path, item_keys, set_path, skeleton, valid_item_key};
 use crate::tree::Tree;
 
+pub(super) enum Input<'a> {
+    Flat(&'a Map<String, Value>),
+    State(&'a FormState),
+}
+
+impl Input<'_> {
+    fn contains(&self, path: &str) -> bool {
+        match self {
+            Self::Flat(input) => input.contains_key(path),
+            Self::State(state) => get_path(&state.snapshot(), path).is_some(),
+        }
+    }
+
+    fn value(&self, field: &dyn Field, path: &str) -> Option<Value> {
+        match self {
+            Self::State(state) => {
+                let value = get_path(&state.snapshot(), path)?.clone();
+                if field.item_schema().is_none() {
+                    return Some(value);
+                }
+                // A hook may have set rows before their field appeared. Key them for child lookups.
+                let value = keyed_items(value.clone()).map_or(value, |items| {
+                    state.set(path, items.clone());
+                    items
+                });
+                Some(if field.item_identity().is_some() {
+                    field.item_skeleton(&value)
+                } else {
+                    field.flat(value)
+                })
+            }
+            Self::Flat(input) => input.get(path).map(|value| match value {
+                Value::Array(_) if field.item_identity().is_some() => {
+                    let identity = field.item_identity().expect("item identity");
+                    let mut items = skeleton(item_keys(value).filter(|key| valid_item_key(key)));
+                    if let Value::Object(items) = &mut items {
+                        for (key, item) in items {
+                            item[identity] = input
+                                .get(&format!("{path}.{key}.{identity}"))
+                                .cloned()
+                                .unwrap_or(Value::Null);
+                        }
+                    }
+                    items
+                }
+                Value::Array(_) => value.clone(),
+                _ if field.item_schema().is_some() => Value::Array(Vec::new()),
+                _ => value.clone(),
+            }),
+        }
+    }
+}
+
 impl Form {
     /// Gives each field of the form that has no value in `values` the one `source` returns for
     /// it, or its default, until the fields that appear for the new values have one too. A
@@ -179,22 +232,18 @@ impl Form {
     }
 
     /// The values that validation and callbacks see for a request: each field's value in
-    /// `input`, which is keyed by state path as the browser holds it, or its default, and the
+    /// `input`, from the browser or the state after hooks, or its default, and the
     /// initial value of each field that's disabled, or hidden by a fixed value or a closure, by
     /// itself or with a component around it, since the user can't change it. A field hidden by
     /// an [`Expression`](crate::expression::Expression) keeps the browser's value, as the browser shows it again
     /// as the user changes the form. Keys that aren't the fields' are dropped. Which fields there
     /// are, and which hold the server's values, is worked out from these values, so this repeats
     /// until they settle.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "each pass restores, defaults and locks protected values against that pass's tree"
-    )]
-    pub(crate) async fn submitted_state(
+    pub(super) async fn submitted_state(
         &self,
         context: &Context,
         key: &str,
-        input: &Map<String, Value>,
+        input: Input<'_>,
         browser: bool,
     ) -> laravel::Result<FormState> {
         // The paths that hold the server's value, as the last pass found them, each with that
@@ -220,33 +269,7 @@ impl Form {
                     &mut values,
                     false,
                     browser.then_some(&mut total),
-                    |field, path| {
-                        if let Some(value) = locked.get(path) {
-                            return Some(value.clone());
-                        }
-
-                        // The browser sends a field's items as their keys in order, and anything
-                        // else holds none. A locked field's items come from the server, and
-                        // count towards the limits too.
-                        input.get(path).map(|value| match value {
-                            Value::Array(_) if field.item_identity().is_some() => {
-                                let identity = field.item_identity().expect("item identity");
-                                let mut items = skeleton(item_keys(value).filter(|key| valid_item_key(key)));
-                                if let Value::Object(items) = &mut items {
-                                    for (key, item) in items {
-                                        item[identity] = input
-                                            .get(&format!("{path}.{key}.{identity}"))
-                                            .cloned()
-                                            .unwrap_or(Value::Null);
-                                    }
-                                }
-                                items
-                            }
-                            Value::Array(_) => value.clone(),
-                            _ if field.item_schema().is_some() => Value::Array(Vec::new()),
-                            _ => value.clone(),
-                        })
-                    },
+                    |field, path| locked.get(path).cloned().or_else(|| input.value(field, path)),
                 )
                 .await?;
             let state = FormState::new(values.clone());
@@ -315,7 +338,7 @@ impl Form {
             } else {
                 // The pass defaulted the values the browser omitted before restoring the server's,
                 // so only sent and restored values are reused; the rest are defaulted again.
-                let reused = |path: &str| input.contains_key(path) || within(path, &restored_roots);
+                let reused = |path: &str| input.contains(path) || within(path, &restored_roots);
                 let defaults = self
                     .fill_protected_defaults(context, key, &current, &restored, reused, &missing)
                     .await?;
@@ -385,13 +408,6 @@ impl Form {
         after: &FormState,
     ) -> laravel::Result<Map<String, Value>> {
         let tree = self.tree(context, key, after).await?;
-        // A hook may replace a record while keeping its browser key. Restore protected
-        // values by the new selectors, as validation and rendering do.
-        let after = self
-            .submitted_state(context, key, &Self::flat(&tree, after), false)
-            .await?;
-        let after = &after;
-        let tree = self.tree(context, key, after).await?;
         let mut changes = Map::new();
         let mut held = Map::new();
         let mut replaced = Vec::new();
@@ -446,12 +462,9 @@ impl Form {
     /// The form's state as the browser holds it: each field's, by state path, and a
     /// repeater's as its item keys in order.
     pub(crate) fn flat(tree: &Tree, state: &FormState) -> Map<String, Value> {
-        let values = state.snapshot();
         let mut flat = Map::new();
         for (_, field, path) in tree.fields() {
-            if let Some(value) = get_path(&values, path) {
-                flatten(field, path, value.clone(), &mut flat);
-            }
+            flatten(field, path, state.get(path), &mut flat);
         }
         flat
     }

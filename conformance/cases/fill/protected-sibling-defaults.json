@@ -1,5 +1,5 @@
 {
-    "description": "Defaults for new protected repeater fields read restored siblings, never forged browser values, and refresh after hooks. Top-level protected defaults follow the same rule, and so do defaults of editable fields the browser omits. A default computed in an earlier pass, before a field became protected, never survives into the settled pass. Editable defaults that a protected default reads are recomputed from restored values too. Fields introduced by hooks also read restored siblings, including chained protection, while explicit hook assignments and nulls are preserved.",
+    "description": "Defaults for new protected repeater fields read restored siblings, never forged browser values, and refresh after hooks. Top-level protected defaults follow the same rule, and so do defaults of editable fields the browser omits. A default computed in an earlier pass, before a field became protected, never survives into the settled pass. Editable defaults that a protected default reads are recomputed from restored values too. Fields introduced by hooks also read restored siblings, including chained protection. Hook assignments and nulls survive when a default reveals a nested field, and a select submits the hook's value in the mode its sibling selects.",
     "steps": [
         {
             "request": {
@@ -473,7 +473,7 @@
                                 "$etc": true,
                                 "props": {
                                     "$etc": true,
-                                    "content": "choice: \"b\", secondary_choice: \"d\", secondary_source: \"d\", source: \"b\""
+                                    "content": "choice: \"b\", pick: null, secondary_choice: \"d\", secondary_source: \"d\", source: \"b\""
                                 }
                             }
                         ]
@@ -538,7 +538,7 @@
                                 "$etc": true,
                                 "props": {
                                     "$etc": true,
-                                    "content": "choice: \"a\", secondary_choice: \"c\", secondary_source: \"c\", source: \"b\""
+                                    "content": "choice: \"a\", pick.0: \"7\", secondary_choice: \"c\", secondary_source: \"c\", source: \"b\""
                                 }
                             }
                         ]

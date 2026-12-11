@@ -328,6 +328,23 @@ func setItems(value any) (Items, bool) {
 // field that a value from the browser locked is unlocked again once that
 // value resets.
 func (f *Form) submittedState(ctx context.Context, key string, input map[string]any, browser bool) (*FormState, error) {
+	return f.restoreState(ctx, key, browser, func(field *formField, path string) (any, bool) {
+		value, ok := input[path]
+		if identity := field.ItemIdentity(); identity != "" {
+			if _, isList := value.([]any); isList {
+				items, _ := browserItems(value).(Items)
+				for index := range items {
+					items[index].Values[identity] = cloneValue(input[path+"."+items[index].Key+"."+identity])
+				}
+				value = items
+			}
+		}
+
+		return value, ok
+	})
+}
+
+func (f *Form) restoreState(ctx context.Context, key string, browser bool, source func(*formField, string) (any, bool)) (*FormState, error) {
 	var (
 		initial *FormState
 		// locked are the locked fields' state paths, in the order the form
@@ -363,18 +380,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 				return cloneValue(at.value), true
 			}
 
-			value, ok := input[path]
-			if identity := field.ItemIdentity(); identity != "" {
-				if _, isList := value.([]any); isList {
-					items, _ := browserItems(value).(Items)
-					for index := range items {
-						items[index].Values[identity] = cloneValue(input[path+"."+items[index].Key+"."+identity])
-					}
-					value = items
-				}
-			}
-
-			return value, ok
+			return source(field, path)
 		})
 		if err != nil {
 			return nil, err
@@ -671,9 +677,6 @@ func flat(ctx context.Context, resolved *tree, state *FormState) (map[string]any
 
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
-		if _, exists := getPath(state, entry.path); !exists {
-			continue
-		}
 
 		hides, err := resolved.withholds(ctx, entry.path, state)
 		if err != nil {

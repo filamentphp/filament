@@ -243,13 +243,17 @@ class ConformanceFixture
                             $context->set('choice', null);
                         } elseif ($context->getString('phase') === 'assign') {
                             $context->set('choice', 'a');
+                            $context->set('pick', 7);
                         }
 
                         $context->set('phase', 'review');
                     }),
                     Section::make('Details')->schema(static fn (Context $context): array => $context->getString('phase') !== 'review' ? [] : [
-                        TextInput::make('choice')->default(static fn (Context $context): mixed => $context->get('source')),
                         TextInput::make('secondary_choice')->default(static fn (Context $context): mixed => $context->get('secondary_source')),
+                        Section::make('Choice')->schema(static fn (Context $context): array => $context->get('secondary_choice') === null ? [] : [
+                            TextInput::make('choice')->default(static fn (Context $context): mixed => $context->get('source')),
+                        ]),
+                        Select::make('pick')->multiple(static fn (Context $context): bool => $context->get('secondary_choice') === 'c')->options([7 => 'Seven']),
                     ]),
                 ])->fillUsing(static fn (): array => ['source' => 'b', 'secondary_source' => 'd', 'phase' => 'draft'])]),
             Page::make('expression-basics')->schema([static::recordingForm('form', [

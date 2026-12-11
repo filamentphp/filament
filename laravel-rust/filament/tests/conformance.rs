@@ -298,6 +298,7 @@ fn fixture() -> Panel {
                                     context.set("choice", Value::Null);
                                 } else if context.get("phase") == "assign" {
                                     context.set("choice", "a");
+                                    context.set("pick", 7);
                                 }
 
                                 context.set("phase", "review");
@@ -311,15 +312,30 @@ fn fixture() -> Panel {
                                 }
 
                                 Ok(vec![
-                                    TextInput::new("choice")
-                                        .default(|context: Context| async move {
-                                            Ok(context.get_string("source").unwrap_or_default())
-                                        })
-                                        .into(),
                                     TextInput::new("secondary_choice")
                                         .default(|context: Context| async move {
                                             Ok(context.get_string("secondary_source").unwrap_or_default())
                                         })
+                                        .into(),
+                                    Section::new("Choice")
+                                        .schema(|context: Context| async move {
+                                            if context.get("secondary_choice").is_null() {
+                                                return Ok(Vec::new());
+                                            }
+                                            Ok(vec![
+                                                TextInput::new("choice")
+                                                    .default(|context: Context| async move {
+                                                        Ok(context.get_string("source").unwrap_or_default())
+                                                    })
+                                                    .into(),
+                                            ])
+                                        })
+                                        .into(),
+                                    Select::new("pick")
+                                        .multiple(|context: Context| async move {
+                                            Ok(context.get("secondary_choice") == "c")
+                                        })
+                                        .options([("7", "Seven")])
                                         .into(),
                                 ])
                             })

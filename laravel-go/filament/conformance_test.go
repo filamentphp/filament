@@ -607,6 +607,7 @@ func conformanceFixture() *filament.Panel {
 						ctx.Set("choice", nil)
 					case "assign":
 						ctx.Set("choice", "a")
+						ctx.Set("pick", 7)
 					}
 
 					ctx.Set("phase", "review")
@@ -619,12 +620,20 @@ func conformanceFixture() *filament.Panel {
 					}
 
 					return []filament.Component{
-						filament.NewTextInput("choice").Default(func(ctx *filament.Context) (string, error) {
-							return ctx.String("source"), nil
-						}),
 						filament.NewTextInput("secondary_choice").Default(func(ctx *filament.Context) (string, error) {
 							return ctx.String("secondary_source"), nil
 						}),
+						filament.NewSection("Choice").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+							if ctx.Get("secondary_choice") == nil {
+								return nil, nil
+							}
+							return []filament.Component{filament.NewTextInput("choice").Default(func(ctx *filament.Context) (string, error) {
+								return ctx.String("source"), nil
+							})}, nil
+						}),
+						filament.NewSelect("pick").Multiple(func(ctx *filament.Context) (bool, error) {
+							return ctx.String("secondary_choice") == "c", nil
+						}).Options([]filament.SelectOption{{Value: "7", Label: "Seven"}}),
 					}, nil
 				}),
 			).FillUsing(func(*filament.Context) (any, error) {

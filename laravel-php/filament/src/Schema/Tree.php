@@ -105,10 +105,7 @@ class Tree
             $this->resolve($component->getSlots(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
-                $value = $state->get($path);
-                $items = is_array($value) && array_is_list($value) && count(array_filter($value, is_string(...))) === count($value)
-                    ? Items::browser($value)
-                    : Items::keyed($value);
+                $items = Items::fromState($state->get($path));
                 $this->itemCount += count($items);
                 $limit = $component->getMaxItems($context);
                 $error = count($items) > $limit ? $path : ($this->itemCount > $this->maxItems ? 'state' : null);

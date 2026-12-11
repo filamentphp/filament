@@ -563,19 +563,10 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	}
 
 	response.Result = applied.result
+	submitting := request.Component == key && request.Method == submit
 
 	if applied.restore {
-		resolved, err := f.tree(ctx, key, applied.state)
-		if err != nil {
-			return response, true, err
-		}
-		held, err := flat(ctx, resolved, applied.state)
-		if err != nil {
-			return response, true, err
-		}
-		// Hooks and methods may replace selectors or change protected defaults.
-		// Restore once, then compare and validate the same trusted state.
-		applied.state, err = f.submittedState(ctx, key, held, false)
+		applied.state, err = f.stateAfterChanges(ctx, key, state, applied.state, submitting)
 		if err != nil {
 			return response, true, err
 		}
@@ -590,7 +581,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 		response.State = changes
 	}
 
-	if request.Component == key && request.Method == submit {
+	if submitting {
 		if response.Errors, response.Submitted, err = f.submitAndReload(ctx, key, applied.state); err != nil || response.Submitted != nil {
 			return response, true, err
 		}
@@ -699,15 +690,6 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 		return applied{}, true, err
 	}
 
-	// A submit validates and submits the values hooks set as the browser
-	// is told it holds them. Other requests only send the browser those
-	// values, which `changedState` converts, and render with them.
-	if request.Component == key && request.Method == submit {
-		if err := f.convertChanged(ctx, key, state, called.State); err != nil {
-			return applied{}, true, err
-		}
-	}
-
 	return applied{
 		state:   called.State,
 		restore: method != nil || hooked > 0 || !reflect.DeepEqual(state, called.State),
@@ -716,17 +698,34 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 	}, true, nil
 }
 
-// convertChanged converts each value in after that differs from before,
-// such as one a hook set, as filled values are: to JSON, then to the type
-// the field's React component sends, such as a number a hook set on a text
-// input to text. So what validates and submits is what the browser is told
-// it holds. Values the browser sent stay as they are.
-func (f *Form) convertChanged(ctx context.Context, key string, before, after *FormState) error {
-	resolved, err := f.tree(ctx, key, after)
-	if err != nil {
-		return err
+func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after *FormState, submitting bool) (*FormState, error) {
+	// A sibling's default may reveal a field a hook already set. Look up its
+	// value when the field appears, keeping repeater rows keyed for their children.
+	source := func(field *formField, path string) (any, bool) {
+		value, ok := getPath(after, path)
+		if ok && field.ItemSchema() != nil {
+			if items, keyed := setItems(value); keyed {
+				after.Set(path, items)
+				value = items
+			}
+			if field.ItemIdentity() != "" {
+				return field.itemSkeleton(value), true
+			}
+			return field.flat(value), true
+		}
+		return value, ok
+	}
+	restored, err := f.restoreState(ctx, key, false, source)
+	if err != nil || !submitting {
+		return restored, err
 	}
 
+	resolved, err := f.tree(ctx, key, restored)
+	if err != nil {
+		return nil, err
+	}
+
+	converted := false
 	seen := map[string]bool{}
 
 	for _, index := range resolved.fields() {
@@ -744,20 +743,35 @@ func (f *Form) convertChanged(ctx context.Context, key string, before, after *Fo
 			continue
 		}
 
+		if locked, err := resolved.pathLocked(ctx, entry.path, restored); err != nil {
+			return nil, err
+		} else if locked {
+			continue
+		}
+
+		original := value
 		if value, err = normalize(value); err != nil {
-			return fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
+			return nil, fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
 		}
 
-		if value, err = entry.field.toBrowser(resolved.contextFor(ctx, index, after), after, value); err != nil {
-			return err
+		if value, err = entry.field.toBrowser(resolved.contextFor(ctx, index, restored), restored, value); err != nil {
+			return nil, err
 		}
 
-		after.Set(entry.path, value)
+		if !reflect.DeepEqual(value, original) {
+			after.Set(entry.path, value)
+			restored.Set(entry.path, value)
+			resolved.forget()
+			converted = true
+		}
 	}
 
-	resolved.forget()
+	// A converted value can change which siblings hold server values.
+	if converted {
+		return f.restoreState(ctx, key, false, source)
+	}
 
-	return nil
+	return restored, nil
 }
 
 // runMethod runs the writing method of the component at request.Component
