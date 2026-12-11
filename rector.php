@@ -26,6 +26,8 @@ use Rector\Php74\Rector\Closure\ClosureToArrowFunctionRector;
 use Rector\Php74\Rector\Property\RestoreDefaultNullToNullableTypePropertyRector;
 use Rector\Php80\Rector\Class_\ClassPropertyAssignToConstructorPromotionRector;
 use Rector\Php84\Rector\Param\ExplicitNullableParamTypeRector;
+use Rector\TypeDeclaration\Rector\ArrowFunction\AddArrowFunctionReturnTypeRector;
+use Rector\TypeDeclaration\Rector\ClassLike\AddVoidReturnTypeWhereNoReturnRector;
 use Rector\TypeDeclaration\Rector\Closure\ClosureReturnTypeRector;
 use Rector\TypeDeclaration\Rector\FuncCall\AddArrayAnyAllClosureParamTypeRector;
 use Rector\TypeDeclaration\Rector\FuncCall\AddArrayFunctionClosureParamTypeRector;
@@ -52,7 +54,7 @@ return RectorConfig::configure()
         cacheClass: MemoryCacheStorage::class,
     )
     ->withPhpSets()
-    ->withTypeCoverageLevel(0)
+    ->withPreparedSets(typeDeclarations: true, typeDeclarationDocblocks: true)
     ->withDeadCodeLevel(0)
     ->withCodeQualityLevel(0)
     ->withRules([
@@ -95,6 +97,13 @@ return RectorConfig::configure()
         // Resolved from the container with the `char` argument name.
         ClassPropertyAssignToConstructorPromotionRector::class => [
             __DIR__ . '/packages/forms/src/Components/RichEditor/MentionProvider.php',
+        ],
+        // Applied only where the type is short and readable, see #21350 and #21368.
+        AddArrowFunctionReturnTypeRector::class,
+        // Users extend these middleware, a return type would break their overrides.
+        AddVoidReturnTypeWhereNoReturnRector::class => [
+            __DIR__ . '/packages/panels/src/Http/Middleware/Authenticate.php',
+            __DIR__ . '/packages/panels/src/Http/Middleware/AuthenticateSession.php',
         ],
         // Kept uninitialized on purpose to test unset properties.
         RestoreDefaultNullToNullableTypePropertyRector::class => [
