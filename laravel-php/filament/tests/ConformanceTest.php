@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Context;
+use Filament\Contracts\HasLabel;
 use Filament\Expression;
 use Filament\Forms\Alignment;
 use Filament\Forms\Components\Field;
@@ -205,7 +206,7 @@ class ConformanceFixture
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
-            static::selectsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            static::selectsPage(), static::optionPredicatesPage(), static::typedChoicesPage(), static::fillCallbacksPage(),
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
@@ -750,6 +751,16 @@ class ConformanceFixture
                     ->aside(static fn (Context $context): bool => $context->getString('layout') === 'aside'),
             ]),
         ]);
+    }
+
+    protected static function typedChoicesPage(): Page
+    {
+        return Page::make('typed-choices')->schema([static::recordingForm('choices', [
+            Select::make('status')->options(OrderStatus::class),
+            Select::make('priority')->options([SelectOption::make(1, 'Low'), SelectOption::make(2, 'High')]),
+            Select::make('public')->boolean('Public', 'Private'),
+            Select::make('statuses')->multiple()->options([OrderStatus::Pending, OrderStatus::Shipped]),
+        ])->fillUsing(static fn (): array => ['status' => OrderStatus::Shipped, 'priority' => 2, 'public' => false, 'statuses' => [OrderStatus::Pending]])]);
     }
 
     protected static function combinationsPage(): Page
@@ -1472,5 +1483,19 @@ class ConformanceChecklist extends Field
     public function getItemProps(Context $context): array
     {
         return ['done' => $context->getString('entry') === 'done'];
+    }
+}
+
+enum OrderStatus: string implements HasLabel
+{
+    case Pending = 'pending';
+    case Shipped = 'shipped';
+
+    public function getLabel(): string
+    {
+        return match ($this) {
+            self::Pending => 'Pending',
+            self::Shipped => 'Shipped',
+        };
     }
 }

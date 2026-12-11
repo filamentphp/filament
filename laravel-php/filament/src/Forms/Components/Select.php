@@ -2,8 +2,10 @@
 
 namespace Filament\Forms\Components;
 
+use BackedEnum;
 use Closure;
 use Filament\Context;
+use Filament\Contracts\HasLabel;
 use Filament\Expression;
 use Filament\Forms\Rules\SelectValue;
 use Filament\Forms\SelectOption;
@@ -12,13 +14,14 @@ use Filament\Schema\Method;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use stdClass;
+use WeakMap;
 
 class Select extends Field
 {
     public const int MAX_LABELS = 100;
 
-    /** @var array<array-key, string | SelectOption> | Expression<mixed> | Closure */
-    protected array | Expression | Closure $options = [];
+    /** @var array<array-key, string | SelectOption | BackedEnum> | class-string<BackedEnum> | Expression<mixed> | Closure */
+    protected array | string | Expression | Closure $options = [];
 
     /** @var bool | Expression<bool> | Closure */
     protected bool | Expression | Closure $isMultiple = false;
@@ -68,6 +71,13 @@ class Select extends Field
 
     protected ?Closure $disableOptionWhen = null;
 
+    /**
+     * The options each submission resolved for its chosen values, by request, then by container and values, which its validation reuses, so a resolver runs once per submission.
+     *
+     * @var WeakMap<object, array<string, list<array{value: string, label: string, disabled?: bool, submitted?: mixed}>>> | null
+     */
+    protected ?WeakMap $submittedOptions = null;
+
     public function getType(): string
     {
         return 'select';
@@ -82,12 +92,17 @@ class Select extends Field
         return parent::schema($components);
     }
 
-    /** @param array<array-key, string | SelectOption> | Expression<mixed> | Closure $options */
-    public function options(array | Expression | Closure $options): static
+    /** @param array<array-key, string | SelectOption | BackedEnum> | class-string<BackedEnum> | Expression<mixed> | Closure $options */
+    public function options(array | string | Expression | Closure $options): static
     {
         $this->options = $options;
 
         return $this;
+    }
+
+    public function boolean(string $trueLabel, string $falseLabel): static
+    {
+        return $this->options([SelectOption::make(true, $trueLabel), SelectOption::make(false, $falseLabel)]);
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
@@ -259,7 +274,7 @@ class Select extends Field
         return $this->isMultiple($context) ? $this->fillValue($context, []) : parent::getDefault($context);
     }
 
-    /** @return list<array{value: string, label: string, disabled?: bool}> */
+    /** @return list<array{value: string, label: string, disabled?: bool, submitted?: mixed}> */
     public function getOptions(Context $context): array
     {
         $isolated = clone $context;
@@ -270,7 +285,7 @@ class Select extends Field
 
     /**
      * @param  list<string>  $values
-     * @return list<array{value: string, label: string, disabled?: bool}>
+     * @return list<array{value: string, label: string, disabled?: bool, submitted?: mixed}>
      */
     public function resolveOptions(Context $context, array $values): array
     {
@@ -313,8 +328,8 @@ class Select extends Field
     }
 
     /**
-     * @param  list<array{value: string, label: string, disabled?: bool}>  $options
-     * @return list<array{value: string, label: string, disabled?: bool}>
+     * @param  list<array{value: string, label: string, disabled?: bool, submitted?: mixed}>  $options
+     * @return list<array{value: string, label: string, disabled?: bool, submitted?: mixed}>
      */
     protected function applyOptionDisabling(Context $context, array $options): array
     {
@@ -339,7 +354,7 @@ class Select extends Field
     }
 
     /**
-     * @param  list<array{value: string, label: string, disabled?: bool}>  $options
+     * @param  list<array{value: string, label: string, disabled?: bool, submitted?: mixed}>  $options
      * @return array<string, string>
      */
     public function getEnabledLabels(array $options): array
@@ -386,20 +401,75 @@ class Select extends Field
 
     protected function toText(mixed $value): mixed
     {
-        return match (true) {
-            is_bool($value) => $value ? 'true' : 'false',
-            is_scalar($value) => (string) $value,
-            default => $value,
-        };
+        return is_scalar($value) || $value instanceof BackedEnum ? SelectOption::toText($value) : $value;
     }
 
-    public function toSubmitted(Context $context, mixed $value): mixed
+    /** The browser's value as one shape: an empty list for a multiple select it holds as `null`, and `null` for a single select without a value. */
+    public function toShape(Context $context, mixed $value): mixed
     {
         return match (true) {
             $value === null && $this->isMultiple($context) => [],
             $value === '' && ! $this->isMultiple($context) => null,
             default => $value,
         };
+    }
+
+    /** Each chosen value submits its option's value, such as `true` for `'true'` or an enum case, and a value that isn't an option's stays as it is. */
+    public function toSubmitted(Context $context, mixed $value): mixed
+    {
+        $value = $this->toShape($context, $value);
+        $isList = is_array($value) && array_is_list($value);
+        $values = $isList ? $value : [$value];
+
+        // Validation rejects these without resolving options.
+        if ($values === [] || array_any($values, static fn (mixed $item): bool => ! is_string($item))) {
+            return $value;
+        }
+
+        /** @var list<string> $values */
+        if (count(array_unique($values)) !== count($values) || ($this->searchesServer() && count($values) > static::MAX_LABELS)) {
+            return $value;
+        }
+
+        $options = $this->rememberOptions($context, $values);
+        $submitted = [];
+
+        // The first enabled option with a value gives it, as it gives its label. Disabled options keep their values too, since validation rejects them.
+        foreach ([true, false] as $enabledOnly) {
+            foreach ($options as $option) {
+                if (array_key_exists($option['value'], $submitted) || ($enabledOnly && ($option['disabled'] ?? false))) {
+                    continue;
+                }
+
+                $submitted[$option['value']] = array_key_exists('submitted', $option) ? $option['submitted'] : $option['value'];
+            }
+        }
+
+        $converted = array_map(static fn (string $item): mixed => array_key_exists($item, $submitted) ? $submitted[$item] : $item, $values);
+
+        return $isList ? $converted : $converted[0];
+    }
+
+    /**
+     * The options for the chosen `$values`, resolved once per request for the field's container.
+     *
+     * @param  list<string>  $values
+     * @return list<array{value: string, label: string, disabled?: bool, submitted?: mixed}>
+     *
+     * @internal
+     */
+    public function rememberOptions(Context $context, array $values): array
+    {
+        $this->submittedOptions ??= new WeakMap;
+        $key = $context->getContainer() . "\0" . implode("\0", $values);
+        $remembered = $this->submittedOptions[$context->request] ?? [];
+
+        if (! array_key_exists($key, $remembered)) {
+            $remembered[$key] = $this->resolveOptions($context, $values);
+            $this->submittedOptions[$context->request] = $remembered;
+        }
+
+        return $remembered[$key];
     }
 
     protected function getTypeRules(Context $context): array
@@ -421,7 +491,7 @@ class Select extends Field
             $isolated = clone $context;
             $isolated->state = clone $context->state;
 
-            return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->searchOptionsUsing, $isolated, ['search' => $arguments['search']])));
+            return $this->toBrowserOptions($this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->searchOptionsUsing, $isolated, ['search' => $arguments['search']]))));
         })];
     }
 
@@ -465,7 +535,7 @@ class Select extends Field
             'multiple' => $this->evaluateBoolean($this->isMultiple, $context, 'multiple'),
             'searchable' => $this->searchesServer() || $this->evaluateBoolean($this->isSearchable, $context, 'searchable'),
             'searchesServer' => $this->searchesServer(),
-            'options' => $options,
+            'options' => $this->toBrowserOptions($options),
             'optionLabels' => (object) $optionLabels,
             'clearable' => $this->evaluateBoolean($this->isClearable, $context, 'clearable'),
             'noOptionsMessage' => $this->evaluateText($this->noOptionsMessage, $context, 'noOptionsMessage'),
@@ -481,19 +551,38 @@ class Select extends Field
         ];
     }
 
-    /** @return list<array{value: string, label: string, disabled?: bool}> */
+    /** @return list<array{value: string, label: string, disabled?: bool, submitted?: mixed}> */
     protected function normalizeOptions(mixed $options): array
     {
+        if (is_string($options) && is_subclass_of($options, BackedEnum::class)) {
+            $options = $options::cases();
+        }
+
         if (! is_array($options)) {
-            throw new LogicException('Select options must be a value-to-label array or a list of SelectOption instances. Expressions must return a list of options.');
+            throw new LogicException('Select options must be a value-to-label array, a list of SelectOption instances or backed enum cases, or a backed enum class. Expressions must return a list of options.');
         }
 
         $result = [];
 
         foreach ($options as $value => $option) {
+            if ($option instanceof BackedEnum) {
+                $option = SelectOption::make($option, $option instanceof HasLabel ? $option->getLabel() : $option->name);
+            }
+
             if ($option instanceof SelectOption) {
+                $submitted = $option->getValue();
                 $option = $option->jsonSerialize();
-            } elseif ($option instanceof stdClass) {
+
+                if ($submitted !== $option['value']) {
+                    $option['submitted'] = $submitted;
+                }
+
+                $result[] = $option;
+
+                continue;
+            }
+
+            if ($option instanceof stdClass) {
                 $option = (array) $option;
             } elseif (is_string($option)) {
                 $option = ['value' => (string) $value, 'label' => $option];
@@ -507,5 +596,20 @@ class Select extends Field
         }
 
         return $result;
+    }
+
+    /**
+     * The options as the browser receives them, without the values the form submits for them.
+     *
+     * @param  list<array{value: string, label: string, disabled?: bool, submitted?: mixed}>  $options
+     * @return list<array{value: string, label: string, disabled?: bool}>
+     */
+    protected function toBrowserOptions(array $options): array
+    {
+        return array_map(static function (array $option): array {
+            unset($option['submitted']);
+
+            return $option;
+        }, $options);
     }
 }

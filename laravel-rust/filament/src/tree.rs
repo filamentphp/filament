@@ -17,8 +17,8 @@ use crate::Context;
 #[cfg(feature = "database")]
 use crate::forms::get_path;
 use crate::forms::{
-    AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component,
-    item_keys, keyed_items,
+    AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, SelectOption,
+    disabled_component, item_keys, keyed_items,
 };
 use crate::schema::{Component, CustomComponent, Inner, Method, Node, NodeProps};
 use crate::subject::{Scope, Subjects};
@@ -1431,16 +1431,22 @@ async fn walk_items(
 }
 
 /// What one request worked out about its forms, which it reuses rather than run their
-/// callbacks again, as they may query the database: each form's filled values, and its
+/// callbacks again, as they may query the database: each form's filled values, its
 /// components resolved for the values it last needed them for, which the next step of a request
-/// usually needs again. A submit that succeeded forgets it, since the handler may change what
-/// the callbacks find.
+/// usually needs again, and the options each select validated its chosen values with, which its
+/// submitted values come from. A submit that succeeded forgets it, since the handler may change
+/// what the callbacks find.
 #[derive(Default)]
 pub(crate) struct Memo {
     pub(crate) subjects: Subjects,
     fills: Mutex<HashMap<String, Arc<Map<String, Value>>>>,
     trees: Mutex<HashMap<String, Arc<Tree>>>,
+    select_options: Mutex<HashMap<SelectLookup, Vec<SelectOption>>>,
 }
+
+/// A select in a resolved form, by its address and the levels of its container's state path, and
+/// the values chosen in it.
+pub(crate) type SelectLookup = (usize, Vec<String>, Vec<String>);
 
 impl Memo {
     /// The filled values of the form whose absolute key is `form`, once loaded.
@@ -1465,10 +1471,20 @@ impl Memo {
         lock(&self.trees).insert(form.to_owned(), tree);
     }
 
+    /// The options a select validated the chosen values in `lookup` with.
+    pub(crate) fn select_options(&self, lookup: &SelectLookup) -> Option<Vec<SelectOption>> {
+        lock(&self.select_options).get(lookup).cloned()
+    }
+
+    pub(crate) fn keep_select_options(&self, lookup: SelectLookup, options: Vec<SelectOption>) {
+        lock(&self.select_options).insert(lookup, options);
+    }
+
     /// Forgets everything, once a submit succeeded.
     pub(crate) fn forget(&self) {
         lock(&self.fills).clear();
         lock(&self.trees).clear();
+        lock(&self.select_options).clear();
     }
 }
 

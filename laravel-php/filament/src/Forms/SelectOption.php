@@ -2,15 +2,16 @@
 
 namespace Filament\Forms;
 
+use BackedEnum;
 use JsonSerializable;
 
 class SelectOption implements JsonSerializable
 {
     protected bool $isDisabled = false;
 
-    public function __construct(protected string $value, protected string $label) {}
+    public function __construct(protected string | int | float | bool | BackedEnum $value, protected string $label) {}
 
-    public static function make(string $value, string $label): static
+    public static function make(string | int | float | bool | BackedEnum $value, string $label): static
     {
         return app(static::class, ['value' => $value, 'label' => $label]);
     }
@@ -22,9 +23,16 @@ class SelectOption implements JsonSerializable
         return $this;
     }
 
-    public function getValue(): string
+    /** The value the form submits for the option. */
+    public function getValue(): string | int | float | bool | BackedEnum
     {
         return $this->value;
+    }
+
+    /** The option's value as the browser holds it: text, such as `'true'` for `true`. */
+    public function getBrowserValue(): string
+    {
+        return static::toText($this->value);
     }
 
     public function getLabel(): string
@@ -40,6 +48,16 @@ class SelectOption implements JsonSerializable
     /** @return array{value: string, label: string, disabled?: true} */
     public function jsonSerialize(): array
     {
-        return ['value' => $this->getValue(), 'label' => $this->getLabel(), ...($this->isDisabled() ? ['disabled' => true] : [])];
+        return ['value' => $this->getBrowserValue(), 'label' => $this->getLabel(), ...($this->isDisabled() ? ['disabled' => true] : [])];
+    }
+
+    /** @internal */
+    public static function toText(string | int | float | bool | BackedEnum $value): string
+    {
+        return match (true) {
+            $value instanceof BackedEnum => (string) $value->value,
+            is_bool($value) => $value ? 'true' : 'false',
+            default => (string) $value,
+        };
     }
 }

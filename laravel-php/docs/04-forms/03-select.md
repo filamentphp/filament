@@ -13,7 +13,62 @@ Select::make('status')
     ->options(['draft' => 'Draft', 'review' => 'In review']);
 ```
 
-The form submits the value as a string, or `null` when nothing is chosen. It rejects any value that is not among the current enabled options. See [forms](01-overview.md) for labels, validation, filling, submitting and callbacks.
+The form submits the chosen value, or `null` when nothing is chosen. It rejects any value that is not among the current enabled options. See [forms](01-overview.md) for labels, validation, filling, submitting and callbacks.
+
+## Using typed values
+
+An option's value may be a string, an integer, a float, a boolean or a backed enum case. The browser holds each value as text, and the form submits the chosen option's own value:
+
+```php
+use Filament\Forms\Components\Select;
+use Filament\Forms\SelectOption;
+
+Select::make('priority')
+    ->options([
+        SelectOption::make(1, 'Low'),
+        SelectOption::make(2, 'High'),
+    ]);
+```
+
+### Using an enum
+
+Pass a backed enum class to list every case, or a list of cases to show some of them. Implement `Filament\Contracts\HasLabel` for the labels; otherwise each case's name is its label. The form submits the chosen case:
+
+```php
+use Filament\Contracts\HasLabel;
+use Filament\Forms\Components\Select;
+
+enum OrderStatus: string implements HasLabel
+{
+    case Pending = 'pending';
+    case Shipped = 'shipped';
+
+    public function getLabel(): string
+    {
+        return match ($this) {
+            self::Pending => 'Pending',
+            self::Shipped => 'Shipped',
+        };
+    }
+}
+
+Select::make('status')
+    ->options(OrderStatus::class);
+```
+
+### Choosing yes or no
+
+Use `boolean()` to offer `true` and `false` with your own labels. The form submits a boolean, or `null` when nothing is chosen, so `false` stays distinct from no answer:
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('is_public')
+    ->boolean('Public', 'Private')
+    ->placeholder('Choose visibility');
+```
+
+`boolean()` replaces the options, like `options()`. Options returned by an [expression](../03-schemas/02-expressions.md) submit their text.
 
 ## Disabling an option
 

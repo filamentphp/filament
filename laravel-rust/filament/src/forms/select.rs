@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, non_empty, to_text};
-use crate::Context;
 use crate::props::{Prop, Props};
 use crate::schema::Method;
+use crate::tree::SelectLookup;
+use crate::{Context, HasLabel, Variants, VariantsOf};
 
 type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
 type ResolveFn =
@@ -18,22 +19,43 @@ type ResolveFn =
 type DisableOptionFn = Arc<dyn Fn(Context, String, String) -> CallbackFuture<bool> + Send + Sync>;
 
 /// One option of a [`Select`]: the value the form submits and the label the user sees.
+///
+/// The value is text, a number, a `bool`, or a fieldless enum that serializes to one of them.
+/// The browser holds it as text, such as `"true"`, and the select submits the value itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelectOption {
     pub(super) value: String,
     pub(super) label: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) disabled: bool,
+    /// The value as JSON, which the select submits, or `null` for an option the browser sent,
+    /// which submits its text.
+    #[serde(skip)]
+    submitted: Value,
 }
 
 impl SelectOption {
-    /// Creates an option.
+    /// Creates an option. `value` is text, a number, a `bool`, or a fieldless enum that
+    /// serializes to one of them, which the select submits for it.
+    ///
+    /// # Panics
+    ///
+    /// When `value` serializes to anything else, such as `null`, a list or an object.
     #[must_use]
-    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
+    pub fn new(value: impl Serialize, label: impl Into<String>) -> Self {
+        let submitted = serde_json::to_value(value)
+            .ok()
+            .filter(|value| value.is_string() || value.is_number() || value.is_boolean())
+            .expect("a select option's value serializes to text, a number or a bool");
+        let Value::String(value) = to_text(submitted.clone()) else {
+            unreachable!("text, numbers and bools convert to text")
+        };
+
         Self {
-            value: value.into(),
+            value,
             label: label.into(),
             disabled: false,
+            submitted,
         }
     }
 
@@ -45,10 +67,19 @@ impl SelectOption {
         self
     }
 
-    /// The value the form submits for the option.
+    /// The option's value as the browser holds it: text, such as `"true"` for `true`.
     #[must_use]
     pub fn value(&self) -> &str {
         &self.value
+    }
+
+    /// The value the form submits for the option, as JSON.
+    fn submitted(&self) -> Value {
+        if self.submitted.is_null() {
+            Value::String(self.value.clone())
+        } else {
+            self.submitted.clone()
+        }
     }
 
     /// The label the user sees.
@@ -64,8 +95,17 @@ impl SelectOption {
     }
 }
 
-impl<V: Into<String>, L: Into<String>> From<(V, L)> for SelectOption {
+impl<V: Serialize, L: Into<String>> From<(V, L)> for SelectOption {
     fn from((value, label): (V, L)) -> Self {
+        Self::new(value, label)
+    }
+}
+
+/// A value with a label, such as an enum variant, is an option that submits it.
+impl<T: HasLabel + Serialize> From<T> for SelectOption {
+    fn from(value: T) -> Self {
+        let label = value.label();
+
         Self::new(value, label)
     }
 }
@@ -79,6 +119,21 @@ impl<O: Into<SelectOption>> From<Vec<O>> for Prop<Vec<SelectOption>> {
 impl<O: Into<SelectOption>, const N: usize> From<[O; N]> for Prop<Vec<SelectOption>> {
     fn from(options: [O; N]) -> Self {
         Self::fixed(options.into_iter().map(Into::into).collect())
+    }
+}
+
+/// A slice, such as some of an enum's [`VARIANTS`](Variants::VARIANTS).
+impl<O: Clone + Into<SelectOption>> From<&[O]> for Prop<Vec<SelectOption>> {
+    fn from(options: &[O]) -> Self {
+        Self::fixed(options.iter().cloned().map(Into::into).collect())
+    }
+}
+
+/// Every variant of an enum, as `.options(Status)` passes the constant that
+/// `#[derive(Variants)]` names like it.
+impl<T: Variants + HasLabel + Serialize + Clone> From<VariantsOf<T>> for Prop<Vec<SelectOption>> {
+    fn from(_: VariantsOf<T>) -> Self {
+        T::VARIANTS.into()
     }
 }
 
@@ -261,6 +316,13 @@ impl Select {
     /// [`Expression`](crate::expression::Expression) that the browser follows as the user changes the form, such
     /// as a list for each country. A submitted value must be one of them.
     ///
+    /// An option's value may be text, a number or a `bool`, such as `[(1, "Low"), (2, "High")]`,
+    /// or a value that implements [`HasLabel`] and serializes to one, such as each variant of an
+    /// enum that derives [`Variants`]: `.options(Status)` lists them all, and
+    /// `.options(&Status::VARIANTS[..2])` some. The browser holds each as text, and the form
+    /// submits the chosen option's value, so `false` stays distinct from nothing chosen. Options
+    /// from an expression submit their text.
+    ///
     /// A closure runs again only when a [`live()`](Select::live) field changes, so make each
     /// field it reads live. It reads the values from [`Context::state`]; after the page loads,
     /// they come from the browser unvalidated, so authorize with [`Context::request`] before
@@ -269,6 +331,15 @@ impl Select {
     pub fn options(mut self, options: impl Into<Prop<Vec<SelectOption>>>) -> Self {
         self.options = options.into();
         self
+    }
+
+    /// Sets the options to `true` and `false`, labelled `true_label` and `false_label`, which
+    /// the form submits as booleans, and `null` when nothing is chosen. Replaces the options,
+    /// like [`options()`](Select::options), which takes `[(true, "Yes"), (false, "No")]` too,
+    /// such as for a closure that translates the labels.
+    #[must_use]
+    pub fn boolean(self, true_label: impl Into<String>, false_label: impl Into<String>) -> Self {
+        self.options([(true, true_label.into()), (false, false_label.into())])
     }
 
     /// Sets whether the user can filter the options by typing: a `bool`, a closure, or an
@@ -468,6 +539,15 @@ impl Select {
         Ok(option_labels)
     }
 
+    /// The select in the resolved form `context` is for, with `values` chosen.
+    fn lookup(&self, context: &Context, values: &[&str]) -> SelectLookup {
+        (
+            std::ptr::from_ref(self).addr(),
+            context.container_levels().to_vec(),
+            values.iter().map(|value| (*value).to_owned()).collect(),
+        )
+    }
+
     fn values(value: &Value) -> Vec<&str> {
         match value {
             Value::String(value) if !value.is_empty() => vec![value],
@@ -633,17 +713,73 @@ impl Field for Select {
     }
 
     /// A multiple select the browser still holds as `null` submits an empty list, and a single
-    /// select without a value, `""`, submits `null`.
+    /// select without a value, `""`, submits `null`. Each chosen value submits its option's
+    /// value, such as `true` for `"true"`, and a value that isn't an option's stays as it is.
     fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            Ok(match value {
-                Value::Null if self.multiple.resolve(context).await? => Value::Array(Vec::new()),
+            let value = match value {
+                Value::Null if self.multiple.resolve(context).await? => {
+                    return Ok(Value::Array(Vec::new()));
+                }
                 Value::String(text)
                     if text.is_empty() && !self.multiple.resolve(context).await? =>
                 {
-                    Value::Null
+                    return Ok(Value::Null);
                 }
                 value => value,
+            };
+
+            let values = Self::values(&value);
+
+            // Validation rejects more values than a select that searches the server labels,
+            // without resolving them.
+            if values.is_empty() || self.search.is_some() && values.len() > MAX_LABELS {
+                return Ok(value);
+            }
+
+            // The options that validated the values, so a resolver runs once per submission.
+            // A value that wasn't validated, such as one the server holds for a disabled field,
+            // looks them up. Disabled options keep their values too, since validation rejects
+            // them.
+            let options = match context
+                .memo()
+                .select_options(&self.lookup(context, &values))
+            {
+                Some(options) => options,
+                None => match &self.resolve_options {
+                    Some(resolve) => {
+                        let unique: BTreeSet<&str> = values.iter().copied().collect();
+
+                        resolve(
+                            context.with_state(context.state().snapshot()),
+                            unique.into_iter().map(str::to_owned).collect(),
+                        )
+                        .await?
+                    }
+                    None => self.options.resolve(context).await?,
+                },
+            };
+
+            let mut submitted = HashMap::new();
+
+            for option in options
+                .iter()
+                .filter(|option| !option.disabled)
+                .chain(&options)
+            {
+                submitted
+                    .entry(option.value.as_str())
+                    .or_insert_with(|| option.submitted());
+            }
+
+            let submit = |value: Value| match &value {
+                Value::String(text) => submitted.get(text.as_str()).cloned().unwrap_or(value),
+                _ => value,
+            };
+
+            Ok(match value {
+                Value::Array(values) => Value::Array(values.into_iter().map(submit).collect()),
+                value => submit(value),
             })
         })
     }
@@ -706,11 +842,15 @@ impl Field for Select {
             let options = self.selected_options(context, &values).await?;
             let labels = enabled_labels(&options);
 
-            for value in values {
+            for value in &values {
                 if !labels.contains_key(value) {
                     return invalid();
                 }
             }
+
+            context
+                .memo()
+                .keep_select_options(self.lookup(context, &values), options);
 
             Ok(None)
         })

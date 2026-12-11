@@ -15,6 +15,8 @@ class SelectValue implements ValidationRule
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
+        // The browser's value, before the select converts each to its option's value, such as `true` for `'true'`.
+        $value = $this->select->toShape($this->context, $this->context->get($this->select->getName()));
         $multiple = $this->select->isMultiple($this->context);
         $invalid = static fn () => $fail('validation.in')->translate();
 
@@ -46,7 +48,7 @@ class SelectValue implements ValidationRule
             return;
         }
 
-        $labels = $this->select->getEnabledLabels($this->select->resolveOptions($this->context, $values));
+        $labels = $this->select->getEnabledLabels($this->select->rememberOptions($this->context, $values));
 
         foreach ($values as $item) {
             if (! array_key_exists($item, $labels)) {

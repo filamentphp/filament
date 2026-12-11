@@ -801,6 +801,7 @@ func conformanceFixture() *filament.Panel {
 			filament.NewText("").Content(filament.When(filament.State("address.city").Is("Paris"), "Paris", "other")).Key("city-report"),
 		})}),
 		textInputsConformancePage(),
+		typedChoicesConformancePage(),
 		repeaterOperationsConformancePage(),
 		repeaterSimpleConformancePage(),
 		filament.NewPage("repeater-simple-invalid").Schema([]filament.Component{
@@ -1080,6 +1081,38 @@ func conformanceValidation() *filament.Form {
 }
 
 // textInputsConformancePage is the page for the text-input cases, whose
+// typedChoicesConformancePage is the page for the select/typed-choices case,
+// whose options submit an enum, a number and a bool.
+func typedChoicesConformancePage() *filament.Page {
+	return filament.NewPage("typed-choices").Schema([]filament.Component{
+		recordingConformanceForm("choices",
+			filament.NewSelect("status").Options(filament.SelectOptions(orderStatuses...)),
+			filament.NewSelect("priority").Options([]filament.SelectOption{{Value: 1, Label: "Low"}, {Value: 2, Label: "High"}}),
+			filament.NewSelect("public").Boolean("Public", "Private"),
+			filament.NewSelect("statuses").Multiple(true).Options(filament.SelectOptions(orderStatuses...)),
+		).FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"status": orderStatusShipped, "priority": 2, "public": false, "statuses": []orderStatus{orderStatusPending}}, nil
+		}),
+	})
+}
+
+type orderStatus string
+
+const (
+	orderStatusPending orderStatus = "pending"
+	orderStatusShipped orderStatus = "shipped"
+)
+
+var orderStatuses = []orderStatus{orderStatusPending, orderStatusShipped}
+
+func (s orderStatus) Label() string {
+	if s == orderStatusShipped {
+		return "Shipped"
+	}
+
+	return "Pending"
+}
+
 // models' datalist follows the manufacturer beside them.
 func textInputsConformancePage() *filament.Page {
 	models := func() *filament.TextInput {
