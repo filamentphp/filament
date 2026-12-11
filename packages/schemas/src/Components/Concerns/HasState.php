@@ -327,7 +327,7 @@ trait HasState
      */
     public function dehydrateState(array &$state, bool $isDehydrated = true): void
     {
-        if (! ($isDehydrated && $this->isDehydrated())) {
+        if (! $isDehydrated || ! $this->isDehydrated()) {
             $statePath = $this->hasStatePath() ? $this->getStatePath() : null;
             $isStatePathDehydrated = filled($statePath) && $this->getRootContainer()->hasDehydratedComponent($statePath);
 
