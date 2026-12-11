@@ -26,7 +26,7 @@ use crate::schema::{Component, Inner, Method, Node};
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
-use values::inside;
+use values::{Input, inside};
 
 pub(crate) use values::{RESOLVE_LIMIT, keyed_items};
 
@@ -610,7 +610,9 @@ impl Form {
         } = request;
         let input = input.unwrap_or_default();
         let arguments = arguments.unwrap_or_default();
-        let state = self.submitted_state(context, key, &input, true).await?;
+        let state = self
+            .submitted_state(context, key, Input::Flat(&input), true)
+            .await?;
         let tree = self.tree(context, key, &state).await?;
 
         let write = if component == key {
@@ -667,9 +669,10 @@ impl Form {
             return Ok(None);
         };
 
-        let changes = self
-            .changed_state(context, key, &input, called.state())
+        let after = self
+            .state_after_changes(context, key, &state, called.state())
             .await?;
+        let changes = self.changed_state(context, key, &input, &after).await?;
         let mut response = json!({ "result": result });
 
         if !changes.is_empty() {
@@ -679,7 +682,7 @@ impl Form {
         if component == key
             && name == SUBMIT
             && self
-                .submit_into(&mut response, context, key, &state, called.state())
+                .submit_into(&mut response, context, key, &after)
                 .await?
         {
             return Ok(Some(response));
@@ -805,7 +808,6 @@ impl Form {
         }
 
         self.run_bubbled(called, key, &bubbling).await?;
-        self.complete(called, key, called.state()).await?;
 
         Ok(Some((result, render)))
     }
@@ -823,42 +825,79 @@ impl Form {
         Ok(total > self.max_items.resolve(context).await?)
     }
 
-    /// Validates `after`, the values once the request's changes ran from `before`, and submits
-    /// them as the browser holds them, adding the validation messages to `response` as `errors`,
-    /// or, once the handler succeeded, the form's state and schema as they load again as
-    /// `submitted`. Returns whether it submitted.
+    async fn state_after_changes(
+        &self,
+        context: &Context,
+        key: &str,
+        before: &FormState,
+        written: &FormState,
+    ) -> laravel::Result<FormState> {
+        let before = before.snapshot();
+        let held = FormState::new(written.snapshot());
+
+        // Keep each write's source: a later sibling may change its conversion settings.
+        let mut originals = HashMap::new();
+
+        for _ in 0..RESOLVE_LIMIT {
+            let after = self
+                .submitted_state(context, key, Input::State(&held), false)
+                .await?;
+            let tree = self.tree(context, key, &after).await?;
+            let mut converted = false;
+            let mut seen = HashSet::new();
+
+            for (index, field, path) in tree.fields() {
+                if field.item_schema().is_some() || !seen.insert(path) {
+                    continue;
+                }
+
+                let value = originals
+                    .get(path)
+                    .cloned()
+                    .or_else(|| get_path(&held.snapshot(), path).cloned());
+                let Some(value) = value else {
+                    continue;
+                };
+
+                if get_path(&before, path) == Some(&value)
+                    || tree.path_from_server(path, context, &after).await?
+                {
+                    continue;
+                }
+
+                originals.insert(path.to_owned(), value.clone());
+                let value = field
+                    .to_browser(&tree.at(context, index), &after, value)
+                    .await?;
+
+                if value != after.get(path) {
+                    held.set(path, value.clone());
+                    after.set(path, value);
+                    converted = true;
+                }
+            }
+
+            if !converted {
+                return Ok(after);
+            }
+        }
+
+        Err(laravel::Error::msg(format!(
+            "the values of the form `{key}` kept changing as they converted to browser representation"
+        )))
+    }
+
+    /// Validates `after` and submits it as the browser holds it, adding the validation messages
+    /// to `response` as `errors`, or, once the handler succeeded, the form's state and schema as
+    /// they load again as `submitted`. Returns whether it submitted.
     async fn submit_into(
         &self,
         response: &mut Value,
         context: &Context,
         key: &str,
-        before: &FormState,
         after: &FormState,
     ) -> laravel::Result<bool> {
-        let tree = self.tree(context, key, after).await?;
-        // A copy, so the request's state stays as the hooks left it.
-        let held = FormState::new(after.snapshot());
-
-        // A value a hook set validates as the type the browser is told the field holds, such
-        // as a number set on a text input as its text. What the browser sent stays as it is.
-        // Each conversion reads the fields before it converted, as a fill's does.
-        for (index, field, path) in tree.fields() {
-            let value = after.get(path);
-
-            if field.item_schema().is_none() && before.get(path) != value {
-                let converted = field
-                    .to_browser(&tree.at(context, index), &held, value)
-                    .await?;
-                held.set(path, converted);
-            }
-        }
-
-        let held = Self::flat(&tree, &held);
-
-        // Disabled fields keep their values whatever the hooks set.
-        let submitted = self.submitted_state(context, key, &held, false).await?;
-
-        if let Some(errors) = self.handle_submit(context, key, &submitted).await? {
+        if let Some(errors) = self.handle_submit(context, key, after).await? {
             response["errors"] = Value::Object(errors);
 
             return Ok(false);
@@ -890,7 +929,9 @@ impl Form {
             return Ok(());
         }
 
-        let rendered = self.submitted_state(context, key, held, false).await?;
+        let rendered = self
+            .submitted_state(context, key, Input::Flat(held), false)
+            .await?;
         let tree = self.tree(context, key, &rendered).await?;
 
         match render {
