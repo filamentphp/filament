@@ -37,8 +37,11 @@ export interface FormUpdatesOptions {
     values: () => Record<string, FormValue>
     /** The current schema, including identity metadata omitted by partial renders. */
     schema?: () => SchemaComponent[]
-    /** Sets the form's values at once. */
-    setValues: (values: Record<string, FormValue>) => void
+    /** Sets values against the returned schema at once, before queued requests read them. */
+    setValues: (
+        values: Record<string, FormValue>,
+        schema: SchemaComponent[],
+    ) => void
     /** Posts a request and resolves to the server's response. */
     send: (
         request: WriteRequest,
@@ -61,6 +64,8 @@ export interface FormUpdatesOptions {
 
 /** How long an update may take before it fails, so a live field can retry. */
 const updateTimeout = 30_000
+
+class FormResponseError extends Error {}
 
 /**
  * Sends a form's changes to the server through its writing methods:
@@ -254,65 +259,79 @@ export class FormUpdates {
 
         // The form may have unmounted while the response was read.
         this.destroyed.signal.throwIfAborted()
-        this.options.succeeded()
 
-        this.showsRefusal = false
+        try {
+            // A submit's response holds every value as it loads again, so the
+            // values it doesn't hold go; an update's, only those its hooks
+            // changed.
+            const reloaded = response.submitted?.state
+            const schema = response.submitted?.schema ?? response.schema
+            const returnedSchema =
+                schema ??
+                (this.options.schema
+                    ? replaceNodes(this.options.schema(), response.nodes ?? {})
+                    : Object.values(response.nodes ?? {}))
 
-        // A submit's response holds every value as it loads again, so the
-        // values it doesn't hold go; an update's, only those its hooks
-        // changed.
-        const reloaded = response.submitted?.state
-        const schema = response.submitted?.schema ?? response.schema
-        const returnedSchema =
-            schema ??
-            (this.options.schema
-                ? replaceNodes(this.options.schema(), response.nodes ?? {})
-                : Object.values(response.nodes ?? {}))
-
-        if (reloaded) {
-            this.serverValues = reloaded
-            this.options.setValues(
-                mergeReloadedState(
-                    this.options.values(),
-                    sent,
-                    reloaded,
-                    returnedSchema,
-                ),
-            )
-        } else {
-            const changes = response.state ?? {}
-            const changedNames = Object.keys(changes)
-            this.serverValues = withoutRemovedItems(
-                mergeReturnedState(sent, sent, changes, returnedSchema),
-                sent,
-                changedNames,
-            )
-
-            if (changedNames.length > 0) {
-                const current = this.options.values()
-
+            if (reloaded) {
+                this.serverValues = reloaded
                 this.options.setValues(
-                    withoutRemovedItems(
-                        mergeReturnedState(
-                            current,
-                            sent,
-                            changes,
-                            returnedSchema,
-                        ),
-                        current,
-                        changedNames,
+                    mergeReloadedState(
+                        this.options.values(),
+                        sent,
+                        reloaded,
+                        returnedSchema,
                     ),
+                    returnedSchema,
                 )
+            } else {
+                const changes = response.state ?? {}
+                const changedNames = Object.keys(changes)
+                this.serverValues = withoutRemovedItems(
+                    mergeReturnedState(sent, sent, changes, returnedSchema),
+                    sent,
+                    changedNames,
+                )
+
+                if (changedNames.length > 0) {
+                    const current = this.options.values()
+
+                    this.options.setValues(
+                        withoutRemovedItems(
+                            mergeReturnedState(
+                                current,
+                                sent,
+                                changes,
+                                returnedSchema,
+                            ),
+                            current,
+                            changedNames,
+                        ),
+                        returnedSchema,
+                    )
+                }
             }
-        }
 
-        if (schema) {
-            this.options.render({ schema })
-        } else if (response.nodes) {
-            this.options.render({ nodes: response.nodes })
-        }
+            if (schema) {
+                this.options.render({ schema })
+            } else if (response.nodes) {
+                this.options.render({ nodes: response.nodes })
+            }
 
-        return response
+            this.showsRefusal = false
+            this.options.succeeded()
+
+            return response
+        } catch (error) {
+            const failure = new FormResponseError(
+                "The form couldn't be updated. Reload the page to continue.",
+                { cause: error },
+            )
+            // The server already processed the request. Stop queued writes
+            // rather than retry against a response the form couldn't apply.
+            this.destroyed.abort(failure)
+            this.options.failed(failure)
+            throw failure
+        }
     }
 }
 
@@ -350,6 +369,10 @@ function refusedMethod(error: unknown): boolean {
 
 /** What the form shows when sending its changes fails with `error`. */
 export function failureMessage(error: unknown): string {
+    if (error instanceof FormResponseError) {
+        return error.message
+    }
+
     if (error instanceof MethodError) {
         // Laravel's status for a CSRF token that expired with the session.
         if (error.status === 419) {

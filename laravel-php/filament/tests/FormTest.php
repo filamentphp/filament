@@ -127,7 +127,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
     ])->assertOk()->assertJsonPath('schema.1.schema.0.props', [
         'name' => 'address.contact', 'label' => 'Email', 'helperText' => 'Work email', 'required' => true, 'disabled' => false,
         'live' => ['onBlur' => false, 'debounce' => null], 'type' => 'email', 'placeholder' => 'you@example.com',
-        'prefix' => '@', 'suffix' => '.com', 'maxLength' => 40, 'datalist' => [], 'revealable' => true,
+        'prefix' => '@', 'suffix' => '.com', 'maxLength' => 40, 'datalist' => [], 'revealable' => true, 'minValue' => null, 'maxValue' => null, 'step' => 1,
     ])->assertJsonPath('schema.1.schema.2.props.message', 'Ready');
 
     $this->postJson('/admin/settings', [
@@ -137,7 +137,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
 
 it('rejects bare operands in typed setters while accepting comparisons and typed branches', function (): void {
     foreach ([Expression::state('flag'), Expression::value(true), Expression::value('Label')] as $operand) {
-        foreach (['hidden', 'visible', 'disabled', 'required', 'submitted', 'submittedWhenHidden', 'submittedWhenDisabled', 'rendersOnlyItself', 'rendersOnly', 'label', 'helperText', 'placeholder', 'prefix', 'suffix', 'inputType', 'maxLength', 'revealable'] as $setting) {
+        foreach (['hidden', 'visible', 'disabled', 'required', 'submitted', 'submittedWhenHidden', 'submittedWhenDisabled', 'rendersOnlyItself', 'rendersOnly', 'label', 'helperText', 'placeholder', 'prefix', 'suffix', 'inputType', 'maxLength', 'revealable', 'minValue', 'maxValue', 'step'] as $setting) {
             expect(fn () => TextInput::make('contact')->{$setting}($operand))->toThrow(TypeError::class);
         }
 
@@ -338,6 +338,46 @@ it('injects scoped utilities into fills, settings, hooks, transforms and submit 
     expect($saved)->toBe(['address' => ['city' => 'YORK:Paris to York'], 'summary' => 'Paris to York']);
 });
 
+it('preserves overflowing numeric fills instead of producing unencodable state', function (): void {
+    $value = str_repeat('9', 400);
+    Panel::make('admin')->pages([Page::make('numbers')->schema([
+        Form::make('numbers')->schema([
+            TextInput::make('amount')->numeric()->default($value),
+            TextInput::make('quantity')->integer()->default('-' . $value),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/numbers', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state', ['amount' => $value, 'quantity' => '-' . $value]);
+});
+
+it('applies native size rules to numeric values instead of their character counts', function (): void {
+    $submitted = null;
+    Panel::make('admin')->pages([Page::make('numbers')->schema([
+        Form::make('numbers')->schema([
+            TextInput::make('amount')->numeric()->rules(['min:5', 'max:20']),
+            TextInput::make('quantity')->integer()->rules(['min:5', 'max:20']),
+        ])->submitUsing(function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        }),
+    ])])->register();
+
+    $this->postJson('/admin/numbers', [
+        'component' => 'numbers', 'method' => 'submit', 'state' => ['amount' => 10, 'quantity' => 10],
+    ])->assertOk()->assertJsonMissingPath('errors');
+
+    expect($submitted)->toBe(['amount' => '10', 'quantity' => 10]);
+
+    foreach ([4, 21] as $value) {
+        $submitted = null;
+        $this->postJson('/admin/numbers', [
+            'component' => 'numbers', 'method' => 'submit', 'state' => ['amount' => $value, 'quantity' => $value],
+        ])->assertOk()->assertJsonStructure(['errors' => ['amount', 'quantity']]);
+
+        expect($submitted)->toBeNull();
+    }
+});
+
 it('preserves source objects for custom `toBrowser()` conversions', function (): void {
     $field = new class('email') extends TextInput
     {
@@ -476,6 +516,21 @@ it('uses native text validation and validates fields excluded from submission', 
         ->assertOk()->assertJsonMissingPath('errors')->assertJsonStructure(['submitted']);
     $this->postJson('/admin/settings', [...$request, 'state' => ['name' => 'cafés', 'confirmation' => 'yes']])
         ->assertOk()->assertJsonStructure(['errors' => ['name']]);
+});
+
+it('replaces number input messages by Laravel rule name', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([
+            TextInput::make('price')->numeric()->minValue(5)->step(0.5)
+                ->validationMessages(['min' => 'Charge at least :min.', 'multiple_of' => 'Charge :min plus steps of :value.']),
+        ]),
+    ])])->register();
+
+    $request = ['component' => 'profile', 'method' => 'submit'];
+    $this->postJson('/admin/settings', [...$request, 'state' => ['price' => 1]])
+        ->assertOk()->assertJsonPath('errors.price', 'Charge at least 5.');
+    $this->postJson('/admin/settings', [...$request, 'state' => ['price' => 5.2]])
+        ->assertOk()->assertJsonPath('errors.price', 'Charge 5 plus steps of 0.5.');
 });
 
 it('uses native rule objects, cross-field rules, custom messages and exclusions within the form', function (): void {

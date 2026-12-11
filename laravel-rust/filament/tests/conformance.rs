@@ -158,6 +158,7 @@ fn fixture() -> Panel {
         dynamic_items(),
         section_slots::page(),
         subjects::page(),
+        Page::new("numbers").title("Numbers").schema([numbers()]),
         persistence::page(),
         record_items(),
         Page::new("text-colors").schema([text_colors()]),
@@ -1985,6 +1986,19 @@ fn combinations() -> Page {
         customs().into(),
         bubbling().into(),
     ])
+}
+
+/// Numeric and integer inputs with bounds and steps, filled with text and a number.
+fn numbers() -> Form {
+    recording(
+        "numbers",
+        vec![
+            Component::from(TextInput::new("quantity").integer().min_value(1).max_value(100)),
+            TextInput::new("price").numeric().min_value(0).step(0.01).into(),
+            TextInput::new("weight").numeric().into(),
+        ],
+    )
+    .fill_using(|_| async { Ok(json!({ "quantity": "3", "price": "19.90", "weight": 2 })) })
 }
 
 /// A form that accepts every submission.

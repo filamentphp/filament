@@ -26,6 +26,12 @@ An ordinary response that changes an item's identity must include the complete b
 
 Expressions and `hiddenWhen` read only the values of fields the form renders. A field hidden by a fixed value or a callback renders without props, so expressions read its value as `null`, as the server does.
 
+## Changing input representations
+
+When a text input changes between text and a numeric type, the form converts its existing value before sending another request. Empty text becomes `null`; finite decimal text becomes a number. Other text stays visible in a text editor, so the user can correct it, and fails numeric validation if submitted unchanged. Valid corrections become numbers on blur or Enter. Switching back to text uses plain decimal notation. Switching between numeric and integer does not truncate the value; the server still validates it.
+
+Dynamic input types must settle after their values are converted. Avoid choosing numeric for the string `'12'` and text for the number `12`, for example: each conversion would reverse the input type. Filament rejects cyclic or excessively interdependent conversions without publishing the intermediate values. If a server response introduces this configuration, reload the page before sending further changes.
+
 ## Customizing select text
 
 Select text has three roles: placeholders inside empty controls, messages in the open options panel, and accessible labels for controls. The `select` node's props use the same names across all backends; the exported React `Select` component also accepts these text props.
