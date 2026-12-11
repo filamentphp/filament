@@ -25,10 +25,13 @@ const (
 type Section struct {
 	ComponentBase[*Section]
 
-	heading      Prop[string]
-	description  Prop[string]
-	headingLevel Prop[HeadingLevel]
-	aside        Prop[bool]
+	heading                Prop[string]
+	description            Prop[string]
+	headingLevel           Prop[HeadingLevel]
+	aside                  Prop[bool]
+	collapsible            Prop[bool]
+	collapsed              Prop[bool]
+	collapsePersistenceKey Prop[*string]
 }
 
 // NewSection returns a section with this heading.
@@ -72,6 +75,28 @@ func (s *Section) Aside[V bool | func(ctx *Context) (bool, error) | Expression[b
 	return s
 }
 
+// Collapsible allows browser expansion and collapse, independently of the initial state.
+func (s *Section) Collapsible[V bool | func(ctx *Context) (bool, error) | Expression[bool]](collapsible V) *Section {
+	s.collapsible = NewProp[bool](collapsible)
+
+	return s
+}
+
+// Collapsed sets the initial presentation without changing child form participation.
+func (s *Section) Collapsed[V bool | func(ctx *Context) (bool, error) | Expression[bool]](collapsed V) *Section {
+	s.collapsed = NewProp[bool](collapsed)
+
+	return s
+}
+
+// CollapsePersistenceKey opts into browser persistence with an explicit identity.
+// A nil or empty key disables storage.
+func (s *Section) CollapsePersistenceKey[V *string | func(ctx *Context) (*string, error) | Expression[*string]](key V) *Section {
+	s.collapsePersistenceKey = NewProp[*string](key)
+
+	return s
+}
+
 // Header sets schema content below the heading and description, inside the header.
 func (s *Section) Header[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](schema V) *Section {
 	return s.Slot("header", schema)
@@ -107,6 +132,15 @@ func (s *Section) Render(ctx *Context) (Node, error) {
 	}
 	if aside, isFixed := s.aside.Value(); !isFixed || aside {
 		props["aside"] = s.aside
+	}
+	if collapsible, isFixed := s.collapsible.Value(); !isFixed || collapsible {
+		props["collapsible"] = s.collapsible
+	}
+	if collapsed, isFixed := s.collapsed.Value(); !isFixed || collapsed {
+		props["collapsed"] = s.collapsed
+	}
+	if key, isFixed := s.collapsePersistenceKey.Value(); !isFixed || key != nil {
+		props["collapsePersistenceKey"] = s.collapsePersistenceKey
 	}
 
 	return Node{Type: "section", Props: props}, nil

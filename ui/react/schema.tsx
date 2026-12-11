@@ -25,11 +25,16 @@ registerBuiltIns({
         props: SchemaComponentProps['section'],
         children,
         _schema,
-        _key,
+        key,
         _columns,
         slots,
     ) => (
-        <Section {...props} header={slots.header} footer={slots.footer}>
+        <Section
+            {...props}
+            componentKey={key}
+            header={slots.header}
+            footer={slots.footer}
+        >
             {children}
         </Section>
     ),

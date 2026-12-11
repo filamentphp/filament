@@ -190,8 +190,18 @@ export interface MethodResponse<Result = unknown> {
 /** A semantic HTML heading level. */
 export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
 
+/** Shared disclosure configuration for mounted, presentation-only collapsing. */
+export interface DisclosureProps {
+    /** Enables a disclosure control. Defaults to false. */
+    collapsible?: boolean
+    /** Initial collapsed state, used until a user choice or stored preference exists. Defaults to false. */
+    collapsed?: boolean
+    /** Explicit, stable identity for opt-in collapse persistence; null or empty disables storage. */
+    collapsePersistenceKey?: string | null
+}
+
 /** The `props` of a `section` component. */
-export interface SectionProps {
+export interface SectionProps extends DisclosureProps {
     heading: string
     description: string | null
     /** The semantic heading element, independent of its appearance. Defaults to `h2`. */

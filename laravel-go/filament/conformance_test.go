@@ -543,6 +543,7 @@ func conformanceFixture() *filament.Panel {
 		persistenceConformancePage(),
 		conformanceSelects(),
 		conformanceSections(),
+		conformanceSectionCollapse(),
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
@@ -1486,6 +1487,36 @@ func conformanceSections() *filament.Page {
 				Aside(func(ctx *filament.Context) (bool, error) { return ctx.String("layout") == "aside", nil }),
 		}),
 	})
+}
+
+func conformanceSectionCollapse() *filament.Page {
+	return filament.NewPage("section-collapse").Schema([]filament.Component{recordingConformanceForm("collapse",
+		filament.NewTextInput("mode").Default("closed").Live(true),
+		filament.NewSection("Fixed").Key("fixed").Collapsible(true).Collapsed(true).CollapsePersistenceKey(new("billing")).
+			Header([]filament.Component{filament.NewTextInput("note").Default("Header").Required(true)}).
+			Schema([]filament.Component{filament.NewTextInput("name").Default("Ada").FillUsing(func(_ *filament.Context, value any) (any, error) { return "Filled " + value.(string), nil }).Required(true)}).
+			Footer([]filament.Component{filament.NewTextInput("note").Default("Footer").Required(true)}),
+		filament.NewSection("Initial only").Collapsed(true).Collapsible(false),
+		filament.NewSection("Toggle only").Collapsible(true).Collapsed(false),
+		filament.NewSection("Reset").
+			Collapsible(func(*filament.Context) (bool, error) { panic("replaced collapsible ran") }).Collapsible(false).
+			Collapsed(func(*filament.Context) (bool, error) { panic("replaced collapsed ran") }).Collapsed(false).
+			CollapsePersistenceKey(func(*filament.Context) (*string, error) { panic("replaced persistence key ran") }).CollapsePersistenceKey((*string)(nil)),
+		filament.NewSection("Empty").CollapsePersistenceKey(new("")),
+		filament.NewSection("Expression").Key("expression").
+			Collapsible(filament.State("mode").Is("closed")).
+			Collapsed(filament.State("mode").Is("closed")).
+			CollapsePersistenceKey(filament.When(filament.State("mode").Is("closed"), new("dynamic"), (*string)(nil))),
+		filament.NewSection("Callback").Key("callback").
+			Collapsible(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "closed", nil }).
+			Collapsed(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "closed", nil }).
+			CollapsePersistenceKey(func(ctx *filament.Context) (*string, error) {
+				if ctx.String("mode") == "closed" {
+					return new("dynamic"), nil
+				}
+				return nil, nil
+			}),
+	)})
 }
 
 // conformanceCombinations returns the page whose forms cover combinations of

@@ -183,10 +183,7 @@ export function Form({
         return () => clearTimeout(timer)
     }, [saves])
 
-    // Once a failed submit's errors render, move focus to the first invalid
-    // field that takes it, whose `aria-describedby` includes its error, which
-    // scrolls it into view. An invalid element may not be focusable, such as
-    // a disabled one, so each is tried in turn.
+    // Reveal invalid fields' disclosure ancestors before trying to focus them.
     useEffect(() => {
         if (!focusesInvalidField.current) {
             return
@@ -194,14 +191,44 @@ export function Form({
 
         focusesInvalidField.current = false
 
-        for (const invalid of element.current?.querySelectorAll<HTMLElement>(
-            '[aria-invalid="true"]',
-        ) ?? []) {
-            invalid.focus()
+        const invalidFields =
+            element.current?.querySelectorAll<HTMLElement>(
+                '[aria-invalid="true"]',
+            ) ?? []
 
-            if (invalid.ownerDocument.activeElement === invalid) {
-                break
+        const reveals: Promise<void>[] = []
+
+        for (const invalid of invalidFields) {
+            invalid.dispatchEvent(
+                new CustomEvent('filament:reveal', {
+                    bubbles: true,
+                    detail: reveals,
+                }),
+            )
+        }
+
+        let cancelled = false
+
+        void Promise.all(reveals).then(() => {
+            if (cancelled) {
+                return
             }
+
+            for (const invalid of invalidFields) {
+                if (!invalid.isConnected) {
+                    continue
+                }
+
+                invalid.focus()
+
+                if (invalid.ownerDocument.activeElement === invalid) {
+                    break
+                }
+            }
+        })
+
+        return () => {
+            cancelled = true
         }
     }, [errors])
 

@@ -182,6 +182,7 @@ fn fixture() -> Panel {
         repeater_operations(),
         repeater_simple(),
         sections(),
+        section_collapse(),
         Page::new("repeater-simple-invalid").schema([Form::new("form").schema([Section::new(
             "Dynamic",
         )
@@ -1666,6 +1667,60 @@ fn sections() -> Page {
             ])
             .into(),
     ])
+}
+
+fn section_collapse() -> Page {
+    Page::new("section-collapse").schema([recording(
+        "collapse",
+        vec![
+            TextInput::new("mode").default("closed").live(true).into(),
+            Section::new("Fixed")
+                .key("fixed")
+                .collapsible(true)
+                .collapsed(true)
+                .collapse_persistence_key(Prop::fixed(Some("billing".to_owned())))
+                .header([TextInput::new("note").default("Header").required(true)])
+                .schema([TextInput::new("name")
+                    .default("Ada")
+                    .fill_using(|_, value: Value| async move {
+                        Ok(json!(format!("Filled {}", value.as_str().unwrap_or_default())))
+                    })
+                    .required(true)])
+                .footer([TextInput::new("note").default("Footer").required(true)])
+                .into(),
+            Section::new("Initial only").collapsed(true).collapsible(false).into(),
+            Section::new("Toggle only").collapsible(true).collapsed(false).into(),
+            Section::new("Reset")
+                .collapsible(|_| async { Err(laravel::Error::msg("replaced collapsible ran")) })
+                .collapsible(false)
+                .collapsed(|_| async { Err(laravel::Error::msg("replaced collapsed ran")) })
+                .collapsed(false)
+                .collapse_persistence_key(|_| async { Err(laravel::Error::msg("replaced persistence key ran")) })
+                .collapse_persistence_key(Prop::fixed(None))
+                .into(),
+            Section::new("Empty")
+                .collapse_persistence_key(Prop::fixed(Some(String::new())))
+                .into(),
+            Section::new("Expression")
+                .key("expression")
+                .collapsible(state("mode").is("closed"))
+                .collapsed(state("mode").is("closed"))
+                .collapse_persistence_key(when(state("mode").is("closed"), Some("dynamic".to_owned()), None))
+                .into(),
+            Section::new("Callback")
+                .key("callback")
+                .collapsible(
+                    |context: Context| async move { Ok(context.get_string("mode").as_deref() == Some("closed")) },
+                )
+                .collapsed(
+                    |context: Context| async move { Ok(context.get_string("mode").as_deref() == Some("closed")) },
+                )
+                .collapse_persistence_key(|context: Context| async move {
+                    Ok((context.get_string("mode").as_deref() == Some("closed")).then(|| "dynamic".to_owned()))
+                })
+                .into(),
+        ],
+    )])
 }
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text

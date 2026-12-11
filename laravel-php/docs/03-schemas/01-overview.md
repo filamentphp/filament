@@ -58,7 +58,33 @@ Section::make('Billing')
 
 Use `aside(false)` to restore a standard card. This setting does not configure columns inside the section.
 
-Use `Section::make()` or an empty heading for a card without a heading. The header disappears when its heading, description and header components are all empty, including with `aside()`. Its body fields remain visible and keep their values.
+Use `Section::make()` or an empty heading for a card without a heading. The header disappears when its heading, description and header components are all empty, including with `aside()`, unless the section is collapsible and needs a disclosure button. Changing presentation preserves field values.
+
+## Collapsing sections
+
+Use `collapsible()` to let the user expand and collapse a section, and `collapsed()` to start it collapsed:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schema\Components\Section;
+
+Section::make('Billing')
+    ->key('billing')
+    ->collapsible(true)
+    ->collapsed(true)
+    ->collapsePersistenceKey('billing-preferences')
+    ->schema([TextInput::make('billing_email')->email()]);
+```
+
+Both flags default to `false`. Each setter replaces only its own setting: `collapsed(true)` does not enable `collapsible()`, and `collapsible(false)` does not reset the initial collapsed state. `collapsed()` is an initial presentation default, not a command that overrides the user's browser choice on every server response.
+
+<DynamicSetting language="php" methods="collapsible() collapsed() collapsePersistenceKey()" expressions="browser" />
+
+Persistence is opt-in. Give the section an explicit, stable `key()` and a nonempty `collapsePersistenceKey()`. The browser scopes that identity by panel ID, page URL pathname and the section's absolute component key; headings never provide identity. Changing the heading does not reset the preference. Use distinct keys for distinct sections, and change the persistence identity when you intentionally want a fresh preference. A `null` (the default) or empty persistence key means no browser storage.
+
+The browser remembers the user's expansion choice in `localStorage` on a best-effort basis. Storage can be unavailable or cleared; it is not server-side or cross-device state. A remembered choice takes precedence over the initial collapsed default. Do not put secrets in persistence identities.
+
+Collapsing is presentation only, not authorization or lazy loading. The server still builds the children, including header and footer schemas, and their fields still fill, validate and submit. Protect sensitive data with server authorization rather than collapsing it.
 
 ## Composing section headers and footers
 

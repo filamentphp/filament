@@ -59,9 +59,38 @@ When rendering a schema directly, pass its count as `<Schema schema={nodes} colu
 
 The heading level changes semantics, not typography. Choose it for the surrounding document hierarchy; nesting does not infer it. Unsupported browser heading levels fall back to `h2` rather than selecting arbitrary HTML elements.
 
-An empty or whitespace heading renders no heading element. A visible heading labels its section, and a visible description describes it. Sections also accept `header` and `footer` content through [named slots](custom-components#rendering-named-slots). The header disappears only when its heading, description and custom content are all empty.
+An empty or whitespace heading renders no heading element. A visible heading labels its section, and a visible description describes it. Sections also accept `header` and `footer` content through [named slots](custom-components#rendering-named-slots). The header disappears only when its heading, description and custom content are all empty, unless the section is collapsible and needs a disclosure button.
 
 With `aside`, the header appears beside the content when the section itself is at least 64rem wide, and above it otherwise. The header always precedes the content in reading order. Changing this presentation preserves field state and does not change child columns.
+
+#### Collapsing sections
+
+`SectionProps` also accepts `collapsible` and `collapsed` (both default `false`) and nullable `collapsePersistenceKey` (default `null`). These settings use the same callback and expression path as other props. `collapsible` enables the disclosure button independently of `collapsed`. Without it, the content stays visible. `collapsed` supplies the initial state until the user chooses a state or a stored preference exists; later initial-state expressions do not override that choice. Disabling collapsibility reveals the content without discarding the choice.
+
+Set a nonempty `collapsePersistenceKey` and give the component a stable schema key to opt into `localStorage` persistence. Panel pages scope that identity by panel ID, page pathname and absolute component key. Query parameters and headings are not part of the identity. Preferences are browser-local, are not account preferences, and are best effort when storage is blocked or full. Use a different persistence key when query-selected contexts need separate preferences. Do not put secrets in these keys.
+
+The header, including header-slot controls, stays visible. The body and footer stay mounted while collapsed, retaining local field state and participating in validation and submission. Collapse does not authorize access, omit data or lazy-load content. Validation reveals enclosing disclosures before focusing an invalid field, without overwriting the stored preference.
+
+### Reusing disclosure behavior
+
+Custom renderers can use the same exported `Disclosure`, `DisclosureTrigger` and `DisclosurePanel` as sections. The primitive defaults to collapsible; pass `collapsible={false}` to keep its panel open. The trigger provides keyboard interaction, `aria-expanded` and `aria-controls`; give it an accessible name. The panel always stays mounted when closed. A bubbling `filament:reveal` event from a descendant opens every enclosing disclosure, which lets custom invalid controls use the form's reveal path. Invalid custom controls must expose `aria-invalid="true"` on their focusable element.
+
+Panel pages provide `DisclosureScope` automatically. For app pages that render a schema or disclosure directly, supply a scope and the renderer's absolute component key to enable persistence:
+
+```tsx
+import { Disclosure, DisclosurePanel, DisclosureScope, DisclosureTrigger } from '@filament-hq/ui/react'
+
+<DisclosureScope panelId="admin" pageUrl="/admin/settings">
+    <Disclosure componentKey="settings.delivery" collapsed collapsePersistenceKey="delivery-options">
+        <DisclosureTrigger>Delivery options</DisclosureTrigger>
+        <DisclosurePanel>
+            <input aria-label="Delivery note" />
+        </DisclosurePanel>
+    </Disclosure>
+</DisclosureScope>
+```
+
+Without a scope, component key or nonempty persistence key, disclosure still works in memory and does not read or write storage. These primitives provide presentation only; keep your component in the normal schema, validation and submission lifecycle.
 
 ### Addressing components and field values
 

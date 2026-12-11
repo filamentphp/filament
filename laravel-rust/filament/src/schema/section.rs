@@ -39,6 +39,9 @@ pub struct Section {
     description: Prop<String>,
     heading_level: Prop<HeadingLevel>,
     aside: Prop<bool>,
+    collapsible: Prop<bool>,
+    collapsed: Prop<bool>,
+    collapse_persistence_key: Prop<Option<String>>,
 }
 
 crate::component_builders!(Section);
@@ -53,6 +56,9 @@ impl Section {
             description: Prop::fixed(String::new()),
             heading_level: Prop::fixed(HeadingLevel::H2),
             aside: Prop::fixed(false),
+            collapsible: Prop::fixed(false),
+            collapsed: Prop::fixed(false),
+            collapse_persistence_key: Prop::fixed(None),
         }
     }
 
@@ -89,6 +95,27 @@ impl Section {
         self
     }
 
+    /// Allows browser expansion and collapse, independently of the initial state.
+    #[must_use]
+    pub fn collapsible(mut self, collapsible: impl Into<Prop<bool>>) -> Self {
+        self.collapsible = collapsible.into();
+        self
+    }
+
+    /// Sets the initial presentation, without changing child form participation.
+    #[must_use]
+    pub fn collapsed(mut self, collapsed: impl Into<Prop<bool>>) -> Self {
+        self.collapsed = collapsed.into();
+        self
+    }
+
+    /// Opts into browser persistence with an explicit identity. None or empty disables storage.
+    #[must_use]
+    pub fn collapse_persistence_key(mut self, key: impl Into<Prop<Option<String>>>) -> Self {
+        self.collapse_persistence_key = key.into();
+        self
+    }
+
     /// Sets schema content below the heading and description, inside the header.
     #[must_use]
     pub fn header<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
@@ -112,49 +139,92 @@ impl From<Section> for Component {
             description,
             heading_level,
             aside,
+            collapsible,
+            collapsed,
+            collapse_persistence_key,
         } = section;
 
-        let component =
-            if let (Some(heading), Some(description), Some(heading_level), Some(aside)) = (
-                heading.value(),
-                description.value(),
-                heading_level.value(),
-                aside.value(),
-            ) {
-                component.props(SectionProps {
-                    heading: heading.clone(),
-                    description: non_empty(description.clone()),
-                    heading_level: (*heading_level != HeadingLevel::H2).then_some(*heading_level),
-                    aside: aside.then_some(true),
-                })
-            } else {
-                component.props(move |context: Context| {
-                    let (heading, description, heading_level, aside) = (
-                        heading.clone(),
-                        description.clone(),
-                        heading_level.clone(),
-                        aside.clone(),
-                    );
+        let component = if let (
+            Some(heading),
+            Some(description),
+            Some(heading_level),
+            Some(aside),
+            Some(collapsible),
+            Some(collapsed),
+            Some(collapse_persistence_key),
+        ) = (
+            heading.value(),
+            description.value(),
+            heading_level.value(),
+            aside.value(),
+            collapsible.value(),
+            collapsed.value(),
+            collapse_persistence_key.value(),
+        ) {
+            component.props(SectionProps {
+                heading: heading.clone(),
+                description: non_empty(description.clone()),
+                heading_level: (*heading_level != HeadingLevel::H2).then_some(*heading_level),
+                aside: aside.then_some(true),
+                collapsible: collapsible.then_some(true),
+                collapsed: collapsed.then_some(true),
+                collapse_persistence_key: collapse_persistence_key.clone(),
+            })
+        } else {
+            component.props(move |context: Context| {
+                let (
+                    heading,
+                    description,
+                    heading_level,
+                    aside,
+                    collapsible,
+                    collapsed,
+                    collapse_persistence_key,
+                ) = (
+                    heading.clone(),
+                    description.clone(),
+                    heading_level.clone(),
+                    aside.clone(),
+                    collapsible.clone(),
+                    collapsed.clone(),
+                    collapse_persistence_key.clone(),
+                );
 
-                    async move {
-                        let mut props = Props::new()
-                            .prop("heading", &heading, &context)
-                            .await?
-                            .prop_map("description", &description, &context, non_empty)
-                            .await?;
+                async move {
+                    let mut props = Props::new()
+                        .prop("heading", &heading, &context)
+                        .await?
+                        .prop_map("description", &description, &context, non_empty)
+                        .await?;
 
-                        if heading_level.value() != Some(&HeadingLevel::H2) {
-                            props = props.prop("headingLevel", &heading_level, &context).await?;
-                        }
-
-                        if aside.value() != Some(&false) {
-                            props = props.prop("aside", &aside, &context).await?;
-                        }
-
-                        Ok::<_, laravel::Error>(props)
+                    if heading_level.value() != Some(&HeadingLevel::H2) {
+                        props = props.prop("headingLevel", &heading_level, &context).await?;
                     }
-                })
-            };
+
+                    if aside.value() != Some(&false) {
+                        props = props.prop("aside", &aside, &context).await?;
+                    }
+
+                    if collapsible.value() != Some(&false) {
+                        props = props.prop("collapsible", &collapsible, &context).await?;
+                    }
+                    if collapsed.value() != Some(&false) {
+                        props = props.prop("collapsed", &collapsed, &context).await?;
+                    }
+                    if collapse_persistence_key.value() != Some(&None) {
+                        props = props
+                            .prop(
+                                "collapsePersistenceKey",
+                                &collapse_persistence_key,
+                                &context,
+                            )
+                            .await?;
+                    }
+
+                    Ok::<_, laravel::Error>(props)
+                }
+            })
+        };
 
         component.into()
     }
@@ -168,4 +238,13 @@ struct SectionProps {
     heading_level: Option<HeadingLevel>,
     #[serde(skip_serializing_if = "Option::is_none")]
     aside: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    collapsible: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    collapsed: Option<bool>,
+    #[serde(
+        rename = "collapsePersistenceKey",
+        skip_serializing_if = "Option::is_none"
+    )]
+    collapse_persistence_key: Option<String>,
 }

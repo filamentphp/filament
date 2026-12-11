@@ -56,7 +56,7 @@ Section::new("")
     .schema([TextInput::new("reference")])
 ```
 
-A description can appear without a heading. When heading, description and header schema content are all empty, the entire header is omitted. The card and its fields remain visible and participate in the form normally.
+A description can appear without a heading. When heading, description and header schema content are all empty, the entire header is omitted unless the section is collapsible and needs a disclosure button. The card and its fields participate in the form normally.
 
 ## Placing the heading beside the content
 
@@ -75,7 +75,36 @@ Section::new("Billing")
 
 <DynamicSetting language="rust" methods="aside()" expressions="browser" />
 
-Use `aside(false)` to restore the standard card. Without header content, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
+Use `aside(false)` to restore the standard card. Without header content or a disclosure button, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
+
+## Collapsing sections
+
+Use `collapsible(true)` to let the user expand and collapse a section, and `collapsed(true)` to start it collapsed:
+
+```rust
+use filament::forms::TextInput;
+use filament::props::Prop;
+use filament::schema::Section;
+
+Section::new("Billing")
+    .key("billing")
+    .collapsible(true)
+    .collapsed(true)
+    .collapse_persistence_key(Prop::fixed(Some("billing-preferences".to_owned())))
+    .schema([TextInput::new("billing_email").email()])
+```
+
+Both flags default to `false`. Each setter replaces only its own setting: `collapsed(true)` does not enable `collapsible()`, and `collapsible(false)` does not reset the initial collapsed state. `collapsed()` is an initial presentation default, not a command that overrides the user's browser choice on every server response.
+
+<DynamicSetting language="rust" methods="collapsible() collapsed() collapse_persistence_key()" expressions="browser" />
+
+The persistence setting uses `Prop<Option<String>>`: fixed values use `Prop::fixed(Some(...))`, callbacks return `Option<String>`, and expressions may return a string or `None`. Use `Prop::fixed(None)` to clear it.
+
+Persistence is opt-in. Give the section an explicit, stable `key()` and a nonempty `collapse_persistence_key()`. The browser scopes that identity by panel ID, page URL pathname and the section's absolute component key; headings never provide identity. Changing the heading does not reset the preference. Use distinct keys for distinct sections, and change the persistence identity when you intentionally want a fresh preference. A `None` (the default) or empty persistence key means no browser storage.
+
+The browser remembers the user's expansion choice in `localStorage` on a best-effort basis. Storage can be unavailable or cleared; it is not server-side or cross-device state. A remembered choice takes precedence over the initial collapsed default. Do not put secrets in persistence identities.
+
+Collapsing is presentation only, not authorization or lazy loading. The server still builds the children, including header and footer schemas, and their fields still fill, validate and submit. Protect sensitive data with server authorization rather than collapsing it.
 
 ## Composing headers and footers
 

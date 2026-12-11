@@ -209,7 +209,7 @@ class ConformanceFixture
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
-            static::subjectPage(), static::persistencePage(), static::sectionsPage(), Page::make('lock-resolution')->schema([$lockResolution]),
+            static::subjectPage(), static::persistencePage(), static::sectionsPage(), static::sectionCollapsePage(), Page::make('lock-resolution')->schema([$lockResolution]),
             Page::make('protected-defaults')->schema([static::recordingForm('form', [
                 Repeater::make('items')->schema([
                     TextInput::make('kind')->disabled()->default('K')->submittedWhenDisabled(),
@@ -750,6 +750,32 @@ class ConformanceFixture
                     ->aside(static fn (Context $context): bool => $context->getString('layout') === 'aside'),
             ]),
         ]);
+    }
+
+    protected static function sectionCollapsePage(): Page
+    {
+        return Page::make('section-collapse')->schema([static::recordingForm('collapse', [
+            TextInput::make('mode')->default('closed')->live(),
+            Section::make('Fixed')->key('fixed')->collapsible(true)->collapsed(true)->collapsePersistenceKey('billing')
+                ->header([TextInput::make('note')->default('Header')->required()])
+                ->schema([TextInput::make('name')->default('Ada')->fillUsing(static fn (string $value): string => 'Filled ' . $value)->required()])
+                ->footer([TextInput::make('note')->default('Footer')->required()]),
+            Section::make('Initial only')->collapsed(true)->collapsible(false),
+            Section::make('Toggle only')->collapsible(true)->collapsed(false),
+            Section::make('Reset')
+                ->collapsible(static fn (): never => throw new RuntimeException('replaced collapsible ran'))->collapsible(false)
+                ->collapsed(static fn (): never => throw new RuntimeException('replaced collapsed ran'))->collapsed(false)
+                ->collapsePersistenceKey(static fn (): never => throw new RuntimeException('replaced persistence key ran'))->collapsePersistenceKey(null),
+            Section::make('Empty')->collapsePersistenceKey(''),
+            Section::make('Expression')->key('expression')
+                ->collapsible(Expression::state('mode')->is('closed'))
+                ->collapsed(Expression::state('mode')->is('closed'))
+                ->collapsePersistenceKey(Expression::when(Expression::state('mode')->is('closed'), then: 'dynamic', otherwise: null)),
+            Section::make('Callback')->key('callback')
+                ->collapsible(static fn (Context $context): bool => $context->getString('mode') === 'closed')
+                ->collapsed(static fn (Context $context): bool => $context->getString('mode') === 'closed')
+                ->collapsePersistenceKey(static fn (Context $context): ?string => $context->getString('mode') === 'closed' ? 'dynamic' : null),
+        ])]);
     }
 
     protected static function combinationsPage(): Page
