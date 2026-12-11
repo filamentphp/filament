@@ -77,6 +77,7 @@ it('allows uploads only to its own mounted filter action schema', function (stri
 it('preserves native restoration for a scope-excluded `record`', function (): void {
     $post = Post::factory()->create();
     $post->delete();
+
     $component = livewire(TableSelectLivewireComponent::class, [
         'record' => $post,
         'tableConfiguration' => base64_encode(PostsTableWithSessionPersistence::class),

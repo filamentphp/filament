@@ -127,6 +127,7 @@ describe('private paths in form item state', function (): void {
     $makeItemEntries = function (SchemaComponent $component, array $storedState, array $rawState, ?string $model = null): array {
         $record = Post::factory()->create($storedState);
         $record = $model ? $model::find($record->getKey()) : $record;
+
         $schema = Schema::make(Livewire::make()->data($rawState))
             ->statePath('data')
             ->model($record)

@@ -37,6 +37,7 @@ it('rejects stored export names that resolve outside their export directory', fu
     ]);
     $disk->put($export->getFileDirectory() . '/headers.csv', "Title\n");
     $disk->put('filament_exports/neighbor/posts.xlsx', 'Neighbor export');
+
     $filesBefore = $disk->allFiles();
 
     expect(fn () => match ($operation) {
@@ -63,14 +64,17 @@ it('creates and downloads XLSX files using safe normalized descendant names', fu
     $directory = $export->getFileDirectory();
     $disk->put($directory . '/headers.csv', "Title\n");
     $disk->put($directory . '/0000000000000001.csv', "Own export\n");
+
     $path = $directory . '/nested/posts.xlsx';
 
     (new CreateXlsxFile($export, ['title' => 'Title']))->handle();
 
     $readerDisk = Storage::fake('xlsx-reader');
     $readerDisk->put('download.xlsx', $disk->get($path));
+
     $reader = new XlsxReader;
     $reader->open($readerDisk->path('download.xlsx'));
+
     $rows = [];
 
     try {
@@ -274,6 +278,7 @@ it('preserves CSV cells and records in exports', function (string $format, bool 
 
     $reader = new XlsxReader;
     $reader->open($disk->path($export->getFileDirectory() . '/posts.xlsx'));
+
     $rows = [];
 
     try {
@@ -337,6 +342,7 @@ it('applies `preventFormulaInjection()` to native strings and `AsStringable` att
 
     $reader = new XlsxReader;
     $reader->open($disk->path($export->getFileDirectory() . '/posts.xlsx'));
+
     $rows = [];
     $formulaCellCount = 0;
 
@@ -421,6 +427,7 @@ it('prefixes values and labels that begin with a byte order mark in export files
 
     $reader = new XlsxReader;
     $reader->open($path);
+
     $rows = [];
     $formulaCellCount = 0;
 

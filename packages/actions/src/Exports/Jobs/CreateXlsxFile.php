@@ -72,6 +72,7 @@ class CreateXlsxFile implements ShouldQueue
             $csvReader = CsvReader::from($disk->readStream($file));
             $csvReader->setEscape('');
             $csvReader->setDelimiter($csvDelimiter);
+
             $csvResults = (new Statement)->process($csvReader);
 
             foreach ($csvResults->getRecords() as $values) {

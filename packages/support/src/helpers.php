@@ -482,6 +482,7 @@ if (! function_exists('Filament\Support\apply_search_constraint')) {
         $grammar = $query->getQuery()->getGrammar();
         $patternExpression = generate_search_term_expression($pattern, $isSearchForcedCaseInsensitive, $databaseConnection, $column);
         $patternExpression = ($patternExpression instanceof Expression) ? $patternExpression->getValue($grammar) : '?';
+
         $column = $grammar->wrap(generate_search_column_expression($column, $isSearchForcedCaseInsensitive, $databaseConnection, $shouldApplySearchCollation));
         $operator = $isInverse ? 'not like' : 'like';
 

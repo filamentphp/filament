@@ -1296,6 +1296,7 @@ describe('rendering', function (): void {
             ->toHtml();
         $document = new DOMDocument;
         $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+
         $xpath = new DOMXPath($document);
 
         expect($xpath->query('//*[@data-audit-injected]')->length)->toBe(0)
@@ -2874,6 +2875,7 @@ describe('preventing file attachment tampering', function (): void {
     it('validates nested original content rather than dirty current values with `preventFileAttachmentPathTampering()`', function (bool $isJson, bool $usesLayout, string $file, bool $shouldPass) use ($makeContent): void {
         $user = User::factory()->create(['json' => ['content' => $makeContent('uploads/original.jpg', $isJson)]]);
         $user->json = ['content' => $makeContent('uploads/evil.jpg', $isJson)];
+
         $content = $makeContent($file, $isJson);
 
         $field = RichEditor::make($usesLayout ? 'content' : 'json.content')

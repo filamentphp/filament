@@ -186,6 +186,7 @@ describe('`Count` summarizer', function (): void {
 
         $document = new DOMDocument;
         $document->loadHTML($count->toEmbeddedHtml(), LIBXML_NOERROR | LIBXML_NOWARNING);
+
         $xpath = new DOMXPath($document);
         $items = $xpath->query('//li');
 

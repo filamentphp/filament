@@ -1375,6 +1375,7 @@ describe('selectable records query', function (): void {
     it('checks every record on the current page with a single query', function (): void {
         $component = livewire(QuerySelectablePostsTable::class)->instance();
         $component->flushCachedTableRecords();
+
         $records = $component->getTableRecords();
 
         DB::enableQueryLog();

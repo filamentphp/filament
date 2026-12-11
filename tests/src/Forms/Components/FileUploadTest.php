@@ -3512,6 +3512,7 @@ describe('`saveUploadedFile()` branches', function (): void {
         }
         $disk = Storage::disk($diskName);
         $disk->put('photos/1/document.txt', 'Existing document');
+
         $filesBefore = $disk->allFiles();
         $field = $makeField(static fn (FileUpload $field) => $field
             ->disk($diskName)

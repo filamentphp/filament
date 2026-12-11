@@ -236,6 +236,7 @@ describe('`color()`', function (): void {
 
         $document = new DOMDocument;
         $document->loadHTML('<div ' . $bag->toHtml() . '></div>', LIBXML_NOERROR | LIBXML_NOWARNING);
+
         $style = $document->getElementsByTagName('div')->item(0)->getAttribute('style');
 
         expect($style)->toBe($bag->get('style'))

@@ -295,6 +295,7 @@ it('preserves ranges, nested groups, scalar types and binding-free clauses in ei
         ->wherePivotNull('created_at');
     $relationship = Relation::noConstraints(fn (): BelongsToMany => $user->teams());
     $relationship = $pivotFirst ? $constrainRelated($constrainPivot($relationship)) : $constrainPivot($constrainRelated($relationship));
+
     $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
     $pivotBindings = [$includedTeam->getKey(), $includedTeam->getKey() + 5, $user->getKey(), $user->getKey() + 1, $user->getKey() + 3, false];
 

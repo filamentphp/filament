@@ -61,6 +61,7 @@ describe('Package manager prerequisites', function (): void {
         $filesystem = app(Filesystem::class);
         $filesystem->ensureDirectoryExists(dirname($path));
         $filesystem->put($path, '/* Existing custom theme */');
+
         $viteConfig = $filesystem->get(base_path('vite.config.js'));
         $panelProvider = $filesystem->get(app_path('Providers/Filament/AdminPanelProvider.php'));
         $environment = app()['env'];

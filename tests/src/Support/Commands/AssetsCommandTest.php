@@ -16,6 +16,7 @@ it('publishes and replaces asset contents without the executable bit', function 
 
     $filesystem = app(Filesystem::class);
     $filesystem->ensureDirectoryExists($directory);
+
     $originalUmask = umask(0022);
 
     try {

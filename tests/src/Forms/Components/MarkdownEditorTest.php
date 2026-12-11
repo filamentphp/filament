@@ -703,6 +703,7 @@ describe('rendering', function (): void {
             ->toHtml();
         $document = new DOMDocument;
         $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+
         $xpath = new DOMXPath($document);
 
         expect($xpath->query('//*[@data-audit-injected]')->length)->toBe(0)

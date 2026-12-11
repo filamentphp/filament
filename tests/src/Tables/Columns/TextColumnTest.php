@@ -462,6 +462,7 @@ describe('rendering', function (): void {
 
         $document = new DOMDocument;
         $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+
         $element = $document->getElementsByTagName($isBadge ? 'span' : 'div')->item(0);
         $style = $element->getAttribute('style');
 

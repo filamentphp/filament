@@ -123,6 +123,7 @@ it('does not recursively evaluate a named child schema `Closure` using `$set()`'
         ]);
 
     $schema->getComponents();
+
     $section->getChildSchemas(withHidden: true);
 
     expect($footerEvaluationCount)->toBe(1);

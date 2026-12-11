@@ -944,6 +944,7 @@ describe('item schemas', function (): void {
             ->components([$repeater]);
 
         $schema->getComponents();
+
         $repeater->getItems();
 
         expect(array_keys($repeater->getRawState()))->toBe([0, 1, 2]);
@@ -965,6 +966,7 @@ describe('item schemas', function (): void {
             ->components([$repeater]);
 
         $schema->getComponents();
+
         $repeater->getItems();
 
         expect($repeater->getRawState())->toHaveKey('custom-item-key', ['name' => 'Unsafe item key']);
@@ -986,6 +988,7 @@ describe('item schemas', function (): void {
             ->components([$repeater]);
 
         $schema->getComponents();
+
         $repeater->getItems();
 
         expect(Str::isUuid(array_key_first($repeater->getRawState())))->toBeTrue();
@@ -1008,6 +1011,7 @@ describe('item schemas', function (): void {
             ->components([$repeater]);
 
         $schema->getComponents();
+
         $repeater->getItems();
 
         $items = $repeater->getRawState();
@@ -2523,6 +2527,7 @@ describe('relationship persistence', function (): void {
 
         $page = visit('/relationship-key-browser-test');
         $page->assertSeeIn('[data-testid="post-markdown"]', 'Original markdown');
+
         $control = $page->text('[data-testid="poll-control"]');
         $stamp = $page->text('[data-testid="poll-stamp"]');
         $page->assertDontSeeIn('[data-testid="poll-stamp"]', $stamp)
@@ -2773,6 +2778,7 @@ describe('relationship persistence', function (): void {
     it('preserves safe string record keys and rejects unsafe keys before changing related records', function (string $recordKey, bool $isSafe): void {
         $user = User::factory()->create();
         $user = RepeaterUserWithStringKeyPosts::findOrFail($user->id);
+
         $post = Post::factory()->create(['author_id' => $user->id, 'title' => $recordKey, 'content' => 'Original']);
 
         $schema = Schema::make(Livewire::make())

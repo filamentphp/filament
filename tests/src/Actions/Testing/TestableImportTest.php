@@ -304,6 +304,7 @@ it('resolves the importer and `TestableImport` through the container with named 
     $this->actingAs($authenticatedUser);
     $import = app(Import::class);
     $import->setRelation('user', $importUser);
+
     $resolvedImporter = null;
     $resolvedTestableImport = null;
 
