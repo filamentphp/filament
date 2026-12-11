@@ -96,7 +96,11 @@ async fn validation_messages_replace_built_in_messages_without_changing_the_labe
     };
 
     assert_eq!(
-        errors(form(), json!({ "nickname": "", "country": "xx", "website": "nope", "price": 5.2 })).await,
+        errors(
+            form(),
+            json!({ "nickname": "", "country": "xx", "website": "nope", "price": 5.2 })
+        )
+        .await,
         json!({
             "nickname": "We need your handle.",
             "country": "The selected home country is invalid.",
