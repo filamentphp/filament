@@ -124,7 +124,7 @@ It applies to options the browser filters. A [server search](#searching-the-serv
 use Filament\Forms\Components\Select;
 
 Select::make('country')
-    ->options($countries)
+    ->options(['fr' => 'France', 'gb' => 'United Kingdom', 'us' => 'United States'])
     ->searchable()
     ->optionsLimit(20);
 ```
@@ -189,11 +189,19 @@ The callback runs on every render of the select, including live partial renders,
 A select that searches the server waits until typing pauses for 300 milliseconds before it sends a search. Use `searchDebounce()` to change the delay:
 
 ```php
+use App\Models\User;
 use Filament\Forms\Components\Select;
 
 Select::make('owner')
-    ->searchOptionsUsing($search)
-    ->resolveOptionsUsing($resolve)
+    ->searchOptionsUsing(static fn (string $search): array => User::query()
+        ->where('name', 'like', "%{$search}%")
+        ->limit(20)
+        ->pluck('name', 'id')
+        ->all())
+    ->resolveOptionsUsing(static fn (array $values): array => User::query()
+        ->whereKey($values)
+        ->pluck('name', 'id')
+        ->all())
     ->searchDebounce(500);
 ```
 
