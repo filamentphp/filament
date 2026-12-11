@@ -148,7 +148,7 @@ class CheckboxListSchema
                             'livewire' => 'Laravel Livewire',
                         ])
                         ->default(['tailwind', 'laravel'])
-                        ->disableOptionWhen(static fn (string $value): bool => in_array($value, ['laravel', 'livewire'])),
+                        ->disableOptionWhen(static fn (string $value): bool => in_array($value, ['laravel', 'livewire'], true)),
                 ]),
         ];
     }

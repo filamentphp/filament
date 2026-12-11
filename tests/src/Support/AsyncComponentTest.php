@@ -19,7 +19,7 @@ beforeEach(function (): void {
     ));
 
     Route::get('/async-component/{component}.js', static function (string $component): ResponseFactory | Response {
-        abort_unless(in_array($component, ['color-picker', 'date-time-picker', 'file-upload', 'key-value', 'tags-input']), 404);
+        abort_unless(in_array($component, ['color-picker', 'date-time-picker', 'file-upload', 'key-value', 'tags-input'], true), 404);
 
         return response(
             'await new Promise(resolve => { window.releaseAsyncDownload = resolve });' .

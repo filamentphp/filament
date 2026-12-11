@@ -847,7 +847,7 @@ describe('configured pivot identity', function (): void {
         );
 
         expect(DB::table('department_ticket')->orderBy('quantity')->pluck('price', 'quantity')->map(static fn ($price): int => (int) $price)->all())
-            ->toBe(in_array($operation, ['inline', 'edit']) ? [3 => 30, 7 => 99] : [3 => 30]);
+            ->toBe(in_array($operation, ['inline', 'edit'], true) ? [3 => 30, 7 => 99] : [3 => 30]);
     })->with(['detach', 'fetched bulk detach', 'unfetched bulk detach', 'inline', 'edit']);
 
     it('runs custom pivot model events when writing pivot rows without a configured pivot key', function (): void {

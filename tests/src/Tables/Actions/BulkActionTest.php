@@ -942,7 +942,7 @@ describe('duplicate relationship selection', function (): void {
         $ticket->departments()->attach($sales, ['quantity' => 3]);
         $ticket->departments()->attach($sales, ['quantity' => 7]);
         $ticket->departments()->attach($engineering, ['quantity' => 9]);
-        $selectsCurrentPageOnly = in_array($selection, ['page', 'groupPage']);
+        $selectsCurrentPageOnly = in_array($selection, ['page', 'groupPage'], true);
 
         Table::configureUsing(
             static fn (Table $table): Table => $table
