@@ -37,4 +37,20 @@ Add that file to the Laravel Vite plugin's `input` array and start it with:
 
 The Filament Vite plugin includes the default theme automatically. Keep CSS in the Blade root, never in React imports. See the [shared theme guide](../../../ui/docs/04-themes.md) for tokens, light and dark styling, and component-only styles.
 
-The demo follows the operating system's color scheme before the first paint and when it changes. If your application manages its own preference, apply the `dark` class to its document root instead.
+## Supporting dark mode
+
+Filament's components follow the `dark` class on `<html>`. To follow the user's operating system, add this script to your root view's `<head>`, before the first paint:
+
+```html
+<script>
+    (() => {
+        const query = matchMedia('(prefers-color-scheme: dark)')
+        const apply = () => document.documentElement.classList.toggle('dark', query.matches)
+
+        apply()
+        query.addEventListener('change', apply)
+    })()
+</script>
+```
+
+If your application manages its own preference, use it to set the `dark` class instead.

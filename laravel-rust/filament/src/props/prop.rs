@@ -20,13 +20,18 @@ type FromJson<T> = fn(Value) -> laravel::Result<T>;
 /// form's state. Every setter takes `impl Into<Prop<T>>`, so it takes any of the three:
 ///
 /// ```no_run
-/// # use filament::Context;
-/// # use filament::expression::{state, when};
-/// # use filament::props::Prop;
-/// let stars: Prop<u8> = 5.into();
-/// let stars: Prop<u8> = when(state("plan").is("pro"), 10, 5).into();
-/// let stars: Prop<u8> = Prop::from(|context: Context| async move {
-///     Ok(if context.get_string("plan").as_deref() == Some("pro") { 10 } else { 5 })
+/// use filament::Context;
+/// use filament::expression::{state, when};
+/// use filament::props::Prop;
+///
+/// let fixed_stars: Prop<u8> = 5.into();
+/// let dynamic_stars: Prop<u8> = when(state("plan").is("pro"), 10, 5).into();
+/// let contextual_stars: Prop<u8> = Prop::from(|context: Context| async move {
+///     Ok(if context.get_string("plan").as_deref() == Some("pro") {
+///         10
+///     } else {
+///         5
+///     })
 /// });
 /// ```
 ///

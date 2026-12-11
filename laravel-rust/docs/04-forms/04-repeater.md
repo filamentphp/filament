@@ -241,6 +241,9 @@ Repeater::new("notes")
         .required(true)])
 ```
 
+> [!WARNING]
+> With persistence enabled, removing an existing item deletes its owned record after authorization. Submitting an empty collection deletes all its existing records. See [saving and deleting related records](persistence#saving-and-deleting-related-records).
+
 For automatic loading and writes, the form must explicitly opt in with `persistence()`. It owns loading, authorization, writes and the transaction. Collection identity preserves each item's `_record` selector through fills, live requests, validation and submission, without rendering an input for it. You may also use `relationship()` with an application-resolved [passive subject](subjects#inheriting-and-overriding-context) for scoped callback context only; it does not fill, save or automatically authorize the root. With manual fill and submit handlers, you may instead enable `record_identity(true)`; your handlers must resolve and authorize those selectors themselves.
 
 Browser item keys remain separate from record IDs. Reordering does not change which record an item selects. New items carry `null`; removing an item requests deletion only when the form submits successfully. `ModelPersistence` resolves existing selectors through the owner's relationship. The form's root write authorization protects all descendant writes; optional child persistence can add checks but cannot bypass that boundary.

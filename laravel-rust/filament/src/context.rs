@@ -16,21 +16,23 @@ use crate::tree::Memo;
 /// are hidden or disabled run once each time the values change, not once for each field or item,
 /// and a form fills once. A submit that succeeded runs them again.
 ///
-/// Read the logged-in user from the request to authorize or scope what the callback returns:
+/// Read the logged-in user from the request. For example, show a field only to authenticated
+/// users:
 ///
 /// ```no_run
-/// # use filament::Context;
-/// # use filament::forms::{Select, SelectOption};
-/// # use laravel::OrAbort;
-/// # fn example<User: laravel::auth::Authenticatable>() -> Select {
-/// Select::new("project").options(|context: Context| async move {
-///     let _user = context.request().user::<User>().await?.or_abort(403)?;
-///     let _team = context.state().get_string("team");
-///     // Query the projects of this team that this user may choose...
-///     Ok(vec![SelectOption::new("1", "Filament")])
-/// })
+/// use filament::Context;
+/// use filament::forms::TextInput;
+///
+/// # fn example<User: laravel::auth::Authenticatable>() -> TextInput {
+/// TextInput::new("internal_notes")
+///     .visible(|context: Context| async move {
+///         Ok(context.request().user::<User>().await?.is_some())
+///     })
 /// # }
 /// ```
+///
+/// Authentication alone does not grant access to a record. Authorize the user before querying
+/// with values from the form.
 #[derive(Clone, Debug)]
 pub struct Context {
     pub(crate) subject: Option<Arc<Scope>>,
@@ -245,14 +247,17 @@ impl Context {
     /// repeaters and components with a `state_path()`, it reads the same as [`Context::state`].
     ///
     /// ```no_run
-    /// # use filament::Context;
-    /// # use filament::forms::TextInput;
+    /// use filament::Context;
+    /// use filament::forms::TextInput;
+    ///
     /// // In a repeater item: the item's quantity, and the discount beside the repeater.
-    /// TextInput::new("total").placeholder(|context: Context| async move {
-    ///     let quantity = context.get_string("quantity").unwrap_or_default();
-    ///     let discount = context.get_string("../../discount").unwrap_or_default();
-    ///     Ok(format!("{quantity} less {discount}"))
-    /// });
+    /// TextInput::new("total")
+    ///     .placeholder(|context: Context| async move {
+    ///         let quantity = context.get_string("quantity").unwrap_or_default();
+    ///         let discount = context.get_string("../../discount").unwrap_or_default();
+    ///
+    ///         Ok(format!("{quantity} less {discount}"))
+    ///     });
     /// ```
     #[must_use]
     pub fn get(&self, path: &str) -> Value {
@@ -278,19 +283,22 @@ impl Context {
     /// the user edited, and not to authorize anything.
     ///
     /// ```no_run
-    /// # use filament::Context;
-    /// # use filament::forms::TextInput;
-    /// TextInput::new("title").after_state_updated(|context: Context| async move {
-    ///     let slug = |title: Option<String>| title.unwrap_or_default().to_lowercase().replace(' ', "-");
-    ///     let state = context.state();
+    /// use filament::Context;
+    /// use filament::forms::TextInput;
     ///
-    ///     // Only a slug that still follows the old title follows the new one.
-    ///     if state.get_string("slug").unwrap_or_default() == slug(context.old().as_str().map(String::from)) {
-    ///         state.set("slug", slug(state.get_string("title")));
-    ///     }
+    /// TextInput::new("title")
+    ///     .after_state_updated(|context: Context| async move {
+    ///         let slug = |title: &str| title.to_lowercase().replace(' ', "-");
+    ///         let state = context.state();
+    ///         let old_title = context.old().as_str().unwrap_or_default();
     ///
-    ///     Ok(())
-    /// });
+    ///         // Preserve a slug the user has edited.
+    ///         if state.get_string("slug").unwrap_or_default() == slug(old_title) {
+    ///             state.set("slug", slug(&state.get_string("title").unwrap_or_default()));
+    ///         }
+    ///
+    ///         Ok(())
+    ///     });
     /// ```
     #[must_use]
     pub fn old(&self) -> &Value {

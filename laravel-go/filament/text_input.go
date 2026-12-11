@@ -93,8 +93,14 @@ func NewTextInput(name string) *TextInput {
 // form, such as an email address or a phone number that another field
 // chooses:
 //
-//	InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail,
-//		filament.Case("phone", filament.InputTypeTel)))
+//	import "github.com/filamentphp/filament-laravel-go"
+//
+//	filament.NewTextInput("contact").
+//		InputType(filament.Switch(
+//			filament.State("contact_by"),
+//			filament.InputTypeEmail,
+//			filament.Case("phone", filament.InputTypeTel),
+//		))
 func (t *TextInput) InputType[V InputType | func(ctx *Context) (InputType, error) | Expression[InputType]](inputType V) *TextInput {
 	t.inputType = NewProp[InputType](inputType)
 

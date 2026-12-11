@@ -264,9 +264,11 @@ Expressions retain their normal readable-field boundary, even though this settin
 
 ## Continuing after a save
 
-Filament replaces the subject of the saved root and refills the form after a successful submission. `after_save()` runs after the transaction commits, with that root in `context.subject::<Post>()?`. Use it to store a server-session continuation or arrange an edit-route continuation, so a later request resolves the newly created record rather than creating again. Replacing the subject is request-local; it does not select a record for the next request.
+Filament replaces the subject of the saved root and refills the form after a successful submission. `after_save()` runs after the transaction commits, with that root in `context.subject::<Post>()?`. Replacing the subject does not select the record for the next request.
 
 <DynamicSetting language="rust" methods="after_save()" expressions="none" />
+
+To keep editing a newly created record, use `after_save()` to store its ID in the session under a key specific to the signed-in user. On the next request, read that ID in your subject's `record_using()` resolver, look up the record within the user's allowed records, and authorize it again. Alternatively, select the record through an edit URL and repeat the same scoped lookup and authorization on every request.
 
 Inside an enclosing transaction, `after_save()` waits for the outermost commit; rolling back discards it. An error in the hook cannot roll back committed data and follows native Laravel after-commit error handling. Do not use it for database work that must be atomic with the mapped writes.
 

@@ -187,7 +187,7 @@ Add the integer `position` column to your related table. Filament writes positio
 
 A custom `saveUsing()` still receives the normal submitted data, then Filament writes its result's position inside the same transaction. Give the column a default or make it nullable if your custom saver creates rows without setting it. Do not use an immediately checked unique constraint on positions: rows can temporarily share a position during a reorder.
 
-Roots and singular relationships cannot configure an order column. Pass `null` to `orderColumn()` to clear it. Without an order column, collections load by primary key and reordering is not persisted.
+Roots and singular relationships cannot configure an order column. Pass `null` to `orderColumn()` to clear it. Without an order column, Filament retains the relationship's ordering and appends the primary key as a tie-breaker. Reordering is not persisted.
 
 A Repeater without a relationship is stored as one native attribute, such as a JSON-cast array. You cannot nest a relationship inside that collection. Use a relationship Repeater when its descendants need an owned record scope.
 
@@ -207,9 +207,11 @@ Additional rows introduced by a trusted collection transform rebuild only their 
 
 ## Continuing after a save
 
-Filament replaces the subject of the saved root and refills the form after success. `afterSave()` runs with that root after the outermost native commit. A surrounding rollback discards the callback. Use it for a server-session continuation so the next request resolves a new record instead of creating another. Replacing the subject alone is request-local.
+Filament replaces the subject of the saved root and refills the form after success. `afterSave()` runs with that root after the outermost native commit. A surrounding rollback discards the callback. Replacing the subject alone does not select the record for the next request.
 
 <DynamicSetting language="php" methods="afterSave()" expressions="none" />
+
+To keep editing a newly created record, use `afterSave()` to store its ID in the session under a key specific to the signed-in user. On the next request, read that ID in your `subject()` resolver, look up the record within the user's allowed records, and authorize it again. Alternatively, select the record through an edit URL and repeat the same scoped lookup and authorization on every request.
 
 An exception from `afterSave()` cannot undo committed data and follows native Laravel after-commit handling. Put work that must roll back with the mapped writes inside the transaction instead.
 

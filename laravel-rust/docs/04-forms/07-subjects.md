@@ -112,4 +112,4 @@ A state-only ancestor refresh preserves a successful child replacement. A differ
 
 Replacing the subject itself does not clear form input. A successful submit still refills normally, now using the replacement. A failed submit handler does not publish its replacement or refill away the user's input. Reading methods and display callbacks cannot replace records. Application writes, error handling and rollback remain your responsibilities; returning an error does not undo a database write.
 
-The replacement lasts only for this request. On the next request, resolve and authorize the record again using an edit route or a server-owned continuation, not a browser-editable bound ID. The demo's [Post editor](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/demo/src/filament/app/posts.rs) keeps its selected record in the signed-in user's session.
+The replacement lasts only for this request. On the next request, resolve and authorize the record again using an edit route or a server-owned continuation, such as a record ID stored in the signed-in user's session. Do not trust a browser-editable bound ID.

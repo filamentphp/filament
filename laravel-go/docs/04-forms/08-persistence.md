@@ -125,6 +125,9 @@ filament.NewForm("post").
 	})
 ```
 
+> [!WARNING]
+> Removing an existing collection item deletes its owned record when the form submits successfully. Submitting an empty collection deletes all its existing records. Deletions require the root write permission and any configured child checks.
+
 Related records resolve through the owner's relationship, not a global lookup. Their callbacks receive the related-model subject, with a `nil` record for new items. Custom fields embedding `FieldBase` and layouts embedding `ComponentBase` have the same APIs. Give each relationship a distinct state path within its persistence scope, even when component keys differ.
 
 The submitted shape determines the write:
@@ -206,7 +209,7 @@ Hidden layouts and named slots do not skip this deletion discovery or their desc
 
 ### Conditioning singular relationship writes
 
-Use `RelationshipCondition(false)` on a singular relationship layout to skip creating its owned record, or to delete an existing record through the root write permission, optional child `PersistenceOperationDelete` checks and recursive deletion. The default is `true`, which creates or updates submitted relationship data normally:
+Use `RelationshipCondition()` to decide whether to keep a singular owned record. For example, a helper excluded from writes can control whether to save metadata:
 
 ```go
 import (
@@ -215,16 +218,28 @@ import (
 	"app/models"
 )
 
-filament.NewSection("Metadata").
-	StatePath("metadata").
-	Relationship[models.Post, models.PostMetadata]("Metadata").
-	RelationshipCondition(false).
-	Schema([]filament.Component{filament.NewTextInput("summary")})
+filament.NewForm("post").
+	Persistence(filament.NewModelPersistence[models.Post]().
+		AuthorizeUsing(models.AuthorizePost)).
+	Schema([]filament.Component{
+		filament.NewTextInput("title"),
+		filament.NewTextInput("store_metadata").
+			Default("yes").
+			Submitted(false),
+		filament.NewSection("Metadata").
+			StatePath("metadata").
+			Relationship[models.Post, models.PostMetadata]("Metadata").
+			RelationshipCondition(filament.State("store_metadata").Is("yes")).
+			Schema([]filament.Component{filament.NewTextInput("summary")}),
+	})
 ```
+
+> [!WARNING]
+> A false condition deletes existing owned data and its mapped descendants; it does not merely hide or ignore it. Every deletion is authorized, and denial rolls back the tree's transaction. Descendant conditions are not evaluated during recursive deletion and cannot prevent it.
 
 <DynamicSetting language="go" methods="RelationshipCondition()" expressions="server" />
 
-For example, use `RelationshipCondition(filament.State("metadata_mode").Is("enabled"))`. Each call replaces the previous setting; pass `true` to restore unconditional writes. Calling `Relationship()` does not reset the condition. Custom layouts embedding `ComponentBase` have the same API, but relationship collections do not.
+The default is `true`, which creates or updates submitted relationship data normally. Each call replaces the previous setting; pass `true` to restore unconditional writes. Calling `Relationship()` does not reset the condition. Custom layouts embedding `ComponentBase` have the same API, but relationship collections do not.
 
 Filament evaluates the condition only for submitted singular relationship data, after validation and against the full source state, before submitted fields are projected or transformed. You can read helpers using `Submitted(false)`. Conditions inside relationship collections retain their original browser-key container and authorized related-model scope: `Subject()` supplies the related record or `nil`, and `ParentSubject()` supplies its owner. `Get()` reads relative to the layout's containing state path, as other layout settings do. A condition error stops the submission without writing data.
 
@@ -234,14 +249,13 @@ Extra rows introduced by a trusted collection transformation have no validated r
 
 An absent or excluded relationship path stays unchanged, even when the condition is `false`. Loading existing data never evaluates the condition or hides that data. Visibility, disabled state and validation remain independent: a false condition does not bypass validation or make hidden or disabled fields submit. Use the normal field and layout settings for those decisions.
 
-> [!WARNING]
-> Returning `false` can delete existing owned records and their mapped descendants. Every deletion is authorized, and denial rolls back the tree's transaction. Descendant relationship conditions are not evaluated when their owner is being deleted and cannot prevent recursive cleanup; conditions govern submitted relationship data, not recursive cleanup.
-
 ## Continuing after a save
 
-Filament replaces the subject of the saved root and refills the form after a successful submission. `AfterSave()` runs after the transaction commits, with that root in `ctx.Subject[models.Post]()`. Use it to store a server-session continuation or arrange an edit-route continuation, so a later request resolves the newly created record rather than creating again. Replacing the subject is request-local; it does not select a record for the next request.
+Filament replaces the subject of the saved root and refills the form after a successful submission. `AfterSave()` runs after the transaction commits, with that root in `ctx.Subject[models.Post]()`. Replacing the subject does not select the record for the next request.
 
 <DynamicSetting language="go" methods="AfterSave()" expressions="none" />
+
+To keep editing a newly created record, use `AfterSave()` to store its ID in the session under a key specific to the signed-in user. On the next request, read that ID in your subject's `RecordUsing()` resolver, look up the record within the user's allowed records, and authorize it again. Alternatively, select the record through an edit URL and repeat the same scoped lookup and authorization on every request.
 
 Inside an enclosing transaction, `AfterSave()` waits for the outermost commit; rolling back discards it. An error in the hook cannot roll back committed data and follows native Laravel after-commit error handling: transaction helpers report it through the application's error reporter rather than failing the committed submission. Do not use it for database work that must be atomic with the mapped writes.
 

@@ -6,8 +6,6 @@ title: Quickstart
 
 This guide builds a settings page: a form that loads the site's settings, lets a logged-in user change them, and saves them when the user submits. It assumes you've [installed Filament](installation) and that your app already lets users log in.
 
-The [`laravel-rust/demo`](https://github.com/filamentphp/filament/tree/5.x/laravel-rust/demo) app in the Filament repository is a working reference for Filament for Laravel Rust covering everything here, and more.
-
 ## Creating the panel
 
 Define the panel in `src/filament.rs`, and protect it with your app's `Authenticate` middleware, so only logged-in users can open it:

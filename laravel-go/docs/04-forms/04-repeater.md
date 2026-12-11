@@ -237,6 +237,9 @@ filament.NewRepeater("notes").
 	})
 ```
 
+> [!WARNING]
+> With persistence enabled, removing an existing item deletes its owned record after authorization. Submitting an empty collection deletes all its existing records. See [deleting owned records](persistence#deleting-owned-records).
+
 The component owns relationship configuration, including loading and writes in the form's transaction. The root form's explicit authorization allows its declared owned tree; ordinary relationships need no separate policy. Pass an optional child `ModelPersistence` to add checks, server values or a custom save, never to bypass root denial. Filament does not discover policies automatically.
 
 `Relationship()` automatically preserves each item's `_record` selector through fills, live requests, validation and submission, without rendering an input for it. Both model types are explicit for native Laravel Go queries; the related type can be inferred when a child policy is supplied. `RecordIdentity(true)` remains available for manual fill and submit handlers, which must resolve and authorize selectors themselves; it does not enable persistence.
@@ -247,7 +250,7 @@ Browser item keys remain separate from record IDs. Reordering does not change wh
 
 Disabled or server-hidden fields that opt into submission reload their protected values from the filled item with the same record selector, including nested collections. An existing selector absent from that authorized fill fails with `422`; new items use field defaults. If a hook or submit reload replaces an item's record selector, the browser replaces that item's whole subtree, discarding concurrent edits intended for the previous record.
 
-Record-backed items cannot be duplicated: the button is disabled and direct duplicate requests fail with `403`. To retain row order after saving and reloading, configure an [`OrderColumn()` on the related persistence policy](persistence#saving-owned-relationships). Without an order column, persisted rows load by primary key. Related-record copying is not supported.
+Record-backed items cannot be duplicated: the button is disabled and direct duplicate requests fail with `403`. To retain row order after saving and reloading, configure an [`OrderColumn()` on the related persistence policy](persistence#ordering-related-records). Without an order column, persisted rows load by primary key. Related-record copying is not supported.
 
 ## Setting the items from a hook
 

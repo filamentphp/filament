@@ -20,6 +20,8 @@ import (
 // embedding [FieldBase], which gives it every field's setters (Label,
 // Required, Live, AfterStateUpdated, ...) and defaults for the rest:
 //
+//	import "github.com/filamentphp/filament-laravel-go"
+//
 //	type Rating struct {
 //		filament.FieldBase[*Rating]
 //

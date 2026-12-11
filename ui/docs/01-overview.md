@@ -6,7 +6,7 @@ title: Overview
 
 Filament UI provides the React components and styles for Filament for Laravel PHP, Laravel Rust and Laravel Go. You can use it to build [custom components and fields](custom-components), [ship component packages](custom-components#shipping-components-in-a-package), and [style panels](themes).
 
-To set up an app, follow the [Laravel PHP](../../laravel-php/README.md#starting-development), [Laravel Rust](../../laravel-rust/docs/01-introduction/02-installation.md) or [Laravel Go](../../laravel-go/docs/01-introduction/02-installation.md) guide.
+To set up an app, follow the [Laravel PHP](../../laravel-php/docs/01-introduction/02-installation.md), [Laravel Rust](../../laravel-rust/docs/01-introduction/02-installation.md) or [Laravel Go](../../laravel-go/docs/01-introduction/02-installation.md) guide.
 
 > [!WARNING]
 > These implementations are unreleased and experimental, with no compatibility or production-readiness guarantees.
@@ -55,7 +55,7 @@ You may copy the `ui` directory from another path, relative to the Vite root, us
 ```ts
 import filament from '@filament-hq/ui-vite-plugin'
 
-filament({ path: '../../ui' })
+filament({ path: '../filament/ui' })
 ```
 
 Pass the same path to the `filament-ui` command:
@@ -63,7 +63,7 @@ Pass the same path to the `filament-ui` command:
 ```json
 {
     "scripts": {
-        "postinstall": "filament-ui --path ../../ui"
+        "postinstall": "filament-ui --path ../filament/ui"
     }
 }
 ```
