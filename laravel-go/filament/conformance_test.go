@@ -1514,6 +1514,7 @@ func conformanceSectionCollapse() *filament.Page {
 				if ctx.String("mode") == "closed" {
 					return new("dynamic"), nil
 				}
+
 				return nil, nil
 			}),
 	)})
