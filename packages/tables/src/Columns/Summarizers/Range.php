@@ -4,6 +4,7 @@ namespace Filament\Tables\Columns\Summarizers;
 
 use Carbon\CarbonImmutable;
 use Closure;
+use Filament\Support\Facades\FilamentTimezone;
 use Filament\Tables\Columns\TextColumn;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Str;
@@ -60,9 +61,9 @@ class Range extends Summarizer
         return $this;
     }
 
-    public function minimalDateTimeDifference(): static
+    public function minimalDateTimeDifference(string | Closure | null $timezone = null): static
     {
-        $this->formatStateUsing(static function (Range $summarizer, array $state): array {
+        $this->formatStateUsing(static function (Range $summarizer, array $state) use ($timezone): array {
             if (blank($state[1])) {
                 unset($state[1]);
             }
@@ -78,10 +79,15 @@ class Range extends Summarizer
             $originalFrom = CarbonImmutable::make($state[0]);
             $originalTo = CarbonImmutable::make($state[1]);
 
+            $timezone = $summarizer->evaluate($timezone);
             $column = $summarizer->getColumn();
 
-            if ($column instanceof TextColumn) {
-                $originalFrom = $originalFrom->setTimezone($timezone = $column->getTimezone());
+            if (($timezone === null) && ($column instanceof TextColumn) && $column->isDateTime()) {
+                $timezone = FilamentTimezone::get();
+            }
+
+            if ($timezone !== null) {
+                $originalFrom = $originalFrom->setTimezone($timezone);
                 $originalTo = $originalTo->setTimezone($timezone);
             }
 

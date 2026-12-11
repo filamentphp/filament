@@ -136,6 +136,21 @@ This method will present the minimal difference between the minimum and maximum 
 - If the minimum and maximum dates are on the same day at different times, both the date and time will be displayed.
 - If the minimum and maximum dates and times are identical, they will only appear once.
 
+For a date-time column, the range uses [Filament's default timezone](columns/text#setting-the-timezone-for-date-formatting). Date-only columns do not use this default, to avoid shifting calendar dates.
+
+You may pass a `timezone` to `minimalDateTimeDifference()` to override the summary's timezone. If you set a timezone on the column using `timezone()` or a date formatting method's `timezone` argument, pass the same timezone to the summarizer:
+
+```php
+use Filament\Tables\Columns\Summarizers\Range;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('created_at')
+    ->dateTime(timezone: 'America/New_York')
+    ->summarize(Range::make()->minimalDateTimeDifference(timezone: 'America/New_York'))
+```
+
+The summarizer's `timezone` also accepts a function. It is evaluated for the whole range, without a row record. Column timezone functions are not used to format summaries, since individual rows may use different timezones.
+
 ### Text range
 
 You may format the range as text using the `minimalTextualDifference()` method:
