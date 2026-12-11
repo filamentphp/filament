@@ -22,7 +22,8 @@ func persistenceConformancePage() *filament.Page {
 			// persistence_test.go exercises real native database writes.
 			SaveUsing(func(ctx *filament.Context, input struct {
 				Headline string `json:"headline"`
-			}) (*persistedArticle, error) {
+			},
+			) (*persistedArticle, error) {
 				record, err := ctx.Subject[persistedArticle]()
 				if err != nil {
 					return nil, err

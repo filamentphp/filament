@@ -171,6 +171,7 @@ func (r *Repeater) ItemIdentity() string {
 	if r.recordIdentity || r.relationship != nil {
 		return "_record"
 	}
+
 	return ""
 }
 
@@ -358,6 +359,7 @@ func inside(ctx *Context, name, key string) *Context {
 	if subject, exists := ctx.itemSubjects[key]; exists {
 		inside.subject = subject
 	}
+
 	return inside
 }
 

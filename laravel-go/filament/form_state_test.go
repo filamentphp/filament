@@ -112,6 +112,7 @@ func TestOpaqueStateValuesEnterSnapshotsAsJSONWithoutChangingNativeContainers(t 
 			setting := filament.NewProp[string](func(ctx *filament.Context) (string, error) {
 				ctx.Get("bundle.money").(map[string]any)["cents"] = json.Number("100")
 				ctx.Set("bundle.amount", big.NewInt(7))
+
 				return fmt.Sprint(ctx.Get("bundle.amount")), nil
 			})
 			if got, err := setting.Resolve(&filament.Context{Context: context.Background(), State: state}); err != nil || got != "7" {
@@ -143,6 +144,7 @@ func TestCallbackSnapshotsKeepOrderedItemsAcrossLaterWrites(t *testing.T) {
 	setting := filament.NewProp[string](func(here *filament.Context) (string, error) {
 		retained = here.State
 		here.State.Set("bundle.items.z.name", "callback")
+
 		return here.State.String("bundle.items.z.name"), nil
 	})
 	if got, err := setting.Resolve(ctx); err != nil || got != "callback" {
@@ -178,6 +180,7 @@ func TestIndependentCallbacksCanReadAndChangeTheirSnapshotsConcurrently(t *testi
 	setting := filament.NewProp[string](func(here *filament.Context) (string, error) {
 		mutateStateOwnershipValues(here.Get("bundle").(map[string]any))
 		here.Set("bundle.items.z.name", "callback")
+
 		return here.State.String("bundle.items.z.name"), nil
 	})
 	var waiting sync.WaitGroup
@@ -236,6 +239,7 @@ func TestFormStateJSONKeepsObjectsNullAndSubmissionDTOConversions(t *testing.T) 
 			t.Fatal("a callback outside a form did not receive an empty state object")
 		}
 		raw, err := json.Marshal(ctx.State)
+
 		return string(raw), err
 	})).Get(editPage).AssertOK().AssertProp("page.schema.0.props.content", "{}")
 
@@ -328,6 +332,7 @@ var _ filament.Field = (*stateValueField)(nil)
 func newStateValueField(name string) *stateValueField {
 	field := &stateValueField{}
 	field.FieldBase = filament.NewFieldBase(field, "state-value", name)
+
 	return field
 }
 
@@ -340,6 +345,7 @@ func TestScopedHooksShareExplicitWritesButNotMutableInputsOldValuesOrSettings(t 
 	setting := filament.NewProp[string](func(ctx *filament.Context) (string, error) {
 		ctx.Set("marker", "setting")
 		retained = ctx.State
+
 		return ctx.String("marker"), nil
 	})
 	client := newRawInputPage(t, filament.NewForm("form").
@@ -367,6 +373,7 @@ func TestScopedHooksShareExplicitWritesButNotMutableInputsOldValuesOrSettings(t 
 					ctx.Set("locked", "not permitted")
 					ctx.State.Set("root", "absolute")
 					ctx.Set("/summary", "root relative")
+
 					return nil
 				}),
 				newStateValueField("value").Key("second").AfterStateUpdated(func(ctx *filament.Context) error {
@@ -382,6 +389,7 @@ func TestScopedHooksShareExplicitWritesButNotMutableInputsOldValuesOrSettings(t 
 					if got := ctx.Get("list"); !gocmp.Equal(got, []string{"kept"}) {
 						t.Errorf("got %#v, want the detached native []string input", got)
 					}
+
 					return nil
 				}),
 				newStateValueField("from_old"),

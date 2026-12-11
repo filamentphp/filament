@@ -190,6 +190,7 @@ func resolveTree(components []Component, keys []string, mode resolveMode) (*tree
 			}
 		}
 	}
+
 	return resolved, nil
 }
 
@@ -954,6 +955,7 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 						if err != nil {
 							return nil, err
 						}
+
 						break
 					}
 				}
@@ -974,5 +976,6 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 			components = append(components, &persistenceGroup{componentSettings: local, source: t.contextFor(ctx, index, copyState(state))})
 		}
 	}
+
 	return components, nil
 }

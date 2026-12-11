@@ -5,6 +5,12 @@
     "description": "Filament's shared source frontend",
     "license": "MIT",
     "type": "module",
+    "scripts": {
+        "lint": "vp lint && npm run lint:css",
+        "lint:fix": "vp lint --fix && npm run lint:css -- --fix",
+        "lint:css": "stylelint --config stylelint.config.js 'core/**/*.css' '../laravel-*/demo/resources/css/**/*.css'",
+        "types:check": "tsc --noEmit"
+    },
     "files": [
         "core",
         "react"
@@ -24,5 +30,12 @@
         "@ui-sdk/react": "0.1.0-beta.24",
         "react": "^19.0.0",
         "tailwindcss": "^4.1.0"
+    },
+    "devDependencies": {
+        "@types/node": "26.6.11",
+        "@types/react": "19.3.3",
+        "stylelint": "18.2.0",
+        "typescript": "7.0.2",
+        "vite-plus": "1.8.0"
     }
 }
