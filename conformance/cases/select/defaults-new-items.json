@@ -1,27 +1,15 @@
 {
-    "description": "A newly added repeater item initializes its multiple select from a scoped callback after its preceding sibling's default. The returned labels prove that the new item's selected values reached the ordinary field rendering path.",
+    "description": "A new repeater item's multiple select reads its preceding sibling's default and resolves both selected labels.",
     "steps": [
         {
             "request": {
                 "method": "POST",
                 "path": "/admin/select-defaults",
                 "json": {
-                    "component": "form.rows",
+                    "component": "fill.rows",
                     "method": "add",
                     "arguments": {},
-                    "state": {
-                        "mode": "multiple",
-                        "fixed": [],
-                        "derived": [],
-                        "null": [],
-                        "empty": [],
-                        "filled": [],
-                        "mode_choice": [],
-                        "single": null,
-                        "scalar": [],
-                        "remote": [],
-                        "rows": []
-                    }
+                    "state": { "rows": [] }
                 }
             },
             "response": {
@@ -30,7 +18,7 @@
                     "$etc": true,
                     "result": null,
                     "nodes": {
-                        "form.rows": {
+                        "fill.rows": {
                             "$etc": true,
                             "schema": [
                                 {

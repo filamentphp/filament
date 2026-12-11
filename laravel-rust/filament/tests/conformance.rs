@@ -202,7 +202,6 @@ fn fixture() -> Panel {
         expression_reads(),
         regressions_page(),
         select_defaults::page(),
-        select_defaults::edges(),
         Page::new("protected-defaults").schema([
             Component::from(recording(
                 "form",

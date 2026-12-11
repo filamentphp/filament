@@ -186,7 +186,7 @@ A multiple select that is filled with `nil` holds no options, and submits an emp
 
 ## Setting the default value
 
-You may set the value the select starts with when the form has no value for it using the `Default()` method:
+Use `Default("draft")` for one choice:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -196,9 +196,7 @@ filament.NewSelect("status").
 	Default("draft")
 ```
 
-<DynamicSetting language="go" methods="Default()" expressions="server" />
-
-For a multiple select, pass an ordered list of choices:
+For a multiple select, pass an ordered slice of option values:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -212,11 +210,15 @@ filament.NewSelect("tags").
 	Default([]string{"guides", "news"})
 ```
 
-A callback may return `([]string, error)` instead. Defaults initialize missing fields, including fields introduced by a schema callback and new repeater items. A filled `nil` or empty list overrides the default with no choices. Reactive renders keep the user's current choices, including an empty list after removing them; changing the default does not reset existing state.
+<DynamicSetting language="go" methods="Default()" expressions="server" />
 
-An empty string default starts a single select at `nil` and a multiple select at an empty list. If you use `FillUsing()`, the callback receives the raw configured default (including `""`) or loaded value, and Filament converts its return value instead. Without a configured default, an unfilled multiple select supplies an empty list to the callback; an explicitly loaded `nil` stays `nil` at that boundary.
+A callback can return `([]string, error)`. Filament applies defaults only to missing values, including in new repeater items and fields added by a schema callback. Fill with `nil` or an empty slice to start empty.
 
-Defaults follow the same conversion and validation as filled choices: repeated values keep their first position, and submission rejects unknown or disabled options. Remote choices use `ResolveOptionsUsing()` for validation too. A single select takes the first choice of a list; a multiple select wraps a single choice in a list. Switching modes converts the current value without restoring removed defaults.
+A single select takes the first choice. A multiple select wraps a single value in a list and keeps the first occurrence of each choice. Re-rendering or switching modes won't restore choices the user removed.
+
+An empty string default selects nothing. `FillUsing()` receives the raw default or loaded value, including `""` or `nil`. With neither, a multiple select passes an empty list.
+
+Submitted defaults must match enabled options, including those returned by `ResolveOptionsUsing()`.
 
 ## Setting a placeholder
 

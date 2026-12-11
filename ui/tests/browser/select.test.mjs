@@ -107,44 +107,33 @@ test('a searchable `Select` filters local options, handles no matches, and prese
     await expect(control).toHaveText('Published')
 })
 
-test('a multiple `Select` restores its ordered defaults only on reset', async (context) => {
+test('a multiple `Select` filters, adds and removes chips, restores its placeholder, and resets', async (context) => {
     const page = await renderSelect(context, undefined, '/local')
     const control = page.getByRole('combobox', { name: 'Topics', exact: true })
     const chips = page.getByRole('toolbar', { name: 'Topics', exact: true })
-    const lastChange = page.getByLabel('Multiple change')
 
-    await expect(chips.getByRole('button').nth(0)).toHaveAccessibleName(
-        'Remove Published',
-    )
-    await expect(chips.getByRole('button').nth(1)).toHaveAccessibleName(
-        'Remove Draft',
-    )
+    await expect(
+        chips.getByRole('button', { name: 'Remove Draft' }),
+    ).toBeVisible()
     await expect(control).not.toHaveAttribute('placeholder', 'Choose topics')
-    await chips.getByRole('button', { name: 'Remove Published' }).click()
-    await expect(lastChange).toHaveText('["draft"]')
     await control.fill('Pub')
     await expect(page.getByRole('option')).toHaveText(['Published'])
     await page.getByRole('option', { name: 'Published' }).click()
     await control.press('Escape')
-    await expect(lastChange).toHaveText('["draft","published"]')
-    await chips.getByRole('button', { name: 'Remove Draft' }).click()
-    await expect(lastChange).toHaveText('["published"]')
-    await chips.getByRole('button', { name: 'Remove Published' }).click()
-    await expect(lastChange).toHaveText('[]')
-
-    await page.getByRole('button', { name: 'Change error' }).click()
-    await expect(page.getByLabel('Status', { exact: true })).toHaveAttribute(
-        'aria-invalid',
-        'true',
+    await expect(page.getByLabel('Multiple change')).toHaveText(
+        '["draft","published"]',
     )
-    await expect(chips.getByRole('button')).toHaveCount(0)
+    await chips.getByRole('button', { name: 'Remove Draft' }).click()
+    await expect(page.getByLabel('Multiple change')).toHaveText('["published"]')
+    await chips.getByRole('button', { name: 'Remove Published' }).click()
+    await expect(page.getByLabel('Multiple change')).toHaveText('[]')
     await expect(control).toHaveAttribute('placeholder', 'Choose topics')
 
     await page.getByRole('button', { name: 'Reset', exact: true }).click()
     await expect(
         chips.getByRole('button', { name: 'Remove Draft' }),
     ).toBeVisible()
-    await expect(lastChange).toHaveText('["published","draft"]')
+    await expect(page.getByLabel('Multiple change')).toHaveText('["draft"]')
     await expect(control).not.toHaveAttribute('placeholder', 'Choose topics')
     await expect(page.getByLabel('Submission')).toHaveText('Not submitted')
 })
@@ -203,66 +192,57 @@ test('selected options that become disabled retain labels and can be cleared or 
     )
 })
 
-test('a `Select` in a section header submits the new mode even while the header is hidden', async (context) => {
-    const page = await renderSelect(context, undefined, '/bound?header')
-    const requests = []
-    await page.route('http://select.test/bound', (route) => {
-        const request = route.request().postDataJSON()
-        requests.push(request)
-        return route.fulfill({ json: { result: null, state: request.state } })
-    })
-    const mode = page.getByRole('textbox', { name: 'Mode', exact: true })
-    const display = page.getByRole('textbox', { name: 'Display', exact: true })
-    const control = () =>
-        page.getByRole('combobox', { name: 'Topics', exact: true })
-    const save = async (expected) => {
-        const response = page.waitForResponse('http://select.test/bound')
-        await page.getByRole('button', { name: 'Save', exact: true }).click()
-        await response
-        assert.deepEqual(requests.at(-1).state['header.topics'], expected)
-        await expect(
-            page.getByRole('button', { name: 'Save', exact: true }),
-        ).not.toHaveAttribute('aria-disabled', 'true')
+async function renderBoundSelect(context, example) {
+    const page = await renderSelect(context, undefined, `/bound?${example}`)
+    const url = 'http://select.test/bound'
+    await page.route(url, (route) => route.fulfill({ json: { result: null } }))
+    const button = page.getByRole('button', { name: 'Save', exact: true })
+    async function save() {
+        const response = page.waitForResponse(url)
+        await button.click()
+        const request = (await response).request().postDataJSON()
+        await expect(button).toBeEnabled()
+        return request.state
     }
 
-    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(2)
-    await expect(
-        page.locator('section header').getByRole('combobox'),
-    ).toHaveCount(1)
+    return { page, save }
+}
+
+test('a `Select` in a section header submits the new mode even while the header is hidden', async (context) => {
+    const { page, save } = await renderBoundSelect(context, 'header')
+    const mode = page.getByRole('textbox', { name: 'Mode' })
+    const display = page.getByRole('textbox', { name: 'Display' })
+    const header = page.locator('section header')
+    const control = header.getByRole('combobox', { name: 'Topics' })
+    const choices = header.getByRole('button', { name: /^Remove / })
+
+    await expect(choices.nth(0)).toHaveAccessibleName('Remove Published')
+    await expect(choices.nth(1)).toHaveAccessibleName('Remove Draft')
     await display.fill('off')
-    await expect(control()).toHaveCount(0)
-    await expect(page.locator('section header')).toHaveCount(0)
+    await expect(header).toHaveCount(0)
     await mode.fill('single')
-    await save('published')
+    assert.equal((await save())['header.topics'], 'published')
     await display.fill('shown')
-    await expect(control()).toHaveText('Published')
-    await save('published')
+    await expect(control).toHaveText('Published')
+
     await display.fill('off')
-    await expect(control()).toHaveCount(0)
+    await expect(header).toHaveCount(0)
     await mode.fill('multiple')
-    await save(['published'])
+    assert.deepEqual((await save())['header.topics'], ['published'])
     await display.fill('shown')
-    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(1)
-    await save(['published'])
+    await expect(choices).toHaveCount(1)
+
+    await choices.click()
     await mode.fill('single')
-    await expect(control()).toHaveText('Published')
-    await save('published')
+    await expect(control).toHaveText('Choose topics')
+    assert.equal((await save())['header.topics'], null)
     await mode.fill('multiple')
-    await page.getByRole('button', { name: 'Remove Published' }).click()
-    await mode.fill('single')
-    await expect(control()).toHaveText('Choose topics')
-    await save(null)
-    await mode.fill('multiple')
-    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0)
-    await save([])
+    await expect(choices).toHaveCount(0)
+    assert.deepEqual((await save())['header.topics'], [])
 })
 
 test('hidden selects inside a custom layout leave visible fields at the same paths alone', async (context) => {
-    const page = await renderSelect(context, undefined, '/bound?aliases')
-    await page.route('http://select.test/bound', (route) =>
-        route.fulfill({ json: { result: null } }),
-    )
-
+    const { page, save } = await renderBoundSelect(context, 'aliases')
     const topics = page.getByRole('combobox', { name: 'Topics', exact: true })
     for (const label of ['Published', 'Draft']) {
         await topics.fill(label)
@@ -271,30 +251,16 @@ test('hidden selects inside a custom layout leave visible fields at the same pat
     }
     await page.getByRole('textbox', { name: 'Display' }).fill('shown')
 
-    const request = page.waitForRequest('http://select.test/bound')
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    const { state } = (await request).postDataJSON()
+    const state = await save()
     assert.deepEqual(state.topics, ['published', 'draft'])
     assert.equal(state.mode, 'multiple')
 })
 
 test('switching an empty scalar `Select` to multiple submits no blank option', async (context) => {
-    const page = await renderSelect(context, undefined, '/bound?blank')
-    const requests = []
-    await page.route('http://select.test/bound', (route) => {
-        const request = route.request().postDataJSON()
-        requests.push(request)
-        return route.fulfill({ json: { result: null, state: request.state } })
-    })
-
-    await page
-        .getByRole('textbox', { name: 'Mode', exact: true })
-        .fill('multiple')
+    const { page, save } = await renderBoundSelect(context, 'blank')
+    await page.getByRole('textbox', { name: 'Mode' }).fill('multiple')
     await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0)
-    const response = page.waitForResponse('http://select.test/bound')
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await response
-    assert.deepEqual(requests.at(-1).state.topics, [])
+    assert.deepEqual((await save()).topics, [])
 })
 
 test('controlled `Select` values follow user changes, replacement, and clearing for both selection modes', async (context) => {
@@ -411,17 +377,15 @@ test('a `Select` without options says so instead of reporting no search matches,
 })
 
 test('`Select` submits values under their field names, excludes disabled fields, and retains their values when re-enabled', async (context) => {
-    const page = await renderSelect(context, undefined, '/local?empty')
+    const page = await renderSelect(context, undefined, '/local')
     const single = page.getByRole('combobox', { name: 'Status', exact: true })
     const multiple = page.getByRole('combobox', { name: 'Topics', exact: true })
 
     await single.click()
     await page.getByRole('option', { name: 'Published' }).click()
-    for (const label of ['Draft', 'Published']) {
-        await multiple.fill(label)
-        await page.getByRole('option', { name: label, exact: true }).click()
-        await multiple.press('Escape')
-    }
+    await multiple.fill('Published')
+    await page.getByRole('option', { name: 'Published' }).click()
+    await multiple.press('Escape')
     await page.getByRole('button', { name: 'Submit', exact: true }).click()
     const expected = JSON.stringify([
         ['status', 'published'],

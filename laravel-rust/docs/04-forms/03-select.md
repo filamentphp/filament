@@ -175,7 +175,7 @@ A multiple select that is filled with `null` holds no options, and submits an em
 
 ## Setting the default value
 
-You may set the value the select starts with when the form has no value for it using the `default()` method:
+Use `default("draft")` for one choice:
 
 ```rust
 use filament::forms::Select;
@@ -185,9 +185,7 @@ Select::new("status")
     .default("draft")
 ```
 
-<DynamicSetting language="rust" methods="default()" expressions="server" />
-
-For a multiple select, pass an ordered list of choices:
+For a multiple select, pass an ordered list of option values:
 
 ```rust
 use filament::forms::Select;
@@ -198,15 +196,19 @@ Select::new("tags")
     .default(["guides", "news"])
 ```
 
-A closure may return a `Vec<String>` for several choices. For one choice, return `Ok("draft")` or `Ok("draft".to_owned())`. Rust cannot infer the target type of `Ok("draft".into())` from `default()` alone.
+<DynamicSetting language="rust" methods="default()" expressions="server" />
 
-Defaults initialize missing fields, including fields introduced by a schema callback and new repeater items. A filled `null` or empty list overrides the default with no choices. Reactive renders keep the user's current choices, including an empty list after removing them; changing the default does not reset existing state.
+Use `String` or `&str` values. A closure can return `Ok(vec!["guides", "news"])` for several choices. For one, return `Ok("draft")` or `Ok("draft".to_owned())`. Rust can't infer the type of `Ok("draft".into())` from `default()` alone.
 
-Use `String` or `&str` for option values, converting domain types such as enums to their option-value strings first. A fixed default accepts an array of any length. For closures, `Prop` values and expression branches, use a `Vec` when you need more than 32 entries.
+Fixed arrays can be any length. For more than 32 choices in a closure, `Prop` or expression, use a `Vec`.
 
-An empty string default starts a single select at `null` and a multiple select at an empty list. If you use `fill_using()`, the callback receives the raw configured default (including `""`) or loaded value, and Filament converts its return value instead. Without a configured default, an unfilled multiple select supplies an empty list to the callback; an explicitly loaded `null` stays `null` at that boundary.
+Filament applies defaults only to missing values, including in new repeater items and fields added by a schema callback. Fill with `null` or an empty list to start empty.
 
-Defaults follow the same conversion and validation as filled choices: repeated values keep their first position, and submission rejects unknown or disabled options. Remote choices use `resolve_options_using()` for validation too. A single select takes the first choice of a list; a multiple select wraps a single choice in a list. Switching modes converts the current value without restoring removed defaults.
+A single select takes the first choice. A multiple select wraps a single value in a list and keeps the first occurrence of each choice. Re-rendering or switching modes won't restore choices the user removed.
+
+An empty string default selects nothing. `fill_using()` receives the raw default or loaded value, including `""` or `null`. With neither, a multiple select passes an empty list.
+
+Submitted defaults must match enabled options, including those returned by `resolve_options_using()`.
 
 ## Setting a placeholder
 

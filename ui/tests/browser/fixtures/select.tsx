@@ -21,40 +21,19 @@ const options = [
 
 function BoundExample() {
     const query = new URLSearchParams(location.search)
-    const initiallyBlank = query.has('blank')
     const aliases = query.has('aliases')
     const inHeader = query.has('header')
     const name = inHeader ? 'header.topics' : 'topics'
-    const selectProps = {
-        name,
-        label: 'Topics',
-        options,
-        multiple: true,
-        placeholder: 'Choose topics',
-        disabled: false,
-        required: false,
-        helperText: null,
-        live: null,
-        searchable: false,
-        searchesServer: false,
-        optionLabels: {},
-        clearable: true,
-        noOptionsMessage: null,
-        noSearchResultsMessage: null,
-        searchPrompt: null,
-        searchingMessage: null,
-        searchFailedMessage: null,
-        searchResultsMessage: null,
-        searchPlaceholder: null,
-        searchInputLabel: null,
-        removeOptionActionLabel: null,
-        clearActionLabel: null,
+    const state = {
+        mode: query.has('blank') ? 'single' : 'multiple',
+        display: aliases ? 'closed' : 'shown',
+        [name]: inHeader ? ['published', 'draft'] : aliases ? [] : '',
     }
     const topics: SchemaComponent = {
         type: 'select',
         key: inHeader ? 'form.section.header.topics' : 'form.topics',
         hiddenWhen: { eq: [{ state: 'display' }, { value: 'off' }] },
-        props: selectProps,
+        props: { name, label: 'Topics', options, placeholder: 'Choose topics' },
         expressions: {
             multiple: { eq: [{ state: 'mode' }, { value: 'multiple' }] },
         },
@@ -79,18 +58,27 @@ function BoundExample() {
         schema: ['topics', 'mode'].map((name) => ({
             type: 'select',
             key: `form.alternate.${name}`,
-            props: { ...selectProps, name },
+            props: { ...topics.props, name },
             hiddenWhen: { eq: [{ state: 'display' }, { value: 'shown' }] },
-            expressions:
-                name === 'topics'
-                    ? {
-                          multiple: {
-                              eq: [{ state: 'display' }, { value: 'closed' }],
-                          },
-                      }
-                    : undefined,
+            expressions: {
+                multiple: {
+                    eq: [
+                        { state: 'display' },
+                        { value: name === 'topics' ? 'closed' : 'shown' },
+                    ],
+                },
+            },
         })),
     }
+    const fields: SchemaComponent[] = [
+        ...['Mode', 'Display'].map((label) => ({
+            type: 'text-input',
+            key: `form.${label.toLowerCase()}`,
+            props: { name: label.toLowerCase(), label, type: 'text' },
+        })),
+        inHeader ? header : topics,
+        ...(aliases ? [layout] : []),
+    ]
 
     return (
         <MethodsUrlContext.Provider value="/bound">
@@ -99,44 +87,8 @@ function BoundExample() {
                     {
                         type: 'form',
                         key: 'form',
-                        props: {
-                            state: {
-                                mode: initiallyBlank ? 'single' : 'multiple',
-                                display: aliases ? 'closed' : 'shown',
-                                [name]: initiallyBlank
-                                    ? ''
-                                    : aliases
-                                      ? []
-                                      : ['published', 'draft'],
-                            },
-                            submitActionLabel: 'Save',
-                        },
-                        schema: [
-                            ...['mode', 'display'].map((name) => ({
-                                type: 'text-input',
-                                key: `form.${name}`,
-                                props: {
-                                    name,
-                                    label: name === 'mode' ? 'Mode' : 'Display',
-                                    type: 'text',
-                                    disabled: false,
-                                    required: false,
-                                    helperText: null,
-                                    live: null,
-                                    placeholder: null,
-                                    prefix: null,
-                                    suffix: null,
-                                    maxLength: null,
-                                    datalist: [],
-                                    revealable: false,
-                                    minValue: null,
-                                    maxValue: null,
-                                    step: 1,
-                                },
-                            })),
-                            inHeader ? header : topics,
-                            ...(aliases ? [layout] : []),
-                        ],
+                        props: { state, submitActionLabel: 'Save' },
+                        schema: fields,
                     },
                 ]}
             />
@@ -225,9 +177,7 @@ function LocalExample() {
                     name="topics"
                     label="Topics"
                     options={options}
-                    defaultValue={
-                        initiallyEmpty ? undefined : ['published', 'draft']
-                    }
+                    defaultValue={initiallyEmpty ? undefined : ['draft']}
                     placeholder="Choose topics"
                     disabled={disabled}
                     onValueChange={setLastMultiple}

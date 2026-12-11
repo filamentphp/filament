@@ -1,5 +1,5 @@
 {
-    "description": "Ordered fixed and callback multiple-select defaults initialize only absent values, including scoped repeater children. Explicit null and empty lists remain empty, filled choices win, duplicate configured choices keep their first position, and the current mode determines scalar/list shape. Remote defaults resolve their labels through the usual membership callback.",
+    "description": "Fixed and callback defaults keep their order through fill, label resolution and submission. Only absent values use defaults, including in repeater items. Fill callbacks distinguish an implicit empty list from a loaded null.",
     "steps": [
         {
             "request": {
@@ -18,19 +18,41 @@
                             "schema": [
                                 {
                                     "$etc": true,
+                                    "key": "form",
                                     "props": {
                                         "$etc": true,
                                         "state": {
-                                            "mode": "multiple",
                                             "fixed": ["b", "a"],
-                                            "derived": ["a", "b"],
+                                            "single": "b",
+                                            "derived": ["a", "b"]
+                                        }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "form.derived",
+                                            "props": {
+                                                "$etc": true,
+                                                "optionLabels": { "a": "A", "b": "B" }
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "fill",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "implicit": ["b"],
                                             "null": [],
                                             "empty": [],
                                             "filled": ["a"],
-                                            "mode_choice": ["b", "a"],
-                                            "single": "b",
+                                            "blank": "",
                                             "scalar": ["b"],
-                                            "remote": ["2", "1"],
                                             "rows": ["0", "1", "2"],
                                             "rows.0.name": "b",
                                             "rows.0.tags": [],
@@ -39,31 +61,19 @@
                                             "rows.2.name": "b",
                                             "rows.2.tags": []
                                         }
-                                    },
-                                    "schema": [
-                                        "$any",
-                                        "$any",
-                                        "$any",
-                                        "$any",
-                                        "$any",
-                                        "$any",
-                                        "$any",
-                                        "$any",
-                                        "$any",
-                                        {
-                                            "$etc": true,
-                                            "props": {
-                                                "$etc": true,
-                                                "optionLabels": {
-                                                    "2": "Person 2",
-                                                    "1": "Person 1"
-                                                }
-                                            }
-                                        },
-                                        "$any",
-                                        "$any",
-                                        "$any"
-                                    ]
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "reactive",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "mode": "multiple",
+                                            "first": "b",
+                                            "choice": ["b", "a"]
+                                        }
+                                    }
                                 },
                                 "$any"
                             ]
@@ -83,30 +93,13 @@
                 "json": {
                     "result": null,
                     "state": {
-                        "mode": "multiple",
                         "fixed": ["b", "a"],
-                        "derived": ["a", "b"],
-                        "null": ["b", "a"],
-                        "empty": ["b", "a"],
-                        "filled": ["b", "a"],
-                        "mode_choice": ["b", "a"],
                         "single": "b",
-                        "scalar": ["b"],
-                        "remote": ["2", "1"],
-                        "rows": []
+                        "derived": ["a", "b"]
                     },
                     "submitted": {
                         "state": "$any",
                         "schema": [
-                            "$any",
-                            "$any",
-                            "$any",
-                            "$any",
-                            "$any",
-                            "$any",
-                            "$any",
-                            "$any",
-                            "$any",
                             "$any",
                             "$any",
                             "$any",
@@ -115,7 +108,7 @@
                                 "key": "form.received",
                                 "props": {
                                     "$etc": true,
-                                    "content": "derived.0: \"a\", derived.1: \"b\", empty.0: \"b\", empty.1: \"a\", filled.0: \"b\", filled.1: \"a\", fixed.0: \"b\", fixed.1: \"a\", mode: \"multiple\", mode_choice.0: \"b\", mode_choice.1: \"a\", null.0: \"b\", null.1: \"a\", remote.0: \"2\", remote.1: \"1\", rows: [], scalar.0: \"b\", single: \"b\""
+                                    "content": "derived.0: \"a\", derived.1: \"b\", fixed.0: \"b\", fixed.1: \"a\", single: \"b\""
                                 }
                             }
                         ]

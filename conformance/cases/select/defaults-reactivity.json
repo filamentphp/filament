@@ -6,22 +6,10 @@
                 "method": "POST",
                 "path": "/admin/select-defaults",
                 "json": {
-                    "component": "form",
+                    "component": "reactive",
                     "method": "afterStateUpdated",
                     "updated": ["mode"],
-                    "state": {
-                        "mode": "extra",
-                        "fixed": [],
-                        "derived": [],
-                        "null": null,
-                        "empty": [],
-                        "filled": [],
-                        "mode_choice": ["a", "b"],
-                        "single": "a",
-                        "scalar": [],
-                        "remote": [],
-                        "rows": []
-                    }
+                    "state": { "mode": "extra", "first": "a", "choice": null }
                 }
             },
             "response": {
@@ -29,7 +17,7 @@
                 "json": {
                     "$etc": true,
                     "result": null,
-                    "state": { "null": [], "introduced": ["a", "b"] }
+                    "state": { "choice": [], "introduced": ["a", "b"] }
                 }
             }
         },
@@ -38,21 +26,13 @@
                 "method": "POST",
                 "path": "/admin/select-defaults",
                 "json": {
-                    "component": "form",
+                    "component": "reactive",
                     "method": "afterStateUpdated",
-                    "updated": ["single", "introduced"],
+                    "updated": ["first", "introduced"],
                     "state": {
                         "mode": "extra",
-                        "fixed": [],
-                        "derived": [],
-                        "null": [],
-                        "empty": [],
-                        "filled": [],
-                        "mode_choice": ["a", "b"],
-                        "single": "b",
-                        "scalar": [],
-                        "remote": [],
-                        "rows": [],
+                        "first": "b",
+                        "choice": [],
                         "introduced": []
                     }
                 }
@@ -67,22 +47,10 @@
                 "method": "POST",
                 "path": "/admin/select-defaults",
                 "json": {
-                    "component": "form",
+                    "component": "reactive",
                     "method": "afterStateUpdated",
                     "updated": ["mode"],
-                    "state": {
-                        "mode": "single",
-                        "fixed": [],
-                        "derived": [],
-                        "null": [],
-                        "empty": [],
-                        "filled": [],
-                        "mode_choice": ["a", "b"],
-                        "single": null,
-                        "scalar": [],
-                        "remote": [],
-                        "rows": []
-                    }
+                    "state": { "mode": "single", "first": null, "choice": ["a", "b"] }
                 }
             },
             "response": {
@@ -90,7 +58,7 @@
                 "json": {
                     "$etc": true,
                     "result": null,
-                    "state": { "mode_choice": "a" }
+                    "state": { "choice": "a" }
                 }
             }
         },
@@ -99,22 +67,10 @@
                 "method": "POST",
                 "path": "/admin/select-defaults",
                 "json": {
-                    "component": "form",
+                    "component": "reactive",
                     "method": "afterStateUpdated",
                     "updated": ["mode"],
-                    "state": {
-                        "mode": "multiple",
-                        "fixed": [],
-                        "derived": [],
-                        "null": [],
-                        "empty": [],
-                        "filled": [],
-                        "mode_choice": "a",
-                        "single": null,
-                        "scalar": [],
-                        "remote": [],
-                        "rows": []
-                    }
+                    "state": { "mode": "multiple", "first": null, "choice": "a" }
                 }
             },
             "response": {
@@ -122,7 +78,7 @@
                 "json": {
                     "$etc": true,
                     "result": null,
-                    "state": { "mode_choice": ["a"] }
+                    "state": { "choice": ["a"] }
                 }
             }
         }

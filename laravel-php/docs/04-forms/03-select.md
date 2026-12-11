@@ -144,7 +144,7 @@ A filled number or boolean becomes text; filled lists remove duplicate values. A
 
 ## Setting the default value
 
-Use `default('draft')` to choose a value when the form has no value for that field. For a multiple select, pass an ordered list:
+Use `default('draft')` for one choice. For a multiple select, pass an ordered list of option values:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -155,15 +155,13 @@ Select::make('topics')
     ->default(['guides', 'news']);
 ```
 
-The `default()` method also accepts a callback or expression that returns a value or list of values. The server evaluates it when the field needs an initial value, including fields introduced by a schema callback and new repeater items. Callbacks support the same [injected arguments](01-overview.md#field-callbacks) as other field settings, so they can read earlier fields in the current repeater item.
-
 <DynamicSetting language="php" methods="default()" expressions="server" />
 
-Only missing values use defaults. An explicit `null` or empty list from the fill keeps a multiple select empty. Reactive renders preserve the user's current choices, including an empty list after removing them; changing the default does not reset existing state.
+Filament applies defaults only to missing values, including in new repeater items and fields added by a schema callback. Fill with `null` or `[]` to start empty. Re-rendering or switching modes won't restore choices the user removed.
 
-A field's `fillUsing()` receives its raw configured default or loaded value before representation conversion. Without a configured default, an unfilled multiple select supplies an empty list to the callback; an explicitly configured or loaded `null` stays `null` at that boundary.
+`fillUsing()` receives the raw default or loaded value, including an explicit `null`. With neither, a multiple select passes `[]`.
 
-Defaults follow the same conversion and validation as filled choices: repeated values keep their first position, and submission rejects unknown or disabled options. Remote defaults use `resolveOptionsUsing()` for membership validation too. A single select takes the first choice of a list; a multiple select wraps a scalar choice in a list. Switching modes converts the current value without restoring removed defaults.
+Submitted defaults must match enabled options, including those returned by `resolveOptionsUsing()`.
 
 ## Setting a placeholder
 
