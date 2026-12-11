@@ -4,7 +4,7 @@ title: Installation
 
 ## Introduction
 
-Filament for Laravel Go has two halves: the `github.com/filamentphp/filament-laravel-go` module, which your app's Go code uses to describe its panels, and Filament's React components, which your app's Vite build bundles. This guide installs both into an existing [Laravel Go](https://laravel.com/go) app, then creates a panel.
+This guide installs Filament's Go module and React components into an existing [Laravel Go](https://laravel.com/go) app, then creates a panel.
 
 ## Requirements
 
@@ -32,7 +32,7 @@ npm install --save-dev @tailwindcss/node@^4.1.0 tailwindcss@^4.1.0
 npm install @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
 ```
 
-Filament also needs React 19 and Inertia 3, which a Laravel React app already has.
+Filament also needs React 19 and `@inertiajs/react` 3.8 or later within version 3. Check your app's installed versions before continuing.
 
 Then copy the components on every `npm install`, by adding the plugin's `filament-ui` command to the `postinstall` script in `package.json`:
 
@@ -102,7 +102,7 @@ The helper loads the current panel's theme, your entry point and Filament's page
 
 Keep application CSS out of JavaScript imports so it does not also load on panel pages. Add your application stylesheets and custom panel themes to Vite's `input` array; the Filament plugin adds the default theme automatically.
 
-The helper uses Laravel's Vite integration, including React Refresh and backend reload in development, production manifest assets, CSP nonces and manifest integrity hashes. Replace your root's `viteReactRefresh` and `vite` calls with it rather than loading the same entries twice. Keep the native Inertia head and body placeholders and your application's bootstrap. Add any CSP nonce required by your own inline scripts separately.
+Replace the root view's `viteReactRefresh` and `vite` calls with `filamentVite` to avoid loading entries twice. It uses Laravel Go's Vite integration for development refresh, production assets, CSP nonces and integrity hashes. Keep the Inertia head and body placeholders and your application's bootstrap. Add any CSP nonce required by your own inline scripts separately.
 
 ### Supporting dark mode
 

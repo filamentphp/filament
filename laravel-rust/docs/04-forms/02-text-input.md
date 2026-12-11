@@ -81,7 +81,7 @@ TextInput::new("password")
 ```
 
 > [!WARNING]
-> Revealing changes only what the screen shows. The value is no safer to fill, log or send back to the browser than with `password()` alone, so the warning above still applies.
+> Revealing only changes what the screen shows. Do not fill or log passwords; the [password warning](#hiding-what-the-user-types) still applies.
 
 The button shows only while the input's type is a password, and it's disabled while the field is. The password is hidden again when the form submits, the type changes, or the field is disabled. Revealing doesn't change how the value is validated or submitted.
 
@@ -261,7 +261,7 @@ An empty list suggests nothing.
 
 The whole list is sent to the browser, so only include values the user may see, and keep it short.
 
-Browsers decide how suggestions look and which of them match what the user has typed, so they differ between browsers and devices. Password inputs show no suggestions. The list doesn't zoom with the page or follow high-contrast mode, and some screen reader and browser pairs, such as NVDA with Firefox, don't announce it, so don't rely on suggestions to tell users what to type: use a placeholder or [helper text](overview#adding-helper-text) for that.
+Browsers control the suggestions' appearance and matching. Password inputs show none. The list may not zoom, follow high-contrast mode or be announced by screen readers. Use [helper text](overview#adding-helper-text) for essential instructions rather than relying on suggestions.
 
 ## Text input validation
 

@@ -18,7 +18,7 @@ See [forms](01-overview.md) for filling, submitting, visibility, labels and call
 
 ## Setting the input type
 
-`inputType()` accepts `text`, `email`, `password`, `tel`, `url`, `numeric` or `integer`. The `email()`, `password()`, `tel()` and `url()` shortcuts select the same types, and [numbers](#accepting-numbers) have their own. Email and HTTP/HTTPS URLs use Laravel's native validation rules. Phone numbers use the same format check as the Laravel Rust and Laravel Go implementations: leading `+` characters, an optional bracket around the first group of one to four digits, then digits, whitespace, `-`, `.` or `/`. For example, use `+44 20 1234-5678` or `(020) 1234-5678`; brackets after the first digit group, as in `+44 (20) 1234-5678`, do not pass this format check. This checks syntax, not whether the number exists.
+`inputType()` accepts `text`, `email`, `password`, `tel`, `url`, `numeric` or `integer`. Use `email()`, `password()`, `tel()` or `url()` for a fixed type, or the [number methods](#accepting-numbers) for numeric values. Email and HTTP/HTTPS URLs use Laravel's native validation rules:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -32,6 +32,8 @@ TextInput::make('support_email')
 Switching between text and numbers converts the existing value. Invalid decimal text stays editable, and dynamic types must settle after conversion. See [changing input representations](../../../ui/docs/05-forms.md#changing-input-representations).
 
 The `email()`, `password()`, `tel()` and `url()` shortcuts take no arguments. Configure a dynamic type with `inputType()` instead.
+
+Phone validation accepts leading `+` characters, an optional pair of brackets around the first group of one to four digits, then digits, whitespace, `-`, `.` or `/`. For example, `+44 20 1234-5678` and `(020) 1234-5678` pass, but `+44 (20) 1234-5678` does not. This checks syntax, not whether the number exists.
 
 ### Hiding what the user types
 

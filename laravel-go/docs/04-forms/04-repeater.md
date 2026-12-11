@@ -9,10 +9,16 @@ The repeater holds a list of items that each have the same fields, which the use
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewRepeater("members").Schema([]filament.Component{
-	filament.NewTextInput("name").Required(true),
-	filament.NewSelect("role").Options([]filament.SelectOption{filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")}),
-})
+filament.NewRepeater("members").
+	Schema([]filament.Component{
+		filament.NewTextInput("name").
+			Required(true),
+		filament.NewSelect("role").
+			Options([]filament.SelectOption{
+				filament.NewSelectOption("admin", "Admin"),
+				filament.NewSelectOption("editor", "Editor"),
+			}),
+	})
 ```
 
 ## Choosing each item's fields
@@ -24,20 +30,34 @@ import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewRepeater("contacts").
 	Schema(func(ctx *filament.Context) ([]filament.Component, error) {
-		branch := filament.NewTextInput("name").Required(true)
+		name := filament.NewTextInput("name").
+			Required(true)
+
 		if ctx.String("kind") == "company" {
-			branch = filament.NewTextInput("company_name").Required(true)
+			name = filament.NewTextInput("company_name").
+				Required(true)
 		}
+
 		return []filament.Component{
-			filament.NewTextInput("kind").Default("person").Live(true),
-			branch,
+			filament.NewSelect("kind").
+				Options([]filament.SelectOption{
+					filament.NewSelectOption("person", "Person"),
+					filament.NewSelectOption("company", "Company"),
+				}).
+				Default("person").
+				Live(true),
+			name,
 		}, nil
 	})
 ```
 
 The callback reads state inside the item, including nested items. Use `../../` to read fields beside the repeater, or `/` for the form root. `ctx.ItemKey()` and `ctx.ItemIndex()` return the stable key and current zero-based position while resolving an item's schema. The key follows the item through reordering. These selectors are untrusted, not record identities or authorization checks.
 
-A newly appearing field receives its default once; an edited field keeps its value. Removed fields leave state, validation and submission. Add and duplicate resolve each resulting item's schema. Return a `*Schema` to configure each item's columns as well as its components. The last `Schema()` call replaces the whole configuration, and callbacks do not run during startup checks. Duplicate keys and overlapping field paths still fail at runtime. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
+A newly appearing field receives its default; existing fields keep their values. Removed fields leave state, validation and submission. Adding and duplicating items resolve each resulting item's schema. Return a `*Schema` to configure columns inside each item. Each `Schema()` call replaces the previous configuration.
+
+Callbacks do not run during startup checks, so duplicate keys and overlapping field paths fail the request instead. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
+
+<DynamicSetting language="go" methods="Schema()" expressions="none" />
 
 ## Submitting items
 
@@ -134,7 +154,7 @@ filament.NewRepeater("members").
 	AddBetweenActionLabel("Add a member here")
 ```
 
-The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenActionLabel()` method. Adding between items needs `Addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
+The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenActionLabel()` method. Adding between items also requires `Addable(true)` and respects [`MaxItems()`](#limiting-the-number-of-items).
 
 <DynamicSetting language="go" methods="AddBetween() AddBetweenActionLabel()" expressions="browser" />
 
@@ -177,7 +197,7 @@ filament.NewForm("settings").
 	MaxItems(1000)
 ```
 
-A form whose items hold more than about `SERVER_MAX_INPUT_VARS` values in total, 1,000 by default, also needs that setting raised, since each item's key and each field's value counts against it, and each request still has to fit in 512 KB.
+A form with many items may also need a higher `SERVER_MAX_INPUT_VARS` setting, which defaults to 1,000. Item keys and field values count toward this limit, and each request must still fit in 512 KiB.
 
 A form filled, or set by a hook, with more items than a limit fails the request, naming the field, since that's a mistake in the app.
 
@@ -205,12 +225,16 @@ Use `Relationship()` when the repeater edits an [owned relationship](persistence
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+
 	"app/models"
 )
 
 filament.NewRepeater("notes").
 	Relationship[models.Post, models.PostNote]("Notes").
-	Schema([]filament.Component{filament.NewTextInput("body").Required(true)})
+	Schema([]filament.Component{
+		filament.NewTextInput("body").
+			Required(true),
+	})
 ```
 
 The component owns relationship configuration, including loading and writes in the form's transaction. The root form's explicit authorization allows its declared owned tree; ordinary relationships need no separate policy. Pass an optional child `ModelPersistence` to add checks, server values or a custom save, never to bypass root denial. Filament does not discover policies automatically.

@@ -81,7 +81,7 @@ pub fn page() -> Page {
 
 Each field's name is the name of its value in `Settings`. Visit `/admin/settings` to see the form, filled with the current settings. When the user submits, Filament validates the values, shows any errors under their fields, and otherwise calls `save()`.
 
-## Next steps
+## Continuing with Filament
 
 - Learn what else a [form](../forms/overview) and its [fields](../forms/overview#form-fields) can do.
 - Make fields follow each other's values with [expressions](../schemas/expressions).

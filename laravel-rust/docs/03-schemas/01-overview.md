@@ -4,14 +4,15 @@ title: Overview
 
 ## Introduction
 
-A schema is a list of components that make up a page's content, or the content of another component. Each component is sent to the browser as a node with a `type`, which selects the React component that renders it, that component's props, and the nodes of any components inside it:
+A schema is a list of components that make up a page's content, or the content of another component:
 
 ```rust
 use filament::Page;
 use filament::schema::{Section, Text};
 
-Page::new("dashboard").schema([Section::new("Welcome")
-    .schema([Text::new("Choose a page from the navigation to get started.")])])
+Page::new("dashboard")
+    .schema([Section::new("Welcome")
+        .schema([Text::new("Choose a page from the navigation to get started.")])])
 ```
 
 Filament provides these components:
@@ -82,7 +83,7 @@ Text::new("Published")
     .badge(true)
 ```
 
-The badge uses the shared badge typography unless you set `size()` or `weight()` explicitly. Gray badges use the theme's neutral badge colors. A badge is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
+The badge uses the theme's badge typography unless you set `size()` or `weight()`. It displays escaped text, not a button or link, and does not announce updates as a live region. Use a custom interactive component when the user needs to do something.
 
 The `badge()` setting defaults to `false`. Pass `false` to return to ordinary text.
 
@@ -96,10 +97,14 @@ Every component converts into `Component`, which `schema()` methods accept. A li
 use filament::forms::{Select, TextInput};
 use filament::schema::{Component, Section};
 
-Section::new("General").schema([
-    Component::from(TextInput::new("site_name")),
-    Component::from(Select::new("country").options([("gb", "United Kingdom")])),
-])
+Section::new("General")
+    .schema([
+        Component::from(TextInput::new("site_name")),
+        Component::from(
+            Select::new("country")
+                .options([("gb", "United Kingdom")]),
+        ),
+    ])
 ```
 
 ## Setting columns
@@ -112,15 +117,18 @@ use filament::forms::TextInput;
 use filament::schema::Section;
 
 Section::new("Address")
-    .schema(Schema::new([
-        TextInput::new("city"),
-        TextInput::new("country"),
-    ]).columns(2))
+    .schema(
+        Schema::new([
+            TextInput::new("city"),
+            TextInput::new("country"),
+        ])
+        .columns(2),
+    )
 ```
 
 Columns apply at viewport widths of 64rem and above; narrower screens use one column. Arrays and vectors remain shorthand for a one-column schema. Columns arrange immediate children; nested schemas configure their layout independently. On a repeater, columns arrange the fields inside each item, not the list of items.
 
-A `Schema` is reusable configuration: clone it when using the same collection in several places. It doesn't introduce a key, state path, subject, execution boundary or persistence scope. Each form still owns its state and persistence independently.
+A `Schema` is reusable: clone it to use the same components in several places. It does not add a key, state path or subject. Each form still owns its state and persistence independently.
 
 ## Keys
 
@@ -131,9 +139,10 @@ use filament::forms::{Form, TextInput};
 use filament::schema::Section;
 
 // The text input's absolute key is `settings.billing.city`.
-Form::new("settings").schema([Section::new("Billing")
-    .key("billing")
-    .schema([TextInput::new("city")])])
+Form::new("settings")
+    .schema([Section::new("Billing")
+        .key("billing")
+        .schema([TextInput::new("city")])])
 ```
 
 - A form's key is the one you pass to `Form::new()`. A form needs one, so the panel reports an empty key when the app starts.
@@ -152,9 +161,10 @@ use filament::forms::{Form, TextInput};
 use filament::schema::Section;
 
 // The text input's state path is `address.city`.
-Form::new("settings").schema([Section::new("Address")
-    .state_path("address")
-    .schema([TextInput::new("city")])])
+Form::new("settings")
+    .schema([Section::new("Address")
+        .state_path("address")
+        .schema([TextInput::new("city")])])
 ```
 
 The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `state_path("address")`, the submit handler receives `{ "address": { "city": "York" } }`.
@@ -258,7 +268,11 @@ Section::new("Billing")
         )];
 
         if context.get_string("billing_type").as_deref() == Some("company") {
-            fields.push(TextInput::new("company_name").required(true).into());
+            fields.push(
+                TextInput::new("company_name")
+                    .required(true)
+                    .into(),
+            );
         }
 
         Ok(fields)
@@ -269,10 +283,10 @@ Make the fields it reads [`live()`](../forms/live-updates) to show the change at
 
 Return a `Schema` instead of the vector to set columns along with its components, such as `Ok(Schema::new(fields).columns(2))` after importing `filament::Schema`.
 
-The last `schema()` call replaces the previous configuration, including when you switch between fixed components and closures. Replaced callbacks never run. Page and form schemas accept fixed arrays, vectors or `Schema` values only; use a section inside them for request-dependent children. Callbacks aren't run during startup checks.
+The last `schema()` call replaces the previous configuration. Page and form schemas accept fixed arrays, vectors or `Schema` values only; use a section inside them for request-dependent children.
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />
 
-This support applies to sections and custom components. [Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept closures, resolved inside each item. Page and form schemas stay fixed.
+[Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept closures, resolved inside each item.
 
 A field that appears starts with its default, and one that disappears leaves the form's state, validation and submission. The components it returns can't be checked when the app starts, so two with the same key fail the request instead.

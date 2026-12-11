@@ -7,7 +7,7 @@ title: Expressions
 Each configuration method documents which of these forms it accepts:
 
 - A fixed value, such as `Label("Full name")` or `Required(true)`.
-- A callback, `func(ctx *filament.Context) (T, error)`, which the server runs when it needs the setting. It reads the request and the form's state through the [`Context`](../forms/overview#field-callbacks); it does not inject separate utility arguments as PHP does.
+- A callback, `func(ctx *filament.Context) (T, error)`, which reads the request and form state through the [`Context`](../forms/overview#field-callbacks).
 - An expression, a `filament.Expression[T]`, built from the form's state. The server evaluates it when needed; settings that send the rule to the browser also update without a request.
 
 Here the contact field's label, input type and requirement follow the "Contact by" select in the browser, and the "Agency" section shows once the agency is filled in. The server applies the same rules when it needs these settings:
@@ -15,25 +15,29 @@ Here the contact field's label, input type and requirement follow the "Contact b
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewSection("Contact").Schema([]filament.Component{
-	filament.NewSelect("contact_by").
-		Label("Contact by").
-		Options([]filament.SelectOption{
-			filament.NewSelectOption("email", "Email"),
-			filament.NewSelectOption("phone", "Phone"),
-		}).
-		Default("email"),
-	filament.NewTextInput("contact").
-		Label(filament.When(filament.State("contact_by").Is("phone"), "Phone number", "Email address")).
-		InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail,
-			filament.Case("phone", filament.InputTypeTel))).
-		Required(filament.State("contact_by").IsFilled()),
-	filament.NewTextInput("agency").
-		HelperText("Fill in to add its contact."),
-	filament.NewSection("Agency").
-		Visible(filament.State("agency").IsFilled()).
-		Schema([]filament.Component{filament.NewTextInput("agency_contact").Required(true)}),
-})
+filament.NewSection("Contact").
+	Schema([]filament.Component{
+		filament.NewSelect("contact_by").
+			Label("Contact by").
+			Options([]filament.SelectOption{
+				filament.NewSelectOption("email", "Email"),
+				filament.NewSelectOption("phone", "Phone"),
+			}).
+			Default("email"),
+		filament.NewTextInput("contact").
+			Label(filament.When(filament.State("contact_by").Is("phone"), "Phone number", "Email address")).
+			InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail,
+				filament.Case("phone", filament.InputTypeTel))).
+			Required(filament.State("contact_by").IsFilled()),
+		filament.NewTextInput("agency").
+			HelperText("Fill in to add its contact."),
+		filament.NewSection("Agency").
+			Visible(filament.State("agency").IsFilled()).
+			Schema([]filament.Component{
+				filament.NewTextInput("agency_contact").
+					Required(true),
+			}),
+	})
 ```
 
 None of these fields needs to be [live](../forms/live-updates). The browser updates the label, the input type, the required marker and the section on its own. The server validates `agency_contact` only while the section is visible.
@@ -88,12 +92,12 @@ filament.NewTextInput("contact").
 	))
 ```
 
-## Where expressions are followed
+## Following expressions
 
 The browser follows an expression only when the component sends the rule with its props, using `filament.Prop`, as the [custom component guide](custom-components#following-expressions) explains. A server callback sends its resolved result, not executable Go. Fields read by a callback need [live updates](../forms/live-updates) when their changes should trigger a new server result.
 
 Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the expression's declared-field state view: server-hidden fields read as `nil`. Use a callback when you need protected values or server services.
 
-The support note beside each method states whether expressions update in the browser, run only on the server, or are unsupported. It also links to the typed callback context. Fixed values, callbacks and expressions share a setter where supported; the last call replaces the previous setting.
+The note beside each method states where expressions run. Where supported, fixed values, callbacks and expressions share a setter; the last call replaces the previous setting.
 
 A [form](../forms/overview) inside a section that an expression disables doesn't follow that expression in the browser, since its fields only read its own values. The server still disables it and refuses its submit, so the user sees the change once the page renders again. Disable it with a callback, or put the expression on the inner form's fields.

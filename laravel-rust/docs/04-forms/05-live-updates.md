@@ -6,7 +6,7 @@ title: Live updates
 
 Fields can react to each other as the user edits them: a select's options can follow the chosen country, a label can follow a type, and a hook can fill a slug from a title.
 
-A setting given an [expression](../schemas/expressions) follows the form's state in the browser as the user types, without a request, so the fields it reads don't need to be live. Live updates are for what only the server can work out: closures, which may read the request, the database or the time, components from `schema()`, and [hooks](#running-a-hook-when-a-field-changes). A closure reads the form's state each time the form renders, so all a field needs to do is make the form render again when it changes. The `live()` method does that:
+Use [expressions](../schemas/expressions) for settings the browser can update without a request. Use `live()` when a change needs the server, such as to load options, choose schema components or run a [hook](#running-a-hook-when-a-field-changes). It renders the form again when the field changes:
 
 ```rust
 use filament::Context;
@@ -19,13 +19,16 @@ use filament::schema::Component;
             .options([("fr", "France"), ("gb", "United Kingdom")])
             .live(true),
     ),
-    Component::from(Select::new("city").options(|context: Context| async move {
-        Ok(match context.get_string("country").as_deref() {
-            Some("gb") => vec![SelectOption::new("london", "London")],
-            Some("fr") => vec![SelectOption::new("paris", "Paris")],
-            _ => Vec::new(),
-        })
-    })),
+    Component::from(
+        Select::new("city")
+            .options(|context: Context| async move {
+                Ok(match context.get_string("country").as_deref() {
+                    Some("gb") => vec![SelectOption::new("london", "London")],
+                    Some("fr") => vec![SelectOption::new("paris", "Paris")],
+                    _ => Vec::new(),
+                })
+            }),
+    ),
 ]
 ```
 
@@ -65,7 +68,9 @@ use std::time::Duration;
 use filament::forms::{Live, TextInput};
 
 TextInput::new("title")
-    .live(Live::default().on_blur().debounce(Duration::from_millis(750)))
+    .live(Live::default()
+        .on_blur()
+        .debounce(Duration::from_millis(750)))
 ```
 
 With both options, text sends immediately on blur; chosen values use the debounce, without waiting for blur. The delay is not applied after blur. A zero duration uses the field's default delay, not an immediate text request. Other delays must be at least one millisecond; smaller positive durations are configuration errors.
@@ -91,6 +96,7 @@ Select::new("country")
     .live(true)
     .after_state_updated(|context| async move {
         context.set("city", Value::Null);
+
         Ok(())
     })
 ```
@@ -115,9 +121,9 @@ fn slug(title: &str) -> String {
 TextInput::new("title")
     .live_on_blur()
     .after_state_updated(|context| async move {
-        let old = context.old().as_str().unwrap_or_default().to_owned();
+        let previous_title = context.old().as_str().unwrap_or_default().to_owned();
 
-        if context.get_string("slug").unwrap_or_default() == slug(&old) {
+        if context.get_string("slug").unwrap_or_default() == slug(&previous_title) {
             context.set("slug", slug(&context.get_string("title").unwrap_or_default()));
         }
 
@@ -136,15 +142,16 @@ You may run a hook after any field inside a [section](../schemas/sections), or a
 
 ```rust
 use filament::forms::TextInput;
-use filament::schema::{Component, Section};
+use filament::schema::Section;
 
 Section::new("Address")
     .schema([
-        Component::from(TextInput::new("street")),
-        Component::from(TextInput::new("city")),
+        TextInput::new("street"),
+        TextInput::new("city"),
     ])
     .after_state_updated(|context| async move {
         context.set("verified", false);
+
         Ok(())
     })
 ```

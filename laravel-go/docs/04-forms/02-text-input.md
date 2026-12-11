@@ -12,7 +12,7 @@ import "github.com/filamentphp/filament-laravel-go"
 filament.NewTextInput("name")
 ```
 
-An empty text input submits `null`, not an empty string, so the value you save is `nil` when the user leaves it blank:
+An empty text input submits `null`, not an empty string. Use a pointer for optional text in your submit handler's input type:
 
 ```go
 type settings struct {
@@ -23,7 +23,7 @@ type settings struct {
 
 ## Setting the input type
 
-You may set what the input holds using the `InputType()` method, with one of `filament.InputTypeText` (the default), `InputTypeEmail`, `InputTypePassword`, `InputTypeTel`, `InputTypeURL`, `InputTypeNumeric` or `InputTypeInteger`. It sets the HTML input type, so phones show a matching keyboard, and the email, phone and URL types also validate the value. The `Email()`, `Password()`, `Tel()` and `URL()` methods are shortcuts, and [numbers](#accepting-numbers) have their own:
+Use `InputType()` with `filament.InputTypeText` (the default), `InputTypeEmail`, `InputTypePassword`, `InputTypeTel`, `InputTypeURL`, `InputTypeNumeric` or `InputTypeInteger`. The type controls how the browser presents the input; email, phone and URL types also validate the value. `Email()`, `Password()`, `Tel()` and `URL()` are shortcuts, and [numbers](#accepting-numbers) have their own:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -96,7 +96,7 @@ filament.NewTextInput("quantity").
 	MaxValue(100)
 ```
 
-A numeric input submits its number as decimal text, such as `"19.99"`. An integer input submits an `int64`. Either submits `nil` when the user leaves it empty:
+A numeric input submits decimal text, such as `"19.99"`; an integer input submits an `int64`. Both submit `nil` when empty. Required values can use scalars; optional values need pointers:
 
 ```go
 type product struct {
@@ -105,6 +105,8 @@ type product struct {
 	Weight   *string `json:"weight"`
 }
 ```
+
+In this example, make `quantity` and `price` required, while `weight` may be blank.
 
 Decode a numeric value into a `string`, or into a decimal type such as `decimal.Decimal` from `github.com/shopspring/decimal`. To store it as a float, convert it in [`SubmitUsing()`](overview#changing-a-fields-submitted-value).
 

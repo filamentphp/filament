@@ -4,9 +4,9 @@ title: Installation
 
 ## Introduction
 
-Filament for Laravel Rust has two halves: the `filament-laravel` crate, which your app's Rust code uses to describe its panels, and Filament's React components, which your app's Vite build bundles. This guide installs both into an existing [Laravel Rust](https://laravel.com/rust) app, then creates a panel.
+This guide installs the `filament-laravel` crate and Filament's React components into an existing [Laravel Rust](https://laravel.com/rust) application, then creates a panel.
 
-## Requirements
+## Checking the requirements
 
 Filament for Laravel Rust needs:
 
@@ -16,16 +16,16 @@ Filament for Laravel Rust needs:
 
 ## Installing the crate
 
-Add the `filament-laravel` crate to your app. It's imported as `filament`:
+For development, check out the [Filament repository](https://github.com/filamentphp/filament) beside your application and add the `filament-laravel` crate as a path dependency. It's imported as `filament`:
 
 ```toml
 [dependencies]
-filament-laravel = "0.1"
+filament-laravel = { path = "../filament/laravel-rust/filament" }
 ```
 
 ## Installing the frontend
 
-Filament's React components are the `@filament-hq/ui` package, in the `ui` directory of the [Filament repository](https://github.com/filamentphp/filament). The `@filament-hq/ui-vite-plugin` package copies them into your app's `node_modules`. Neither is published yet, so check out the Filament repository beside your app, and install the plugin from it, along with the versions of UI SDK that Filament needs:
+Filament's React components are the `@filament-hq/ui` package, in the repository's `ui` directory. The `@filament-hq/ui-vite-plugin` package copies them into your app's `node_modules`. Neither is published yet. Install the plugin from the same checkout, along with the versions of UI SDK that Filament needs:
 
 ```bash
 npm install --save-dev file:../filament/ui/vite-plugin
@@ -33,7 +33,7 @@ npm install --save-dev @tailwindcss/node@^4.1.0 tailwindcss@^4.1.0
 npm install @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
 ```
 
-Filament also needs React 19 and Inertia 3, which a Laravel React app already has.
+Filament also needs React 19 and `@inertiajs/react` 3.8 or later within Inertia 3. Check your application's installed versions before continuing.
 
 Then copy the components on every `npm install`, by adding the plugin's `filament-ui` command to the `postinstall` script in `package.json`:
 
@@ -140,9 +140,10 @@ Register each panel as a service provider in `src/app.rs`:
 ```rust
 use laravel::Application;
 
-Application::configure().with_providers(|providers| {
-    providers.add(crate::filament::panel());
-});
+Application::configure()
+    .with_providers(|providers| {
+        providers.add(crate::filament::panel());
+    });
 ```
 
 Visit `/admin` to see the panel's dashboard. To add your own pages, visit the [pages documentation](../panels/pages).

@@ -6,7 +6,7 @@ title: Quickstart
 
 This guide builds a settings page: a form that loads the site's settings, lets a logged-in user change them, and saves them when the user submits. It assumes you've [installed Filament](installation) and that your app already lets users log in.
 
-The [`laravel-go/demo`](https://github.com/filamentphp/filament/tree/5.x/laravel-go/demo) app in the Filament repository is a working reference for Filament for Laravel Go covering everything here, and more.
+The [`laravel-go/demo`](https://github.com/filamentphp/filament/tree/5.x/laravel-go/demo) app contains a working example.
 
 ## Creating the panel
 
@@ -63,7 +63,10 @@ func Save(ctx context.Context, settings Settings) error {
 }
 ```
 
-An empty text input submits `null`, so `SupportEmail`, which isn't required, is a pointer.
+An empty text input submits `null`, so the optional `SupportEmail` field is a pointer.
+
+> [!NOTE]
+> Cache entries can expire or be evicted. Use durable storage for settings you cannot afford to lose.
 
 ## Building the page
 
