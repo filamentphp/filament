@@ -4,6 +4,7 @@ namespace Filament\Tables\Columns\Summarizers;
 
 use Carbon\CarbonImmutable;
 use Closure;
+use Filament\Tables\Columns\TextColumn;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Str;
 
@@ -76,6 +77,13 @@ class Range extends Summarizer
 
             $originalFrom = CarbonImmutable::make($state[0]);
             $originalTo = CarbonImmutable::make($state[1]);
+
+            $column = $summarizer->getColumn();
+
+            if ($column instanceof TextColumn) {
+                $originalFrom = $originalFrom->setTimezone($timezone = $column->getTimezone());
+                $originalTo = $originalTo->setTimezone($timezone);
+            }
 
             $fromDate = $originalFrom->translatedFormat($defaultDateDisplayFormat = $summarizer->getTable()->getDefaultDateDisplayFormat());
             $toDate = $originalTo->translatedFormat($defaultDateDisplayFormat);

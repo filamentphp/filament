@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Support\Facades\FilamentTimezone;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\Summarizers\Average;
@@ -322,6 +323,33 @@ describe('`Range` summarizer', function (): void {
             ->toBe(['abcd', 'abcx'])
             ->and(Range::make()->limit(2, null)->formatState(['ééé', '界界']))
             ->toBe(['éé', '界']);
+    });
+
+    it('formats `minimalDateTimeDifference()` in the timezone of the column', function (): void {
+        $range = Range::make()->minimalDateTimeDifference();
+
+        TextColumn::make('published_at')
+            ->dateTime()
+            ->timezone('Pacific/Auckland')
+            ->table(livewire(PostsTable::class)->instance()->getTable())
+            ->summarize($range);
+
+        expect($range->formatState(['2024-01-01 23:30:00', '2024-01-01 23:45:00']))
+            ->toBe(['Jan 2, 2024 12:30:00', 'Jan 2, 2024 12:45:00']);
+    });
+
+    it('formats `minimalDateTimeDifference()` in the Filament timezone', function (): void {
+        FilamentTimezone::set('Pacific/Auckland');
+
+        $range = Range::make()->minimalDateTimeDifference();
+
+        TextColumn::make('published_at')
+            ->dateTime()
+            ->table(livewire(PostsTable::class)->instance()->getTable())
+            ->summarize($range);
+
+        expect($range->formatState(['2024-01-01 10:00:00', '2024-01-01 12:00:00']))
+            ->toBe(['Jan 1, 2024', 'Jan 2, 2024']);
     });
 });
 
