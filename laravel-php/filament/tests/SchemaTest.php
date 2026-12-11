@@ -111,6 +111,18 @@ it('replaces `Text` styling callbacks and clears optional typography', function 
         ->assertJsonPath('props.page.schema.2.props.badge', true);
 });
 
+it('rejects non-boolean `Text::badge()` expression results', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->schema([
+            Text::make('Published')->badge(Expression::when(Expression::all(), then: '0', otherwise: '1')),
+        ]),
+    ])->register();
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
+});
+
 it('includes rejected `Text` styling values in errors', function (string $setting, string $value, string $source): void {
     $configuration = match ($source) {
         'fixed' => $value,

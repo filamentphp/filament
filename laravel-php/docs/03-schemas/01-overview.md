@@ -36,7 +36,9 @@ Text::make('Published')
 
 Choose `gray` (the default), `primary`, `success`, `info`, `warning`, or `danger`. Gray keeps the ordinary text color. The other colors use the theme's palettes in light and dark mode. Include meaningful text rather than conveying a status through color alone. If you override the palettes, preserve readable contrast against their backgrounds.
 
-Like `content()`, `color()` also accepts a callback or an [expression](02-expressions.md):
+<DynamicSetting language="php" methods="color()" expressions="browser" />
+
+For example, you may change the color when a field's value changes:
 
 ```php
 use Filament\Expression;
@@ -62,7 +64,11 @@ Text::make('Publication summary')
     ->weight('semibold');
 ```
 
-Sizes are `xs`, `sm`, `md`, `lg`, and `xl`. Weights are `normal`, `medium`, `semibold`, and `bold`. Both setters accept callbacks and expressions. Pass `null` to clear a size or weight override. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+Sizes are `xs`, `sm`, `md`, `lg`, and `xl`. Weights are `normal`, `medium`, `semibold`, and `bold`. Pass `null` to clear a size or weight override. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+
+<DynamicSetting language="php" methods="size() weight()" expressions="browser" />
+
+Unsupported color, size or weight values fail rendering with an error that includes the rejected value. This also applies to values returned by callbacks or expressions.
 
 ## Showing text as a badge
 
@@ -78,7 +84,9 @@ Text::make('Published')
 
 Badges use the shared badge typography unless you set `size()` or `weight()`. Gray badges use the theme's neutral badge colors. A badge is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
 
-The `badge()` setting defaults to `false` and accepts a boolean, a callback or an expression. Pass `false` to return to ordinary text. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
+The `badge()` setting defaults to `false`. Pass `false` to return to ordinary text. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
+
+<DynamicSetting language="php" methods="badge()" expressions="browser" />
 
 ## Configuring the layout
 

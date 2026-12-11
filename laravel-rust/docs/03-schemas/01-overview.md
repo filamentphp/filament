@@ -38,7 +38,9 @@ Text::new("Published")
 
 Choose `Color::Gray` (the default), `Color::Primary`, `Color::Success`, `Color::Info`, `Color::Warning`, or `Color::Danger`. Gray keeps the ordinary text color. The other colors use the theme's palettes, with shades for light and dark mode. Color changes presentation only; include meaningful text rather than conveying a status through color alone.
 
-The `color()` method also takes a closure or an [expression](expressions), just as `content()` does:
+<DynamicSetting language="rust" methods="color()" expressions="browser" />
+
+For example, you may change the color when a field's value changes:
 
 ```rust
 use filament::Color;
@@ -63,7 +65,9 @@ Text::new("Publication summary")
     .weight(TextWeight::Semibold)
 ```
 
-Sizes are `TextSize::Xs`, `Sm`, `Md`, `Lg`, and `Xl`. Weights are `TextWeight::Normal`, `Medium`, `Semibold`, and `Bold`. Both setters also take a closure or an [expression](expressions). Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+Sizes are `TextSize::Xs`, `Sm`, `Md`, `Lg`, and `Xl`. Weights are `TextWeight::Normal`, `Medium`, `Semibold`, and `Bold`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+
+<DynamicSetting language="rust" methods="size() weight()" expressions="browser" />
 
 ## Showing text as a badge
 
@@ -80,7 +84,9 @@ Text::new("Published")
 
 The badge uses the shared badge typography unless you set `size()` or `weight()` explicitly. Gray badges use the theme's neutral badge colors. A badge is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
 
-The `badge()` method defaults to `false` and also takes a closure or an [expression](expressions). Pass `false` to return to ordinary text.
+The `badge()` setting defaults to `false`. Pass `false` to return to ordinary text.
+
+<DynamicSetting language="rust" methods="badge()" expressions="browser" />
 
 ## Mixing component types
 

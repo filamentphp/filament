@@ -76,7 +76,9 @@ Choose `filament.ColorGray` (the default), `filament.ColorPrimary`, `filament.Co
 
 Unsupported color, size or weight values fail rendering with an error that includes the rejected value. This also applies to values returned by callbacks or expressions.
 
-The `Color()` method also takes a callback or an [expression](expressions), just as `Content()` does:
+<DynamicSetting language="go" methods="Color()" expressions="browser" />
+
+For example, you may change the color when a field's value changes:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -99,7 +101,9 @@ filament.NewText("Publication summary").
 	Weight(filament.TextWeightSemibold)
 ```
 
-Sizes are `filament.TextSizeXs`, `TextSizeSm`, `TextSizeMd`, `TextSizeLg`, and `TextSizeXl`. Weights are `filament.TextWeightNormal`, `TextWeightMedium`, `TextWeightSemibold`, and `TextWeightBold`. Both setters also take a callback or an [expression](expressions). Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+Sizes are `filament.TextSizeXs`, `TextSizeSm`, `TextSizeMd`, `TextSizeLg`, and `TextSizeXl`. Weights are `filament.TextWeightNormal`, `TextWeightMedium`, `TextWeightSemibold`, and `TextWeightBold`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+
+<DynamicSetting language="go" methods="Size() Weight()" expressions="browser" />
 
 ## Showing text as a badge
 
@@ -115,7 +119,9 @@ filament.NewText("Published").
 
 The badge uses the shared badge typography unless you set `Size()` or `Weight()` explicitly. Gray badges use the theme's neutral badge colors. A badge is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
 
-The `Badge()` method defaults to `false` and also takes a callback or an [expression](expressions). Pass `false` to return to ordinary text.
+The `Badge()` setting defaults to `false`. Pass `false` to return to ordinary text.
+
+<DynamicSetting language="go" methods="Badge()" expressions="browser" />
 
 ## Keys
 

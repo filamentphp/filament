@@ -799,11 +799,13 @@ fn text_colors() -> Form {
                     })
                     .into(),
                 Text::new("Reset")
-                    .size(TextSize::Xl)
+                    .color(|_: Context| async { Err(laravel::Error::msg("replaced color evaluated")) })
+                    .color(Color::Gray)
+                    .size(|_: Context| async { Err(laravel::Error::msg("replaced size evaluated")) })
                     .size(TextSize::Sm)
-                    .weight(TextWeight::Bold)
+                    .weight(|_: Context| async { Err(laravel::Error::msg("replaced weight evaluated")) })
                     .weight(TextWeight::Normal)
-                    .badge(true)
+                    .badge(|_: Context| async { Err(laravel::Error::msg("replaced badge evaluated")) })
                     .badge(false)
                     .into(),
             ])

@@ -95,10 +95,12 @@ With a Tailwind prefix, bridge only the foundations you customize to Filament's 
 | `--font-weight-normal` | `--tw-font-weight-normal` | Normal text |
 | `--font-weight-medium` | `--tw-font-weight-medium` | Labels, buttons, metadata and selected options |
 | `--font-weight-semibold` | `--tw-font-weight-semibold` | Headings and active navigation |
+| `--font-weight-bold` | `--tw-font-weight-bold` | Text configured with `bold` |
 | `--text-xs` | `--tw-text-xs` | Caption size |
 | `--text-sm` | `--tw-text-sm` | Body size |
 | `--text-base` | `--tw-text-base` | Section title size |
-| `--text-lg` | `--tw-text-lg` | Brand size |
+| `--text-lg` | `--tw-text-lg` | Brand and large text size |
+| `--text-xl` | `--tw-text-xl` | Extra-large text size |
 | `--text-2xl` | `--tw-text-2xl` | Page heading size |
 | `--radius-md` | `--tw-radius-md` | Corner baseline |
 | `--container-7xl` | `--tw-container-7xl` | Maximum content width |
@@ -133,7 +135,7 @@ Load Inter separately. For component-only imports, keep your application's body 
 
 | Role | Size | Line height | Used for |
 | --- | --- | --- | --- |
-| Caption | `--fi-font-size-caption` | `--fi-line-height-caption` | Selected-option badges |
+| Caption | `--fi-font-size-caption` | `--fi-line-height-caption` | Badges and text configured with `xs` |
 | Body | `--fi-font-size-body` | `--fi-line-height-body` | Text and controls |
 | Tight body | `--fi-font-size-body` | `--fi-line-height-tight` | Field labels, buttons, navigation, options and supporting text |
 | Title | `--fi-font-size-title` | `--fi-line-height-title` | Section headings |
@@ -142,7 +144,7 @@ Load Inter separately. For component-only imports, keep your application's body 
 | Brand | `--fi-font-size-brand` | `--fi-line-height-title` | Panel brand |
 | Heading | `--fi-font-size-heading` | `--fi-line-height-heading` | Page heading |
 
-Caption, body, title, brand and heading sizes default to Tailwind's `--text-xs`, `--text-sm`, `--text-base`, `--text-lg` and `--text-2xl` respectively. Tight body shares the body size. Line heights remain lengths in `rem`: body defaults to `1.5rem` (24px at a 16px root), tight body to `1.25rem` (20px). They don't follow Tailwind's paired unitless line-height ratios. Set length-valued line-height roles explicitly when your font or size changes need different proportions.
+Caption, body, title, large text, extra-large text and heading sizes default to Tailwind's `--text-xs`, `--text-sm`, `--text-base`, `--text-lg`, `--text-xl` and `--text-2xl` respectively. Tight body shares the body size; the brand shares the large text size. Line heights remain lengths in `rem`: body defaults to `1.5rem` (24px at a 16px root), tight body to `1.25rem` (20px). They don't follow Tailwind's paired unitless line-height ratios. Set length-valued line-height roles explicitly when your font or size changes need different proportions.
 
 `--font-weight-normal`, `--font-weight-medium` and `--font-weight-semibold` control normal text, labels/buttons and emphasized text respectively. Text configured with `bold` follows `--font-weight-bold`, falling back to `700`. `--fi-letter-spacing-body` controls normal text tracking, `--fi-letter-spacing-title` section headings and the brand, and `--fi-letter-spacing-heading` page headings.
 

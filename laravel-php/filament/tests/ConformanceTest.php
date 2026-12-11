@@ -304,7 +304,11 @@ class ConformanceFixture
                     ->size(static fn (Context $context): string => $context->getString('status') === 'published' ? 'md' : 'lg')
                     ->weight(static fn (Context $context): string => $context->getString('status') === 'published' ? 'bold' : 'normal')
                     ->badge(static fn (Context $context): bool => $context->getString('status') === 'published'),
-                Text::make('Reset')->size('xl')->size('sm')->weight('bold')->weight('normal')->badge()->badge(false),
+                Text::make('Reset')
+                    ->color(static fn (): never => throw new RuntimeException('Replaced color evaluated'))->color('gray')
+                    ->size(static fn (): never => throw new RuntimeException('Replaced size evaluated'))->size('sm')
+                    ->weight(static fn (): never => throw new RuntimeException('Replaced weight evaluated'))->weight('normal')
+                    ->badge(static fn (): never => throw new RuntimeException('Replaced badge evaluated'))->badge(false),
             ]),
         ]);
     }

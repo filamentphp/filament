@@ -108,7 +108,7 @@ class Text extends Component
             'color' => $color,
             'size' => $size,
             'weight' => $weight,
-            'badge' => (bool) $context->prop('badge', $this->isBadge, $this),
+            'badge' => $this->evaluateBoolean($this->isBadge, $context, 'badge'),
         ];
     }
 }

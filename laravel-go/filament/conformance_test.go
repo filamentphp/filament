@@ -681,8 +681,19 @@ func conformanceTextColors() *filament.Form {
 				Badge(func(ctx *filament.Context) (bool, error) {
 					return ctx.String("status") == "published", nil
 				}),
-			filament.NewText("Reset").Size(filament.TextSizeXl).Size(filament.TextSizeSm).
-				Weight(filament.TextWeightBold).Weight(filament.TextWeightNormal).Badge(true).Badge(false),
+			filament.NewText("Reset").
+				Color(func(*filament.Context) (filament.Color, error) {
+					return "", errors.New("replaced color evaluated")
+				}).Color(filament.ColorGray).
+				Size(func(*filament.Context) (filament.TextSize, error) {
+					return "", errors.New("replaced size evaluated")
+				}).Size(filament.TextSizeSm).
+				Weight(func(*filament.Context) (filament.TextWeight, error) {
+					return "", errors.New("replaced weight evaluated")
+				}).Weight(filament.TextWeightNormal).
+				Badge(func(*filament.Context) (bool, error) {
+					return false, errors.New("replaced badge evaluated")
+				}).Badge(false),
 		}),
 	})
 }
