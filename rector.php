@@ -5,7 +5,9 @@ use Filament\Tests\Rector\Rules\MovePestTestClassesToEndRector;
 use Filament\Tests\Rector\Rules\ScopePestTestHelpersRector;
 use Rector\Caching\ValueObject\Storage\MemoryCacheStorage;
 use Rector\CodingStyle\Rector\Assign\SplitDoubleAssignRector;
+use Rector\CodingStyle\Rector\FuncCall\StrictArraySearchRector;
 use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
+use Rector\CodingStyle\Rector\String_\UseClassKeywordForClassNameResolutionRector;
 use Rector\Config\RectorConfig;
 use Rector\DeadCode\Rector\Assign\RemoveUnusedVariableAssignRector;
 use Rector\DeadCode\Rector\Class_\RemoveParentDelegatingClassMethodRector;
@@ -49,6 +51,7 @@ return RectorConfig::configure()
     ->withPreparedSets(
         deadCode: true,
         codeQuality: true,
+        codingStyle: true,
         typeDeclarations: true,
         typeDeclarationDocblocks: true,
         privatization: true,
@@ -107,6 +110,17 @@ return RectorConfig::configure()
         RemoveArgumentFromDefaultParentCallRector::class,
         RemoveNullArgOnNullDefaultParamRector::class,
         RemoveNullNamedArgOnNullDefaultParamRector::class,
+        // Class names inside generated code strings read better as they are.
+        UseClassKeywordForClassNameResolutionRector::class => [
+            __DIR__ . '/packages/upgrade/src/Rector/AddPanelParamToRouteMethodsRector.php',
+            __DIR__ . '/packages/upgrade/src/Rector/ReplaceStringPanelParamWithPanelParamRector.php',
+        ],
+        // Compares values of different types on purpose, e.g. a string state path with int keys.
+        StrictArraySearchRector::class => [
+            __DIR__ . '/packages/actions/src/Concerns/InteractsWithSelectedRecords.php',
+            __DIR__ . '/packages/panels/src/Navigation/NavigationManager.php',
+            __DIR__ . '/packages/schemas/src/Components/Concerns/CanBeRepeated.php',
+        ],
         // Kept uninitialized on purpose to test unset properties.
         RestoreDefaultNullToNullableTypePropertyRector::class => [
             __DIR__ . '/tests/src/Schemas/Concerns/InteractsWithSchemasTest.php',
