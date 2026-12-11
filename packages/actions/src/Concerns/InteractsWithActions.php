@@ -495,7 +495,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
     {
         $action = $this->getMountedAction();
 
-        if (! $action) {
+        if (! $action instanceof Action) {
             return null;
         }
 
