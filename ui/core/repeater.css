@@ -23,6 +23,28 @@
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
 }
 
+/* Keep the field readable when the actions need their own line. */
+.fi-fo-repeater-item[data-simple] {
+    @apply gap-fi-action flex flex-wrap items-start p-0;
+
+    outline: none;
+
+    & > .fi-sc {
+        @apply min-w-0 flex-1 basis-64;
+    }
+
+    /* Level with the control, even when a message shows under it. */
+    & > .fi-fo-repeater-item-actions {
+        @apply ms-auto max-w-full flex-wrap items-center;
+
+        min-height: var(--fi-control-min-height);
+    }
+
+    & > .fi-sc > * > .fi-fo-field-label {
+        @apply sr-only;
+    }
+}
+
 .fi-fo-repeater-item-actions {
     @apply gap-fi-action flex justify-end;
 }

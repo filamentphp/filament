@@ -88,6 +88,12 @@ type Field interface {
 	// aren't called. A callback resolves inside each item with its subject
 	// and current values, and is skipped during startup checks.
 	ItemSchema() *Prop[*Schema]
+	// SimpleItem returns the name of the one field each item holds, for a
+	// field with an ItemSchema whose value is a flat list of that field's
+	// values, such as a simple [Repeater], or "" for a list of maps, as by
+	// default. The form fills each item from one value, holding it under this
+	// name, and submits each item as its value.
+	SimpleItem() string
 	// ItemProps returns the props of one item's `repeater-item` node besides
 	// its `item` key, for a field with an ItemSchema, as a map whose [Prop]
 	// values the browser follows as Props' do. ctx is inside the item, so
@@ -587,6 +593,9 @@ func (f *FieldBase[Self]) Problems() []string { return nil }
 // ItemSchema returns nil: by default a field holds one value, not items.
 func (f *FieldBase[Self]) ItemSchema() *Prop[*Schema] { return nil }
 
+// SimpleItem returns "": by default a field's items are maps of their values.
+func (f *FieldBase[Self]) SimpleItem() string { return "" }
+
 // ItemProps returns no props for a field's items, as fields do by default.
 func (f *FieldBase[Self]) ItemProps(*Context) (map[string]any, error) { return nil, nil }
 
@@ -786,7 +795,7 @@ func (f *formField) fillValue(ctx context.Context, state *FormState, value any) 
 
 	if f.ItemSchema() != nil {
 		if _, isItems := value.(Items); !isItems {
-			value = keyedItems(value)
+			value = keyedItems(value, f.SimpleItem())
 		}
 	}
 

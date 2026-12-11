@@ -374,7 +374,14 @@ impl Tree {
     pub(crate) fn may_be_dynamic(&self, key: &str) -> bool {
         self.entries.iter().filter(|entry| entry.dynamic).any(|entry| {
             let scope = entry.key.clone().unwrap_or_else(|| entry.keys.join("."));
-            scope.is_empty() || key.strip_prefix(&scope).is_some_and(|rest| rest.starts_with('.'))
+            let mut target = key.split('.');
+
+            // Static repeater items use `*` for any one item key.
+            scope.is_empty()
+                || scope
+                    .split('.')
+                    .all(|part| target.next().is_some_and(|value| part == "*" || part == value))
+                    && target.next().is_some()
         })
     }
 
@@ -1023,6 +1030,15 @@ fn walk<'f>(
                 Some(parent) => format!("{}/{position}", entries[parent].location),
                 None => position.to_string(),
             };
+            if matches!(mode, Mode::Live { .. })
+                && let Inner::Field(field) = &*component.0
+                && field.simple_item().is_some()
+                && field.item_identity().is_some()
+            {
+                return Err(laravel::Error::msg(
+                    "a simple collection cannot have item identity, which needs items that are objects",
+                ));
+            }
             #[cfg(feature = "database")]
             if match &*component.0 {
                 Inner::Node(node) => node.relationship.is_some(),
