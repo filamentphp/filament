@@ -17,13 +17,15 @@ fn members() -> Repeater {
     Repeater::new("members").schema([
         TextInput::new("name").required(true).into(),
         // Reads the discount beside the repeater from inside an item.
-        Component::from(TextInput::new("role").placeholder(|context: Context| async move {
-            Ok(format!(
-                "{} at {}",
-                context.get_string("name").unwrap_or_default(),
-                context.get_string("../../discount").unwrap_or_default()
-            ))
-        })),
+        Component::from(
+            TextInput::new("role").placeholder(|context: Context| async move {
+                Ok(format!(
+                    "{} at {}",
+                    context.get_string("name").unwrap_or_default(),
+                    context.get_string("../../discount").unwrap_or_default()
+                ))
+            }),
+        ),
     ])
 }
 
@@ -55,7 +57,10 @@ async fn a_repeater_fills_from_a_list_and_nests_its_items_keys_and_state_paths()
         )
         .equals("page.schema.0.schema.1.type", "repeater")
         .equals("page.schema.0.schema.1.key", "settings.members")
-        .equals("page.schema.0.schema.1.props.addActionLabel", "Add to members")
+        .equals(
+            "page.schema.0.schema.1.props.addActionLabel",
+            "Add to members",
+        )
         .equals("page.schema.0.schema.1.schema.1.type", "repeater-item")
         .equals("page.schema.0.schema.1.schema.1.key", "settings.members.1")
         .equals("page.schema.0.schema.1.schema.1.props.item", "1")
@@ -63,7 +68,10 @@ async fn a_repeater_fills_from_a_list_and_nests_its_items_keys_and_state_paths()
             "page.schema.0.schema.1.schema.1.schema.0.key",
             "settings.members.1.name",
         )
-        .equals("page.schema.0.schema.1.schema.1.schema.0.props.name", "members.1.name")
+        .equals(
+            "page.schema.0.schema.1.schema.1.schema.0.props.name",
+            "members.1.name",
+        )
         // `get()` reads the item's own fields, and `../../` the fields beside the repeater.
         .equals(
             "page.schema.0.schema.1.schema.1.schema.1.props.placeholder",
@@ -102,9 +110,12 @@ async fn a_repeater_fills_from_a_list_and_nests_its_items_keys_and_state_paths()
         .assert_errors(&["members.0.name"]);
 }
 
-#[laravel::test]
-async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
-    let app = common::form_app(Submitted::default().form().schema([Component::from(members())]));
+fn members_app() -> (Application, Value) {
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema([Component::from(members())]),
+    );
     let state = json!({
         "members": ["a", "b"],
         "members.a.name": "Ada",
@@ -113,13 +124,28 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
         "members.b.role": "",
     });
 
+    (app, state)
+}
+
+#[laravel::test]
+async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
+    let (app, state) = members_app();
+
     let response = app
         .post(METHODS)
-        .json(common::call("settings.members", "add", json!({}), state.clone()))
+        .json(common::call(
+            "settings.members",
+            "add",
+            json!({}),
+            state.clone(),
+        ))
         .await
         .assert_ok()
         .json();
-    let keys = response["state"]["members"].as_array().expect("the item keys").clone();
+    let keys = response["state"]["members"]
+        .as_array()
+        .expect("the item keys")
+        .clone();
     assert_eq!(&keys[..2], [json!("a"), json!("b")]);
     let added = keys[2].as_str().expect("a key");
     assert_eq!(added.len(), 8);
@@ -160,8 +186,14 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
         .await
         .assert_ok()
         .json();
-    let keys = response["state"]["members"].as_array().expect("the item keys").clone();
-    assert_eq!((keys.len(), &keys[0], &keys[2]), (3, &json!("a"), &json!("b")));
+    let keys = response["state"]["members"]
+        .as_array()
+        .expect("the item keys")
+        .clone();
+    assert_eq!(
+        (keys.len(), &keys[0], &keys[2]),
+        (3, &json!("a"), &json!("b"))
+    );
     let copy = keys[1].as_str().expect("a key");
     assert_eq!(response["state"][format!("members.{copy}.name")], "Ada");
 
@@ -183,25 +215,27 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
         .iter()
         .map(|item| item["props"]["item"].clone())
         .collect();
-    assert_eq!(items, [json!("b"), json!("a")], "the repeater renders in its new order");
+    assert_eq!(
+        items,
+        [json!("b"), json!("a")],
+        "the repeater renders in its new order"
+    );
 
     // An item's fields are found at their keys.
     app.post(METHODS)
-        .json(common::call("settings.members.a", "add", json!({}), state.clone()))
+        .json(common::call(
+            "settings.members.a",
+            "add",
+            json!({}),
+            state.clone(),
+        ))
         .await
         .assert_not_found();
 }
 
 #[laravel::test]
 async fn a_repeater_action_on_items_that_are_gone_changes_only_what_it_still_can() {
-    let app = common::form_app(Submitted::default().form().schema([Component::from(members())]));
-    let state = json!({
-        "members": ["a", "b"],
-        "members.a.name": "Ada",
-        "members.a.role": "",
-        "members.b.name": "Grace",
-        "members.b.role": "",
-    });
+    let (app, state) = members_app();
 
     // An order that names only some items, or items that are gone, puts the ones it names
     // first and keeps the others after them.
@@ -226,7 +260,12 @@ async fn a_repeater_action_on_items_that_are_gone_changes_only_what_it_still_can
     ] {
         let response = app
             .post(METHODS)
-            .json(common::call("settings.members", method, arguments, state.clone()))
+            .json(common::call(
+                "settings.members",
+                method,
+                arguments,
+                state.clone(),
+            ))
             .await
             .assert_ok()
             .json();
@@ -247,21 +286,21 @@ fn moded_members() -> Application {
                     ("locked", "Locked"),
                     ("gone", "Gone"),
                 ])),
-                Component::from(
-                    TextInput::new("next").after_state_updated(|context: Context| async move {
+                Component::from(TextInput::new("next").after_state_updated(
+                    |context: Context| async move {
                         let next = context.get_string("next").unwrap_or_default();
                         context.set("mode", next);
                         Ok(())
-                    }),
-                ),
+                    },
+                )),
                 Component::from(
                     members()
                         .disabled(|context: Context| async move {
                             Ok(context.get_string("mode").as_deref() == Some("locked"))
                         })
-                        .hidden(
-                            |context: Context| async move { Ok(context.get_string("mode").as_deref() == Some("gone")) },
-                        ),
+                        .hidden(|context: Context| async move {
+                            Ok(context.get_string("mode").as_deref() == Some("gone"))
+                        }),
                 ),
             ]),
     )
@@ -304,7 +343,12 @@ async fn a_hidden_repeater_cant_be_called_and_hides_its_fields() {
     let app = moded_members();
 
     app.post(METHODS)
-        .json(common::call("settings.members", "add", json!({}), moded_state("gone")))
+        .json(common::call(
+            "settings.members",
+            "add",
+            json!({}),
+            moded_state("gone"),
+        ))
         .await
         .assert_not_found();
 
@@ -372,7 +416,9 @@ async fn a_repeater_with_dots_in_its_name_checks_deletable_inside_the_item_it_re
     let app = common::form_app(
         Submitted::default()
             .form()
-            .fill_using(|_| async { Ok(json!({ "lock": "yes", "team": { "members": [{ "name": "Ada" }] } })) })
+            .fill_using(|_| async {
+                Ok(json!({ "lock": "yes", "team": { "members": [{ "name": "Ada" }] } }))
+            })
             .schema([
                 TextInput::new("lock").into(),
                 Component::from(
@@ -404,7 +450,8 @@ async fn a_repeater_with_dots_in_its_name_checks_deletable_inside_the_item_it_re
 }
 
 #[laravel::test]
-async fn a_request_runs_a_repeaters_callbacks_once_each_time_the_values_change_not_once_for_each_item() {
+async fn a_request_runs_a_repeaters_callbacks_once_each_time_the_values_change_not_once_for_each_item()
+ {
     async fn runs(count: usize) -> usize {
         let runs = Arc::new(AtomicUsize::new(0));
         let counted = Arc::clone(&runs);
@@ -421,8 +468,7 @@ async fn a_request_runs_a_repeaters_callbacks_once_each_time_the_values_change_n
                 ),
             ]),
         );
-        let mut state =
-            json!({ "title": "Hi", "members": (0..count).map(|index| index.to_string()).collect::<Vec<_>>() });
+        let mut state = json!({ "title": "Hi", "members": (0..count).map(|index| index.to_string()).collect::<Vec<_>>() });
 
         for index in 0..count {
             state[format!("members.{index}.name")] = json!(index.to_string());
@@ -465,20 +511,22 @@ async fn a_hook_can_set_a_repeaters_items_as_a_list_or_an_object_of_their_values
                     }),
             ),
             // Reads the items before the walk reaches the repeater, so it sees them keyed.
-            Component::from(Section::new("Summary").schema(|context: Context| async move {
-                Ok(if context.get("members").is_object() {
-                    vec![TextInput::new("notice").default("has members").into()]
-                } else {
-                    Vec::new()
-                })
-            })),
             Component::from(
-                Repeater::new("members").schema([TextInput::new("name"), TextInput::new("role").default("member")]),
+                Section::new("Summary").schema(|context: Context| async move {
+                    Ok(if context.get("members").is_object() {
+                        vec![TextInput::new("notice").default("has members").into()]
+                    } else {
+                        Vec::new()
+                    })
+                }),
             ),
+            Component::from(Repeater::new("members").schema([
+                TextInput::new("name"),
+                TextInput::new("role").default("member"),
+            ])),
         ]),
     );
-    let state =
-        |seed: &str| json!({ "seed": seed, "members": ["k3f9"], "members.k3f9.name": "Old", "members.k3f9.role": "" });
+    let state = |seed: &str| json!({ "seed": seed, "members": ["k3f9"], "members.k3f9.name": "Old", "members.k3f9.role": "" });
 
     app.post(METHODS)
         .json(common::update("seed", &state("list")))
@@ -549,14 +597,15 @@ async fn a_repeater_filled_with_keys_that_cant_key_items_numbers_them() {
 async fn a_repeater_method_that_changes_nothing_runs_no_hooks() {
     let runs = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&runs);
-    let app = common::form_app(
-        Submitted::default()
-            .form()
-            .schema([members().after_state_updated(move |_| {
-                counted.fetch_add(1, Ordering::SeqCst);
-                async { Ok(()) }
-            })]),
-    );
+    let app =
+        common::form_app(
+            Submitted::default()
+                .form()
+                .schema([members().after_state_updated(move |_| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    async { Ok(()) }
+                })]),
+        );
     let state = json!({ "members": ["a"], "members.a.name": "Ada", "members.a.role": "" });
 
     let response = app
@@ -604,18 +653,21 @@ async fn a_repeater_without_a_schema_still_holds_items() {
 #[laravel::test]
 async fn a_hook_that_sets_a_repeaters_item_keys_then_an_items_value_keeps_the_others() {
     let app = common::form_app(Submitted::default().form().schema([
-        Component::from(
-            TextInput::new("seed").after_state_updated(|context: Context| async move {
+        Component::from(TextInput::new("seed").after_state_updated(
+            |context: Context| async move {
                 context.set("members", json!(["a", "b"]));
                 context.set("members.a.name", "Ada");
                 Ok(())
-            }),
-        ),
+            },
+        )),
         Component::from(Repeater::new("members").schema([TextInput::new("name")])),
     ]));
 
     app.post(METHODS)
-        .json(common::update("seed", &json!({ "seed": "x", "members": [] })))
+        .json(common::update(
+            "seed",
+            &json!({ "seed": "x", "members": [] }),
+        ))
         .await
         .assert_ok()
         .assert_json_path(
@@ -633,7 +685,10 @@ async fn a_repeater_holds_the_items_the_browser_sends_only_as_a_list_of_keys() {
     );
 
     app.post(METHODS)
-        .json(common::update("members", &json!({ "members": { "x": {} } })))
+        .json(common::update(
+            "members",
+            &json!({ "members": { "x": {} } }),
+        ))
         .await
         .assert_ok()
         .assert_json_path("state.members", json!([]));
@@ -670,7 +725,10 @@ async fn a_repeater_keeps_the_order_of_the_item_keys_the_browser_sends() {
         .collect();
     assert_eq!(items, [&json!("0"), &json!("n"), &json!("m")]);
 
-    app.post(METHODS).json(common::submit(state)).await.assert_submitted();
+    app.post(METHODS)
+        .json(common::submit(state))
+        .await
+        .assert_submitted();
     assert_eq!(
         submitted.get().expect("submitted")["rows"],
         json!([{ "name": "a" }, { "name": "b" }, { "name": "c" }])

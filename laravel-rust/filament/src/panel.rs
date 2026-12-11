@@ -152,7 +152,10 @@ impl Panel {
 
     fn view_data(&self) -> ViewData {
         ViewData {
-            theme: self.vite_theme.clone().unwrap_or_else(|| DEFAULT_THEME.to_owned()),
+            theme: self
+                .vite_theme
+                .clone()
+                .unwrap_or_else(|| DEFAULT_THEME.to_owned()),
             page: PAGE_COMPONENT,
         }
     }
@@ -162,7 +165,10 @@ impl Panel {
     fn routed_pages(&self) -> Vec<&Arc<Page>> {
         let mut slugs = BTreeSet::new();
 
-        self.pages.iter().filter(|page| slugs.insert(page.slug())).collect()
+        self.pages
+            .iter()
+            .filter(|page| slugs.insert(page.slug()))
+            .collect()
     }
 
     /// What's wrong with the setup of the panel's pages, forms, and fields, each with its
@@ -178,7 +184,9 @@ impl Panel {
             let location = format!("{panel}, page \"{}\"", page.slug());
 
             if !slugs.insert(page.slug()) {
-                problems.push(format!("{location}: another page in the panel has the same slug"));
+                problems.push(format!(
+                    "{location}: another page in the panel has the same slug"
+                ));
             }
 
             for problem in page.problems().await? {
@@ -242,8 +250,11 @@ impl ServiceProvider for Panel {
                             let page = page.props(&methods_url, &Context::new(request)).await?;
 
                             Ok::<_, laravel::Error>(
-                                inertia::render("filament/Page", props! { "panel" => panel_props, page })
-                                    .with_view_data("filament", view_data),
+                                inertia::render(
+                                    "filament/Page",
+                                    props! { "panel" => panel_props, page },
+                                )
+                                .with_view_data("filament", view_data),
                             )
                         }
                     });
@@ -298,16 +309,22 @@ fn register_methods(route: &mut Router, url: &str, page: &Arc<Page>) {
 
             async move {
                 require_json(&request)?;
+
                 if request.header("x-inertia").is_some() {
                     return Err(laravel::abort_with(
                         400,
                         "Component methods must be called with JSON, not an Inertia visit.",
                     ));
                 }
+
                 limit_body(&request.parse()?)?;
                 let input: MethodRequest = request.parse()?;
                 input.require()?;
-                let response = page.call(Context::new(request), input).await?.or_abort(404)?;
+
+                let response = page
+                    .call(Context::new(request), input)
+                    .await?
+                    .or_abort(404)?;
 
                 Ok::<_, laravel::Error>(Json(response))
             }

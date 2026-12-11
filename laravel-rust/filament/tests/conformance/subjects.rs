@@ -23,9 +23,10 @@ fn description(context: &Context) -> laravel::Result<String> {
     if context.subject_type().is_none() {
         return Ok("data-only".to_owned());
     }
-    Ok(context
-        .subject::<SubjectPost>()?
-        .map_or_else(|| "type-only".to_owned(), |post| format!("{}:{}", post.id, post.title)))
+    Ok(context.subject::<SubjectPost>()?.map_or_else(
+        || "type-only".to_owned(),
+        |post| format!("{}:{}", post.id, post.title),
+    ))
 }
 
 fn snapshot() -> Text {
@@ -245,7 +246,9 @@ fn nested(subject: Subject) -> Form {
                 .subject(subject)
                 .schema([Component::from(probe()), snapshot().into()])])
             .into(),
-        Repeater::new("rows").schema([TextInput::new("name")]).into(),
+        Repeater::new("rows")
+            .schema([TextInput::new("name")])
+            .into(),
     ])
 }
 

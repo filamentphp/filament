@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::Context;
-use filament::forms::{BoxFuture, Field, FieldBase, Form, Repeater, ResolvedField, Select, TextInput};
+use filament::forms::{
+    BoxFuture, Field, FieldBase, Form, Repeater, ResolvedField, Select, TextInput,
+};
 use filament::props::Props;
 use filament::schema::Component;
 use laravel::testing::prelude::*;
@@ -47,7 +49,11 @@ async fn a_rule_runs_after_the_built_in_validation_passes() {
     );
     // The built-in limit fails first, so the rule doesn't run, and its message names the attribute.
     assert_eq!(
-        errors(form(), json!({ "username": "far too long for a login name" })).await,
+        errors(
+            form(),
+            json!({ "username": "far too long for a login name" })
+        )
+        .await,
         json!({ "username": "The login name field must not be greater than 20 characters." })
     );
     assert_eq!(
@@ -61,7 +67,10 @@ async fn a_rule_runs_after_the_built_in_validation_passes() {
         .json(common::submit(json!({ "username": "taylor-otwell" })))
         .await
         .assert_submitted();
-    assert_eq!(submitted.get(), Some(json!({ "username": "taylor-otwell" })));
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "username": "taylor-otwell" }))
+    );
 }
 
 #[laravel::test]
@@ -154,7 +163,8 @@ async fn a_rule_inside_a_repeater_item_reads_the_items_siblings() {
             Repeater::new("members")
                 .schema([
                     TextInput::new("email"),
-                    TextInput::new("confirm_email").rules([Rule::same("email").message("The emails must match.")]),
+                    TextInput::new("confirm_email")
+                        .rules([Rule::same("email").message("The emails must match.")]),
                 ])
                 .into(),
         ])
@@ -180,7 +190,10 @@ async fn a_rule_inside_a_repeater_item_reads_the_items_siblings() {
 struct NotAdmin;
 
 impl ValidationRule for NotAdmin {
-    fn validate(&self, field: &RuleField<'_>) -> impl Future<Output = Result<(), RuleError>> + Send {
+    fn validate(
+        &self,
+        field: &RuleField<'_>,
+    ) -> impl Future<Output = Result<(), RuleError>> + Send {
         future::ready(match field.value.and_then(|value| value.as_str()) {
             Some("admin") => Err(field.reject(":attribute can't be admin.")),
             _ => Ok(()),
@@ -191,13 +204,19 @@ impl ValidationRule for NotAdmin {
 #[laravel::test]
 async fn a_custom_rule_names_the_field_by_its_validation_label() {
     let form = || {
-        Submitted::default().form().schema([
-            Repeater::new("members").schema([TextInput::new("code").label("Code").rules([Rule::custom(NotAdmin)])])
-        ])
+        Submitted::default()
+            .form()
+            .schema([Repeater::new("members").schema([TextInput::new("code")
+                .label("Code")
+                .rules([Rule::custom(NotAdmin)])])])
     };
 
     assert_eq!(
-        errors(form(), json!({ "members": ["k1"], "members.k1.code": "admin" })).await,
+        errors(
+            form(),
+            json!({ "members": ["k1"], "members.k1.code": "admin" })
+        )
+        .await,
         json!({ "members.k1.code": "code can't be admin." })
     );
 }
@@ -211,7 +230,9 @@ async fn validated_false_skips_validation_of_a_field_left_out_of_the_submission(
                 .validated(false)
                 .required(true)
                 .rules([Rule::min_length(10)]),
-            TextInput::new("pin").submitted(false).rules([Rule::min_length(4)]),
+            TextInput::new("pin")
+                .submitted(false)
+                .rules([Rule::min_length(4)]),
             TextInput::new("name").validated(false).required(true),
         ])
     };
@@ -286,10 +307,9 @@ impl Field for Rating {
                 return Ok(field.required_error(value));
             }
 
-            Ok(
-                (!value.is_u64())
-                    .then(|| field.validation_message("integer", "The :attribute field must be a number.")),
-            )
+            Ok((!value.is_u64()).then(|| {
+                field.validation_message("integer", "The :attribute field must be a number.")
+            }))
         })
     }
 }
@@ -350,9 +370,11 @@ async fn rules_and_the_submit_handler_share_one_submitted_state_conversion() {
     let conversions = Arc::new(AtomicUsize::new(0));
     let submitted = Submitted::default();
     let app = common::form_app(
-        submitted
-            .form()
-            .schema([Counted(FieldBase::new("code", "code"), Arc::clone(&conversions)).rules([Rule::max_length(3)])]),
+        submitted.form().schema([Counted(
+            FieldBase::new("code", "code"),
+            Arc::clone(&conversions),
+        )
+        .rules([Rule::max_length(3)])]),
     );
 
     // The rule reads the trimmed value.
@@ -400,23 +422,24 @@ mod database {
 
     #[laravel::test]
     async fn a_unique_rule_ignores_the_bound_record_from_the_server() {
-        let app =
-            common::configure([
-                Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
-                    .subject(Subject::of::<Article>().resolve_using(|_| async {
-                        Article::query()
-                            .filter(Article::title.eq("Edited"))
-                            .first_or_fail()
-                            .await
-                    }))
-                    .schema([TextInput::new("title").rules(|context: Context| async move {
+        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+            Form::new("settings")
+                .subject(Subject::of::<Article>().resolve_using(|_| async {
+                    Article::query()
+                        .filter(Article::title.eq("Edited"))
+                        .first_or_fail()
+                        .await
+                }))
+                .schema([
+                    TextInput::new("title").rules(|context: Context| async move {
                         let id = context.subject::<Article>()?.map(|article| article.id);
                         Ok(vec![Rule::unique(Article::title).ignore(id).into()])
-                    })])
-                    .submit_using(|_, _: serde_json::Value| async { Ok(()) })])]),
-            ])
-            .with_migrations(migrations())
-            .create();
+                    }),
+                ])
+                .submit_using(|_, _: serde_json::Value| async { Ok(()) }),
+        ])])])
+        .with_migrations(migrations())
+        .create();
 
         app.scope(async || {
             for title in ["Edited", "Taken"] {
@@ -438,7 +461,10 @@ mod database {
                 .await
                 .assert_ok()
                 .json();
-            assert_eq!(body["errors"], json!({ "title": "The title has already been taken." }));
+            assert_eq!(
+                body["errors"],
+                json!({ "title": "The title has already been taken." })
+            );
         })
         .await;
     }

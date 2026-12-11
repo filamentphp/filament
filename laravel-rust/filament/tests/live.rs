@@ -47,7 +47,10 @@ async fn a_live_field_renders_the_form_again_with_the_state_its_hook_set() {
                         Ok(match context.state().get_string("city") {
                             _ if !reads => "City".to_owned(),
                             Some(city) => format!("City ({city})"),
-                            None => format!("City in {}", context.state().get_string("country").unwrap_or_default()),
+                            None => format!(
+                                "City in {}",
+                                context.state().get_string("country").unwrap_or_default()
+                            ),
                         })
                     }
                 })])
@@ -69,7 +72,10 @@ async fn a_live_field_renders_the_form_again_with_the_state_its_hook_set() {
 
     let response = app
         .post(METHODS)
-        .json(common::update("country", &json!({ "country": "us", "city": "paris" })))
+        .json(common::update(
+            "country",
+            &json!({ "country": "us", "city": "paris" }),
+        ))
         .await
         .assert_ok()
         .assert_json_path("result", Value::Null)
@@ -144,7 +150,10 @@ async fn a_live_field_can_render_only_some_components_again() {
     let keys = common::rendered_keys(&response);
 
     assert_eq!(keys, ["settings.region"]);
-    assert_eq!(response["nodes"]["settings.region"]["props"]["helperText"], "In north");
+    assert_eq!(
+        response["nodes"]["settings.region"]["props"]["helperText"],
+        "In north"
+    );
 
     // A request renders the keys that every field changed in it asks for, and the whole form when
     // one of them doesn't render partially.
@@ -161,7 +170,10 @@ async fn a_live_field_can_render_only_some_components_again() {
         .json();
     let keys = common::rendered_keys(&response);
 
-    assert_eq!(keys, ["settings.city", "settings.preview", "settings.region"]);
+    assert_eq!(
+        keys,
+        ["settings.city", "settings.preview", "settings.region"]
+    );
 
     app.post(METHODS)
         .json(common::update("name", &json!({ "region": "north" })))
@@ -179,7 +191,11 @@ async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
                 .live(|context: Context| async move {
                     Ok(match context.get_string("mode").as_deref() {
                         Some("blur") => Some(Live::default().on_blur()),
-                        Some("slow") => Some(Live::default().on_blur().debounce(Duration::from_millis(900))),
+                        Some("slow") => Some(
+                            Live::default()
+                                .on_blur()
+                                .debounce(Duration::from_millis(900)),
+                        ),
                         Some("off") => None,
                         _ => Some(Live::default()),
                     })
@@ -257,7 +273,9 @@ async fn live_rejects_positive_submillisecond_delays_from_values_and_callbacks()
         for dynamic in [false, true] {
             let field = TextInput::new("title");
             let field = if dynamic {
-                field.live(move |_: Context| async move { Ok(Some(Live::default().debounce(debounce))) })
+                field.live(
+                    move |_: Context| async move { Ok(Some(Live::default().debounce(debounce))) },
+                )
             } else {
                 field.live_debounce(debounce)
             };
@@ -273,7 +291,9 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
     let app = common::form_app(
         Form::new("settings").schema([
             Component::from(TextInput::new("off").live(false)),
-            TextInput::new("blur").live(Live::default().on_blur()).into(),
+            TextInput::new("blur")
+                .live(Live::default().on_blur())
+                .into(),
             // The setter replaces what a shortcut set.
             TextInput::new("reset").live_on_blur().live(false).into(),
             TextInput::new("title")
@@ -307,7 +327,10 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
     // `renders_only_itself()` combines with keys that an expression works out on the server.
     for (title, keys) in [
         ("one", vec!["settings.slug", "settings.title"]),
-        ("wide", vec!["settings.slug", "settings.summary", "settings.title"]),
+        (
+            "wide",
+            vec!["settings.slug", "settings.summary", "settings.title"],
+        ),
     ] {
         let response = app
             .post(METHODS)
@@ -389,29 +412,39 @@ fn contact() -> TextInput {
             })
         })
         .input_type(|context: Context| async move {
-            Ok(if context.state().get_string("method").as_deref() == Some("email") {
-                InputType::Email
-            } else {
-                InputType::Text
-            })
+            Ok(
+                if context.state().get_string("method").as_deref() == Some("email") {
+                    InputType::Email
+                } else {
+                    InputType::Text
+                },
+            )
         })
-        .required(|context: Context| async move { Ok(context.state().get_string("method").is_some()) })
-        .placeholder(|context: Context| async move { Ok(context.state().get_string("method").unwrap_or_default()) })
+        .required(
+            |context: Context| async move { Ok(context.state().get_string("method").is_some()) },
+        )
+        .placeholder(|context: Context| async move {
+            Ok(context.state().get_string("method").unwrap_or_default())
+        })
         .prefix(|context: Context| async move {
-            Ok(if context.state().get_string("method").as_deref() == Some("phone") {
-                "+"
-            } else {
-                ""
-            }
-            .to_owned())
+            Ok(
+                if context.state().get_string("method").as_deref() == Some("phone") {
+                    "+"
+                } else {
+                    ""
+                }
+                .to_owned(),
+            )
         })
         .suffix(|_| async { Ok(String::new()) })
         .max_length(|context: Context| async move {
-            Ok(if context.state().get_string("method").as_deref() == Some("phone") {
-                5
-            } else {
-                0
-            })
+            Ok(
+                if context.state().get_string("method").as_deref() == Some("phone") {
+                    5
+                } else {
+                    0
+                },
+            )
         })
 }
 
@@ -495,7 +528,9 @@ async fn a_fields_settings_can_read_the_forms_state() {
 
     // A phone number has a limit, and shows the VAT number, which is then required.
     app.post(METHODS)
-        .json(common::submit(json!({ "method": "phone", "contact": "123456" })))
+        .json(common::submit(
+            json!({ "method": "phone", "contact": "123456" }),
+        ))
         .await
         .assert_errors(&["contact", "vat_number"]);
 
@@ -611,7 +646,10 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
     // A value set on a field that a hook disables is dropped, since submitting keeps its initial
     // value, and one set on a field that a hook enables is kept.
     app.post(METHODS)
-        .json(update_holding("downgrade", &json!({ "plan": "paid", "price": "30" })))
+        .json(update_holding(
+            "downgrade",
+            &json!({ "plan": "paid", "price": "30" }),
+        ))
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "plan": "free" }));
@@ -665,8 +703,8 @@ async fn a_hook_gets_its_fields_old_value() {
     let slug = |title: &str| title.to_lowercase().replace(' ', "-");
     let app = common::form_app(
         Form::new("settings").schema([
-            Component::from(
-                TextInput::new("title").after_state_updated(move |context: Context| async move {
+            Component::from(TextInput::new("title").after_state_updated(
+                move |context: Context| async move {
                     let state = context.state();
                     let old = context.old().as_str().unwrap_or_default().to_owned();
 
@@ -676,8 +714,8 @@ async fn a_hook_gets_its_fields_old_value() {
                     }
 
                     Ok(())
-                }),
-            ),
+                },
+            )),
             TextInput::new("slug").into(),
             // Echoes its old value, in the type its own values have.
             TextInput::new("code")
@@ -743,7 +781,11 @@ async fn a_hook_gets_its_fields_old_value() {
         .assert_ok()
         .assert_json_path("state", json!({ "echo": "5" }));
     app.post(METHODS)
-        .json(send(json!({ "code": "6", "echo": "x" }), json!(["code"]), json!({})))
+        .json(send(
+            json!({ "code": "6", "echo": "x" }),
+            json!(["code"]),
+            json!({}),
+        ))
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "echo": null }));
@@ -769,7 +811,9 @@ async fn a_selects_old_number_is_the_text_it_holds() {
             Select::new("status")
                 .options([("5", "Five"), ("6", "Six")])
                 .after_state_updated(|context: Context| async move {
-                    context.state().set("echo", (context.old() == &json!("5")).to_string());
+                    context
+                        .state()
+                        .set("echo", (context.old() == &json!("5")).to_string());
                     Ok(())
                 })
                 .into(),
@@ -793,29 +837,31 @@ async fn a_selects_old_number_is_the_text_it_holds() {
 #[laravel::test]
 async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
     let label: Prop<String> = Prop::from(when(state("tags").is_in([1]), "one", "other"));
-    let app =
-        common::form_app(
-            Form::new("settings").schema([
-                Component::from(TextInput::new("trigger").live(true).after_state_updated(
-                    |context: Context| async move {
-                        // JSON numbers, which expressions compare as the browser's, inside a list.
-                        context.set("tags", json!([1, 2]));
-                        Ok(())
-                    },
-                )),
-                Component::from(TextInput::new("tags")),
-                Component::from(Text::new("").content(when(state("tags").is_in([1]), "yes", "no"))),
-                CustomComponent::new("badge", move |context: Context| {
-                    let label = label.clone();
-                    async move { Props::new().prop("label", &label, &context).await }
-                })
-                .into(),
-            ]),
-        );
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(TextInput::new("trigger").live(true).after_state_updated(
+                |context: Context| async move {
+                    // JSON numbers, which expressions compare as the browser's, inside a list.
+                    context.set("tags", json!([1, 2]));
+                    Ok(())
+                },
+            )),
+            Component::from(TextInput::new("tags")),
+            Component::from(Text::new("").content(when(state("tags").is_in([1]), "yes", "no"))),
+            CustomComponent::new("badge", move |context: Context| {
+                let label = label.clone();
+                async move { Props::new().prop("label", &label, &context).await }
+            })
+            .into(),
+        ]),
+    );
 
     let response = app
         .post(METHODS)
-        .json(common::update("trigger", &json!({ "trigger": "go", "tags": null })))
+        .json(common::update(
+            "trigger",
+            &json!({ "trigger": "go", "tags": null }),
+        ))
         .await
         .assert_ok()
         .json();
@@ -829,7 +875,10 @@ async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
     // The component keeps its setting, so the next render works it out again.
     let response = app
         .post(METHODS)
-        .json(common::update("tags", &json!({ "trigger": "", "tags": "3" })))
+        .json(common::update(
+            "tags",
+            &json!({ "trigger": "", "tags": "3" }),
+        ))
         .await
         .assert_ok()
         .json();
@@ -840,8 +889,16 @@ async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
 async fn expressions_read_a_number_too_large_for_a_float_as_infinity() {
     let app = common::form_app(Form::new("settings").schema([
         Component::from(TextInput::new("amount").live(true)),
-        Component::from(Text::new("").content(when(state("amount").is_greater_than(0.0), "positive", "not positive"))),
-        Component::from(Text::new("").content(when(state("amount").is_less_than(0.0), "negative", "not negative"))),
+        Component::from(Text::new("").content(when(
+            state("amount").is_greater_than(0.0),
+            "positive",
+            "not positive",
+        ))),
+        Component::from(Text::new("").content(when(
+            state("amount").is_less_than(0.0),
+            "negative",
+            "not negative",
+        ))),
     ]));
     let huge = format!("1{}", "0".repeat(399));
 

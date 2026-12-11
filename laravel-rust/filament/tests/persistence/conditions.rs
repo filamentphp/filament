@@ -34,14 +34,14 @@ async fn duplicate_relationship_paths_are_rejected_independently_of_schema_order
         if reversed {
             sections.reverse();
         }
-        let app = common::configure([
-            Panel::new("admin").pages([Page::new("settings").schema([Form::new("form")
+        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+            Form::new("form")
                 .persistence(mapping().record_using(move |_| {
                     let identifier = editing.load(Ordering::SeqCst);
                     async move { Article::find_or_fail(identifier).await }
                 }))
-                .schema(sections)])]),
-        ])
+                .schema(sections),
+        ])])])
         .with_migrations(migrations())
         .create();
         app.scope(async || {
@@ -51,9 +51,17 @@ async fn duplicate_relationship_paths_are_rejected_independently_of_schema_order
                 .await
                 .expect("article");
             selected.store(article.id, Ordering::SeqCst);
-            let details = article.details().create().summary("Original").await.expect("details");
+            let details = article
+                .details()
+                .create()
+                .summary("Original")
+                .await
+                .expect("details");
             app.post(METHODS)
-                .json(common::submit_to("form", json!({"details.summary": "Typed"})))
+                .json(common::submit_to(
+                    "form",
+                    json!({"details.summary": "Typed"}),
+                ))
                 .await
                 .assert_status(500);
             assert_eq!(Details::query().count().await.expect("details"), 1);
@@ -71,28 +79,26 @@ async fn duplicate_relationship_paths_are_rejected_independently_of_schema_order
 
 #[laravel::test]
 async fn hidden_relationship_alternates_fail_before_creating_any_records() {
-    let app = common::configure([
-        Panel::new("admin").pages([
-            Page::new("settings").schema([Form::new("create").persistence(mapping()).schema([
-                Component::from(TextInput::new(Article::title)),
-                TextInput::new("mode").submitted(false).into(),
-                Section::new("First")
-                    .key("first")
-                    .state_path("details")
-                    .relationship(Article::details)
-                    .hidden(state("mode").is_not("a"))
-                    .schema([TextInput::new(Details::summary)])
-                    .into(),
-                Section::new("Second")
-                    .key("second")
-                    .state_path("details")
-                    .relationship(Article::details)
-                    .hidden(state("mode").is_not("b"))
-                    .schema([TextInput::new(Details::summary)])
-                    .into(),
-            ])]),
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("create").persistence(mapping()).schema([
+            Component::from(TextInput::new(Article::title)),
+            TextInput::new("mode").submitted(false).into(),
+            Section::new("First")
+                .key("first")
+                .state_path("details")
+                .relationship(Article::details)
+                .hidden(state("mode").is_not("a"))
+                .schema([TextInput::new(Details::summary)])
+                .into(),
+            Section::new("Second")
+                .key("second")
+                .state_path("details")
+                .relationship(Article::details)
+                .hidden(state("mode").is_not("b"))
+                .schema([TextInput::new(Details::summary)])
+                .into(),
         ]),
-    ])
+    ])])])
     .with_migrations(migrations())
     .create();
     app.scope(async || {
@@ -120,9 +126,12 @@ async fn singular_conditions_accept_fixed_values_and_expressions_on_public_compo
                 .state_path("details")
                 .relationship_condition(|_: Context| async { Err(laravel::abort(500)) })
                 .relationship_condition(false)
-                .relationship(Relationship::new(Article::details).persistence(
-                    ModelPersistence::<Details>::new().authorize_using(|_, _| async { Err(laravel::abort(403)) }),
-                ))
+                .relationship(
+                    Relationship::new(Article::details).persistence(
+                        ModelPersistence::<Details>::new()
+                            .authorize_using(|_, _| async { Err(laravel::abort(403)) }),
+                    ),
+                )
                 .schema([TextInput::new(Details::summary)])
                 .into(),
         ]),
@@ -142,7 +151,11 @@ async fn singular_conditions_accept_fixed_values_and_expressions_on_public_compo
     .create();
     app.scope(async || {
         app.get(PAGE).await.assert_ok();
-        for (form, keep) in [("fixed", "yes"), ("expression", "yes"), ("expression", "no")] {
+        for (form, keep) in [
+            ("fixed", "yes"),
+            ("expression", "yes"),
+            ("expression", "no"),
+        ] {
             app.post(METHODS)
                 .json(common::submit_to(
                     form,
@@ -154,7 +167,11 @@ async fn singular_conditions_accept_fixed_values_and_expressions_on_public_compo
         assert_eq!(Article::query().count().await.expect("articles"), 3);
         assert_eq!(Details::query().count().await.expect("details"), 1);
         assert_eq!(
-            Details::query().first_or_fail().await.expect("details").summary,
+            Details::query()
+                .first_or_fail()
+                .await
+                .expect("details")
+                .summary,
             "Summary"
         );
     })
@@ -162,7 +179,8 @@ async fn singular_conditions_accept_fixed_values_and_expressions_on_public_compo
 }
 
 #[laravel::test]
-async fn condition_callbacks_read_server_only_helpers_before_new_owners_exist_but_expressions_do_not() {
+async fn condition_callbacks_read_server_only_helpers_before_new_owners_exist_but_expressions_do_not()
+ {
     let calls = Arc::new(AtomicU64::new(0));
     let deciding = Arc::clone(&calls);
     let callback: Prop<bool> = Prop::from(move |context: Context| {
@@ -173,7 +191,11 @@ async fn condition_callbacks_read_server_only_helpers_before_new_owners_exist_bu
             Ok(context.get_string("driver").as_deref() == Some("yes"))
         }
     });
-    let forms = [("callback", callback), ("expression", state("driver").is("yes").into())].map(|(key, condition)| {
+    let forms = [
+        ("callback", callback),
+        ("expression", state("driver").is("yes").into()),
+    ]
+    .map(|(key, condition)| {
         Form::new(key).persistence(mapping()).schema([
             Component::from(TextInput::new(Article::title)),
             TextInput::new("driver")
@@ -184,16 +206,18 @@ async fn condition_callbacks_read_server_only_helpers_before_new_owners_exist_bu
             Section::new("Details")
                 .state_path("details")
                 .relationship(Relationship::new(Article::details).persistence(
-                    ModelPersistence::<Details>::new().authorize_using(|context: Context, operation| async move {
-                        if operation == Operation::Create {
-                            let parent = context
-                                .parent_subject::<Article>()?
-                                .expect("saved owner in write authorization");
-                            assert_ne!(parent.id, 0);
-                            assert!(context.subject::<Details>()?.is_none());
-                        }
-                        Ok(())
-                    }),
+                    ModelPersistence::<Details>::new().authorize_using(
+                        |context: Context, operation| async move {
+                            if operation == Operation::Create {
+                                let parent = context
+                                    .parent_subject::<Article>()?
+                                    .expect("saved owner in write authorization");
+                                assert_ne!(parent.id, 0);
+                                assert!(context.subject::<Details>()?.is_none());
+                            }
+                            Ok(())
+                        },
+                    ),
                 ))
                 .relationship_condition(condition)
                 .schema([TextInput::new(Details::summary)])
@@ -241,18 +265,23 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
     let excluding = Arc::clone(&excluded);
     let disabled = Arc::new(AtomicBool::new(false));
     let disabling = Arc::clone(&disabled);
-    let app = common::configure([
-        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("settings")
             .persistence(mapping().record_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
             }))
             .schema([
-                Component::from(TextInput::new(Article::title).submit_using(move |_, _: Value| {
-                    transforming.store(true, Ordering::SeqCst);
-                    async { Ok(json!("Transformed")) }
-                })),
-                TextInput::new("mode").default("drop").submitted(false).into(),
+                Component::from(
+                    TextInput::new(Article::title).submit_using(move |_, _: Value| {
+                        transforming.store(true, Ordering::SeqCst);
+                        async { Ok(json!("Transformed")) }
+                    }),
+                ),
+                TextInput::new("mode")
+                    .default("drop")
+                    .submitted(false)
+                    .into(),
                 Section::new("Details")
                     .state_path("details")
                     .relationship(Article::details)
@@ -266,7 +295,9 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
                                 "conditions run before field transforms"
                             );
                             assert_eq!(context.get_string("title").as_deref(), Some("Submitted"));
-                            let parent = context.parent_subject::<Article>()?.expect("owning article");
+                            let parent = context
+                                .parent_subject::<Article>()?
+                                .expect("owning article");
                             if let Some(record) = context.subject::<Details>()? {
                                 assert_eq!(record.article_id, parent.id);
                             }
@@ -299,8 +330,8 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
                         }
                     })
                     .into(),
-            ])])]),
-    ])
+            ]),
+    ])])])
     .with_migrations(migrations())
     .create();
     app.scope(async || {
@@ -310,12 +341,21 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
             .await
             .expect("article");
         selected.store(article.id, Ordering::SeqCst);
-        article.details().create().summary("Original").await.expect("details");
+        article
+            .details()
+            .create()
+            .summary("Original")
+            .await
+            .expect("details");
         app.get(PAGE).await.assert_ok().assert_inertia().equals(
             "page.schema.0.props.state",
             json!({"title": "Original", "mode": "drop", "details.summary": "Original"}),
         );
-        assert_eq!(calls.load(Ordering::SeqCst), 0, "loading never evaluates the condition");
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            0,
+            "loading never evaluates the condition"
+        );
         app.post(METHODS)
             .json(common::submit(
                 json!({"title": "Submitted", "mode": "drop", "details.summary": ""}),
@@ -325,7 +365,10 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         assert!(!transformed.load(Ordering::SeqCst));
         assert_eq!(
-            Article::find_or_fail(article.id).await.expect("article").title,
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
             "Original"
         );
         for (mode, exclude, disable, summary, expected, count) in [
@@ -355,7 +398,10 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
                 expected.map(str::to_owned)
             );
             assert_eq!(
-                Article::find_or_fail(article.id).await.expect("article").title,
+                Article::find_or_fail(article.id)
+                    .await
+                    .expect("article")
+                    .title,
                 "Transformed"
             );
             assert_eq!(calls.load(Ordering::SeqCst), count);
@@ -370,7 +416,10 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
         assert!(!transformed.load(Ordering::SeqCst));
         assert_eq!(Details::query().count().await.expect("details"), 0);
         assert_eq!(
-            Article::find_or_fail(article.id).await.expect("article").title,
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
             "Transformed"
         );
     })
@@ -389,8 +438,8 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
     let checking_note = Arc::clone(&deny_note);
     let deny_annotation = Arc::new(AtomicBool::new(false));
     let checking_annotation = Arc::clone(&deny_annotation);
-    let app = common::configure([
-        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("settings")
             .persistence(mapping().record_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
@@ -400,16 +449,20 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
                 Section::new("Featured note")
                     .state_path("featured")
                     .relationship(Relationship::new(Article::featured_note).persistence(
-                        ModelPersistence::<Note>::new().authorize_using(move |context: Context, operation| {
-                            let denied = deny_note.load(Ordering::SeqCst);
-                            async move {
-                                context.parent_subject::<Article>()?.expect("owning article");
-                                if operation == Operation::Delete && denied {
-                                    return Err(laravel::abort(403));
+                        ModelPersistence::<Note>::new().authorize_using(
+                            move |context: Context, operation| {
+                                let denied = deny_note.load(Ordering::SeqCst);
+                                async move {
+                                    context
+                                        .parent_subject::<Article>()?
+                                        .expect("owning article");
+                                    if operation == Operation::Delete && denied {
+                                        return Err(laravel::abort(403));
+                                    }
+                                    Ok(())
                                 }
-                                Ok(())
-                            }
-                        }),
+                            },
+                        ),
                     ))
                     .relationship_condition(false)
                     .schema([
@@ -435,8 +488,8 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
                             .into(),
                     ])
                     .into(),
-            ])])]),
-    ])
+            ]),
+    ])])])
     .with_migrations(migrations())
     .create();
     app.scope(async || {

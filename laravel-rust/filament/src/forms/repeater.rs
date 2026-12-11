@@ -207,7 +207,10 @@ impl Field for Repeater {
             .clone()
             .or_if_blank(format!("Add to {}", field.validation_label()));
 
-        let add_between_action_label = self.add_between_action_label.clone().or_if_blank("Insert between");
+        let add_between_action_label = self
+            .add_between_action_label
+            .clone()
+            .or_if_blank("Insert between");
 
         Box::pin(async move {
             Props::new()
@@ -289,7 +292,10 @@ impl Repeater {
     }
 
     fn item_limit(&self) -> Limit {
-        self.field.max_items.clone().unwrap_or(Limit::from(DEFAULT_MAX_ITEMS))
+        self.field
+            .max_items
+            .clone()
+            .unwrap_or(Limit::from(DEFAULT_MAX_ITEMS))
     }
 
     fn add(&self) -> Method {
@@ -303,7 +309,8 @@ impl Repeater {
 
         Method::write(move |context: Context, Add { after }: Add| {
             let path = path(&context);
-            let (max_items, addable, add_between) = (max_items.clone(), addable.clone(), add_between.clone());
+            let (max_items, addable, add_between) =
+                (max_items.clone(), addable.clone(), add_between.clone());
             async move {
                 let mut items = items(&context, &path);
 
@@ -332,7 +339,8 @@ impl Repeater {
     }
 
     fn delete(&self) -> Method {
-        let (path, name, deletable) = (self.path(), self.field.name.clone(), self.deletable.clone());
+        let (path, name, deletable) =
+            (self.path(), self.field.name.clone(), self.deletable.clone());
 
         Method::write(move |context: Context, Item { item }: Item| {
             let path = path(&context);
@@ -340,7 +348,9 @@ impl Repeater {
             async move {
                 let mut items = items(&context, &path);
 
-                if !items.contains_key(&item) || !deletable.resolve(&inside(&context, &name, &item)).await? {
+                if !items.contains_key(&item)
+                    || !deletable.resolve(&inside(&context, &name, &item)).await?
+                {
                     return Ok(Value::Null);
                 }
 
@@ -358,7 +368,8 @@ impl Repeater {
 
         Method::write(move |context: Context, Item { item }: Item| {
             let path = path(&context);
-            let (name, max_items, duplicable) = (name.clone(), max_items.clone(), duplicable.clone());
+            let (name, max_items, duplicable) =
+                (name.clone(), max_items.clone(), duplicable.clone());
             async move {
                 if copies_records {
                     return Err(laravel::abort(403));
@@ -432,7 +443,12 @@ struct Item {
 }
 
 /// `items` with `value` under `key` right after the item `after`, or `None` when it's gone.
-fn insert_after(items: Map<String, Value>, after: &str, key: &str, value: Value) -> Option<Map<String, Value>> {
+fn insert_after(
+    items: Map<String, Value>,
+    after: &str,
+    key: &str,
+    value: Value,
+) -> Option<Map<String, Value>> {
     if !items.contains_key(after) {
         return None;
     }
@@ -472,7 +488,12 @@ fn inside(context: &Context, name: &str, item: &str) -> Context {
 
 /// Adds the prop `name` with `setting` unless it's always `true`, which the browser assumes
 /// when the prop is left out.
-async fn unless_allowed(props: Props, name: &str, setting: &Prop<bool>, context: &Context) -> laravel::Result<Props> {
+async fn unless_allowed(
+    props: Props,
+    name: &str,
+    setting: &Prop<bool>,
+    context: &Context,
+) -> laravel::Result<Props> {
     if setting.value() == Some(&true) {
         return Ok(props);
     }

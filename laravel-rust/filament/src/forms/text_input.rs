@@ -316,9 +316,9 @@ impl Field for TextInput {
                     clippy::cast_possible_truncation,
                     reason = "validation rejects integers beyond ±(2⁵³ − 1)"
                 )]
-                (InputType::Integer, Value::Number(number)) => {
-                    number.as_f64().map_or(Value::Null, |number| Value::from(number as i64))
-                }
+                (InputType::Integer, Value::Number(number)) => number
+                    .as_f64()
+                    .map_or(Value::Null, |number| Value::from(number as i64)),
                 (_, Value::String(text)) if text.is_empty() => Value::Null,
                 (_, value) => value,
             })
@@ -335,13 +335,16 @@ impl Field for TextInput {
             let input_type = self.input_type.resolve(context).await?;
 
             if input_type.is_number() {
-                return self.validate_number(context, value, field, input_type).await;
+                return self
+                    .validate_number(context, value, field, input_type)
+                    .await;
             }
 
             let Some(text) = value.as_str().or_else(|| value.is_null().then_some("")) else {
-                return Ok(Some(
-                    field.validation_message("string", "The :attribute field must be a string."),
-                ));
+                return Ok(Some(field.validation_message(
+                    "string",
+                    "The :attribute field must be a string.",
+                )));
             };
 
             if text.trim().is_empty() {
@@ -378,7 +381,8 @@ impl Field for TextInput {
                     "The :attribute field must be a valid URL.",
                 ),
                 InputType::Tel => (
-                    Rule::regex(TEL_PATTERN).map_err(|error| laravel::Error::msg(error.to_string()))?,
+                    Rule::regex(TEL_PATTERN)
+                        .map_err(|error| laravel::Error::msg(error.to_string()))?,
                     "tel",
                     "The :attribute field must be a valid phone number.",
                 ),
@@ -389,7 +393,9 @@ impl Field for TextInput {
 
             match Rules::new().field("value", [rule]).validate(&input).await {
                 Ok(()) => Ok(None),
-                Err(ValidationError::Invalid(_)) => Ok(Some(field.validation_message(key, message))),
+                Err(ValidationError::Invalid(_)) => {
+                    Ok(Some(field.validation_message(key, message)))
+                }
                 Err(ValidationError::Failed(error)) => Err(error),
             }
         })
@@ -405,7 +411,8 @@ impl TextInput {
         field: &ResolvedField,
         input_type: InputType,
     ) -> laravel::Result<Option<String>> {
-        let not_a_number = || field.validation_message("numeric", "The :attribute field must be a number.");
+        let not_a_number =
+            || field.validation_message("numeric", "The :attribute field must be a number.");
 
         let number = match value {
             Value::Null => return Ok(field.required_error(&Value::Null)),
@@ -419,15 +426,19 @@ impl TextInput {
 
         if input_type == InputType::Integer {
             if number.fract() != 0.0 {
-                return Ok(Some(
-                    field.validation_message("integer", "The :attribute field must be an integer."),
-                ));
+                return Ok(Some(field.validation_message(
+                    "integer",
+                    "The :attribute field must be an integer.",
+                )));
             }
 
             if number.abs() > MAX_SAFE_INTEGER {
                 return Ok(Some(
                     field
-                        .validation_message("between", "The :attribute field must be between :min and :max.")
+                        .validation_message(
+                            "between",
+                            "The :attribute field must be between :min and :max.",
+                        )
                         .replace(":min", &format!("-{MAX_SAFE_INTEGER}"))
                         .replace(":max", &MAX_SAFE_INTEGER.to_string()),
                 ));
@@ -453,10 +464,18 @@ impl TextInput {
             ));
         }
 
-        if let Some(max) = self.max_value.resolve(context).await?.filter(|max| number > *max) {
+        if let Some(max) = self
+            .max_value
+            .resolve(context)
+            .await?
+            .filter(|max| number > *max)
+        {
             return Ok(Some(
                 field
-                    .validation_message("max_value", "The :attribute field must not be greater than :max.")
+                    .validation_message(
+                        "max_value",
+                        "The :attribute field must not be greater than :max.",
+                    )
                     .replace(":max", &max.to_string()),
             ));
         }
@@ -495,7 +514,11 @@ fn significant_digits(number: f64) -> usize {
     let text = number.abs().to_string();
     let digits = text.replace('.', "");
 
-    digits.trim_start_matches('0').trim_end_matches('0').len().max(1)
+    digits
+        .trim_start_matches('0')
+        .trim_end_matches('0')
+        .len()
+        .max(1)
 }
 
 /// Compare decimal values, so the tolerance cannot grow to accept off-step numbers.
@@ -513,7 +536,11 @@ fn on_step(number: f64, base: f64, step: f64) -> bool {
 
 /// `step`, or `1` when it isn't positive.
 fn step_or_one(step: f64) -> f64 {
-    if step > 0.0 && step.is_finite() { step } else { 1.0 }
+    if step > 0.0 && step.is_finite() {
+        step
+    } else {
+        1.0
+    }
 }
 
 /// A filled value as the number a numeric or integer input holds: a number stays one, decimal

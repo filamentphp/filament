@@ -141,7 +141,9 @@ impl From<Text> for Component {
         let component = if let (Some(content), Some(color), Some(badge)) =
             (content.value(), color.value(), badge.value())
             && size.as_ref().is_none_or(|size| size.value().is_some())
-            && weight.as_ref().is_none_or(|weight| weight.value().is_some())
+            && weight
+                .as_ref()
+                .is_none_or(|weight| weight.value().is_some())
         {
             component.props(TextProps {
                 content: content.clone(),

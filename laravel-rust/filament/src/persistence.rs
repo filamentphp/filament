@@ -16,7 +16,9 @@ use crate::{Context, Schema, Subject};
 #[cfg(feature = "database")]
 pub use model::{ModelPersistence, Operation, Relationship};
 
-type Save = dyn Fn(Context, Arc<Tree>, HashSet<usize>, HashMap<usize, bool>) -> CallbackFuture<()> + Send + Sync;
+type Save = dyn Fn(Context, Arc<Tree>, HashSet<usize>, HashMap<usize, bool>) -> CallbackFuture<()>
+    + Send
+    + Sync;
 
 #[derive(Clone)]
 pub(crate) struct PersistentForm {
@@ -35,7 +37,10 @@ macro_rules! __persistence_field_builders {
         impl $field {
             /// Overrides the native attribute without changing the field's state path.
             #[must_use]
-            pub fn attribute<M, T>(mut self, column: $crate::__private::laravel::model::Column<M, T>) -> Self
+            pub fn attribute<M, T>(
+                mut self,
+                column: $crate::__private::laravel::model::Column<M, T>,
+            ) -> Self
             where
                 $crate::forms::FieldName: From<$crate::__private::laravel::model::Column<M, T>>,
             {
@@ -93,7 +98,10 @@ macro_rules! __persistence_component_builders {
             /// Defaults to `true`; `false` recursively deletes an existing record with
             /// authorization. Does not affect reads, visibility, disabled state or validation.
             #[must_use]
-            pub fn relationship_condition(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+            pub fn relationship_condition(
+                mut self,
+                condition: impl Into<$crate::props::Prop<bool>>,
+            ) -> Self {
                 self.component = self.component.relationship_condition(condition);
                 self
             }

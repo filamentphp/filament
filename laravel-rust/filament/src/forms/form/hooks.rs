@@ -28,7 +28,9 @@ impl Form {
 
             // Fields that share the state path each run their own hook.
             for index in indexes {
-                let (hidden, disabled) = tree.hidden_disabled(index, context, context.state()).await?;
+                let (hidden, disabled) = tree
+                    .hidden_disabled(index, context, context.state())
+                    .await?;
 
                 if hidden || disabled {
                     continue;
@@ -41,7 +43,11 @@ impl Form {
                     // Without an old value, a hook gets `null`, even for a multiple select.
                     let here = tree.at(context, index);
                     let old = match old.get(path).filter(|old| !old.is_null()) {
-                        Some(old) => field.to_browser(&here, context.state(), old.clone()).await?,
+                        Some(old) => {
+                            field
+                                .to_browser(&here, context.state(), old.clone())
+                                .await?
+                        }
                         None => Value::Null,
                     };
                     hook.run(here.with_old(old)).await?;
@@ -62,7 +68,12 @@ impl Form {
     /// run when a hook moves it, such as by adding a component before it, or replaces it with
     /// another at that level. Hooks that keep adding components with hooks around a change fail
     /// the request.
-    pub(crate) async fn run_bubbled(&self, context: &Context, key: &str, changed: &[Changed]) -> laravel::Result<()> {
+    pub(crate) async fn run_bubbled(
+        &self,
+        context: &Context,
+        key: &str,
+        changed: &[Changed],
+    ) -> laravel::Result<()> {
         // Each run component, as the change, which component holding it, and how many hooked
         // components outside it.
         let mut ran: Vec<(usize, usize, usize)> = Vec::new();
@@ -128,7 +139,9 @@ impl Form {
             }
 
             let entry = &tree.entries[index];
-            let (hidden, disabled) = tree.hidden_disabled(index, context, context.state()).await?;
+            let (hidden, disabled) = tree
+                .hidden_disabled(index, context, context.state())
+                .await?;
 
             if !hidden
                 && !disabled
@@ -158,7 +171,9 @@ impl Changed {
                 let mut starts = Vec::new();
 
                 for (index, _) in tree.fields_at(path) {
-                    let (hidden, disabled) = tree.hidden_disabled(index, context, context.state()).await?;
+                    let (hidden, disabled) = tree
+                        .hidden_disabled(index, context, context.state())
+                        .await?;
 
                     if !hidden && !disabled {
                         starts.push(tree.ancestors(index));

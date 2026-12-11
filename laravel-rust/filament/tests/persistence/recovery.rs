@@ -32,7 +32,12 @@ async fn seed_tree(title: &str) -> RecoveryTree {
         .expect("details");
     let mut notes = Vec::new();
     for _ in 0..2 {
-        let note = article.notes().create().body(title.to_owned()).await.expect("note");
+        let note = article
+            .notes()
+            .create()
+            .body(title.to_owned())
+            .await
+            .expect("note");
         let annotation = note
             .annotation()
             .create()
@@ -49,17 +54,23 @@ async fn seed_tree(title: &str) -> RecoveryTree {
 }
 
 async fn assert_tree(tree: &RecoveryTree) {
-    let article = Article::find_or_fail(tree.article.id).await.expect("article");
+    let article = Article::find_or_fail(tree.article.id)
+        .await
+        .expect("article");
     assert_eq!(article.title, tree.article.title);
     assert_eq!(article.owner, tree.article.owner);
-    let details = Details::find_or_fail(tree.details.id).await.expect("details");
+    let details = Details::find_or_fail(tree.details.id)
+        .await
+        .expect("details");
     assert_eq!(details.article_id, article.id);
     assert_eq!(details.summary, tree.details.summary);
     for (note, annotation) in &tree.notes {
         let stored_note = Note::find_or_fail(note.id).await.expect("note");
         assert_eq!(stored_note.article_id, article.id);
         assert_eq!(stored_note.body, note.body);
-        let stored_annotation = Annotation::find_or_fail(annotation.id).await.expect("annotation");
+        let stored_annotation = Annotation::find_or_fail(annotation.id)
+            .await
+            .expect("annotation");
         assert_eq!(stored_annotation.note_id, note.id);
         assert_eq!(stored_annotation.content, annotation.content);
     }
@@ -69,7 +80,10 @@ async fn assert_counts(roots: u64, notes: u64) {
     assert_eq!(Article::query().count().await.expect("articles"), roots);
     assert_eq!(Details::query().count().await.expect("details"), roots);
     assert_eq!(Note::query().count().await.expect("notes"), notes);
-    assert_eq!(Annotation::query().count().await.expect("annotations"), notes);
+    assert_eq!(
+        Annotation::query().count().await.expect("annotations"),
+        notes
+    );
 }
 
 fn owned_fields(details: ModelPersistence<Details>) -> Vec<Component> {
@@ -100,21 +114,36 @@ async fn assert_pending_writes(context: &Context) {
         .expect("parent type")
         .expect("owning article");
     assert_eq!(
-        Article::find_or_fail(parent.id).await.expect("written root").title,
+        Article::find_or_fail(parent.id)
+            .await
+            .expect("written root")
+            .title,
         "Updated"
     );
     let notes = parent.notes().get().await.expect("written notes");
     assert_eq!(notes.len(), 2);
     assert!(notes.iter().any(|note| note.body == "Updated"));
     assert!(notes.iter().any(|note| note.body == "Created"));
-    let annotations = Annotation::query().get().await.expect("written annotations");
+    let annotations = Annotation::query()
+        .get()
+        .await
+        .expect("written annotations");
     assert_eq!(annotations.len(), 2);
-    assert!(annotations.iter().any(|annotation| annotation.content == "Updated"));
-    assert!(annotations.iter().any(|annotation| annotation.content == "Created"));
+    assert!(
+        annotations
+            .iter()
+            .any(|annotation| annotation.content == "Updated")
+    );
+    assert!(
+        annotations
+            .iter()
+            .any(|annotation| annotation.content == "Created")
+    );
 }
 
 #[laravel::test]
-async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_allow_a_corrected_retry() {
+async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_allow_a_corrected_retry()
+ {
     for custom_save in [false, true] {
         let selected = Arc::new(AtomicU64::new(0));
         let editing = Arc::clone(&selected);
@@ -127,31 +156,43 @@ async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_all
                 let failing = Arc::clone(&saving);
                 async move {
                     assert_pending_writes(&context).await;
-                    let mut record = (*context.subject::<Details>()?.expect("existing details")).clone();
+                    let mut record =
+                        (*context.subject::<Details>()?.expect("existing details")).clone();
                     UpdateBuilder::new(&mut record)
-                        .set(Details::summary, input["summary"].as_str().expect("summary").to_owned())
+                        .set(
+                            Details::summary,
+                            input["summary"].as_str().expect("summary").to_owned(),
+                        )
                         .await?;
                     if failing.load(Ordering::SeqCst) {
-                        return Err(laravel::Error::msg("custom details save failed after writing"));
+                        return Err(laravel::Error::msg(
+                            "custom details save failed after writing",
+                        ));
                     }
                     Ok(record)
                 }
             })
         } else {
-            ModelPersistence::<Details>::new().value(Details::article_id, move |context: Context| {
-                let failing = Arc::clone(&saving);
-                async move {
-                    assert_pending_writes(&context).await;
-                    Ok(if failing.load(Ordering::SeqCst) {
-                        999_999
-                    } else {
-                        context.parent_subject::<Article>()?.expect("owning article").id
-                    })
-                }
-            })
+            ModelPersistence::<Details>::new().value(
+                Details::article_id,
+                move |context: Context| {
+                    let failing = Arc::clone(&saving);
+                    async move {
+                        assert_pending_writes(&context).await;
+                        Ok(if failing.load(Ordering::SeqCst) {
+                            999_999
+                        } else {
+                            context
+                                .parent_subject::<Article>()?
+                                .expect("owning article")
+                                .id
+                        })
+                    }
+                },
+            )
         };
-        let app = common::configure([
-            Panel::new("admin").pages([Page::new("settings").schema([Form::new("edit")
+        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+            Form::new("edit")
                 .persistence(
                     mapping()
                         .record_using(move |_| {
@@ -163,8 +204,8 @@ async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_all
                             async { Ok(()) }
                         }),
                 )
-                .schema(owned_fields(details))])]),
-        ])
+                .schema(owned_fields(details)),
+        ])])])
         .with_migrations(migrations())
         .create();
         app.scope(async || {
@@ -206,8 +247,8 @@ async fn a_reused_persistent_form_rejects_stale_related_selectors_after_switchin
     let editing = Arc::clone(&selected);
     let after_save = Arc::new(AtomicU64::new(0));
     let continuation = Arc::clone(&after_save);
-    let app = common::configure([
-        Panel::new("admin").pages([Page::new("settings").schema([Form::new("edit")
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("edit")
             .persistence(
                 mapping()
                     .record_using(move |_| {
@@ -219,8 +260,8 @@ async fn a_reused_persistent_form_rejects_stale_related_selectors_after_switchin
                         async { Ok(()) }
                     }),
             )
-            .schema(owned_fields(ModelPersistence::new()))])]),
-    ])
+            .schema(owned_fields(ModelPersistence::new())),
+    ])])])
     .with_migrations(migrations())
     .create();
     app.scope(async || {
