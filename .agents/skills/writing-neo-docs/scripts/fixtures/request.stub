@@ -1,0 +1,10 @@
+<?php
+
+namespace Illuminate\Http;
+
+class Request
+{
+    // Authenticated guide recipes use the application's User and its relationships.
+    /** @return \App\Models\User | null */
+    public function user($guard = null) {}
+}
