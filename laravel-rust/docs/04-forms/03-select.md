@@ -198,7 +198,9 @@ Select::new("tags")
     .default(["guides", "news"])
 ```
 
-A closure may return a `Vec<String>` instead. Defaults initialize missing fields, including fields introduced by a schema callback and new repeater items. A filled `null` or empty list overrides the default with no choices. Reactive renders keep the user's current choices, including an empty list after removing them; changing the default does not reset existing state.
+A closure may return a `Vec<String>` for several choices. For one choice, return `Ok("draft")` or `Ok("draft".to_owned())`. Rust cannot infer the target type of `Ok("draft".into())` from `default()` alone.
+
+Defaults initialize missing fields, including fields introduced by a schema callback and new repeater items. A filled `null` or empty list overrides the default with no choices. Reactive renders keep the user's current choices, including an empty list after removing them; changing the default does not reset existing state.
 
 Use `String` or `&str` for option values, converting domain types such as enums to their option-value strings first. A fixed default accepts an array of any length. For closures, `Prop` values and expression branches, use a `Vec` when you need more than 32 entries.
 
