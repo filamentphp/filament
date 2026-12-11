@@ -212,6 +212,16 @@ macro_rules! field_builders {
                 self
             }
 
+            /// Sets whether the field's control takes focus when the form first renders, as
+            /// [`required()`](Self::required) takes it, such as for the first field of a form the
+            /// user came to fill in. The first field on the page that asks gets focus, unless the
+            /// user already moved it, and a later render never moves it.
+            #[must_use]
+            pub fn autofocus(mut self, autofocus: impl Into<$crate::props::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).autofocus = autofocus.into();
+                self
+            }
+
             /// Sets whether the field is hidden, as [`required()`](Self::required) takes it. The
             /// form doesn't validate or submit a hidden field. A field hidden by a fixed value or
             /// a closure, by itself or with a component around it, holds the value the server
@@ -375,7 +385,7 @@ pub use repeater::{Alignment, Repeater};
 pub use select::{Select, SelectOption};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
-pub use text_input::{InputType, TextInput};
+pub use text_input::{Autocapitalize, InputMode, InputType, TextInput};
 
 pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;
 

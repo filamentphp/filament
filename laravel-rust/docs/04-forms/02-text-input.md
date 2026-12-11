@@ -26,7 +26,7 @@ struct Settings {
 
 ## Setting the input type
 
-You may set what the input holds using the `input_type()` method, with one of `InputType::Text` (the default), `Email`, `Password`, `Tel`, `Url`, `Numeric` or `Integer`. It sets the HTML input type, so phones show a matching keyboard, and the `Email`, `Tel` and `Url` types also validate the value. The `email()`, `password()`, `tel()` and `url()` methods are shortcuts, and [numbers](#accepting-numbers) have their own:
+You may set what the input holds using the `input_type()` method, with one of `InputType::Text` (the default), `Email`, `Password`, `Search`, `Tel`, `Url`, `Numeric` or `Integer`. It sets the HTML input type, so phones show a matching keyboard, and the `Email`, `Tel` and `Url` types also validate the value. `Search` holds any text, as `Text` does, and browsers may add a button that clears it. The `email()`, `password()`, `tel()` and `url()` methods are shortcuts, and [numbers](#accepting-numbers) have their own:
 
 ```rust
 use filament::forms::TextInput;
@@ -262,6 +262,44 @@ An empty list suggests nothing.
 The whole list is sent to the browser, so only include values the user may see, and keep it short.
 
 Browsers decide how suggestions look and which of them match what the user has typed, so they differ between browsers and devices. Password inputs show no suggestions. The list doesn't zoom with the page or follow high-contrast mode, and some screen reader and browser pairs, such as NVDA with Firefox, don't announce it, so don't rely on suggestions to tell users what to type: use a placeholder or [helper text](overview#adding-helper-text) for that.
+
+## Making the input read-only
+
+You may let the user focus and copy the value without changing it using the `read_only()` method, which also takes a closure or an [expression](../schemas/expressions):
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("reference")
+    .read_only(true)
+```
+
+A read-only input isn't [disabled](overview#disabling-a-field): it still validates and submits, and the value it submits comes from the browser, where the user can change it outside the page. Don't use it to protect a value. Use `disabled()` with a closure that checks the request instead, which keeps the value the server holds.
+
+## Configuring the keyboard and autofill
+
+You may tell browsers and password managers what to fill in using the `autocomplete()` method, with an [HTML `autocomplete` token](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/autocomplete) such as `email`, `one-time-code` or `new-password`, or `off` to ask them not to suggest values. Password managers may ignore `off`:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("verification_code")
+    .autocomplete("one-time-code")
+```
+
+You may choose how a phone's keyboard capitalizes what the user types using the `autocapitalize()` method, with `Autocapitalize::None`, `Sentences`, `Words` or `Characters`, and which keyboard it shows using the `input_mode()` method, with `InputMode::None`, `Text`, `Decimal`, `Numeric`, `Tel`, `Search`, `Email` or `Url`:
+
+```rust
+use filament::forms::{Autocapitalize, InputMode, TextInput};
+
+TextInput::new("postcode")
+    .autocapitalize(Autocapitalize::Characters)
+    .input_mode(InputMode::Text)
+```
+
+These settings change only what the browser offers, never what the input accepts: the user can still type any text, and the value isn't converted. To accept only numbers, use [`numeric()` or `integer()`](#accepting-numbers) instead, which validate the value; on those inputs, `input_mode()` replaces the keyboard they choose.
+
+Each method also takes a closure or an [expression](../schemas/expressions). An empty `autocomplete()` text and `None` for the others leave the setting to the browser.
 
 ## Text input validation
 

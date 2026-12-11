@@ -443,9 +443,10 @@ export function SelectField({
     searchesServer,
     options,
     live,
+    autofocus,
     ...props
 }: SelectFieldProps & { componentKey: string }) {
-    const field = useField({ name, live })
+    const field = useField({ name, live, autofocus })
     const { call } = useComponentMethod(componentKey)
     const held = field.value
     // A select holds text, or a list of it when it's multiple.

@@ -923,6 +923,24 @@ func textInputsConformancePage() *filament.Page {
 				models(),
 			}),
 		),
+		recordingConformanceForm("entry",
+			filament.NewTextInput("reference").
+				ReadOnly(true).
+				Autocomplete("off").
+				Autocapitalize(filament.AutocapitalizeCharacters).
+				Autofocus(true),
+			filament.NewTextInput("kind").Live(true),
+			filament.NewTextInput("code").
+				InputMode(filament.When(filament.State("kind").Is("pin"), filament.InputModeNumeric, filament.InputModeText)).
+				Autocomplete(func(ctx *filament.Context) (string, error) {
+					if ctx.String("kind") == "pin" {
+						return "one-time-code", nil
+					}
+
+					return "", nil
+				}),
+			filament.NewTextInput("query").InputType(filament.InputTypeSearch),
+		),
 	})
 }
 

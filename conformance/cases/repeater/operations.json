@@ -38,7 +38,8 @@
                                                 "addBetween": false,
                                                 "addBetweenActionLabel": "Insert between",
                                                 "addActionAlignment": "start",
-                                                "simple": false
+                                                "simple": false,
+                                                "autofocus": false
                                             },
                                             "schema": [
                                                 {

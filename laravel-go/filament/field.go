@@ -45,7 +45,7 @@ import (
 // The form handles what the shared setters set: hiding, disabling, hooks,
 // live updates and partial renders. Its React component, registered under
 // the type given to [NewFieldBase], receives the props every field has
-// (name, label, helperText, required, disabled and live)
+// (name, label, helperText, required, disabled, autofocus and live)
 // and those Props returns. The other methods' defaults suit a field
 // holding one value; a field overrides them to hold, convert, validate or
 // call something else. Each one that takes a [Context] gets the request and a
@@ -207,6 +207,7 @@ type fieldSettings struct {
 	helperText        Prop[string]
 	required          Prop[bool]
 	disabled          Prop[bool]
+	autofocus         Prop[bool]
 	hidden            Prop[bool]
 	submitted         Prop[bool]
 	submittedHidden   Prop[bool]
@@ -311,6 +312,17 @@ func (f *FieldBase[Self]) Required[V bool | func(ctx *Context) (bool, error) | E
 // the user's permissions, when a disabled field protects a value.
 func (f *FieldBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | Expression[bool]](disabled V) Self {
 	f.disabled = NewProp[bool](disabled)
+
+	return f.self
+}
+
+// Autofocus sets whether the field's control takes focus when the form
+// first renders, as Required takes it, such as for the first field of a form
+// the user came to fill in. The first field on the page that asks gets
+// focus, unless the user already moved it, and a later render never moves
+// it.
+func (f *FieldBase[Self]) Autofocus[V bool | func(ctx *Context) (bool, error) | Expression[bool]](autofocus V) Self {
+	f.autofocus = NewProp[bool](autofocus)
 
 	return f.self
 }

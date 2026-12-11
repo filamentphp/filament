@@ -21,7 +21,12 @@ func TestATextInputSendsItsProps(t *testing.T) {
 			Required(true).
 			Disabled(true).
 			MaxLength(100).
-			Datalist([]string{"example.com", "example.org"}),
+			Datalist([]string{"example.com", "example.org"}).
+			ReadOnly(true).
+			Autocomplete("url").
+			Autocapitalize(filament.AutocapitalizeNone).
+			InputMode(filament.InputModeURL).
+			Autofocus(true),
 		filament.NewTextInput("contact.email_address").Email().Placeholder("").MaxLength(0),
 	}))
 
@@ -31,11 +36,13 @@ func TestATextInputSendsItsProps(t *testing.T) {
 			"name": "siteName", "live": nil, "label": "Site name", "type": "text",
 			"placeholder": nil, "helperText": nil, "prefix": nil, "suffix": nil,
 			"required": false, "disabled": false, "maxLength": nil, "datalist": []any{}, "revealable": false, "minValue": nil, "maxValue": nil, "step": 1.0,
+			"autofocus": false, "readOnly": false, "autocomplete": nil, "autocapitalize": nil, "inputMode": nil,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "website", "live": nil, "label": "Website", "type": "text",
 			"placeholder": "example.com", "helperText": "Your public site.", "prefix": "https://", "suffix": ".com",
 			"required": true, "disabled": true, "maxLength": 100, "datalist": []any{"example.com", "example.org"}, "revealable": false, "minValue": nil, "maxValue": nil, "step": 1.0,
+			"autofocus": true, "readOnly": true, "autocomplete": "url", "autocapitalize": "none", "inputMode": "url",
 		}).
 		AssertProp("page.schema.0.schema.2.props.label", "Email address").
 		AssertProp("page.schema.0.schema.2.props.type", "email").

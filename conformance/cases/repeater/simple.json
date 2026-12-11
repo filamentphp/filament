@@ -39,6 +39,7 @@
                                                 "helperText": null,
                                                 "required": false,
                                                 "disabled": false,
+                                                "autofocus": false,
                                                 "live": null,
                                                 "addActionLabel": "Add to emails",
                                                 "addable": true,

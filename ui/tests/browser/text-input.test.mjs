@@ -818,3 +818,156 @@ test('a type-changing response that cannot settle shows a reload error and block
     assert.equal(requests.length, 1)
     await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('12')
 })
+
+function textInputField(name, label, props = {}) {
+    return {
+        type: 'text-input',
+        key: `entry.${name}`,
+        props: {
+            name,
+            label,
+            helperText: null,
+            required: false,
+            disabled: false,
+            autofocus: false,
+            live: null,
+            type: 'text',
+            placeholder: null,
+            prefix: null,
+            suffix: null,
+            maxLength: null,
+            minValue: null,
+            maxValue: null,
+            step: 1,
+            readOnly: false,
+            autocomplete: null,
+            autocapitalize: null,
+            inputMode: null,
+            datalist: [],
+            revealable: false,
+            ...props,
+        },
+    }
+}
+
+const browserSettingsFields = [
+    textInputField('reference', 'Reference', {
+        autofocus: true,
+        readOnly: true,
+        autocomplete: 'off',
+        autocapitalize: 'characters',
+    }),
+    textInputField('kind', 'Kind', { autofocus: true }),
+    textInputField('code', 'Code', {
+        inputMode: 'numeric',
+        autocomplete: 'one-time-code',
+        live: { onBlur: false, debounce: 0 },
+    }),
+    textInputField('query', 'Search', { type: 'search' }),
+    textInputField('price', 'Price', {
+        type: 'numeric',
+        readOnly: true,
+        autocomplete: 'off',
+        inputMode: 'text',
+    }),
+]
+
+test('`TextInputField` focuses the first `autofocus` field once, applies browser input settings, and submits read-only values', async (context) => {
+    const dependencies = resolve('laravel-go/demo/node_modules')
+    const bundle = await build({
+        entryPoints: ['ui/tests/browser/fixtures/text-input-field.tsx'],
+        outfile: 'text-input-field.js',
+        bundle: true,
+        write: false,
+        jsx: 'automatic',
+        nodePaths: [dependencies],
+        alias: {
+            '@filament-hq/ui/react': resolve('ui/react/index.ts'),
+            react: resolve(dependencies, 'react'),
+            'react-dom': resolve(dependencies, 'react-dom'),
+        },
+        define: { 'process.env.NODE_ENV': '"development"' },
+    })
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage()
+    const requests = []
+    await page.route('http://filament.test/', (route) => {
+        if (route.request().method() === 'POST') {
+            requests.push(route.request().postDataJSON())
+
+            return route.fulfill({
+                json: { result: null, schema: browserSettingsFields },
+            })
+        }
+
+        return route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><html lang="en"><title>Text input field</title><body><div id="root"></div></body></html>',
+        })
+    })
+    await page.goto('http://filament.test/')
+    await page.evaluate(
+        (schema) => {
+            window.exampleSchema = schema
+        },
+        [
+            {
+                type: 'form',
+                key: 'entry',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: {
+                        reference: 'REF-1',
+                        kind: '',
+                        code: '',
+                        query: '',
+                        price: 12,
+                    },
+                },
+                schema: browserSettingsFields,
+            },
+        ],
+    )
+    await page.addScriptTag({
+        content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
+            .text,
+    })
+
+    const reference = page.getByLabel('Reference')
+    const code = page.getByLabel('Code')
+
+    await expect(reference).toBeFocused()
+    await expect(reference).toHaveAttribute('readonly')
+    await expect(reference).toHaveAttribute('autocomplete', 'off')
+    await expect(reference).toHaveAttribute('autocapitalize', 'characters')
+    await expect(page.getByLabel('Kind')).not.toHaveAttribute('readonly')
+    await expect(code).toHaveAttribute('inputmode', 'numeric')
+    await expect(code).toHaveAttribute('autocomplete', 'one-time-code')
+    await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible()
+    // A number field takes the same settings, and `inputMode` replaces the
+    // keyboard its type chooses.
+    const price = page.getByRole('textbox', { name: 'Price' })
+    await expect(price).toHaveAttribute('readonly')
+    await expect(price).toHaveAttribute('autocomplete', 'off')
+    await expect(price).toHaveAttribute('inputmode', 'text')
+
+    await page.keyboard.type('changed')
+    await expect(reference).toHaveValue('REF-1')
+
+    await code.click()
+    await page.keyboard.type('1234')
+    await expect
+        .poll(() =>
+            requests.some(({ method }) => method === 'afterStateUpdated'),
+        )
+        .toBe(true)
+    // The renders after the change keep the user's focus.
+    await expect(code).toHaveValue('1234')
+    await expect(code).toBeFocused()
+
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect
+        .poll(() => requests.find(({ method }) => method === 'submit')?.state)
+        .toMatchObject({ reference: 'REF-1', code: '1234', price: 12 })
+})

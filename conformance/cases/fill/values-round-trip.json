@@ -148,7 +148,8 @@
                                                 "helperText": null,
                                                 "required": false,
                                                 "disabled": false,
-                                                "live": null
+                                                "live": null,
+                                                "autofocus": false
                                             }
                                         },
                                         {

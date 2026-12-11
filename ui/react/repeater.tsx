@@ -66,9 +66,10 @@ export function RepeaterField({
     addBetweenActionLabel,
     addActionAlignment,
     simple,
+    autofocus,
     children,
 }: RepeaterFieldProps & { componentKey: string; children?: ReactNode }) {
-    const field = useField({ name, live })
+    const field = useField({ name, live, autofocus })
     const { write } = useComponentMethod(componentKey)
     const outer = useContext(RepeaterContext)
     const [running, setRunning] = useState(false)

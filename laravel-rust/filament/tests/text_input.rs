@@ -3,7 +3,7 @@
 mod common;
 
 use filament::Context;
-use filament::forms::{Form, InputType, TextInput};
+use filament::forms::{Autocapitalize, Form, InputMode, InputType, TextInput};
 use filament::schema::Component;
 use laravel::testing::prelude::*;
 
@@ -22,7 +22,12 @@ async fn a_text_input_sends_its_props() {
                     .suffix("/")
                     .required(true)
                     .max_length(255)
-                    .datalist(["example.com", "example.org"]),
+                    .datalist(["example.com", "example.org"])
+                    .read_only(true)
+                    .autocomplete("url")
+                    .autocapitalize(Autocapitalize::None)
+                    .input_mode(InputMode::Url)
+                    .autofocus(true),
             ),
             TextInput::new("siteName")
                 .email()
@@ -57,7 +62,12 @@ async fn a_text_input_sends_its_props() {
                     "minValue": null,
                     "maxValue": null,
                     "step": 1.0,
-                "live": null,
+                    "autofocus": true,
+                    "readOnly": true,
+                    "autocomplete": "url",
+                    "autocapitalize": "none",
+                    "inputMode": "url",
+                    "live": null,
                 },
             }),
         )
@@ -79,6 +89,11 @@ async fn a_text_input_sends_its_props() {
                 "minValue": null,
                 "maxValue": null,
                 "step": 1.0,
+                "autofocus": false,
+                "readOnly": false,
+                "autocomplete": null,
+                "autocapitalize": null,
+                "inputMode": null,
                 "live": null,
             }),
         );

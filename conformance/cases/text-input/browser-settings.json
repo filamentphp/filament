@@ -1,0 +1,196 @@
+{
+    "description": "A text input sends its browser settings: whether it's read-only, its autocomplete token, how a phone capitalizes and which keyboard it shows, and the `search` type, each `null` or `false` when unset, and every field says whether it takes focus. An expression works out the keyboard in the browser and a callback the autocomplete token on the server. A read-only field still validates and submits what the browser sends, unlike a disabled one, and a `search` input accepts any text.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/text-inputs",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "key": "entry",
+                                    "schema": [
+                                        {
+                                            "type": "text-input",
+                                            "key": "entry.reference",
+                                            "props": {
+                                                "name": "reference",
+                                                "label": "Reference",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": false,
+                                                "autofocus": true,
+                                                "live": null,
+                                                "type": "text",
+                                                "placeholder": null,
+                                                "prefix": null,
+                                                "suffix": null,
+                                                "maxLength": null,
+                                                "readOnly": true,
+                                                "autocomplete": "off",
+                                                "autocapitalize": "characters",
+                                                "inputMode": null,
+                                                "datalist": [],
+                                                "revealable": false,
+                                                "minValue": null,
+                                                "maxValue": null,
+                                                "step": 1
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "entry.kind",
+                                            "props": {
+                                                "$etc": true,
+                                                "autofocus": false,
+                                                "readOnly": false,
+                                                "autocomplete": null,
+                                                "autocapitalize": null,
+                                                "inputMode": null
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "entry.code",
+                                            "props": {
+                                                "$etc": true,
+                                                "autocomplete": null,
+                                                "inputMode": "text"
+                                            },
+                                            "expressions": {
+                                                "inputMode": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "kind"
+                                                                },
+                                                                {
+                                                                    "value": "pin"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": "numeric"
+                                                        },
+                                                        {
+                                                            "value": "text"
+                                                        }
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "entry.query",
+                                            "props": {
+                                                "$etc": true,
+                                                "type": "search"
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "entry",
+                    "method": "afterStateUpdated",
+                    "updated": ["kind"],
+                    "old": { "kind": "" },
+                    "state": {
+                        "reference": "",
+                        "kind": "pin",
+                        "code": "",
+                        "query": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "key": "entry.code",
+                            "props": {
+                                "$etc": true,
+                                "autocomplete": "one-time-code",
+                                "inputMode": "numeric"
+                            }
+                        },
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "entry",
+                    "method": "submit",
+                    "state": {
+                        "reference": "Changed in the browser",
+                        "kind": "pin",
+                        "code": "1234",
+                        "query": "red shoes"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "entry.received",
+                                "props": {
+                                    "content": "code: \"1234\", kind: \"pin\", query: \"red shoes\", reference: \"Changed in the browser\"",
+                                    "size": null,
+                                    "weight": null,
+                                    "color": "gray",
+                                    "badge": false
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

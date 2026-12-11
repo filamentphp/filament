@@ -254,6 +254,44 @@ The whole list is sent to the browser, so only include values the user may see, 
 
 Browsers decide how suggestions look and which of them match what the user has typed, so they differ between browsers and devices. Password inputs show no suggestions. The list doesn't zoom with the page or follow high-contrast mode, and some screen reader and browser pairs, such as NVDA with Firefox, don't announce it, so don't rely on suggestions to tell users what to type: use a placeholder or [helper text](overview#adding-helper-text) for that.
 
+## Making the input read-only
+
+You may let the user focus and copy the value without changing it using the `ReadOnly()` method, which also takes a callback or an [expression](../schemas/expressions):
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewTextInput("reference").
+	ReadOnly(true)
+```
+
+A read-only input isn't [disabled](overview#disabling-a-field): it still validates and submits, and the value it submits comes from the browser, where the user can change it outside the page. Don't use it to protect a value. Use `Disabled()` with a callback that checks the request instead, which keeps the value the server holds.
+
+## Configuring the keyboard and autofill
+
+You may tell browsers and password managers what to fill in using the `Autocomplete()` method, with an [HTML `autocomplete` token](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/autocomplete) such as `email`, `one-time-code` or `new-password`, or `off` to ask them not to suggest values. Password managers may ignore `off`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewTextInput("verification_code").
+	Autocomplete("one-time-code")
+```
+
+You may choose how a phone's keyboard capitalizes what the user types using the `Autocapitalize()` method, with `AutocapitalizeNone`, `AutocapitalizeSentences`, `AutocapitalizeWords` or `AutocapitalizeCharacters`, and which keyboard it shows using the `InputMode()` method, with `InputModeNone`, `InputModeText`, `InputModeDecimal`, `InputModeNumeric`, `InputModeTel`, `InputModeSearch`, `InputModeEmail` or `InputModeURL`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewTextInput("postcode").
+	Autocapitalize(filament.AutocapitalizeCharacters).
+	InputMode(filament.InputModeText)
+```
+
+These settings change only what the browser offers, never what the input accepts: the user can still type any text, and the value isn't converted. To accept only numbers, use [`Numeric()` or `Integer()`](#accepting-numbers) instead, which validate the value; on those inputs, `InputMode()` replaces the keyboard they choose.
+
+Each method also takes a callback or an [expression](../schemas/expressions). An empty value leaves the setting to the browser.
+
 ## Text input validation
 
 As well as [the validation every field has](overview#validating-fields), such as `Required()`, the text input validates its own value when the form submits:

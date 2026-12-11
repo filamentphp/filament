@@ -321,6 +321,13 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	props["required"] = resolved.required
 	props["disabled"] = resolved.disabled
 	props["live"] = live
+
+	autofocus, err := f.autofocus.resolve(ctx, ctx.State)
+	if err != nil {
+		return wireNode{}, err
+	}
+
+	props["autofocus"] = autofocus
 	if identity := f.ItemIdentity(); identity != "" {
 		props["itemIdentity"] = identity
 	}
@@ -333,6 +340,10 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 
 	if expr := f.required.exprAt(where.container); expr != nil {
 		exprs = withExpr(exprs, "required", expr)
+	}
+
+	if expr := f.autofocus.exprAt(where.container); expr != nil {
+		exprs = withExpr(exprs, "autofocus", expr)
 	}
 
 	// A field is disabled while any component around it is, so its

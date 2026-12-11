@@ -145,6 +145,7 @@ func TestACustomFieldRendersWithEveryFieldsPropsAndItsOwn(t *testing.T) {
 			"helperText": nil,
 			"required":   true,
 			"disabled":   false,
+			"autofocus":  false,
 			"live":       map[string]any{"onBlur": true, "debounce": nil},
 			"stars":      5,
 		}).

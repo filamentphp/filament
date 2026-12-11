@@ -19,6 +19,9 @@ pub enum InputType {
     Email,
     /// A password, which hides what the user types.
     Password,
+    /// A search term: any text, as [`InputType::Text`] holds, which browsers may show with a
+    /// button that clears it and phones with a search key.
+    Search,
     /// A phone number, which validates as one, with the phone keyboard on phones.
     Tel,
     /// An `http` or `https` URL, which validates as one, with the URL keyboard on phones.
@@ -38,6 +41,7 @@ impl InputType {
             Self::Text => "text",
             Self::Email => "email",
             Self::Password => "password",
+            Self::Search => "search",
             Self::Tel => "tel",
             Self::Url => "url",
             Self::Numeric => "numeric",
@@ -57,6 +61,72 @@ impl From<InputType> for Prop<InputType> {
     }
 }
 
+/// How a phone's keyboard capitalizes what the user types in a [`TextInput`], as the HTML
+/// `autocapitalize` attribute says. It changes only the keyboard: the user can still type any
+/// case, and the value isn't converted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum Autocapitalize {
+    /// No letter, such as for usernames and codes.
+    None,
+    /// The first letter of each sentence.
+    Sentences,
+    /// The first letter of each word, such as for names.
+    Words,
+    /// Every letter, such as for references and postcodes.
+    Characters,
+}
+
+/// Which keyboard a phone shows for a [`TextInput`], as the HTML `inputmode` attribute says.
+/// It changes only the keyboard, never what the input accepts, so pair
+/// [`InputMode::Numeric`] with validation when the value must be a number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum InputMode {
+    /// No keyboard, for an input with its own way to enter values.
+    None,
+    /// The usual keyboard for the user's language.
+    Text,
+    /// Digits and a decimal separator.
+    Decimal,
+    /// Digits only, such as for a PIN or a one-time code.
+    Numeric,
+    /// A phone keypad.
+    Tel,
+    /// A keyboard with a search key.
+    Search,
+    /// A keyboard with `@` and `.`.
+    Email,
+    /// A keyboard with `/` and `.`.
+    Url,
+}
+
+impl From<Autocapitalize> for Prop<Option<Autocapitalize>> {
+    fn from(autocapitalize: Autocapitalize) -> Self {
+        Self::fixed(Some(autocapitalize))
+    }
+}
+
+impl From<Option<Autocapitalize>> for Prop<Option<Autocapitalize>> {
+    fn from(autocapitalize: Option<Autocapitalize>) -> Self {
+        Self::fixed(autocapitalize)
+    }
+}
+
+impl From<InputMode> for Prop<Option<InputMode>> {
+    fn from(input_mode: InputMode) -> Self {
+        Self::fixed(Some(input_mode))
+    }
+}
+
+impl From<Option<InputMode>> for Prop<Option<InputMode>> {
+    fn from(input_mode: Option<InputMode>) -> Self {
+        Self::fixed(input_mode)
+    }
+}
+
 /// A single-line text field.
 #[derive(Clone, Debug)]
 pub struct TextInput {
@@ -67,6 +137,10 @@ pub struct TextInput {
     pub(super) prefix: Prop<String>,
     pub(super) suffix: Prop<String>,
     pub(super) max_length: Prop<usize>,
+    pub(super) read_only: Prop<bool>,
+    pub(super) autocomplete: Prop<String>,
+    pub(super) autocapitalize: Prop<Option<Autocapitalize>>,
+    pub(super) input_mode: Prop<Option<InputMode>>,
     pub(super) datalist: Prop<Vec<String>>,
     pub(super) revealable: Prop<bool>,
     pub(super) min_value: Prop<Option<f64>>,
@@ -89,6 +163,10 @@ impl TextInput {
             prefix: Prop::fixed(String::new()),
             suffix: Prop::fixed(String::new()),
             max_length: Prop::fixed(0),
+            read_only: Prop::fixed(false),
+            autocomplete: Prop::fixed(String::new()),
+            autocapitalize: Prop::fixed(None),
+            input_mode: Prop::fixed(None),
             datalist: Prop::fixed(Vec::new()),
             revealable: Prop::fixed(false),
             min_value: Prop::fixed(None),
@@ -231,6 +309,51 @@ impl TextInput {
         self
     }
 
+    /// Sets whether the user can focus and select the value but not change it: a flag, a
+    /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
+    ///
+    /// Unlike [`disabled()`](Self::disabled), a read-only input still validates and submits the
+    /// value the browser sends, which the user can change outside the page. It isn't
+    /// authorization: use `disabled()` with a closure that checks the request when the value
+    /// must stay as the server holds it.
+    #[must_use]
+    pub fn read_only(mut self, read_only: impl Into<Prop<bool>>) -> Self {
+        self.read_only = read_only.into();
+        self
+    }
+
+    /// Tells browsers and password managers what to fill in, with the HTML `autocomplete` token,
+    /// such as `"email"`, `"one-time-code"` or `"new-password"`, or `"off"` to ask them not to
+    /// suggest values, as [`TextInput::placeholder`] takes it. An empty text leaves it to the
+    /// browser. Password managers may ignore `"off"`.
+    #[must_use]
+    pub fn autocomplete(mut self, autocomplete: impl Into<Prop<String>>) -> Self {
+        self.autocomplete = autocomplete.into();
+        self
+    }
+
+    /// Sets how a phone's keyboard capitalizes what the user types, as [`Autocapitalize`]
+    /// describes: an `Autocapitalize`, `None` to leave it to the browser, a closure, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows.
+    #[must_use]
+    pub fn autocapitalize(
+        mut self,
+        autocapitalize: impl Into<Prop<Option<Autocapitalize>>>,
+    ) -> Self {
+        self.autocapitalize = autocapitalize.into();
+        self
+    }
+
+    /// Sets which keyboard a phone shows, as [`InputMode`] describes: an `InputMode`, `None` to
+    /// leave it to the [input type](Self::input_type), a closure, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows. It doesn't change
+    /// what the input accepts.
+    #[must_use]
+    pub fn input_mode(mut self, input_mode: impl Into<Prop<Option<InputMode>>>) -> Self {
+        self.input_mode = input_mode.into();
+        self
+    }
+
     /// Suggests values as the user types, such as `["BMW", "Ford", "Toyota"]`: a list, a
     /// closure that works it out from the [`Context`] each time the form renders, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows. The user can still type any other
@@ -264,6 +387,14 @@ impl Field for TextInput {
                 .prop_map("suffix", &self.suffix, context, non_empty)
                 .await?
                 .prop_map("maxLength", &self.max_length, context, positive)
+                .await?
+                .prop("readOnly", &self.read_only, context)
+                .await?
+                .prop_map("autocomplete", &self.autocomplete, context, non_empty)
+                .await?
+                .prop("autocapitalize", &self.autocapitalize, context)
+                .await?
+                .prop("inputMode", &self.input_mode, context)
                 .await?
                 .prop("datalist", &self.datalist, context)
                 .await?
