@@ -141,7 +141,7 @@ class Entry extends Component
 
             $schema = $entry->getContainer();
 
-            while ($schema !== null) {
+            while ($schema instanceof Schema) {
                 abort_if($schema->isHidden(), 403);
 
                 $schema = $schema->getParentComponent()?->getContainer();
