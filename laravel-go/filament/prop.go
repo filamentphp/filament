@@ -27,9 +27,12 @@ type Prop[T any] struct {
 }
 
 // NewProp returns the setting value: a T, a func(*Context) (T, error), or an
-// [Expression][T]. A setter checks which it takes with a type constraint:
+// [Expression][T]. A setter checks which it takes with a type constraint.
+// For example, add a setter to the Rating field shown in [Field]:
 //
-//	func (r *Rating) Stars[V int | func(*filament.Context) (int, error) | filament.Expression[int]](stars V) *Rating {
+//	import "github.com/filamentphp/filament-laravel-go"
+//
+//	func (r *Rating) Stars[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](stars V) *Rating {
 //		r.stars = filament.NewProp[int](stars)
 //
 //		return r

@@ -3,7 +3,9 @@ use laravel::testing::prelude::*;
 
 #[laravel::test]
 async fn the_admin_panel_lists_its_pages(app: Application) {
-    app.get("/admin").await.assert_redirect_to("/admin/dashboard");
+    app.get("/admin")
+        .await
+        .assert_redirect_to("/admin/dashboard");
 
     app.get("/admin/dashboard")
         .await
@@ -23,7 +25,8 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
 async fn the_app_panel_requires_login(app: Application) {
     app.get("/app").await.assert_status(401);
     app.get("/app/dashboard").await.assert_status(401);
-    let request = json!({ "component": "post", "method": "submit", "state": { "title": "Not authorized" } });
+    let request =
+        json!({ "component": "post", "method": "submit", "state": { "title": "Not authorized" } });
     app.post("/app/posts")
         .json(request.clone())
         .await

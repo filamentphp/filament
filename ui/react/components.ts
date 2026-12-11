@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { SchemaComponent } from '../core/contract'
+import type { FormValue, SchemaComponent } from '../core/contract'
 
 /**
  * Renders a schema component of one `type` from its `props`, its rendered
@@ -19,8 +19,8 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
     columns: number,
     slots: Record<string, ReactNode>,
 ) => ReactNode) & {
-    /** Binds the field's value to its props independently of its visible control. */
-    fieldState?: (props: Props, key: string, hidden: boolean) => ReactNode
+    /** Converts a surviving field's value when its effective props change, before requests read it. */
+    convertValue?: (previous: Props, next: Props, value: FormValue) => FormValue
 }
 
 /**

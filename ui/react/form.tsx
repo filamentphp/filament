@@ -16,8 +16,8 @@ import type {
 import { callMethod, MethodsUrlContext } from './call-method'
 import { failureMessage, FormUpdates } from './form-updates'
 import { replaceNodes } from './replace-nodes'
-import { FieldStates, Schema } from './schema'
-import { fieldNames, shownValues } from './schema-values'
+import { Schema } from './schema'
+import { fieldNames, reconcileValues, shownValues } from './schema-values'
 
 interface FormContextValue {
     values: Record<string, FormValue>
@@ -109,9 +109,23 @@ export function Form({
 
     // Sets the form's values at once, so a request that starts before React
     // renders sends them.
-    const setValues = (next: Record<string, FormValue>) => {
-        latestValues.current = next
-        setValuesState(next)
+    const setValues = (
+        next: Record<string, FormValue>,
+        nextSchema = latestSchema.current,
+    ) => {
+        const reconciled = reconcileValues(
+            latestSchema.current,
+            latestValues.current,
+            nextSchema,
+            next,
+        )
+        latestValues.current = reconciled.values
+        latestSchema.current = nextSchema
+        setValuesState(reconciled.values)
+        setSchema(nextSchema)
+        for (const name of reconciled.changed) {
+            updates.current?.changed(name)
+        }
     }
 
     // Created when the form mounts and destroyed when it unmounts, so an
@@ -139,11 +153,15 @@ export function Form({
                     ),
                 render: (rendered) => {
                     // Queued requests can finish before React renders again.
-                    latestSchema.current =
+                    setValues(
+                        latestValues.current,
                         'schema' in rendered
                             ? rendered.schema
-                            : replaceNodes(latestSchema.current, rendered.nodes)
-                    setSchema(latestSchema.current)
+                            : replaceNodes(
+                                  latestSchema.current,
+                                  rendered.nodes,
+                              ),
+                    )
                 },
                 failed: (error) => setFailure(failureMessage(error)),
                 succeeded: () => setFailure(null),
@@ -268,7 +286,6 @@ export function Form({
                 }}
             >
                 <Schema schema={schema} columns={columns} />
-                <FieldStates schema={schema} values={shown} />
                 <div className="fi-sc-actions">
                     {/* Not `disabled`, which would drop focus from the button while it saves. */}
                     <button

@@ -105,7 +105,11 @@ impl Field for Rating {
             "describe".to_owned(),
             Method::new(move |context: Context, Describe { value }: Describe| {
                 let stars = stars.clone();
-                async move { Ok(json!({ "text": format!("{value} of {} stars", stars.resolve(&context).await?) })) }
+                async move {
+                    Ok(
+                        json!({ "text": format!("{value} of {} stars", stars.resolve(&context).await?) }),
+                    )
+                }
             }),
         )])
     }
@@ -144,10 +148,9 @@ fn form(submitted: &Submitted) -> Form {
                 }),
         ),
         Component::from(TextInput::new("summary")),
-        Component::from(
-            Rating::new("bonus")
-                .hidden(|context: Context| async move { Ok(context.get_string("scale").as_deref() != Some("10")) }),
-        ),
+        Component::from(Rating::new("bonus").hidden(|context: Context| async move {
+            Ok(context.get_string("scale").as_deref() != Some("10"))
+        })),
     ])
 }
 
@@ -202,11 +205,16 @@ async fn a_custom_field_validates_and_converts_its_value() {
     app.post(METHODS)
         .json(common::submit(state(json!({ "score": 7 }))))
         .await
-        .assert_json_path("errors.score", "The score field must be between 1 and 5 stars.");
+        .assert_json_path(
+            "errors.score",
+            "The score field must be between 1 and 5 stars.",
+        );
 
     // The shown rating follows the scale, and the hidden one isn't validated.
     app.post(METHODS)
-        .json(common::submit(state(json!({ "scale": "10", "score": 7, "bonus": 2 }))))
+        .json(common::submit(state(
+            json!({ "scale": "10", "score": 7, "bonus": 2 }),
+        )))
         .await
         .assert_submitted();
     app.post(METHODS)
@@ -248,8 +256,8 @@ async fn a_custom_field_runs_its_hook_and_its_methods() {
 
 #[laravel::test]
 async fn a_custom_fields_problems_stop_the_app() {
-    let error = common::configure([Panel::new("admin")
-        .pages([Page::new("settings").schema([Form::new("settings").schema([Rating::new("score").stars(0)])])])])
+    let error = common::configure([Panel::new("admin").pages([Page::new("settings")
+        .schema([Form::new("settings").schema([Rating::new("score").stars(0)])])])])
     .create()
     .boot()
     .await
@@ -300,13 +308,13 @@ async fn converting_values_a_hook_set_reads_the_fields_before_already_converted(
         seen: std::sync::Arc::clone(&seen),
     };
     let app = common::form_app(Submitted::default().form().schema([
-        Component::from(
-            TextInput::new("seed").after_state_updated(|context: Context| async move {
+        Component::from(TextInput::new("seed").after_state_updated(
+            |context: Context| async move {
                 context.set("qty", 5);
                 context.set("echo", "set");
                 Ok(())
-            }),
-        ),
+            },
+        )),
         Component::from(TextInput::new("qty")),
         Component::from(echo),
     ]));
@@ -345,7 +353,9 @@ impl Field for Tasks {
     }
 
     fn item_props<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Props> {
-        Box::pin(async move { Ok(Props::new().insert("done", context.get_string("done").as_deref() == Some("yes"))) })
+        Box::pin(async move {
+            Ok(Props::new().insert("done", context.get_string("done").as_deref() == Some("yes")))
+        })
     }
 }
 
@@ -353,7 +363,9 @@ impl Field for Tasks {
 async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
     let tasks = Tasks {
         field: FieldBase::new("tasks", "tasks"),
-        schema: Prop::fixed(Schema::new([TextInput::new("title"), TextInput::new("done")]).columns(2)),
+        schema: Prop::fixed(
+            Schema::new([TextInput::new("title"), TextInput::new("done")]).columns(2),
+        ),
     };
     let app = common::form_app(
         Submitted::default()
@@ -393,8 +405,71 @@ async fn an_empty_custom_item_schema_still_submits_a_collection() {
     );
 
     app.post(METHODS)
-        .json(common::submit(json!({ "tasks": ["first", "second"], "note": "Keep" })))
+        .json(common::submit(
+            json!({ "tasks": ["first", "second"], "note": "Keep" }),
+        ))
         .await
         .assert_submitted();
-    assert_eq!(submitted.get(), Some(json!({ "tasks": [{}, {}], "note": "Keep" })));
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "tasks": [{}, {}], "note": "Keep" }))
+    );
+}
+
+/// A field whose value is a flat list of tags, each item holding one `tag`.
+#[derive(Clone, Debug)]
+struct Tags {
+    field: FieldBase,
+    schema: Prop<Schema>,
+}
+
+filament::field_builders!(Tags);
+
+impl Field for Tags {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+
+    fn item_schema(&self) -> Option<&Prop<Schema>> {
+        Some(&self.schema)
+    }
+
+    fn simple_item(&self) -> Option<&str> {
+        Some("tag")
+    }
+}
+
+#[laravel::test]
+async fn a_custom_field_with_simple_items_fills_and_submits_a_flat_list() {
+    let tags = Tags {
+        field: FieldBase::new("tags", "tags"),
+        schema: Prop::fixed(Schema::new([TextInput::new("tag")])),
+    };
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "tags": ["news", "rust"] })) })
+            .schema([Component::from(tags)]),
+    );
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.props.state",
+        json!({ "tags": ["0", "1"], "tags.0.tag": "news", "tags.1.tag": "rust" }),
+    );
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "tags": ["1", "0"], "tags.0.tag": "news", "tags.1.tag": "go" }),
+        ))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "tags": ["go", "news"] })));
 }

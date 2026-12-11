@@ -15,13 +15,21 @@ use common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 async fn fields_without_a_filled_value_use_their_defaults() {
-    let app = common::form_app(Form::new("settings").schema([
-        Component::from(TextInput::new("name")),
-        TextInput::new("site").default("Acme").into(),
-        Select::new("country").options([("fr", "France")]).default("fr").into(),
-        Select::new("city").options([("paris", "Paris")]).into(),
-        Select::new("tags").multiple(true).options([("news", "News")]).into(),
-    ]));
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(TextInput::new("name")),
+            TextInput::new("site").default("Acme").into(),
+            Select::new("country")
+                .options([("fr", "France")])
+                .default("fr")
+                .into(),
+            Select::new("city").options([("paris", "Paris")]).into(),
+            Select::new("tags")
+                .multiple(true)
+                .options([("news", "News")])
+                .into(),
+        ]),
+    );
 
     app.get(PAGE).await.assert_inertia().equals(
         "page.schema.0.props.state",
@@ -39,7 +47,10 @@ async fn a_null_fill_uses_the_defaults_and_a_null_value_stays_null_except_for_a_
             .fill_using(|_| async { Ok(json!({ "site": null, "tags": null, "other": 1 })) })
             .schema([
                 Component::from(TextInput::new("site").default("Acme")),
-                Select::new("tags").multiple(true).options([("news", "News")]).into(),
+                Select::new("tags")
+                    .multiple(true)
+                    .options([("news", "News")])
+                    .into(),
             ])]),
     ])]);
 
@@ -47,14 +58,17 @@ async fn a_null_fill_uses_the_defaults_and_a_null_value_stays_null_except_for_a_
         .await
         .assert_inertia()
         .equals("page.schema.0.props.state", json!({ "site": "Acme" }));
-    app.get("/admin/profile")
-        .await
-        .assert_inertia()
-        .equals("page.schema.0.props.state", json!({ "site": null, "tags": [] }));
+    app.get("/admin/profile").await.assert_inertia().equals(
+        "page.schema.0.props.state",
+        json!({ "site": null, "tags": [] }),
+    );
 
     // A multiple select filled with `null` starts empty, so the unchanged values submit.
     app.post("/admin/profile")
-        .json(common::submit_to("profile", json!({ "site": null, "tags": [] })))
+        .json(common::submit_to(
+            "profile",
+            json!({ "site": null, "tags": [] }),
+        ))
         .await
         .assert_submitted();
 }
@@ -126,15 +140,27 @@ async fn a_select_filled_with_an_integer_id_shows_its_label_and_submits_unchange
     );
 
     let page = app.get(PAGE).await.assert_inertia();
-    page.equals("page.schema.0.props.state", json!({ "owner": "9007199254740993" }))
-        .equals(
-            "page.schema.0.schema.0.props.optionLabels",
-            json!({ "9007199254740993": "Ada Lovelace" }),
-        );
+    page.equals(
+        "page.schema.0.props.state",
+        json!({ "owner": "9007199254740993" }),
+    )
+    .equals(
+        "page.schema.0.schema.0.props.optionLabels",
+        json!({ "9007199254740993": "Ada Lovelace" }),
+    );
 
-    let state = page.prop("page.schema.0.props.state").expect("state").clone();
-    app.post(METHODS).json(common::submit(state)).await.assert_submitted();
-    assert_eq!(submitted.get(), Some(json!({ "owner": "9007199254740993" })));
+    let state = page
+        .prop("page.schema.0.props.state")
+        .expect("state")
+        .clone();
+    app.post(METHODS)
+        .json(common::submit(state))
+        .await
+        .assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "owner": "9007199254740993" }))
+    );
 }
 
 #[laravel::test]
@@ -159,7 +185,10 @@ async fn a_request_fills_the_form_once_however_many_times_it_needs_the_initial_v
     );
 
     app.post(METHODS)
-        .json(common::update("title", &json!({ "title": "Hi", "locked": "changed" })))
+        .json(common::update(
+            "title",
+            &json!({ "title": "Hi", "locked": "changed" }),
+        ))
         .await
         .assert_ok();
     assert_eq!(fills.load(Ordering::SeqCst), 1);
@@ -173,27 +202,39 @@ async fn a_protected_default_reads_editable_defaults_from_restored_values_not_fo
             .form()
             .fill_using(|_| async { Ok(json!({ "plan": "real" })) })
             .schema([
-                Component::from(TextInput::new("plan").hidden(true).submitted_when_hidden(true)),
+                Component::from(
+                    TextInput::new("plan")
+                        .hidden(true)
+                        .submitted_when_hidden(true),
+                ),
                 Repeater::new("items")
                     .schema([
-                        Component::from(TextInput::new("label").default(|context: Context| async move {
-                            Ok(format!(
-                                "label-{}",
-                                context.get_string("../../plan").unwrap_or_default()
-                            ))
-                        })),
+                        Component::from(TextInput::new("label").default(
+                            |context: Context| async move {
+                                Ok(format!(
+                                    "label-{}",
+                                    context.get_string("../../plan").unwrap_or_default()
+                                ))
+                            },
+                        )),
                         TextInput::new("code")
                             .disabled(true)
                             .submitted_when_disabled(true)
                             .default(|context: Context| async move {
-                                Ok(format!("code-{}", context.get_string("label").unwrap_or_default()))
+                                Ok(format!(
+                                    "code-{}",
+                                    context.get_string("label").unwrap_or_default()
+                                ))
                             })
                             .into(),
                     ])
                     .into(),
                 TextInput::new("trigger")
                     .after_state_updated(|context: Context| async move {
-                        context.set("seen", context.get_string("items.n1.code").unwrap_or_default());
+                        context.set(
+                            "seen",
+                            context.get_string("items.n1.code").unwrap_or_default(),
+                        );
                         Ok(())
                     })
                     .into(),
@@ -203,9 +244,18 @@ async fn a_protected_default_reads_editable_defaults_from_restored_values_not_fo
     // The browser forges `plan` and omits `label`, so the pass's first `label` default reads the forgery.
     let forged = json!({ "plan": "forged", "items": ["n1"], "trigger": "go" });
 
-    let response = app.post(METHODS).json(common::update("trigger", &forged)).await;
-    assert_eq!(response.assert_ok().json()["state"]["seen"], "code-label-real");
-    app.post(METHODS).json(common::submit(forged)).await.assert_submitted();
+    let response = app
+        .post(METHODS)
+        .json(common::update("trigger", &forged))
+        .await;
+    assert_eq!(
+        response.assert_ok().json()["state"]["seen"],
+        "code-label-real"
+    );
+    app.post(METHODS)
+        .json(common::submit(forged))
+        .await
+        .assert_submitted();
     assert_eq!(
         submitted.get().expect("submitted")["items"][0]["code"],
         "code-label-real"
@@ -238,7 +288,11 @@ async fn filled_numbers_booleans_and_repeats_become_what_the_browser_submits_unc
                 Component::from(TextInput::new("tiny")),
                 Component::from(TextInput::new("count")),
                 Component::from(Select::new("plan").options([("1000", "Pro")])),
-                Component::from(Select::new("tags").multiple(true).options([("1", "One"), ("2", "Two")])),
+                Component::from(
+                    Select::new("tags")
+                        .multiple(true)
+                        .options([("1", "One"), ("2", "Two")]),
+                ),
             ]),
     );
     let held = json!({

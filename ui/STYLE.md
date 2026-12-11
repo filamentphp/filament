@@ -9,6 +9,11 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 - Declare types before their first use. Use `type` for unions, mapped and derived types (`Pick<…>`), and `interface` otherwise. Use named exports, except where a tool needs a default export.
 - Imports: package imports, a blank line, then relative imports.
 
+## JavaScript and TypeScript spacing
+
+- Separate logical phases within a function with blank lines, such as validation, state resolution, persistence and the result. Keep closely related statements together.
+- Leave wrapping to Prettier and follow the configured lint rules. Keep short functions compact rather than separating every statement with a blank line.
+
 ## Comments
 
 - Documented exports and members use `/** */` JSDoc.

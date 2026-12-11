@@ -17,7 +17,9 @@ use common::Submission;
 fn pages() -> [Page; 2] {
     [
         Page::new("dashboard").title("Dashboard"),
-        Page::new("settings").title("Settings").schema([Text::new("Hello")]),
+        Page::new("settings")
+            .title("Settings")
+            .schema([Text::new("Hello")]),
     ]
 }
 
@@ -25,14 +27,18 @@ fn pages() -> [Page; 2] {
 async fn a_panel_redirects_to_its_first_page() {
     let app = common::app([Panel::new("admin").pages(pages())]);
 
-    app.get("/admin").await.assert_redirect_to("/admin/dashboard");
+    app.get("/admin")
+        .await
+        .assert_redirect_to("/admin/dashboard");
 }
 
 #[laravel::test]
 async fn a_panel_path_gets_a_leading_slash_and_loses_a_trailing_one() {
     let app = common::app([Panel::new("admin").path("backend/").pages(pages())]);
 
-    app.get("/backend").await.assert_redirect_to("/backend/dashboard");
+    app.get("/backend")
+        .await
+        .assert_redirect_to("/backend/dashboard");
     app.get("/backend/settings")
         .await
         .assert_ok()
@@ -146,14 +152,20 @@ async fn a_panel_preserves_page_query_inputs_for_method_record_resolution() {
     });
     let app = common::app([Panel::new("admin")
         .path("staff")
-        .pages([Page::new("edit").schema([Form::new("form").subject(subject).schema([
-            Component::from(TextInput::new("title")),
-            Text::new("")
-                .content(|context: Context| async move {
-                    Ok(context.subject::<RoutedRecord>()?.expect("record").id.clone())
-                })
-                .into(),
-        ])])])]);
+        .pages([
+            Page::new("edit").schema([Form::new("form").subject(subject).schema([
+                Component::from(TextInput::new("title")),
+                Text::new("")
+                    .content(|context: Context| async move {
+                        Ok(context
+                            .subject::<RoutedRecord>()?
+                            .expect("record")
+                            .id
+                            .clone())
+                    })
+                    .into(),
+            ])]),
+        ])]);
     let url = "/staff/edit?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine";
     app.get(url)
         .await
@@ -175,9 +187,11 @@ async fn a_panel_preserves_page_query_inputs_for_method_record_resolution() {
 async fn a_panel_runs_its_middleware_on_every_route() {
     let app = common::app([Panel::new("admin")
         .middleware(require_pass)
-        .pages([Page::new("settings").schema([
-            Form::new("settings").schema([Select::new("country").options([("fr", "France")]).live(true)])
-        ])])]);
+        .pages([
+            Page::new("settings").schema([Form::new("settings").schema([Select::new("country")
+                .options([("fr", "France")])
+                .live(true)])]),
+        ])]);
     let submit = common::submit(json!({ "country": "fr" }));
 
     app.get("/admin").await.assert_forbidden();
@@ -195,7 +209,10 @@ async fn a_panel_runs_its_middleware_on_every_route() {
         .header("x-pass", "1")
         .await
         .assert_redirect_to("/admin/settings");
-    app.get("/admin/settings").header("x-pass", "1").await.assert_ok();
+    app.get("/admin/settings")
+        .header("x-pass", "1")
+        .await
+        .assert_ok();
     app.post("/admin/settings")
         .header("x-pass", "1")
         .json(submit)
@@ -213,7 +230,10 @@ struct MiddlewareTrace(&'static str);
 
 impl Middleware for MiddlewareTrace {
     async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
-        let mut trace = request.extension::<Vec<&'static str>>().cloned().unwrap_or_default();
+        let mut trace = request
+            .extension::<Vec<&'static str>>()
+            .cloned()
+            .unwrap_or_default();
         trace.push(self.0);
         request.extensions_mut().insert(trace.clone());
 
@@ -275,14 +295,20 @@ async fn a_panel_replaces_only_its_base_group_and_retains_additions_and_native_p
 
     app.get("/admin").await.assert_status(401);
     app.get("/admin/dashboard").await.assert_status(401);
-    app.post("/admin/dashboard").json(json!({})).await.assert_status(401);
+    app.post("/admin/dashboard")
+        .json(json!({}))
+        .await
+        .assert_status(401);
     app.get("/bare")
         .await
         .assert_redirect_to("/bare/dashboard")
         .assert_header("x-middleware-trace", "global,bare");
     app.get("/staff").await.assert_forbidden();
     app.get("/staff/settings").await.assert_forbidden();
-    app.post("/staff/settings").json(json!({})).await.assert_forbidden();
+    app.post("/staff/settings")
+        .json(json!({}))
+        .await
+        .assert_forbidden();
 
     app.get("/staff")
         .header("x-pass", "1")

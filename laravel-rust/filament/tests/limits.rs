@@ -11,11 +11,17 @@ use serde_json::Value;
 use common::{METHODS, PAGE, Submitted};
 
 fn limited() -> Application {
-    common::form_app(Submitted::default().form().schema([
-        Component::from(TextInput::new("title")),
-        Component::from(Repeater::new("members").max_items(2).schema([TextInput::new("name")])),
-        Component::from(Repeater::new("notes").schema([TextInput::new("text")])),
-    ]))
+    common::form_app(
+        Submitted::default().form().schema([
+            Component::from(TextInput::new("title")),
+            Component::from(
+                Repeater::new("members")
+                    .max_items(2)
+                    .schema([TextInput::new("name")]),
+            ),
+            Component::from(Repeater::new("notes").schema([TextInput::new("text")])),
+        ]),
+    )
 }
 
 fn limited_state(members: &Value) -> Value {
@@ -37,7 +43,9 @@ async fn more_items_than_a_repeater_holds_fail_the_request_whichever_method_send
 
 #[laravel::test]
 async fn a_repeater_without_max_items_holds_at_most_the_default() {
-    let keys: Vec<String> = (0..=DEFAULT_MAX_ITEMS).map(|key| format!("k{key}")).collect();
+    let keys: Vec<String> = (0..=DEFAULT_MAX_ITEMS)
+        .map(|key| format!("k{key}"))
+        .collect();
 
     limited()
         .post(METHODS)
@@ -147,12 +155,9 @@ async fn a_max_items_closure_reads_no_form_state_so_the_browser_cant_raise_it() 
 
 #[laravel::test]
 async fn a_forms_fields_with_items_hold_at_most_its_max_items_together() {
-    let app = common::form_app(
-        Submitted::default()
-            .form()
-            .max_items(12)
-            .schema([Repeater::new("outer").schema([Repeater::new("inner").schema([TextInput::new("b")])])]),
-    );
+    let app = common::form_app(Submitted::default().form().max_items(12).schema([
+        Repeater::new("outer").schema([Repeater::new("inner").schema([TextInput::new("b")])]),
+    ]));
     let mut state = json!({ "outer": ["o1", "o2", "o3"] });
 
     for outer in ["o1", "o2", "o3"] {
@@ -199,7 +204,10 @@ async fn a_forms_fields_with_items_hold_at_most_its_max_items_together() {
             &json!({ "mode": "tags", "notes": notes, "outer": [], "outer.0.inner": ["a", "b"] }),
         )
     };
-    app.post(METHODS).json(update(json!(["n1", "n2"]))).await.assert_ok();
+    app.post(METHODS)
+        .json(update(json!(["n1", "n2"])))
+        .await
+        .assert_ok();
     app.post(METHODS)
         .json(update(json!(["n1", "n2", "n3", "n4"])))
         .await
@@ -222,17 +230,20 @@ async fn too_many_items_from_the_server_fail_with_an_error_naming_the_field() {
 
     // So is a hook that sets them.
     let app = common::form_app(Submitted::default().form().schema([
-        Component::from(
-            TextInput::new("seed").after_state_updated(|context: Context| async move {
+        Component::from(TextInput::new("seed").after_state_updated(
+            |context: Context| async move {
                 context.set("members", json!([{}, {}, {}]));
                 Ok(())
-            }),
-        ),
+            },
+        )),
         Component::from(Repeater::new("members").max_items(2)),
     ]));
 
     app.post(METHODS)
-        .json(common::update("seed", &json!({ "seed": "x", "members": [] })))
+        .json(common::update(
+            "seed",
+            &json!({ "seed": "x", "members": [] }),
+        ))
         .await
         .assert_status(500);
 }

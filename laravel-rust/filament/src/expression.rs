@@ -8,10 +8,20 @@
 //! use filament::forms::{InputType, TextInput};
 //! use filament::schema::Section;
 //!
-//! Section::new("Company").visible(state("has_company").is_true());
+//! Section::new("Company")
+//!     .visible(state("has_company").is_true());
+//!
 //! TextInput::new("contact")
-//!     .label(when(state("contact_by").is("phone"), "Phone number", "Email address"))
-//!     .input_type(switch(state("contact_by"), InputType::Email, [case("phone", InputType::Tel)]));
+//!     .label(when(
+//!         state("contact_by").is("phone"),
+//!         "Phone number",
+//!         "Email address",
+//!     ))
+//!     .input_type(switch(
+//!         state("contact_by"),
+//!         InputType::Email,
+//!         [case("phone", InputType::Tel)],
+//!     ));
 //! ```
 //!
 //! The browser applies it as the user types, and the server applies the same rule each time it
@@ -206,7 +216,10 @@ impl Operand {
 #[must_use]
 pub fn all(expressions: impl IntoIterator<Item = Expression<bool>>) -> Expression<bool> {
     Expression::new(Node::All(
-        expressions.into_iter().map(|expression| expression.node).collect(),
+        expressions
+            .into_iter()
+            .map(|expression| expression.node)
+            .collect(),
     ))
 }
 
@@ -214,7 +227,10 @@ pub fn all(expressions: impl IntoIterator<Item = Expression<bool>>) -> Expressio
 #[must_use]
 pub fn any(expressions: impl IntoIterator<Item = Expression<bool>>) -> Expression<bool> {
     Expression::new(Node::Any(
-        expressions.into_iter().map(|expression| expression.node).collect(),
+        expressions
+            .into_iter()
+            .map(|expression| expression.node)
+            .collect(),
     ))
 }
 
@@ -255,15 +271,27 @@ pub fn case<T: Serialize>(when: impl Serialize, then: T) -> Case<T> {
 /// type for each contact method:
 ///
 /// ```no_run
-/// # use filament::expression::{case, state, switch};
-/// # use filament::forms::InputType;
-/// switch(state("contact_by"), InputType::Email, [case("phone", InputType::Tel)]);
+/// use filament::expression::{case, state, switch};
+/// use filament::forms::InputType;
+///
+/// switch(
+///     state("contact_by"),
+///     InputType::Email,
+///     [case("phone", InputType::Tel)],
+/// );
 /// ```
 #[must_use]
-pub fn switch<T: Serialize>(subject: Operand, otherwise: T, cases: impl IntoIterator<Item = Case<T>>) -> Expression<T> {
+pub fn switch<T: Serialize>(
+    subject: Operand,
+    otherwise: T,
+    cases: impl IntoIterator<Item = Case<T>>,
+) -> Expression<T> {
     Expression::new(Node::Switch {
         subject: Box::new(subject.0),
-        cases: cases.into_iter().map(|case| (case.when, case.then)).collect(),
+        cases: cases
+            .into_iter()
+            .map(|case| (case.when, case.then))
+            .collect(),
         otherwise: Box::new(literal(otherwise)),
     })
 }
@@ -313,8 +341,12 @@ impl Node {
             Self::Lt(left, right) => json!({ "lt": list(&[left, right]) }),
             Self::Filled(node) => json!({ "filled": node.to_json() }),
             Self::Not(node) => json!({ "not": node.to_json() }),
-            Self::All(nodes) => json!({ "all": nodes.iter().map(Self::to_json).collect::<Vec<_>>() }),
-            Self::Any(nodes) => json!({ "any": nodes.iter().map(Self::to_json).collect::<Vec<_>>() }),
+            Self::All(nodes) => {
+                json!({ "all": nodes.iter().map(Self::to_json).collect::<Vec<_>>() })
+            }
+            Self::Any(nodes) => {
+                json!({ "any": nodes.iter().map(Self::to_json).collect::<Vec<_>>() })
+            }
             Self::If(test, then, otherwise) => json!({ "if": list(&[test, then, otherwise]) }),
             Self::Switch {
                 subject,
@@ -343,9 +375,15 @@ impl Node {
             Self::Lt(left, right) => Self::Lt(absolute(left), absolute(right)),
             Self::Filled(node) => Self::Filled(absolute(node)),
             Self::Not(node) => Self::Not(absolute(node)),
-            Self::All(nodes) => Self::All(nodes.iter().map(|node| node.absolute(container)).collect()),
-            Self::Any(nodes) => Self::Any(nodes.iter().map(|node| node.absolute(container)).collect()),
-            Self::If(test, then, otherwise) => Self::If(absolute(test), absolute(then), absolute(otherwise)),
+            Self::All(nodes) => {
+                Self::All(nodes.iter().map(|node| node.absolute(container)).collect())
+            }
+            Self::Any(nodes) => {
+                Self::Any(nodes.iter().map(|node| node.absolute(container)).collect())
+            }
+            Self::If(test, then, otherwise) => {
+                Self::If(absolute(test), absolute(then), absolute(otherwise))
+            }
             Self::Switch {
                 subject,
                 cases,
@@ -362,12 +400,16 @@ impl Node {
     /// its container.
     pub(crate) fn evaluate(&self, context: &Context) -> Value {
         let holds = |node: &Self| node.evaluate(context) == Value::Bool(true);
-        let numbers = |left: &Self, right: &Self| number(&left.evaluate(context)).zip(number(&right.evaluate(context)));
+        let numbers = |left: &Self, right: &Self| {
+            number(&left.evaluate(context)).zip(number(&right.evaluate(context)))
+        };
 
         match self {
             Self::State(path) => context.browser_value(path),
             Self::Value(value) => value.clone(),
-            Self::Eq(left, right) => Value::Bool(same(&left.evaluate(context), &right.evaluate(context))),
+            Self::Eq(left, right) => {
+                Value::Bool(same(&left.evaluate(context), &right.evaluate(context)))
+            }
             Self::In(value, options) => {
                 let value = value.evaluate(context);
                 let options = options.evaluate(context);
@@ -377,10 +419,17 @@ impl Node {
                 };
                 let options = options.as_array().map_or(&[][..], Vec::as_slice);
 
-                Value::Bool(held.iter().any(|item| options.iter().any(|option| same(item, option))))
+                Value::Bool(
+                    held.iter()
+                        .any(|item| options.iter().any(|option| same(item, option))),
+                )
             }
-            Self::Gt(left, right) => Value::Bool(numbers(left, right).is_some_and(|(left, right)| left > right)),
-            Self::Lt(left, right) => Value::Bool(numbers(left, right).is_some_and(|(left, right)| left < right)),
+            Self::Gt(left, right) => {
+                Value::Bool(numbers(left, right).is_some_and(|(left, right)| left > right))
+            }
+            Self::Lt(left, right) => {
+                Value::Bool(numbers(left, right).is_some_and(|(left, right)| left < right))
+            }
             Self::Filled(node) => Value::Bool(!blank(&node.evaluate(context))),
             Self::Not(node) => Value::Bool(!holds(node)),
             Self::All(nodes) => Value::Bool(nodes.iter().all(holds)),
@@ -402,7 +451,10 @@ impl Node {
                 cases
                     .iter()
                     .find(|(when, _)| same(&subject, when))
-                    .map_or_else(|| otherwise.evaluate(context), |(_, then)| then.evaluate(context))
+                    .map_or_else(
+                        || otherwise.evaluate(context),
+                        |(_, then)| then.evaluate(context),
+                    )
             }
         }
     }
@@ -413,7 +465,11 @@ fn same(left: &Value, right: &Value) -> bool {
     match (left, right) {
         (Value::Number(left), Value::Number(right)) => left.as_f64() == right.as_f64(),
         (Value::Array(left), Value::Array(right)) => {
-            left.len() == right.len() && left.iter().zip(right).all(|(left, right)| same(left, right))
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(left, right)| same(left, right))
         }
         (Value::Object(left), Value::Object(right)) => {
             left.len() == right.len()
@@ -441,7 +497,8 @@ fn decimal(text: &str) -> bool {
     let (whole, fraction) = digits
         .split_once('.')
         .map_or((digits, None), |(whole, fraction)| (whole, Some(fraction)));
-    let all_digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    let all_digits =
+        |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
 
     all_digits(whole) && fraction.is_none_or(all_digits)
 }

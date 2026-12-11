@@ -49,10 +49,14 @@ use filament::Page;
 use filament::forms::{Form, TextInput};
 use filament::schema::{Component, Text};
 
-Page::new("settings").schema([
-    Component::from(Text::new("These settings apply to the whole site.")),
-    Component::from(Form::new("settings").schema([TextInput::new("site_name")])),
-])
+Page::new("settings")
+    .schema([
+        Component::from(Text::new("These settings apply to the whole site.")),
+        Component::from(
+            Form::new("settings")
+                .schema([TextInput::new("site_name")]),
+        ),
+    ])
 ```
 
-The page itself is the root of its schema: it has no key and no methods, and the keys of the components inside it start from it.
+The page has no component key or methods. Its schema is the root for its components' [keys](../schemas/overview#keys).

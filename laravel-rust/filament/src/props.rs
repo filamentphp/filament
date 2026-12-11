@@ -14,10 +14,14 @@ pub use prop::Prop;
 /// [`Expression`](crate::expression::Expression) the browser follows as the user changes the form.
 ///
 /// ```no_run
-/// # use filament::Context;
-/// # use filament::props::{Prop, Props};
+/// use filament::Context;
+/// use filament::props::{Prop, Props};
+///
 /// # async fn example(stars: &Prop<u8>, context: &Context) -> laravel::Result<Props> {
-/// Props::new().insert("half", false).prop("stars", stars, context).await
+/// Props::new()
+///     .insert("half", false)
+///     .prop("stars", stars, context)
+///     .await
 /// # }
 /// ```
 ///
@@ -149,7 +153,9 @@ impl<T: Serialize> IntoProps for T {
         match serde_json::to_value(self) {
             Ok(Value::Object(values)) => Ok(Props::from(values)),
             Ok(Value::Null) => Ok(Props::new()),
-            Ok(_) => Err(laravel::Error::msg("the component's props aren't a JSON object")),
+            Ok(_) => Err(laravel::Error::msg(
+                "the component's props aren't a JSON object",
+            )),
             Err(error) => Err(laravel::Error::msg(format!(
                 "the component's props don't serialize to JSON: {error}"
             ))),

@@ -12,12 +12,17 @@ import { createInertiaApp, type ResolvedComponent } from '@inertiajs/react'
 
 import { Badge, type BadgeProps } from './filament/badge'
 
-const pages = import.meta.glob<{ default: ResolvedComponent }>('./pages/**/*.tsx')
+const pages = import.meta.glob<{ default: ResolvedComponent }>(
+    './pages/**/*.tsx',
+)
 
 void createInertiaApp({
-    resolve: createPageResolver(async (name) => (await pages[`./pages/${name}.tsx`]()).default, {
-        components: { badge: (props: BadgeProps) => <Badge {...props} /> },
-    }),
+    resolve: createPageResolver(
+        async (name) => (await pages[`./pages/${name}.tsx`]()).default,
+        {
+            components: { badge: (props: BadgeProps) => <Badge {...props} /> },
+        },
+    ),
 })
 ```
 
@@ -40,12 +45,16 @@ Each registered function renders one node. It receives six arguments:
 
 Rendered `children` already include their layout. If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} columns={columns} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
 
-If your field needs to update its value when its props change, even while hidden, give its renderer a `fieldState(props, key, hidden)` function. Return a component that binds to `props.name` with `useField()` and renders no control. The form keeps this binding mounted when an expression hides the field or its layout, including an empty named slot. It skips a hidden field's binding when a visible field elsewhere in the form owns the same state path, and ignores fields the server hides entirely.
-
 ```tsx
+import { registerComponents } from '@filament-hq/ui/react'
 import type { ReactNode } from 'react'
 
-export function Card({ title, children }: { title: string; children: ReactNode }) {
+interface CardProps {
+    title: string
+    children: ReactNode
+}
+
+export function Card({ title, children }: CardProps) {
     return (
         <div className="app-card">
             <h3>{title}</h3>
@@ -54,25 +63,31 @@ export function Card({ title, children }: { title: string; children: ReactNode }
     )
 }
 
-// In `createPageResolver()`'s `components` option:
-// card: (props: { title: string }, children) => <Card {...props}>{children}</Card>
+registerComponents({
+    card: (props: { title: string }, children) => (
+        <Card {...props}>{children}</Card>
+    ),
+})
 ```
 
 ### Rendering named slots
 
-Backend layout components configure named child schemas with `slot()` / `Slot()`. Sections use this same path for `header` and `footer`. A slot travels as a `type: 'slot'` node in its owner's `schema`, with `props.slot`, its absolute key, and its own `schema` and optional `schemaColumns`. Normal recursive state collection and partial replacement apply to it and its children.
+Backend layout components configure named content with `slot()` in PHP, `slot()` in Rust and `Slot()` in Go. Sections use slots for their `header` and `footer` content.
 
 The registry separates these nodes from body `children` and raw body `schema`, then passes rendered content in the sixth argument. Empty or hidden content is absent. Render only positions your component supports:
 
 ```tsx
-// In `createPageResolver()`'s `components` option:
-// card: (props, children, _schema, _key, _columns, slots) => (
-//     <article className="app-card">
-//         {slots.header}
-//         {children}
-//         {slots.footer}
-//     </article>
-// )
+import { registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    card: (_props, children, _schema, _key, _columns, slots) => (
+        <article className="app-card">
+            {slots.header}
+            {children}
+            {slots.footer}
+        </article>
+    ),
+})
 ```
 
 Slot children use the normal component registry, expressions and form context. A slot name adds a level to both component keys and field state paths; it does not create a new form. Keep form state, validation and persistence on the enclosing form. Do not put interactive schema content inside a heading or a paragraph.
@@ -87,33 +102,20 @@ A component calls its methods with `useComponentMethod()`, passing its absolute 
 
 ```tsx
 import { useComponentMethod } from '@filament-hq/ui/react'
-import { useEffect, useState } from 'react'
 
-export function MarkdownPreview({ componentKey, text }: { componentKey: string; text: string }) {
-    const { call } = useComponentMethod(componentKey)
-    const [html, setHtml] = useState('')
+// Inside your React component:
+const { call } = useComponentMethod(componentKey)
 
-    useEffect(() => {
-        const controller = new AbortController()
+async function renderPreview(text: string, signal: AbortSignal) {
+    const result = await call<{ html: string }>('render', { text }, signal)
 
-        call<{ html: string }>('render', { text }, controller.signal)
-            .then((result) => setHtml(result.html))
-            .catch(() => {})
-
-        return () => controller.abort()
-    }, [text])
-
-    return <div dangerouslySetInnerHTML={{ __html: html }} />
+    return result.html
 }
-
-// markdown-preview: (props: { text: string }, _children, _schema, key) => (
-//     <MarkdownPreview componentKey={key} {...props} />
-// )
 ```
 
-The method's result here is HTML, so it must be sanitized on the server before React renders it.
+Use the key passed to your component's renderer. Your request handler can call `renderPreview()` with an `AbortController`'s signal. Abort the previous request when its input changes or the component unmounts, and handle failures in your preview UI. The result here is HTML, so sanitize it on the server before rendering it with `dangerouslySetInnerHTML`.
 
-These methods only read: they run alongside the form's other requests, and the user's pending changes stay pending.
+Read-only methods run alongside the form's other requests. They receive current values without marking the user's pending changes as sent.
 
 ### Changing the form's state from a method
 
@@ -122,11 +124,19 @@ These methods only read: they run alongside the form's other requests, and the u
 ```tsx
 import { useComponentMethod } from '@filament-hq/ui/react'
 
-export function TemplatePicker({ componentKey }: { componentKey: string }) {
+interface TemplatePickerProps {
+    componentKey: string
+}
+
+export function TemplatePicker({ componentKey }: TemplatePickerProps) {
     const { write } = useComponentMethod(componentKey)
 
     return (
-        <button type="button" className="fi-btn" onClick={() => write('apply', {}).catch(() => {})}>
+        <button
+            type="button"
+            className="fi-btn"
+            onClick={() => write('apply', {}).catch(() => {})}
+        >
             Apply template
         </button>
     )
@@ -146,33 +156,55 @@ export interface RatingFieldProps extends FieldProps {
     stars: number
 }
 
-export function RatingField({ name, label, helperText, required, disabled, live, stars }: RatingFieldProps) {
+export function RatingField({
+    name,
+    label,
+    helperText,
+    required,
+    disabled,
+    live,
+    stars,
+}: RatingFieldProps) {
     const field = useField({ name, live })
-    const chosen = typeof field.value === 'number' ? field.value : 0
+    const selectedRating = typeof field.value === 'number' ? field.value : 0
+
     // Each radio carries the description, since a fieldset can't take focus.
-    const describedBy = [helperText && field.descriptionId, field.error && field.errorId].filter(Boolean).join(' ')
+    const describedBy = [
+        helperText && field.descriptionId,
+        field.error && field.errorId,
+    ]
+        .filter(Boolean)
+        .join(' ')
 
     return (
         <fieldset disabled={disabled} onBlur={field.blurred}>
-            <legend className="fi-fo-field-label" data-required={required ? '' : undefined}>
+            <legend
+                className="fi-fo-field-label"
+                data-required={required ? '' : undefined}
+            >
                 {label}
             </legend>
-            {Array.from({ length: stars }, (_, index) => index + 1).map((star) => (
-                <label key={star}>
-                    <input
-                        type="radio"
-                        name={name}
-                        checked={star === chosen}
-                        onChange={() => field.commit(star)}
-                        aria-label={`${star} of ${stars} stars`}
-                        aria-invalid={field.error ? true : undefined}
-                        aria-describedby={describedBy || undefined}
-                    />
-                    ★
-                </label>
-            ))}
+            {Array.from({ length: stars }, (_, index) => index + 1).map(
+                (star) => (
+                    <label key={star}>
+                        <input
+                            type="radio"
+                            name={name}
+                            checked={star === selectedRating}
+                            onChange={() => field.commit(star)}
+                            aria-label={`${star} of ${stars} stars`}
+                            aria-invalid={field.error ? true : undefined}
+                            aria-describedby={describedBy || undefined}
+                        />
+                        ★
+                    </label>
+                ),
+            )}
             {helperText && (
-                <p id={field.descriptionId} className="fi-fo-field-wrp-helper-text">
+                <p
+                    id={field.descriptionId}
+                    className="fi-fo-field-wrp-helper-text"
+                >
                     {helperText}
                 </p>
             )}
@@ -191,13 +223,25 @@ export function RatingField({ name, label, helperText, required, disabled, live,
 - `id`, `descriptionId` and `errorId`, unique IDs for the field's control, its helper text and its error. Put `aria-invalid` and `aria-describedby` on the focusable control, so screen readers announce the error, and the form can move focus to the first invalid field after a failed submit.
 - `value`, the field's value at its state path, or `null`. Values travel as JSON, which the browser reads as JavaScript numbers, so the backend must send an integer larger than 2^53, such as a large ID, as a string.
 - `error`, its validation message, if any.
-- `setValue()`, to call as the user types. A [live](forms#when-changes-are-sent) field sends it once the user stops typing.
+- `setValue()`, to call as the user types. A [live](forms#sending-changes-to-the-server) field sends it once the user stops typing.
 - `commit()`, to call when the user chooses a value. A live field sends it at once, or after `live.debounce` when it's set, even when it's live on blur.
 - `blurred()`, to call when the user leaves the field, for fields that are live on blur.
 
 Reuse Filament's `fi-` classes, such as `fi-fo-field-label` and `fi-fo-field-wrp-error-message`, so your field looks like Filament's own.
 
 With `data-required`, `fi-fo-field-label` marks the field as required. Screen readers skip the mark on a `<label>`, since the control announces it, and read it out on a `<legend>`, since a group has no required state of its own.
+
+### Converting values when props change
+
+If a field's dynamic props change the type of value it holds, attach a pure `convertValue(previousProps, nextProps, value)` function to its registered renderer. Return the existing value when no conversion is needed. Filament's text input uses this to switch between text and numbers.
+
+Filament converts values before queued requests read them and marks the converted fields as changed, without scheduling another request. The function may run more than once as expressions settle, so it must not call `setValue()`, send requests or perform other side effects. Cyclic or excessively interdependent conversions cause a configuration error and leave the previous state in place.
+
+If a server response cannot be applied, the form shows a reload message and blocks further writes. The server has already processed that request, so retrying against the old displayed schema would be unsafe.
+
+Only fields with the same component type, key and name are converted. Initial values and newly added fields keep the representation supplied by the backend. A replacement renderer owns its conversion function too.
+
+An expression-hidden field can still convert its value, for example when a select switches between one choice and a list. If a visible field shares its state path, only the visible field can convert that value.
 
 ## Shipping components in a package
 

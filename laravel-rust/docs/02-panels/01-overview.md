@@ -17,13 +17,15 @@ pub fn panel() -> Panel {
 Register each panel as a service provider of your app:
 
 ```rust
+use filament::Panel;
 use laravel::Application;
 
-Application::configure().with_providers(|providers| {
-    providers
-        .add(filament::Panel::new("admin"))
-        .add(filament::Panel::new("app"));
-});
+Application::configure()
+    .with_providers(|providers| {
+        providers
+            .add(Panel::new("admin"))
+            .add(Panel::new("app"));
+    });
 ```
 
 A new panel is served at `/{id}`, with its ID as its brand name and one empty "Dashboard" page.
@@ -37,8 +39,10 @@ use filament::{Page, Panel};
 
 Panel::new("admin")
     .pages([
-        Page::new("dashboard").title("Dashboard"),
-        Page::new("settings").title("Settings"),
+        Page::new("dashboard")
+            .title("Dashboard"),
+        Page::new("settings")
+            .title("Settings"),
     ])
 ```
 
@@ -59,15 +63,13 @@ The path gets a leading `/` and loses any trailing one, so `"app/"` serves the p
 
 ## Calling component methods
 
-Each page has separate `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the Inertia page; the `POST` calls a component method and returns JSON. Laravel Rust identifies routes by their handlers rather than explicit string names.
+Each page has `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the page; the `POST` calls a component method and returns JSON.
 
-Use the server-advertised `page.methodsUrl` for method requests. It includes the page's query string, so record resolvers can read the same query selectors on the subsequent POST. These selectors remain untrusted: resolve and authorize the record on every request. Form values, method arguments and changed fields belong in the JSON body, never in the URL. Do not derive the endpoint from `window.location` or append a suffix.
+The shared frontend uses `page.methodsUrl` for method requests. If you build your own integration, use this URL rather than deriving it from `window.location` or appending a suffix. It preserves the page's query string. Query selectors remain untrusted: resolve and authorize records on every request. Send form values, method arguments and changed fields in the JSON body, not the URL.
 
 The shared frontend sends `Accept: application/json`, `Content-Type: application/json` and the CSRF token without `X-Inertia`. Method requests are not Inertia visits: JSON requests carrying `X-Inertia` fail with `400`, and non-JSON bodies fail with `415`. Both routes use the panel's middleware group and additions, including any configured authentication and CSRF checks. Authentication failures use Laravel Rust's JSON response when the request accepts JSON; your middleware may reject a request before Filament checks its body.
 
 Method bodies are limited to 512 KiB, 64 nesting levels and the app's `server.max_input_vars` value count (1,000 by default), counting object members and list items recursively. Oversized bodies or value counts fail with `413`; excessive nesting fails with `400`. The 512 KiB limit belongs only to the POST route, not GET page rendering.
-
-The previous `/methods` endpoint is not registered. Reload pages left open across this change so they receive the current `methodsUrl`.
 
 ## Setting the brand name
 

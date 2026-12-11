@@ -85,7 +85,10 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
                 "mail_secret": "",
             }),
         )
-        .equals("page.schema.0.schema.5.schema.1.key", "settings.billing.company_name")
+        .equals(
+            "page.schema.0.schema.5.schema.1.key",
+            "settings.billing.company_name",
+        )
         .equals(
             "page.schema.0.schema.3.schema.0.props.optionLabels",
             json!({ "3": "Grace Hopper" }),
@@ -128,7 +131,14 @@ async fn invalid_settings_are_not_saved(app: Application) {
 
     assert_eq!(
         fields,
-        ["site_name", "support_email", "satisfaction", "city", "owner", "tags"]
+        [
+            "site_name",
+            "support_email",
+            "satisfaction",
+            "city",
+            "owner",
+            "tags"
+        ]
     );
 
     app.get(SETTINGS)
@@ -213,7 +223,9 @@ async fn a_member_is_added_and_the_billing_fields_follow_the_billing_type(app: A
         .await
         .assert_ok()
         .json();
-    let key = response["state"]["members"][0].as_str().expect("the new member's key");
+    let key = response["state"]["members"][0]
+        .as_str()
+        .expect("the new member's key");
     assert_eq!(response["state"][format!("members.{key}.name")], "");
 
     let mut company = state.clone();

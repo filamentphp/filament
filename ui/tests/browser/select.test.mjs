@@ -107,33 +107,44 @@ test('a searchable `Select` filters local options, handles no matches, and prese
     await expect(control).toHaveText('Published')
 })
 
-test('a multiple `Select` filters, adds and removes chips, restores its placeholder, and resets', async (context) => {
+test('a multiple `Select` restores its ordered defaults only on reset', async (context) => {
     const page = await renderSelect(context, undefined, '/local')
     const control = page.getByRole('combobox', { name: 'Topics', exact: true })
     const chips = page.getByRole('toolbar', { name: 'Topics', exact: true })
+    const lastChange = page.getByLabel('Multiple change')
 
-    await expect(
-        chips.getByRole('button', { name: 'Remove Draft' }),
-    ).toBeVisible()
+    await expect(chips.getByRole('button').nth(0)).toHaveAccessibleName(
+        'Remove Published',
+    )
+    await expect(chips.getByRole('button').nth(1)).toHaveAccessibleName(
+        'Remove Draft',
+    )
     await expect(control).not.toHaveAttribute('placeholder', 'Choose topics')
+    await chips.getByRole('button', { name: 'Remove Published' }).click()
+    await expect(lastChange).toHaveText('["draft"]')
     await control.fill('Pub')
     await expect(page.getByRole('option')).toHaveText(['Published'])
     await page.getByRole('option', { name: 'Published' }).click()
     await control.press('Escape')
-    await expect(page.getByLabel('Multiple change')).toHaveText(
-        '["draft","published"]',
-    )
+    await expect(lastChange).toHaveText('["draft","published"]')
     await chips.getByRole('button', { name: 'Remove Draft' }).click()
-    await expect(page.getByLabel('Multiple change')).toHaveText('["published"]')
+    await expect(lastChange).toHaveText('["published"]')
     await chips.getByRole('button', { name: 'Remove Published' }).click()
-    await expect(page.getByLabel('Multiple change')).toHaveText('[]')
+    await expect(lastChange).toHaveText('[]')
+
+    await page.getByRole('button', { name: 'Change error' }).click()
+    await expect(page.getByLabel('Status', { exact: true })).toHaveAttribute(
+        'aria-invalid',
+        'true',
+    )
+    await expect(chips.getByRole('button')).toHaveCount(0)
     await expect(control).toHaveAttribute('placeholder', 'Choose topics')
 
     await page.getByRole('button', { name: 'Reset', exact: true }).click()
     await expect(
         chips.getByRole('button', { name: 'Remove Draft' }),
     ).toBeVisible()
-    await expect(page.getByLabel('Multiple change')).toHaveText('["draft"]')
+    await expect(lastChange).toHaveText('["published","draft"]')
     await expect(control).not.toHaveAttribute('placeholder', 'Choose topics')
     await expect(page.getByLabel('Submission')).toHaveText('Not submitted')
 })
@@ -190,32 +201,6 @@ test('selected options that become disabled retain labels and can be cleared or 
     await expect(page.getByLabel('Controlled values')).toHaveText(
         JSON.stringify({ single: null, multiple: [] }),
     )
-})
-
-test('ordered multiple `Select` defaults stay removed across reactive renders', async (context) => {
-    const page = await renderSelect(context, undefined, '/local?ordered')
-    const chips = page.getByRole('toolbar', { name: 'Topics', exact: true })
-
-    await expect(chips.getByRole('button')).toHaveCount(2)
-    await expect(chips.getByRole('button').nth(0)).toHaveAccessibleName(
-        'Remove Published',
-    )
-    await expect(chips.getByRole('button').nth(1)).toHaveAccessibleName(
-        'Remove Draft',
-    )
-    await chips.getByRole('button', { name: 'Remove Published' }).click()
-    await chips.getByRole('button', { name: 'Remove Draft' }).click()
-    await expect(page.getByLabel('Multiple change')).toHaveText('[]')
-
-    await page.getByRole('button', { name: 'Change error' }).click()
-    await expect(page.getByLabel('Status', { exact: true })).toHaveAttribute(
-        'aria-invalid',
-        'true',
-    )
-    await expect(chips.getByRole('button')).toHaveCount(0)
-    await expect(
-        page.getByRole('combobox', { name: 'Topics', exact: true }),
-    ).toHaveAttribute('placeholder', 'Choose topics')
 })
 
 test('a `Select` in a section header submits the new mode even while the header is hidden', async (context) => {
@@ -426,15 +411,17 @@ test('a `Select` without options says so instead of reporting no search matches,
 })
 
 test('`Select` submits values under their field names, excludes disabled fields, and retains their values when re-enabled', async (context) => {
-    const page = await renderSelect(context, undefined, '/local')
+    const page = await renderSelect(context, undefined, '/local?empty')
     const single = page.getByRole('combobox', { name: 'Status', exact: true })
     const multiple = page.getByRole('combobox', { name: 'Topics', exact: true })
 
     await single.click()
     await page.getByRole('option', { name: 'Published' }).click()
-    await multiple.fill('Published')
-    await page.getByRole('option', { name: 'Published' }).click()
-    await multiple.press('Escape')
+    for (const label of ['Draft', 'Published']) {
+        await multiple.fill(label)
+        await page.getByRole('option', { name: label, exact: true }).click()
+        await multiple.press('Escape')
+    }
     await page.getByRole('button', { name: 'Submit', exact: true }).click()
     const expected = JSON.stringify([
         ['status', 'published'],

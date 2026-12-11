@@ -18,7 +18,7 @@ See [forms](01-overview.md) for filling, submitting, visibility, labels and call
 
 ## Setting the input type
 
-`inputType()` accepts `text`, `email`, `password`, `tel` or `url`. The `email()`, `password()`, `tel()` and `url()` shortcuts select the same types. Email and HTTP/HTTPS URLs use Laravel's native validation rules. Phone numbers use the same format check as the Laravel Rust and Laravel Go implementations: leading `+` characters, an optional bracket around the first group of one to four digits, then digits, whitespace, `-`, `.` or `/`. For example, use `+44 20 1234-5678` or `(020) 1234-5678`; brackets after the first digit group, as in `+44 (20) 1234-5678`, do not pass this format check. This checks syntax, not whether the number exists.
+`inputType()` accepts `text`, `email`, `password`, `tel`, `url`, `numeric` or `integer`. Use `email()`, `password()`, `tel()` or `url()` for a fixed type, or the [number methods](#accepting-numbers) for numeric values. Email and HTTP/HTTPS URLs use Laravel's native validation rules:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -29,7 +29,11 @@ TextInput::make('support_email')
 
 <DynamicSetting language="php" methods="inputType()" expressions="browser" />
 
+Switching between text and numbers converts the existing value. Invalid decimal text stays editable, and dynamic types must settle after conversion. See [changing input representations](../../../ui/docs/05-forms.md#changing-input-representations).
+
 The `email()`, `password()`, `tel()` and `url()` shortcuts take no arguments. Configure a dynamic type with `inputType()` instead.
+
+Phone validation accepts leading `+` characters, an optional pair of brackets around the first group of one to four digits, then digits, whitespace, `-`, `.` or `/`. For example, `+44 20 1234-5678` and `(020) 1234-5678` pass, but `+44 (20) 1234-5678` does not. This checks syntax, not whether the number exists.
 
 ### Hiding what the user types
 
@@ -44,6 +48,48 @@ Use `default('Acme Studio')` when the form's fill has no value for the field. An
 <DynamicSetting language="php" methods="default()" expressions="server" />
 
 Defaults read earlier fields as already filled; they do not keep replacing the user's edits.
+
+## Accepting numbers
+
+`numeric()` accepts only numbers and `integer()` only whole numbers. The input then holds a number instead of text, with buttons and arrow keys that step it up and down:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('quantity')
+    ->integer()
+    ->minValue(1)
+    ->maxValue(100);
+```
+
+A numeric input submits its number as decimal text, such as `'19.99'`. Store it in a `decimal` column or pass it to a decimal library. An integer input submits an `int`. Either submits `null` when empty. A filled number or decimal text, such as `'19.90'`, becomes the number the input holds; other values stay as they are and fail validation.
+
+The browser holds the value as a JavaScript number. Filament rejects a numeric value whose shortest decimal representation has more than 15 significant digits and an integer beyond ±9007199254740991. Conversion to a number happens before validation, so filled or typed decimal text can already have rounded. Do not use a numeric input when you need to preserve arbitrary-precision decimal text. A numeric value submits as the shortest text that reads back as its number, so `19.90` submits `'19.9'`.
+
+These checks use Laravel's translated `numeric`, `integer`, `between`, `min`, `max` and `multiple_of` messages, and [`validationMessages()`](01-overview.md#adding-validation-rules) replaces them by those rule names. Two messages are in English only: `significant_digits` for too many digits, with `:max`, and the step message when `minValue()` isn't 0, "The :attribute field must be :min plus a multiple of :value.", which `multiple_of` replaces too.
+
+### Setting the minimum and maximum value
+
+`minValue()` and `maxValue()` set the lowest and highest number the input accepts. The step buttons stop at them, a typed number outside them moves to the nearest one when the user leaves the input, and Filament validates them on submit. `null` removes a limit.
+
+<DynamicSetting language="php" methods="minValue() maxValue()" expressions="browser" />
+
+### Setting the step
+
+The input steps by `1` until you set another step with `step()`. The value must land on a step, counted from `minValue()`, or from 0 without one, so a numeric input accepts only whole numbers until you set a smaller step:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('price')
+    ->numeric()
+    ->minValue(0)
+    ->step(0.01);
+```
+
+A typed number snaps to the nearest step when the user leaves the input. A step that isn't positive counts as `1`.
+
+<DynamicSetting language="php" methods="step()" expressions="browser" />
 
 ## Setting a placeholder
 
@@ -67,7 +113,7 @@ TextInput::make('domain')
 
 ## Limiting the length of the text
 
-`maxLength(255)` limits typing and validates the number of characters using Laravel's native rule. Passing `0` removes the limit. Required values cannot be empty or whitespace-only, and all submitted text input values must be strings or `null`; browser numbers are not silently converted before validation.
+`maxLength(255)` limits typing and validates the number of characters using Laravel's native rule. Passing `0` removes the limit. Required values cannot be empty or whitespace-only, and submitted text input values must be strings or `null`, or numbers for a [numeric or integer input](#accepting-numbers); values are not silently converted before validation.
 
 <DynamicSetting language="php" methods="maxLength()" expressions="browser" />
 

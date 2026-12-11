@@ -87,7 +87,7 @@ filament.NewTextInput("slug").
 	})
 ```
 
-The callback receives an isolated, field-scoped context. Return the transformed value; changes to `ctx.State` do not change other fields. It doesn't run on browser-submitted values, values written by hooks or methods, or old-value normalization. A repeater's callback receives the loaded list or object before Filament assigns item keys, and its child fields fill from the transformed items. Calling `FillUsing()` again replaces the previous callback.
+Return the transformed value; changes to the callback's state do not affect other fields. The callback does not run on browser input, hook or method writes, or old-value normalization. On a repeater, it transforms loaded items before they receive keys and their child fields fill. Each `FillUsing()` call replaces the previous callback.
 
 <DynamicSetting language="go" methods="FillUsing()" expressions="none" />
 
@@ -137,10 +137,10 @@ import (
 filament.NewForm("settings").
 	SubmitUsing(func(ctx *filament.Context, submitted settings) error {
 		if submitted.SiteName == "admin" {
-			var invalid validation.Errors
-			invalid.Add("site_name", "This name is reserved.")
+			var validationErrors validation.Errors
+			validationErrors.Add("site_name", "This name is reserved.")
 
-			return &web.InputError{Fields: invalid}
+			return &web.InputError{Fields: validationErrors}
 		}
 
 		return nil
@@ -317,7 +317,7 @@ filament.NewTextInput("nickname").
 	ValidationMessages(map[string]string{"required": "We need your :attribute."})
 ```
 
-The keys are the checks, named after the Laravel rule each mirrors: `required`; a text input's `string`, `max_length`, `email`, `url` and `tel`; a select's `in` and `max_items`; and `list` for a repeater whose value isn't a list. `max_length` and `max_items` replace `:max` with the limit. A [custom field](custom-fields#validating-the-value) names its own. An empty message, or one of only whitespace, keeps the built-in message, so the check still fails. Calling `ValidationMessages()` again replaces the previous messages.
+The keys are the checks, named after the Laravel rule each mirrors: `required`; a text input's `string`, `max_length`, `email`, `url` and `tel`; a [numeric or integer input](text-input#accepting-numbers)'s `numeric`, `integer`, `between`, `significant_digits`, `min_value`, `max_value` and `step`; a select's `in` and `max_items`; and `list` for a repeater whose value isn't a list. `max_length`, `max_items`, `significant_digits` and `max_value` replace `:max` with the limit, `min_value` replaces `:min`, `between` replaces both, and `step` replaces `:step` and `:min`, the minimum the steps count from. A [custom field](custom-fields#validating-the-value) names its own. An empty message, or one of only whitespace, keeps the built-in message, so the check still fails. Calling `ValidationMessages()` again replaces the previous messages.
 
 Rules carry their own messages, such as `rule.Message(rule.AlphaDash, "...")` or a rule's `.Message()` method, so `ValidationMessages()` doesn't change them.
 
@@ -371,7 +371,7 @@ filament.NewTextInput("slug").
 
 When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
 
-Keep protection callbacks consistent when a protected value resets to its server value. For example, disabling a status field only when its own value is `approved` can alternate between accepting that value and resetting it. Incoming browser state whose protected values do not settle within 32 passes fails with a `422` error on `state`. A cycle introduced by a hook or writing method remains a server error. Avoid these cycles by reading an independent controlling field or authorized server state instead.
+Do not make a field's protection depend on its own editable value. For example, disabling a status only when it is `approved` can alternate between accepting browser input and restoring the server value. Use an independent controlling field or authorized server state. Browser input that does not settle within 32 passes fails with `422` on `state`; a cycle introduced by a hook or writing method is a server error.
 
 ## Hiding a field
 
@@ -416,15 +416,20 @@ A field that is both hidden and disabled needs both methods. A [repeater](repeat
 You may transform a field's value before the submit handler receives it using the `SubmitUsing()` method, such as to hash a password. It runs only when the form saves, after validation and the field's built-in `SubmittedState()` conversion. Calling it again replaces the previous callback:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/hash"
+)
 
 filament.NewTextInput("password").
 	Password().
+	Submitted(filament.State("password").IsFilled()).
 	SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
-		// Hash `value`...
-		return value, nil
+		return hash.Make(ctx, value.(string))
 	})
 ```
+
+The field validates the value as text before the callback runs. `Submitted()` skips an empty password so it does not overwrite an existing hash.
 
 ### Leaving a field out of the submission
 
@@ -470,4 +475,4 @@ Read and write state through these methods rather than indexing a map. Reading a
 
 Use `ctx.State.All()` when you need an independent map of the whole form, such as to iterate over its values. Changes to that map do not update the form. Prefer `Get()` or `String()` when you only need one value, since `All()` copies the complete state. These values still come from the browser without validation; taking a snapshot does not authorize or validate them.
 
-Native scalars and containers keep their Go types when they can be copied independently. Objects with private reference fields enter state as their JSON data instead, so callbacks cannot share their private buffers: for example, `*big.Int` becomes `json.Number` and `time.Time` becomes an RFC 3339 string. This conversion happens in `Set()` and `NewFormState()`, including for objects inside collections; invalid JSON values still fail at the existing serialization boundary.
+State values must encode to JSON. Ordinary scalars and collections keep their Go types when they can be copied independently. Objects with private reference fields are converted to JSON data instead, including inside collections: for example, `*big.Int` becomes `json.Number` and `time.Time` becomes an RFC 3339 string. Do not rely on preserving such objects' native types in state.

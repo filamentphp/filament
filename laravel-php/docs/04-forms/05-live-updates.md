@@ -22,7 +22,7 @@ The sibling `slug` field must be in the same form. Changes from hooks return to 
 
 ## Making a field live
 
-`live()` enables live updates; text waits for a 300 ms typing pause by default, and a chosen value, such as a select's, sends immediately. Use `live(onBlur: true)` to send text when the field loses focus, or `live(debounce: 750)` to choose a delay in milliseconds. A debounce also delays chosen values. With both options, text sends immediately on blur; chosen values use the debounce, without waiting for blur. The delay is not applied after blur.
+`live()` sends text changes after a 300 ms typing pause and chosen values, such as select options, immediately. Use `live(onBlur: true)` to send text when the field loses focus, or `live(debounce: 750)` to choose a delay in milliseconds. A debounce also delays chosen values. With both options, text sends immediately on blur, while chosen values use the debounce without waiting for blur.
 
 Use `live(false)` or `live(condition: false)` to disable live updates. Each call replaces the entire configuration, including omitted parameters: `live(onBlur: true)->live()` restores the default timing, and `live(onBlur: true)->live(debounce: 750)` selects debounce only. Replaced callbacks do not run.
 
@@ -68,4 +68,4 @@ When several fields change, their requested targets combine. If any requests a f
 
 ## Resolving child schemas
 
-A form's schema stays fixed, but a section or custom component inside it accepts a `schema()` callback. The callback reads state relative to that component's container, and returned fields nest under its `statePath()`. A field removed from the active branch leaves validation and submission; a new field starts with its default. Do not use browser-selected branches as an authorization policy.
+A form's schema stays fixed, but a section or custom component inside it accepts a `schema()` callback. The callback reads state relative to that component's container, and returned fields nest under its `statePath()`. A field removed from the active branch leaves validation and submission; a new field starts with its default. [Repeater item schemas](04-repeater.md#choosing-each-items-fields) can also change based on each item's values. Do not use browser-selected branches as an authorization policy.

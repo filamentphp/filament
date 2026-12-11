@@ -32,6 +32,8 @@ impl AfterStateUpdated {
 
 impl fmt::Debug for AfterStateUpdated {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("AfterStateUpdated").finish_non_exhaustive()
+        formatter
+            .debug_struct("AfterStateUpdated")
+            .finish_non_exhaustive()
     }
 }

@@ -7,8 +7,8 @@ use laravel::validation::Rule;
 use serde_json::{Map, Value, json};
 
 use super::{
-    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, default_label, item_keys, non_empty,
-    skeleton,
+    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, default_label,
+    item_keys, non_empty, skeleton,
 };
 use crate::props::{Prop, Props};
 use crate::schema::{Component, Inner, Method, Node, Schema};
@@ -29,13 +29,17 @@ impl FieldTransform {
         F: Fn(Context, Value) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Value>> + Send + 'static,
     {
-        Self(Arc::new(move |context, value| Box::pin(transform(context, value))))
+        Self(Arc::new(move |context, value| {
+            Box::pin(transform(context, value))
+        }))
     }
 }
 
 impl fmt::Debug for FieldTransform {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("FieldTransform").finish_non_exhaustive()
+        formatter
+            .debug_struct("FieldTransform")
+            .finish_non_exhaustive()
     }
 }
 
@@ -46,20 +50,22 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 /// fields implement it, and so does a custom field:
 ///
 /// ```no_run
-/// # use filament::Context;
-/// # use filament::forms::{BoxFuture, Field, FieldBase, ResolvedField};
-/// # use filament::props::{Prop, Props};
+/// use filament::forms::{BoxFuture, Field, FieldBase, FieldName, ResolvedField};
+/// use filament::props::{Prop, Props};
+/// use filament::{Context, field_builders};
+///
 /// #[derive(Clone, Debug)]
 /// pub struct Rating {
 ///     field: FieldBase,
 ///     stars: Prop<u8>,
 /// }
 ///
-/// filament::field_builders!(Rating);
-///
 /// impl Rating {
-///     pub fn new(name: impl Into<filament::forms::FieldName>) -> Self {
-///         Self { field: FieldBase::new("rating", name), stars: Prop::fixed(5) }
+///     pub fn new(name: impl Into<FieldName>) -> Self {
+///         Self {
+///             field: FieldBase::new("rating", name),
+///             stars: Prop::fixed(5),
+///         }
 ///     }
 ///
 ///     /// Sets how many stars the user chooses from: a number, a closure, or an
@@ -80,9 +86,14 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 ///     }
 ///
 ///     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
-///         Box::pin(Props::new().prop("stars", &self.stars, context))
+///         Box::pin(
+///             Props::new()
+///                 .prop("stars", &self.stars, context),
+///         )
 ///     }
 /// }
+///
+/// field_builders!(Rating);
 /// ```
 ///
 /// [`field_builders!`](crate::field_builders) gives it the builders every field has, such as
@@ -170,6 +181,14 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// configure each item's children, not the list of items. A callback resolves inside each
     /// item, with its subject and current values, and is skipped during startup checks.
     fn item_schema(&self) -> Option<&Prop<Schema>> {
+        None
+    }
+
+    /// The name of the one field each item holds, for a field with [`Field::item_schema`] whose
+    /// value is a flat list of that field's values, such as a simple [`Repeater`](super::Repeater),
+    /// or `None` for a list of objects, as by default. The form fills each item from one value,
+    /// holding it under this name, and submits each item as its value.
+    fn simple_item(&self) -> Option<&str> {
         None
     }
 
@@ -479,7 +498,11 @@ impl dyn Field {
 
     /// The keys to render again after the field's change, as the field names them, for the
     /// `renders_only` keys `keys`, and itself when `itself`, or `None` for the whole form.
-    pub(crate) fn renders_only_keys(&self, mut keys: Vec<String>, itself: bool) -> Option<Vec<String>> {
+    pub(crate) fn renders_only_keys(
+        &self,
+        mut keys: Vec<String>,
+        itself: bool,
+    ) -> Option<Vec<String>> {
         if itself && !keys.iter().any(|wanted| wanted == self.key()) {
             keys.insert(0, self.key().to_owned());
         }
@@ -530,21 +553,36 @@ impl dyn Field {
     }
 
     /// Whether the field validates while it's left out of the submission.
-    pub(crate) async fn is_validated(&self, context: &Context, state: &FormState) -> laravel::Result<bool> {
+    pub(crate) async fn is_validated(
+        &self,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<bool> {
         self.base().validated.resolve_in(context, state).await
     }
 
     /// Whether the field may have rules from `rules()`, which a fixed empty list rules out.
     pub(crate) fn has_rules(&self) -> bool {
-        self.base().rules.value().is_none_or(|rules| !rules.is_empty())
+        self.base()
+            .rules
+            .value()
+            .is_none_or(|rules| !rules.is_empty())
     }
 
     /// The field's rules from `rules()`, for its place in `context` and `state`.
-    pub(crate) async fn rules(&self, context: &Context, state: &FormState) -> laravel::Result<Vec<Rule>> {
+    pub(crate) async fn rules(
+        &self,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Vec<Rule>> {
         self.base().rules.resolve_in(context, state).await
     }
 
-    pub(crate) async fn is_submitted(&self, context: &Context, state: &FormState) -> laravel::Result<bool> {
+    pub(crate) async fn is_submitted(
+        &self,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<bool> {
         self.base().submitted.resolve_in(context, state).await
     }
 
@@ -561,12 +599,14 @@ impl dyn Field {
             return Ok(self.item_skeleton(&value));
         }
 
-        self.browser_state(&context.with_state(state.snapshot()), value).await
+        self.browser_state(&context.with_state(state.snapshot()), value)
+            .await
     }
 
     pub(crate) fn item_skeleton(&self, value: &Value) -> Value {
         let mut items = skeleton(item_keys(value).filter(|key| valid_item_key(key)));
-        if let (Some(identity), Value::Object(items), Value::Object(source)) = (self.item_identity(), &mut items, value)
+        if let (Some(identity), Value::Object(items), Value::Object(source)) =
+            (self.item_identity(), &mut items, value)
         {
             for (key, item) in items {
                 item[identity] = source[key].get(identity).cloned().unwrap_or(Value::Null);
@@ -589,7 +629,11 @@ impl dyn Field {
     }
 
     /// The value after the field's `submit_using()` callback, if it has one.
-    pub(crate) async fn apply_submit(&self, context: &Context, value: Value) -> laravel::Result<Value> {
+    pub(crate) async fn apply_submit(
+        &self,
+        context: &Context,
+        value: Value,
+    ) -> laravel::Result<Value> {
         match &self.base().submit_using {
             Some(submit) => (submit.0)(context.clone(), value).await,
             None => Ok(value),
@@ -598,12 +642,17 @@ impl dyn Field {
 
     /// The value the field starts with, for its place in `context` and `state`: no items for
     /// a field with items.
-    pub(crate) async fn default(&self, context: &Context, state: &FormState) -> laravel::Result<Value> {
+    pub(crate) async fn default(
+        &self,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Value> {
         if self.item_schema().is_some() {
             return Ok(Value::Object(Map::new()));
         }
 
-        self.default_state(&context.with_state(state.snapshot())).await
+        self.default_state(&context.with_state(state.snapshot()))
+            .await
     }
 
     /// The value the browser holds for the field: a field with items holds its item keys in
@@ -626,9 +675,10 @@ impl dyn Field {
         resolved: &ResolvedField,
     ) -> laravel::Result<Option<String>> {
         if self.item_schema().is_some() && !value.is_object() {
-            return Ok(Some(
-                resolved.validation_message("list", "The :attribute field must be a list."),
-            ));
+            return Ok(Some(resolved.validation_message(
+                "list",
+                "The :attribute field must be a list.",
+            )));
         }
 
         self.validate_state(&context.with_state(state.snapshot()), value, resolved)
@@ -666,7 +716,9 @@ impl dyn Field {
             return Ok(node);
         }
 
-        let mut props = self.props(&context.with_state(state.snapshot()), resolved).await?;
+        let mut props = self
+            .props(&context.with_state(state.snapshot()), resolved)
+            .await?;
 
         // Whether the user can't change the field whatever they do in the form, which the
         // browser can't follow.
@@ -718,7 +770,9 @@ impl dyn Field {
             match expressions.len() {
                 0 => {}
                 1 => {
-                    shared.expressions.insert("disabled".to_owned(), expressions.remove(0));
+                    shared
+                        .expressions
+                        .insert("disabled".to_owned(), expressions.remove(0));
                 }
                 _ => {
                     shared

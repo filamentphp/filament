@@ -896,11 +896,14 @@
                     "type": "string",
                     "enum": [
                         "email",
+                        "integer",
+                        "numeric",
                         "password",
                         "tel",
                         "text",
                         "url"
-                    ]
+                    ],
+                    "description": "What the input holds. `numeric` and `integer` hold a number, or `null` while empty, instead of text, and step by `step` within `minValue` and `maxValue`."
                 },
                 "placeholder": {
                     "type": [
@@ -936,6 +939,24 @@
                 "revealable": {
                     "type": "boolean",
                     "description": "Whether a `password` input has a button that reveals and hides what the user types, which a disabled field disables."
+                },
+                "minValue": {
+                    "type": [
+                        "number",
+                        "null"
+                    ],
+                    "description": "The lowest number a `numeric` or `integer` input accepts, or `null` for none."
+                },
+                "maxValue": {
+                    "type": [
+                        "number",
+                        "null"
+                    ],
+                    "description": "The highest number a `numeric` or `integer` input accepts, or `null` for none."
+                },
+                "step": {
+                    "type": "number",
+                    "description": "How far a `numeric` or `integer` input steps, counted from `minValue`, or from 0 without one. Its value must land on a step."
                 }
             },
             "required": [
@@ -945,11 +966,14 @@
                 "label",
                 "live",
                 "maxLength",
+                "maxValue",
+                "minValue",
                 "name",
                 "placeholder",
                 "prefix",
                 "required",
                 "revealable",
+                "step",
                 "suffix",
                 "type"
             ],
@@ -1272,6 +1296,10 @@
                         "end"
                     ],
                     "description": "Where the add button sits under the items."
+                },
+                "simple": {
+                    "type": "boolean",
+                    "description": "Whether each item holds one field, shown beside its actions where space allows, without its label."
                 }
             },
             "required": [
@@ -1286,7 +1314,8 @@
                 "live",
                 "name",
                 "reorderable",
-                "required"
+                "required",
+                "simple"
             ],
             "additionalProperties": false,
             "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add` with `{}`, or `{ after }` to add an item right after another, `delete` and `duplicate` with `{ item }`, and `reorder` with `{ items }`, which holds every key once. The server checks whether each is allowed again, and changes nothing when it isn't."

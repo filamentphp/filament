@@ -10,6 +10,7 @@ func sectionSlotsConformancePage() *filament.Page {
 	tool := func() filament.Component {
 		return newConformanceSlotTool()
 	}
+
 	return filament.NewPage("section-slots").Schema([]filament.Component{recordingConformanceForm("slots",
 		filament.NewSection("Billing").Key("billing").StatePath("billing").
 			AfterStateUpdated(func(ctx *filament.Context) error { ctx.Set("event", ctx.Get("billing.header.echo")); return nil }).
@@ -26,6 +27,7 @@ func sectionSlotsConformancePage() *filament.Page {
 						filament.NewText("Plan").Content(func(ctx *filament.Context) (string, error) { return "Plan: " + ctx.String("../mode"), nil }).Key("status"),
 					}
 				}
+
 				return filament.NewSchema(children).Columns(2), nil
 			}).
 			Footer([]filament.Component{filament.NewTextInput("note").Default("Footer").Required(true), tool()}).
@@ -51,6 +53,7 @@ type conformanceSlotTool struct {
 func newConformanceSlotTool() *conformanceSlotTool {
 	component := &conformanceSlotTool{}
 	component.ComponentBase = filament.NewComponentBase(component)
+
 	return component.Key("tool")
 }
 
@@ -66,8 +69,10 @@ type conformanceSlotCard struct {
 func newConformanceSlotCard() *conformanceSlotCard {
 	component := &conformanceSlotCard{}
 	component.ComponentBase = filament.NewComponentBase(component)
+
 	return component
 }
+
 func (*conformanceSlotCard) Node() filament.Node {
 	return filament.Node{Type: "section", Props: map[string]any{"heading": "Custom", "description": nil}}
 }

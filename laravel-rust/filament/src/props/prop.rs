@@ -20,13 +20,18 @@ type FromJson<T> = fn(Value) -> laravel::Result<T>;
 /// form's state. Every setter takes `impl Into<Prop<T>>`, so it takes any of the three:
 ///
 /// ```no_run
-/// # use filament::Context;
-/// # use filament::expression::{state, when};
-/// # use filament::props::Prop;
-/// let stars: Prop<u8> = 5.into();
-/// let stars: Prop<u8> = when(state("plan").is("pro"), 10, 5).into();
-/// let stars: Prop<u8> = Prop::from(|context: Context| async move {
-///     Ok(if context.get_string("plan").as_deref() == Some("pro") { 10 } else { 5 })
+/// use filament::Context;
+/// use filament::expression::{state, when};
+/// use filament::props::Prop;
+///
+/// let fixed_stars: Prop<u8> = 5.into();
+/// let dynamic_stars: Prop<u8> = when(state("plan").is("pro"), 10, 5).into();
+/// let contextual_stars: Prop<u8> = Prop::from(|context: Context| async move {
+///     Ok(if context.get_string("plan").as_deref() == Some("pro") {
+///         10
+///     } else {
+///         5
+///     })
 /// });
 /// ```
 ///
@@ -83,7 +88,11 @@ impl<T: Clone + Send + 'static> Prop<T> {
     }
 
     /// The value for `state`. A closure gets its own copy of the state.
-    pub(crate) async fn resolve_in(&self, context: &Context, state: &FormState) -> laravel::Result<T> {
+    pub(crate) async fn resolve_in(
+        &self,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<T> {
         match &self.0 {
             Inner::Fixed(value) => Ok(value.clone()),
             Inner::Using(callback) => callback(context.with_state(state.snapshot())).await,
@@ -99,7 +108,13 @@ impl Prop<String> {
     #[must_use]
     pub fn or_if_blank(self, fallback: impl Into<String>) -> Self {
         let fallback = fallback.into();
-        let or = move |text: String| if text.trim().is_empty() { fallback.clone() } else { text };
+        let or = move |text: String| {
+            if text.trim().is_empty() {
+                fallback.clone()
+            } else {
+                text
+            }
+        };
 
         Self(match self.0 {
             Inner::Fixed(text) => Inner::Fixed(or(text)),
@@ -107,9 +122,10 @@ impl Prop<String> {
                 let (text, or) = (callback(context), or.clone());
                 Box::pin(async move { text.await.map(or) })
             })),
-            Inner::Expression(node, from_json) => {
-                Inner::Expression(Node::or_if_blank(node, Value::String(or(String::new()))), from_json)
-            }
+            Inner::Expression(node, from_json) => Inner::Expression(
+                Node::or_if_blank(node, Value::String(or(String::new()))),
+                from_json,
+            ),
         })
     }
 }
@@ -125,7 +141,9 @@ impl std::ops::Not for Prop<bool> {
                 let shown = callback(context);
                 Box::pin(async move { shown.await.map(|shown| !shown) })
             })),
-            Inner::Expression(node, from_json) => Inner::Expression(Node::Not(Box::new(node)), from_json),
+            Inner::Expression(node, from_json) => {
+                Inner::Expression(Node::Not(Box::new(node)), from_json)
+            }
         })
     }
 }
@@ -137,15 +155,20 @@ where
     Fut: Future<Output = laravel::Result<T>> + Send + 'static,
 {
     fn from(callback: F) -> Self {
-        Self(Inner::Using(Arc::new(move |context| Box::pin(callback(context)))))
+        Self(Inner::Using(Arc::new(move |context| {
+            Box::pin(callback(context))
+        })))
     }
 }
 
 impl<T: DeserializeOwned, U: Into<T>> From<Expression<U>> for Prop<T> {
     fn from(expression: Expression<U>) -> Self {
         Self(Inner::Expression(expression.node, |value| {
-            serde_json::from_value(value)
-                .map_err(|error| laravel::Error::msg(format!("an expression's value doesn't fit its setting: {error}")))
+            serde_json::from_value(value).map_err(|error| {
+                laravel::Error::msg(format!(
+                    "an expression's value doesn't fit its setting: {error}"
+                ))
+            })
         }))
     }
 }
@@ -163,8 +186,43 @@ macro_rules! fixed_props {
 }
 
 fixed_props!(
-    bool, char, String, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64, Value
+    bool, char, String, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64,
+    Value
 );
+
+macro_rules! number_props {
+    ($($type:ty),*) => {
+        $(
+            impl From<$type> for Prop<Option<f64>> {
+                fn from(value: $type) -> Self {
+                    Self::fixed(Some(f64::from(value)))
+                }
+            }
+        )*
+        $(
+            impl From<$type> for Prop<f64> {
+                fn from(value: $type) -> Self {
+                    Self::fixed(f64::from(value))
+                }
+            }
+        )*
+    };
+}
+
+// Whole numbers that convert to an `f64` exactly, such as `min_value(1)`.
+number_props!(i8, i16, i32, u8, u16, u32);
+
+impl From<f64> for Prop<Option<f64>> {
+    fn from(value: f64) -> Self {
+        Self::fixed(Some(value))
+    }
+}
+
+impl From<Option<f64>> for Prop<Option<f64>> {
+    fn from(value: Option<f64>) -> Self {
+        Self::fixed(value)
+    }
+}
 
 impl From<&str> for Prop<String> {
     fn from(value: &str) -> Self {
@@ -202,7 +260,9 @@ impl From<BTreeMap<String, String>> for Prop<BTreeMap<String, String>> {
     }
 }
 
-impl<K: Into<String>, V: Into<String>, const N: usize> From<[(K, V); N]> for Prop<BTreeMap<String, String>> {
+impl<K: Into<String>, V: Into<String>, const N: usize> From<[(K, V); N]>
+    for Prop<BTreeMap<String, String>>
+{
     fn from(forms: [(K, V); N]) -> Self {
         Self::fixed(
             forms

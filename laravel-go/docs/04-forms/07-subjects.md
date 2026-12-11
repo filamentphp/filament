@@ -4,7 +4,7 @@ title: Subjects
 
 ## Introduction
 
-A subject supplies a server-owned type and optional object to a component and its callbacks. It does not fill fields, save records, grant permissions or manage transactions. You can bind a model, DTO, service or another native struct without an ORM adapter or database driver. Forms without a subject continue to work with data and services alone.
+A subject makes a server-owned type and optional object available to a component's callbacks. It does not fill fields, save records, authorize access or manage transactions. You may bind a model, data transfer object or service without a database.
 
 For opt-in native root and owned relationship writes, use [persistence](persistence) instead. The manual subject workflow on this page remains available.
 
@@ -43,22 +43,25 @@ import (
 
 func editForm(selected int64) *filament.Form {
 	return filament.NewForm("post").
-		Subject(filament.NewSubject[models.Post]().ResolveUsing(func(ctx *filament.Context) (*models.Post, error) {
-			post, err := model.Query[models.Post]().
-				Where("user_id", "=", models.CurrentUser(ctx).ID).
-				Find(ctx, selected)
-			if err != nil {
-				return nil, err
-			}
-			if err := auth.Authorize(ctx, models.UpdatePost(&post)); err != nil {
-				return nil, err
-			}
-			return &post, nil
-		}))
+		Subject(filament.NewSubject[models.Post]().
+			ResolveUsing(func(ctx *filament.Context) (*models.Post, error) {
+				post, err := model.Query[models.Post]().
+					Where("user_id", "=", models.CurrentUser(ctx).ID).
+					Find(ctx, selected)
+				if err != nil {
+					return nil, err
+				}
+
+				if err := auth.Authorize(ctx, models.UpdatePost(&post)); err != nil {
+					return nil, err
+				}
+
+				return &post, nil
+			}))
 }
 ```
 
-The resolver runs on each request that uses the scope, including render, search, live updates and submission, before dependent schema callbacks, defaults, conversion, validation or handlers. Filament caches a resolved scope only within that request. It may resolve again when the input state, containing state path or parent record changes, so keep resolution read-only. Lookup and authorization errors retain their host status, including an intentional `404` denial; failure never becomes a creation form. Returning `nil` without an error, or a different model type, is a developer error.
+The resolver runs before callbacks that need its subject on each request, including rendering, searching, live updates and submission. It may run again when state or a parent record changes, so keep it read-only. Lookup and authorization errors keep their HTTP status, including `404`; failure never becomes a creation form. Returning `nil` without an error or a different model type is a developer error.
 
 > [!WARNING]
 > Route parameters, form state, hidden IDs and repeater keys are untrusted selectors, not permission to bind a record. Scope the lookup and check authorization on every request. Successful lookup alone is not authorization. Binding a subject does not authorize your application's writes or related records.
@@ -83,10 +86,12 @@ filament.NewForm("post").
 		if err != nil || post == nil {
 			return nil, err
 		}
+
 		return map[string]any{"headline": post.Title, "body": post.Body}, nil
 	}).
 	Schema([]filament.Component{
-		filament.NewTextInput("headline").Required(true),
+		filament.NewTextInput("headline").
+			Required(true),
 		filament.NewTextInput("body"),
 	})
 ```
@@ -113,4 +118,4 @@ A state-only ancestor refresh preserves a successful child replacement. A differ
 
 Replacing the subject itself does not clear form input. A successful submit still refills normally, now using the replacement. A failed submit handler does not publish its replacement or refill away the user's input. Reading methods and display callbacks cannot replace records. Application writes, error handling and rollback remain your responsibilities; returning an error does not undo a database write.
 
-The replacement lasts only for this request. Your next request must resolve and authorize the record again using an edit route or a server-owned continuation, not a browser-editable bound ID. The authenticated Post editor in `filament/app/posts.go` uses a server-session continuation keyed by user; `tests/feature/posts_test.go` exercises creation, editing, forged IDs and revoked ownership. Its Settings form remains a data-only example.
+The replacement lasts only for this request. On the next request, resolve and authorize the record again using an edit route or a server-owned continuation, such as a record ID stored in the signed-in user's session. Do not trust a browser-editable bound ID.

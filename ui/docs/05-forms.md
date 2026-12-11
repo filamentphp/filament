@@ -6,7 +6,7 @@ title: Forms
 
 A `form` node holds its fields' values by state path, such as `{ "address.city": "York" }`, and their validation errors. Fields inside it read and write their values by their `name`, through [`useField()`](custom-components#writing-a-custom-field). This page explains when a field's changes reach the server, and what the user sees when a request fails.
 
-## When changes are sent
+## Sending changes to the server
 
 A field reports each change through `useField()`. Call `setValue()` as the user types, `commit()` when they choose a value, and `blurred()` when they leave the field. The form keeps the changes until a request sends them, so the server runs their hooks in the order of their last change. A change the user undid before it was sent isn't sent.
 
@@ -18,13 +18,21 @@ A field whose `live` prop isn't `null` sends the form's changes at once, and the
 
 Other fields' changes wait for the next live field, writing method or submit. The form's requests run one at a time, in order. When the server's response changes a value, the form takes it unless the user has changed that value since the request was sent. When a list, such as a repeater's, loses items, the values inside those items go too.
 
-After a submit that saved, the form holds only the values the server loaded again. A value the user changed while it saved stays, except inside a list whose items the server keyed again, such as a repeater's, where an item's key may now belong to another item.
+After a successful submit, the form uses the values the server reloads. Edits made while saving stay, except inside a list whose item keys changed, where a key may now belong to another item.
+
+Expressions and `hiddenWhen` read only rendered fields. A field hidden by a fixed value or a callback sends no props, so expressions read its value as `null` on both the server and the browser.
+
+### Preserving record identity
 
 A field with `itemIdentity: "_record"` carries item metadata at paths such as `notes.k3f9._record` without rendering an input. Keep these state entries with the item's other values and include them in expression reads for its rendered items; deleting an item drops them too. They are untrusted server selectors, not browser item keys. If a response changes an item's identity, its whole subtree takes the server's values, including during partial renders: edits made meanwhile belong to the previous record and are discarded. Record-backed items send `duplicable: false` on their `repeater-item` node, which disables copying; the backend also rejects the operation.
 
-An ordinary response that changes an item's identity must include the complete browser-visible subtree for that item, including unchanged values and nested selectors. Other items continue to use deltas. The form combines partial rendered nodes with its current schema to find identity metadata; a full returned schema replaces that metadata.
+If you build a custom backend integration, a response that changes an item's identity must include its complete browser-visible subtree, including unchanged values and nested selectors. Other items may continue to use deltas.
 
-Expressions and `hiddenWhen` read only the values of fields the form renders. A field hidden by a fixed value or a callback renders without props, so expressions read its value as `null`, as the server does.
+## Changing input representations
+
+When a text input changes between text and a numeric type, the form converts its existing value before sending another request. Empty text becomes `null`; finite decimal text becomes a number. Other text stays visible in a text editor, so the user can correct it, and fails numeric validation if submitted unchanged. Valid corrections become numbers on blur or Enter. Switching back to text uses plain decimal notation. Switching between numeric and integer does not truncate the value; the server still validates it.
+
+Dynamic input types must settle after their values are converted. Avoid choosing numeric for the string `'12'` and text for the number `12`, for example: each conversion would reverse the input type. Filament rejects cyclic or excessively interdependent conversions without publishing the intermediate values. If a server response introduces this configuration, reload the page before sending further changes.
 
 ## Customizing select text
 
@@ -53,12 +61,12 @@ See [localizing select result counts](#localizing-select-result-counts) for the 
 
 ## Localizing select result counts
 
-A server-search select's `searchResultsMessage` prop carries translated cardinal forms, with an optional `locale` naming the language of the text:
+A server-search select's `searchResultsMessage` prop carries translated plural forms, with an optional `locale` naming the language of the text. For a select with a `search` callback already configured, set the localization props as follows. This excerpt omits the existing search configuration:
 
 ```tsx
 import { Select } from '@filament-hq/ui/react'
 
-<Select
+;<Select
     name="owner"
     label="Owner"
     searchResultsMessage={{
@@ -69,7 +77,7 @@ import { Select } from '@filament-hq/ui/react'
 />
 ```
 
-Your backend or application translator retrieves the text; Filament does not load translation catalogs. Keep the map's own `locale` when a translation falls back to another language, so English text on a Russian page still says "21 results". PHP language files can return this map through Laravel's `trans()` helper. A server-side choice helper that returns one string cannot replace a map whose count is determined in the browser.
+Your application's translator retrieves the text; Filament does not load translation catalogs. Keep the map's own `locale` when a translation falls back to another language, so English text on a Russian page still says "21 results". Supply the plural forms rather than choosing one string on the server, since the browser determines the count.
 
 The browser uses `Intl.PluralRules` to select among `zero`, `one`, `two`, `few`, `many` and `other`, and `Intl.NumberFormat` to substitute `:count`. These categories describe grammar, not exact numbers. Include `other` as the fallback form. `locale` defaults to `<html lang>`, or `en` if the page has no language; hyphenated and underscore-separated locale tags are accepted. An invalid or unsupported locale uses `other` with unformatted digits rather than the browser's default language.
 
@@ -77,7 +85,15 @@ An empty map, `null` or an omitted message keeps English text with English plura
 
 ## Changing a repeater's items
 
-A repeater's props say which changes the user can make to its items: `addable` and `reorderable` for the whole list, and `deletable` and `duplicable` on each `repeater-item`, where a missing prop allows the change. Hide the controls for changes they don't allow, but keep the fields inside the items editable. With `addBetween`, the repeater shows a button labelled `addBetweenActionLabel` between each pair of items, which calls `add` with `{ after: itemKey }`; `addActionAlignment` (`start`, `center` or `end`) places the add button. The server checks each change again, so a forged call changes nothing.
+A repeater exposes these settings to custom renderers:
+
+- `addable` and `reorderable` control changes to the list.
+- `deletable` and `duplicable` on each `repeater-item` control changes to that item. Omitted values allow the change.
+- `addBetween` shows a button between items, labelled with `addBetweenActionLabel`. It calls `add` with `{ after: itemKey }`.
+- `addActionAlignment` (`start`, `center` or `end`) places the add button.
+- `simple` gives each item one field. Render it beside its buttons where space allows, keeping its label as an accessible name without showing it.
+
+Hide unavailable controls without disabling the fields inside the items. The backend also checks whether each operation is allowed.
 
 ## Handling failed requests
 

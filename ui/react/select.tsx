@@ -423,11 +423,11 @@ function countMessage(
 
 /** A multiple select's value: `undefined` stays uncontrolled. */
 function toList(value: string | string[] | null | undefined) {
-    return value === undefined
-        ? undefined
-        : value === ''
-          ? []
-          : [value ?? []].flat()
+    if (value === undefined || Array.isArray(value)) {
+        return value
+    }
+
+    return value ? [value] : []
 }
 
 /** A single select's value: `undefined` stays uncontrolled. */
@@ -435,74 +435,23 @@ function toSingle(value: string | string[] | null | undefined) {
     return Array.isArray(value) ? (value[0] ?? null) : value
 }
 
-/** A select holds text, or a list of it when it's multiple. */
-function selectedValue(held: FormValue) {
-    return Array.isArray(held)
-        ? held.filter((item) => typeof item === 'string')
-        : typeof held === 'string'
-          ? held
-          : null
-}
+export function convertSelectValue(
+    previous: SelectFieldProps,
+    next: SelectFieldProps,
+    value: FormValue,
+): FormValue {
+    if (previous.multiple === next.multiple) {
+        return value
+    }
 
-/** Follows mode and option changes even when the layout unmounts the control. */
-export function SelectFieldState({
-    name,
-    live,
-    multiple,
-    options,
-    searchesServer,
-    disabled,
-    hidden,
-}: SelectFieldProps & { hidden: boolean }) {
-    const field = useField({ name, live })
-    const value = selectedValue(field.value)
-    const renderedMultiple = useRef(multiple)
-    const optionValues = JSON.stringify(options.map((option) => option.value))
-    const renderedOptions = useRef(optionValues)
+    if (next.multiple && (typeof value === 'string' || value === null)) {
+        return value ? [value] : []
+    }
+    if (!next.multiple && Array.isArray(value)) {
+        return value[0] ?? null
+    }
 
-    useEffect(() => {
-        const changedMode = multiple !== renderedMultiple.current
-        renderedMultiple.current = multiple
-        if (
-            Array.isArray(value) !== multiple &&
-            (value !== null || changedMode)
-        ) {
-            field.commit(
-                multiple ? (toList(value) ?? []) : (toSingle(value) ?? null),
-            )
-        }
-    }, [multiple])
-
-    // When the form renders again with other options, drop chosen values that
-    // they don't include, as the user's own change, so the server hears of it.
-    // A select that searches the server has none, and a disabled one keeps its
-    // value on the server anyway.
-    useEffect(() => {
-        if (
-            hidden ||
-            optionValues === renderedOptions.current ||
-            searchesServer ||
-            disabled
-        ) {
-            return
-        }
-
-        renderedOptions.current = optionValues
-        const chosen = [value]
-            .flat()
-            .filter((value): value is string => value !== null)
-        const kept = chosen.filter((value) =>
-            options.some((option) => option.value === value),
-        )
-
-        if (kept.length === chosen.length) {
-            return
-        }
-
-        field.commit(multiple ? kept : (kept[0] ?? null))
-    }, [optionValues, hidden])
-
-    return null
+    return value
 }
 
 /**
@@ -522,6 +471,48 @@ export function SelectField({
 }: SelectFieldProps & { componentKey: string }) {
     const field = useField({ name, live })
     const { call } = useComponentMethod(componentKey)
+    const held = field.value
+    // A select holds text, or a list of it when it's multiple.
+    const value = Array.isArray(held)
+        ? held.filter((item) => typeof item === 'string')
+        : typeof held === 'string'
+          ? held
+          : props.multiple
+            ? []
+            : null
+    // The value when new options arrive, which the user may have changed since.
+    const currentValue = useRef(value)
+    currentValue.current = value
+    const optionValues = JSON.stringify(options.map((option) => option.value))
+    const renderedOptions = useRef(optionValues)
+
+    // When the form renders again with other options, drop chosen values that
+    // they don't include, as the user's own change, so the server hears of it.
+    // A select that searches the server has none, and a disabled one keeps its
+    // value on the server anyway.
+    useEffect(() => {
+        if (
+            optionValues === renderedOptions.current ||
+            searchesServer ||
+            props.disabled
+        ) {
+            return
+        }
+
+        renderedOptions.current = optionValues
+        const chosen = [currentValue.current]
+            .flat()
+            .filter((value): value is string => value !== null)
+        const kept = chosen.filter((value) =>
+            options.some((option) => option.value === value),
+        )
+
+        if (kept.length === chosen.length) {
+            return
+        }
+
+        field.commit(props.multiple ? kept : (kept[0] ?? null))
+    }, [optionValues])
 
     return (
         <Select
@@ -533,7 +524,7 @@ export function SelectField({
             options={options}
             placeholder={placeholder || undefined}
             helperText={helperText ?? undefined}
-            value={selectedValue(field.value)}
+            value={value}
             onValueChange={field.commit}
             search={
                 searchesServer

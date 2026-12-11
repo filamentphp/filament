@@ -114,46 +114,47 @@ impl From<Section> for Component {
             aside,
         } = section;
 
-        let component = if let (Some(heading), Some(description), Some(heading_level), Some(aside)) = (
-            heading.value(),
-            description.value(),
-            heading_level.value(),
-            aside.value(),
-        ) {
-            component.props(SectionProps {
-                heading: heading.clone(),
-                description: non_empty(description.clone()),
-                heading_level: (*heading_level != HeadingLevel::H2).then_some(*heading_level),
-                aside: aside.then_some(true),
-            })
-        } else {
-            component.props(move |context: Context| {
-                let (heading, description, heading_level, aside) = (
-                    heading.clone(),
-                    description.clone(),
-                    heading_level.clone(),
-                    aside.clone(),
-                );
+        let component =
+            if let (Some(heading), Some(description), Some(heading_level), Some(aside)) = (
+                heading.value(),
+                description.value(),
+                heading_level.value(),
+                aside.value(),
+            ) {
+                component.props(SectionProps {
+                    heading: heading.clone(),
+                    description: non_empty(description.clone()),
+                    heading_level: (*heading_level != HeadingLevel::H2).then_some(*heading_level),
+                    aside: aside.then_some(true),
+                })
+            } else {
+                component.props(move |context: Context| {
+                    let (heading, description, heading_level, aside) = (
+                        heading.clone(),
+                        description.clone(),
+                        heading_level.clone(),
+                        aside.clone(),
+                    );
 
-                async move {
-                    let mut props = Props::new()
-                        .prop("heading", &heading, &context)
-                        .await?
-                        .prop_map("description", &description, &context, non_empty)
-                        .await?;
+                    async move {
+                        let mut props = Props::new()
+                            .prop("heading", &heading, &context)
+                            .await?
+                            .prop_map("description", &description, &context, non_empty)
+                            .await?;
 
-                    if heading_level.value() != Some(&HeadingLevel::H2) {
-                        props = props.prop("headingLevel", &heading_level, &context).await?;
+                        if heading_level.value() != Some(&HeadingLevel::H2) {
+                            props = props.prop("headingLevel", &heading_level, &context).await?;
+                        }
+
+                        if aside.value() != Some(&false) {
+                            props = props.prop("aside", &aside, &context).await?;
+                        }
+
+                        Ok::<_, laravel::Error>(props)
                     }
-
-                    if aside.value() != Some(&false) {
-                        props = props.prop("aside", &aside, &context).await?;
-                    }
-
-                    Ok::<_, laravel::Error>(props)
-                }
-            })
-        };
+                })
+            };
 
         component.into()
     }

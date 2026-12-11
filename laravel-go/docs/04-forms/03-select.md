@@ -50,11 +50,11 @@ filament.NewSelect("status").
 	})
 ```
 
-The predicate adds to explicit disabled flags; it cannot re-enable an explicitly disabled option. Explicit flags skip the predicate. Calling it again replaces the previous predicate; pass `nil` to remove it. It applies to fixed, callback and expression options, remote search results, and resolved remote selections. Each call receives isolated state, so writes do not affect other options or the form. Errors propagate.
+The callback cannot re-enable an option with `Disabled: true`; those options skip the callback. It applies to local options, server search results and resolved selections. Each call receives isolated state, and errors fail the request. Calling `DisableOptionWhen()` again replaces the callback; pass `nil` to remove it.
 
 Make each field it reads `Live(true)`. While a predicate is configured, an options expression resolves only on the server, so its dependencies also need live requests. The server checks eligibility again on submission with the current scope. A selected option that becomes disabled keeps its label and value so the user can clear or remove it, but cannot be submitted. Another editable field is not an authorization boundary; use the request's authenticated user and authorized records for access decisions.
 
-The predicate separates eligibility from loading the list. Filament still builds and serializes each option; it does not remove per-option memory or callback work. Keep expensive queries outside the per-option predicate.
+Keep database queries outside this per-option callback. It does not reduce how many options Filament loads or sends to the browser.
 
 ## Working out the options from the form's state
 
@@ -73,6 +73,7 @@ filament.NewSelect("city").
 		}[ctx.String("country")]
 
 		options := make([]filament.SelectOption, 0, len(cities))
+
 		for _, city := range cities {
 			options = append(options, filament.NewSelectOption(city, city))
 		}
@@ -130,6 +131,7 @@ var people = []filament.SelectOption{
 filament.NewSelect("owner").
 	SearchOptionsUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
 		var matches []filament.SelectOption
+
 		for _, person := range people {
 			if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
 				matches = append(matches, person)
@@ -140,6 +142,7 @@ filament.NewSelect("owner").
 	}).
 	ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
 		var matches []filament.SelectOption
+
 		for _, person := range people {
 			if slices.Contains(values, person.Value) {
 				matches = append(matches, person)
@@ -154,7 +157,7 @@ The resolver receives exact string IDs as a slice, even for a single select. Ret
 
 <DynamicSetting language="go" methods="SearchOptionsUsing() ResolveOptionsUsing()" expressions="none" />
 
-Return options in any order: Filament matches exact returned IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored, identical duplicate results coalesce, and conflicting labels or disabled flags for the same ID raise an error. Missing results retain the selected state with a raw-ID display fallback during hydration, but fail submission. Disabled results retain their labels and fail submission too. Callback errors propagate rather than being treated as missing results. Source and predicate writes are isolated from each other and the form.
+Return options in any order; Filament preserves selected order and matches exact IDs, so `"01"` differs from `"1"`. Unrequested options are ignored, identical duplicates are merged, and conflicting results for one ID fail the request. Missing options display their raw ID, and disabled options keep their label, but neither can be submitted. Callback errors fail the request rather than treating an option as missing.
 
 Remote selects always allow searching, ignore `Options()` and send no initial options. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `DisableOptionWhen()` for the shared rule.
 
@@ -314,10 +317,10 @@ import "github.com/filamentphp/filament-laravel-go"
 filament.NewSelect("owner").
 	SearchResultsMessage(map[string]string{
 		"locale": "pl",
-		"one": ":count wynik",
-		"few": ":count wyniki",
-		"many": ":count wyników",
-		"other": ":count wyniku",
+		"one":    ":count wynik",
+		"few":    ":count wyniki",
+		"many":   ":count wyników",
+		"other":  ":count wyniku",
 	})
 ```
 
@@ -327,7 +330,7 @@ The optional `locale` entry names the language of these forms, including when yo
 
 The browser selects a form using [`Intl.PluralRules`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules) and formats `:count` with `Intl.NumberFormat`. The category names describe grammar, not exact values: French puts 0 in `one`, while Chinese uses only `other`. Searches with no matching options show `NoSearchResultsMessage()`, not the `zero` form.
 
-Filament does not load translation catalogs or require a translation library. Supply strings and maps from your application's chosen translator, retaining `locale` when a map comes from a fallback language. Laravel for Go currently has no first-party catalog translator; you can supply the text directly or use an application or community translator. Pipe-separated plural strings and interval rules are not converted to category maps.
+Supply text directly or through your application's translator; Filament does not load translation catalogs. Keep `locale` when forms come from a fallback language. Pipe-separated plural strings and interval rules are not converted to category maps.
 
 The panel rejects a fixed map with an unknown key, or a nonempty map without `other`, when the app starts. Maps returned by callbacks or expressions should also include `other`; if neither the chosen category nor `other` is available, the browser uses the English fallback with English number formatting and plural rules.
 

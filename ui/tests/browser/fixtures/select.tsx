@@ -79,8 +79,16 @@ function BoundExample() {
         schema: ['topics', 'mode'].map((name) => ({
             type: 'select',
             key: `form.alternate.${name}`,
-            props: { ...selectProps, name, multiple: name === 'mode' },
+            props: { ...selectProps, name },
             hiddenWhen: { eq: [{ state: 'display' }, { value: 'shown' }] },
+            expressions:
+                name === 'topics'
+                    ? {
+                          multiple: {
+                              eq: [{ state: 'display' }, { value: 'closed' }],
+                          },
+                      }
+                    : undefined,
         })),
     }
 
@@ -121,6 +129,9 @@ function BoundExample() {
                                     maxLength: null,
                                     datalist: [],
                                     revealable: false,
+                                    minValue: null,
+                                    maxValue: null,
+                                    step: 1,
                                 },
                             })),
                             inHeader ? header : topics,
@@ -135,7 +146,6 @@ function BoundExample() {
 
 function LocalExample() {
     const initiallyEmpty = new URLSearchParams(location.search).has('empty')
-    const orderedDefaults = new URLSearchParams(location.search).has('ordered')
     const [disabled, setDisabled] = useState(false)
     const [searchable, setSearchable] = useState(false)
     const [publishedDisabled, setPublishedDisabled] = useState(false)
@@ -216,11 +226,7 @@ function LocalExample() {
                     label="Topics"
                     options={options}
                     defaultValue={
-                        initiallyEmpty
-                            ? undefined
-                            : orderedDefaults
-                              ? ['published', 'draft']
-                              : ['draft']
+                        initiallyEmpty ? undefined : ['published', 'draft']
                     }
                     placeholder="Choose topics"
                     disabled={disabled}

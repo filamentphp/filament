@@ -39,6 +39,8 @@ pub fn page() -> Page {
 }
 ```
 
+Replace the placeholder `load()` and `save()` functions with your application's storage code. The [quickstart](../introduction/quickstart#loading-and-saving-the-settings) shows a cache-backed settings form.
+
 For native model writes, you may opt into [persistence](persistence) instead of `fill_using()` and `submit_using()`. Each form then creates or updates its own root and mapped owned relationships. [Subjects](subjects) alone remain passive.
 
 ## Form fields
@@ -138,7 +140,9 @@ struct Settings {
 Form::new("settings")
     .submit_using(|_, settings: Settings| async move {
         if settings.site_name == "admin" {
-            return Err(InvalidInput::new().with("site_name", "This name is reserved.").into());
+            return Err(InvalidInput::new()
+                .with("site_name", "This name is reserved.")
+                .into());
         }
 
         Ok(())
@@ -226,10 +230,11 @@ use laravel::validation::Rule;
 TextInput::new("username")
     .required(true)
     .max_length(20)
-    .rules([Rule::alpha_dash().message("Use letters, numbers, dashes or underscores.")])
+    .rules([Rule::alpha_dash()
+        .message("Use letters, numbers, dashes or underscores.")])
 ```
 
-Each field shows only its first failure. Its rules stop at the first one that fails, so a cheap rule placed before a database rule stops the query. A blank or `null` value skips every rule except implicit ones, such as `Rule::required()`. Use `required()` to require a value, so the browser marks the field as required. Calling `rules()` again replaces the earlier rules. A rule's own `.message()` replaces its message, and `:attribute` in that message names the field.
+Each field shows its first failure and stops checking further rules. Put inexpensive rules before database rules to avoid unnecessary queries. Blank or `null` values skip non-implicit rules. Use `required()` to require a value and mark the field in the browser. Calling `rules()` again replaces the earlier rules. Set a rule's message with `.message()`; `:attribute` names the field.
 
 The `rules()` method also takes a closure, which works out the rules from the [`Context`](#field-callbacks) when the form validates. Use one for rules that depend on other fields:
 
@@ -304,6 +309,11 @@ Filament's built-in constraints use these keys:
 - `string`: a text input's value isn't text.
 - `max_length`: a text input's value is longer than its `max_length()`.
 - `email`, `url` and `tel`: a text input's value isn't an email address, a URL or a phone number.
+- `numeric` and `integer`: a [numeric or integer input](text-input#accepting-numbers)'s value isn't a number, or isn't a whole number.
+- `between`: an integer input's value is beyond what the browser holds exactly, with `:min` and `:max`.
+- `significant_digits`: a numeric input's value has more significant digits than the browser holds exactly, with `:max`.
+- `min_value` and `max_value`: a number is below its `min_value()`, with `:min`, or above its `max_value()`, with `:max`.
+- `step`: a number doesn't land on a `step()`, with `:step` and `:min`, the minimum the steps count from.
 - `in`: a select's value isn't one of its options.
 - `max_items`: a select that searches the server holds more values than it can check.
 - `list`: a field with items, such as a repeater, doesn't hold a list.
@@ -357,7 +367,7 @@ TextInput::new("slug")
 
 When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
 
-Keep protection callbacks consistent when a protected value resets to its server value. For example, disabling a status field only when its own value is `approved` can alternate between accepting that value and resetting it. Incoming browser state whose protected values do not settle within 32 passes fails with a `422` error on `state`. A cycle introduced by a hook or writing method remains a server error. Avoid these cycles by reading an independent controlling field or authorized server state instead.
+Avoid disabling a field based on its own value: restoring its protected server value can reverse that decision and create a cycle. Read an independent controlling field or authorized server state instead. Browser state that does not settle within 32 passes fails with a `422` error on `state`; a cycle introduced by a hook or writing method is a server error.
 
 ## Hiding a field
 
@@ -391,7 +401,7 @@ TextInput::new("company_name")
 A field hidden by a fixed value or a closure submits its initial value, as a disabled field does. Hooks and submit handlers see the restored protected values after protection settles. Only a field that an expression hides keeps the browser's value, since the user can show it again, so that value is validated.
 
 > [!WARNING]
-> Callbacks that shape the schema, such as `schema()`, `hidden()`, `disabled()`, defaults and options callbacks, may run before Filament finishes deciding which fields are protected. They can temporarily read browser-supplied values for hidden or disabled fields. Filament discards provisional resolution output before running hooks or submit handlers, but it cannot undo side effects your callbacks perform. Keep these callbacks free of side effects. Base access decisions on authorized subjects and authorization checks from the request, never on form state alone.
+> Schema, visibility, disabled-state, default and options callbacks can temporarily read browser-supplied values for protected fields before Filament restores them. Keep these callbacks free of side effects: Filament cannot undo work they perform. Hooks and submit handlers receive the settled protected values. Base access decisions on authorized subjects and the request, never on form state alone.
 
 An expression reads a field hidden by a fixed value or a closure as `null`, in the browser and on the server; read its value in a closure instead.
 
@@ -405,12 +415,16 @@ You may transform a field's value before the submit handler receives it using th
 
 ```rust
 use filament::forms::TextInput;
+use laravel::hash;
 
 TextInput::new("password")
     .password()
+    .required(true)
     .submit_using(|_, value| async move {
-        // Hash `value`...
-        Ok(value)
+        let password = value.as_str().unwrap_or_default();
+        let password_hash = hash::make(password).await?;
+
+        Ok(password_hash.into_string().into())
     })
 ```
 

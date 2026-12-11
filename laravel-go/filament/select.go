@@ -77,14 +77,23 @@ func NewSelect(name string) *Select {
 // ctx each time the form renders, or an [Expression] that the browser follows as
 // the user changes the form, such as a list for each country:
 //
-//	Options(filament.Switch(filament.State("country"), []filament.SelectOption{},
-//		filament.Case("uk", ukCities)))
+//	import "github.com/filamentphp/filament-laravel-go"
 //
-// A submitted value must be one of them. A callback runs again only when a
-// [Select.Live] field changes, so make each field it reads live. Read the
-// values from ctx.State. After the page loads, they come from the browser
-// without validation, so authorize the user with ctx before querying with
-// them.
+//	filament.NewSelect("city").
+//		Options(filament.Switch(
+//			filament.State("country"),
+//			[]filament.SelectOption{},
+//			filament.Case("uk", []filament.SelectOption{
+//				filament.NewSelectOption("london", "London"),
+//				filament.NewSelectOption("edinburgh", "Edinburgh"),
+//			}),
+//		))
+//
+// A submitted value must be one of them. Make each field a callback reads
+// live with [FieldBase.Live] to refresh its options when that field changes.
+// The callback also runs when the form renders and validates. Read values
+// with [Context.Get]. They come from the browser without validation, so
+// authorize the user with ctx before querying with them.
 func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, error) | Expression[[]SelectOption]](options V) *Select {
 	s.options = NewProp[[]SelectOption](options)
 	if fixedOptions, ok := any(options).([]SelectOption); ok {
@@ -591,6 +600,7 @@ func (s *Select) applyOptionDisabling(ctx context.Context, options []SelectOptio
 		}
 		option.Disabled = disabled
 	}
+
 	return options, nil
 }
 
@@ -624,6 +634,7 @@ func (s *Select) selectedOptions(ctx context.Context, values []string, state *Fo
 			ordered = append(ordered, option)
 		}
 	}
+
 	return s.applyOptionDisabling(ctx, ordered, state)
 }
 

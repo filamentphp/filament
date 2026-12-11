@@ -129,6 +129,7 @@ func TestAPanelPreservesPageQueryInputsForMethodRecordResolution(t *testing.T) {
 				if err != nil {
 					return "", err
 				}
+
 				return record.ID, nil
 			}),
 		}),
@@ -175,6 +176,7 @@ func TestAPanelReplacesOnlyItsBaseGroupAndRetainsAdditionsAndNativeProtections(t
 			}
 			request.Header.Set("X-Middleware-Trace", order+name)
 			response := next(request)
+
 			return response.WithHeader("X-Middleware-Trace", request.Header.Get("X-Middleware-Trace"))
 		})
 	}
@@ -185,6 +187,7 @@ func TestAPanelReplacesOnlyItsBaseGroupAndRetainsAdditionsAndNativeProtections(t
 		if request.Header.Get("X-Pass") == "" {
 			return web.Abort(http.StatusForbidden)
 		}
+
 		return next(request)
 	})
 	group := web.Stack{
@@ -206,6 +209,7 @@ func TestAPanelReplacesOnlyItsBaseGroupAndRetainsAdditionsAndNativeProtections(t
 					if name == nil {
 						name = "Initial"
 					}
+
 					return map[string]any{"name": name}, nil
 				}).
 				SubmitUsing(func(ctx *filament.Context, values map[string]any) error {

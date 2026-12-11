@@ -4,7 +4,7 @@ title: Expressions
 
 ## Introduction
 
-Settings document which inputs they accept beside each configuration method: fixed values, PHP callbacks with injected utilities, expressions, or a combination of these. An `Expression` describes a rule over form state. For settings that send the rule to the browser, the browser follows it as the user types, without a request. The server evaluates the same rule when needed:
+An `Expression` describes a rule over form state. Supported settings follow the rule in the browser as the user types, without a request. The server evaluates the same rule when needed:
 
 ```php
 use Filament\Expression;

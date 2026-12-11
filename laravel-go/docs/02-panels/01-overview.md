@@ -41,8 +41,10 @@ import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewPanel("admin").
 	Pages(
-		filament.NewPage("dashboard").Title("Dashboard"),
-		filament.NewPage("settings").Title("Settings"),
+		filament.NewPage("dashboard").
+			Title("Dashboard"),
+		filament.NewPage("settings").
+			Title("Settings"),
 	)
 ```
 
@@ -63,15 +65,13 @@ The path gets a leading `/` and loses any trailing one, so `"app/"` serves the p
 
 ## Calling component methods
 
-Each page has separate `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the Inertia page; the `POST` calls a component method and returns JSON. The POST route is named `filament.{id}.pages.{slug}.methods`, independently of the GET route's `filament.{id}.pages.{slug}` name.
+Each page has `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the page; the `POST` calls a component method and returns JSON. Their route names are `filament.{id}.pages.{slug}` and `filament.{id}.pages.{slug}.methods` respectively.
 
 Use the server-advertised `page.methodsUrl` for method requests. It includes the page's query string, so record resolvers can read the same query selectors on the subsequent POST. These selectors remain untrusted: resolve and authorize the record on every request. Form values, method arguments and changed fields belong in the JSON body, never in the URL. Do not derive the endpoint from `window.location` or append a suffix.
 
 The shared frontend sends `Accept: application/json`, `Content-Type: application/json` and the CSRF token without `X-Inertia`. Method requests are not Inertia visits: JSON requests carrying `X-Inertia` fail with `400`, and non-JSON bodies fail with `415`. Both routes use the panel's middleware group and additions, including any configured authentication and CSRF checks. Authentication failures use Laravel Go's JSON response when the request accepts JSON; your middleware may reject a request before Filament checks its body.
 
 Method bodies are limited to 512 KiB, with Laravel Go's native nesting and value-count limits (64 nesting levels and 1,000 values by default). Oversized bodies or value counts fail with `413`; excessive nesting fails with `400`. The 512 KiB limit belongs only to the POST route, not GET page rendering.
-
-The previous `/methods` endpoint is not registered. Reload pages left open across this change so they receive the current `methodsUrl`.
 
 ## Setting the brand name
 
@@ -121,7 +121,7 @@ func StaffPanel(group web.Stack) *filament.Panel {
 }
 ```
 
-This replaces the inherited `web` group for this panel only. Global middleware still runs, followed by your replacement group and panel additions in order. Repeated `MiddlewareGroup()` calls replace the group; repeated `Middleware()` calls append additions, regardless of which setter you call first. An empty or `nil` stack explicitly removes the inherited group rather than restoring the default. Filament copies the stack's slice; it does not clone the middleware instances or their services.
+Global middleware still runs, followed by your replacement group and panel additions. Each `MiddlewareGroup()` call replaces the group; each `Middleware()` call appends additions. An empty or `nil` stack removes the inherited group. Middleware instances and their services remain shared.
 
 > [!WARNING]
 > You own the replacement stack, including cookie handling, sessions, request-forgery protection and your application's Inertia integration. Retain any authentication session-loading middleware your application needs, and configure panel access separately. `auth.Authenticate` checks access; it does not replace middleware that loads the signed-in user. Reuse your application's configured middleware instances and services rather than rebuilding a second stack with different session storage. In particular, a replacement `middleware.StartSession` needs the intended `session.Store`; its zero value only works with `SESSION_DRIVER=cookie` and encrypted cookies. A separate group does not isolate session cookies: configure cookie names, paths and domains for your deployment if isolation is required.
@@ -132,7 +132,7 @@ Panels load Filament's default theme. You may load your own using the `ViteTheme
 
 ## Checking the panel's setup
 
-When your app boots, each panel checks the setup of its pages, forms and fields, such as two fields with the same name or a component with methods but no key. If anything is wrong, `Register` returns every problem once, in definition order, each with its location, and the app stops:
+When your app boots, each panel checks its configuration, such as duplicate component keys or a component with methods but no key. If anything is wrong, `Register()` reports the problems with their locations and the app stops:
 
 ```
 panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values

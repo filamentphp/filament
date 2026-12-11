@@ -23,10 +23,15 @@ async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_t
                 TextInput::new("password")
                     .password()
                     .submit_using(|_, value: Value| async move {
-                        Ok(json!(format!("hashed:{}", value.as_str().unwrap_or_default())))
+                        Ok(json!(format!(
+                            "hashed:{}",
+                            value.as_str().unwrap_or_default()
+                        )))
                     })
                     // An empty password keeps the current one.
-                    .submitted(|context: Context| async move { Ok(context.get_string("password").is_some()) }),
+                    .submitted(|context: Context| async move {
+                        Ok(context.get_string("password").is_some())
+                    }),
             ),
             Component::from(
                 TextInput::new("confirmation")
@@ -55,7 +60,10 @@ async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_t
         )))
         .await
         .assert_submitted();
-    assert_eq!(submitted.get(), Some(json!({ "password": "hashed:secret" })));
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "password": "hashed:secret" }))
+    );
 
     app.post(METHODS)
         .json(common::submit(common::holding(
@@ -68,7 +76,9 @@ async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_t
 
     // A field that isn't submitted still validates.
     app.post(METHODS)
-        .json(common::submit(json!({ "password": "secret", "confirmation": "" })))
+        .json(common::submit(
+            json!({ "password": "secret", "confirmation": "" }),
+        ))
         .await
         .assert_errors(&["confirmation"]);
 }
@@ -85,7 +95,11 @@ async fn disabled_fields_start_with_their_default_and_a_disabled_repeater_keeps_
                     TextInput::new("name").into(),
                     Component::from(TextInput::new("role").default("member").disabled(true)),
                 ])),
-                Component::from(Repeater::new("locked").disabled(true).schema([TextInput::new("name")])),
+                Component::from(
+                    Repeater::new("locked")
+                        .disabled(true)
+                        .schema([TextInput::new("name")]),
+                ),
             ]),
     );
 
@@ -101,7 +115,10 @@ async fn disabled_fields_start_with_their_default_and_a_disabled_repeater_keeps_
         .await
         .assert_ok()
         .json();
-    let added = response["state"]["members"][0].as_str().expect("a key").to_owned();
+    let added = response["state"]["members"][0]
+        .as_str()
+        .expect("a key")
+        .to_owned();
     assert_eq!(response["state"][format!("members.{added}.role")], "member");
 
     // On the next request, it keeps its default whatever the browser sends, and items sent
@@ -139,44 +156,51 @@ async fn disabled_fields_start_with_their_default_and_a_disabled_repeater_keeps_
 async fn hundreds_of_new_items_restore_protected_defaults_with_a_bounded_schema_callback_budget() {
     let submitted = Submitted::default();
     let evaluations = Arc::new(AtomicUsize::new(0));
-    let app = common::form_app(
-        submitted
-            .form()
-            .schema([Section::new("Members").schema(move |_: Context| {
-                let evaluations = Arc::clone(&evaluations);
-                async move {
-                    if evaluations.fetch_add(1, Ordering::Relaxed) >= 100 {
-                        return Err(laravel::Error::msg("schema callback resource budget exceeded"));
-                    }
-
-                    Ok(["members", "guests"]
-                        .into_iter()
-                        .map(|name| {
-                            Repeater::new(name)
-                                .max_items(250)
-                                .schema([
-                                    TextInput::new("role")
-                                        .default("member")
-                                        .disabled(true)
-                                        .submitted_when_disabled(true),
-                                    TextInput::new("name"),
-                                ])
-                                .into()
-                        })
-                        .collect::<Vec<Component>>())
+    let app = common::form_app(submitted.form().schema([Section::new("Members").schema(
+        move |_: Context| {
+            let evaluations = Arc::clone(&evaluations);
+            async move {
+                if evaluations.fetch_add(1, Ordering::Relaxed) >= 100 {
+                    return Err(laravel::Error::msg(
+                        "schema callback resource budget exceeded",
+                    ));
                 }
-            })]),
-    );
+
+                Ok(["members", "guests"]
+                    .into_iter()
+                    .map(|name| {
+                        Repeater::new(name)
+                            .max_items(250)
+                            .schema([
+                                TextInput::new("role")
+                                    .default("member")
+                                    .disabled(true)
+                                    .submitted_when_disabled(true),
+                                TextInput::new("name"),
+                            ])
+                            .into()
+                    })
+                    .collect::<Vec<Component>>())
+            }
+        },
+    )]));
     let mut state = json!({});
     for name in ["members", "guests"] {
-        state[name] = json!((0..160).map(|index| format!("new{index}")).collect::<Vec<_>>());
+        state[name] = json!(
+            (0..160)
+                .map(|index| format!("new{index}"))
+                .collect::<Vec<_>>()
+        );
         for index in 0..160 {
             state[format!("{name}.new{index}.role")] = json!("forged");
             state[format!("{name}.new{index}.name")] = json!(format!("Member {index}"));
         }
     }
 
-    app.post(METHODS).json(common::submit(state)).await.assert_submitted();
+    app.post(METHODS)
+        .json(common::submit(state))
+        .await
+        .assert_submitted();
     let expected = json!(
         (0..160)
             .map(|index| json!({ "role": "member", "name": format!("Member {index}") }))
@@ -235,15 +259,15 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
                 TextInput::new("title").into(),
                 Repeater::new("members")
                     .schema([
-                        Component::from(
-                            TextInput::new("name").submit_using(|context: Context, _: Value| async move {
+                        Component::from(TextInput::new("name").submit_using(
+                            |context: Context, _: Value| async move {
                                 Ok(json!(format!(
                                     "{} at {}",
                                     context.get_string("name").unwrap_or_default(),
                                     context.get_string("../../title").unwrap_or_default()
                                 )))
-                            }),
-                        ),
+                            },
+                        )),
                         Component::from(TextInput::new("secret").submitted(false)),
                         Component::from(TextInput::new("gone").hidden(true)),
                     ])
@@ -258,7 +282,10 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
         let submitted = Submitted::default();
         let app = common::form_app(submitted.form().schema(schema));
 
-        app.post(METHODS).json(common::submit(state)).await.assert_submitted();
+        app.post(METHODS)
+            .json(common::submit(state))
+            .await
+            .assert_submitted();
         assert_eq!(submitted.get(), Some(want), "{name}");
     }
 }
@@ -269,10 +296,16 @@ async fn hidden_or_disabled_fields_that_opt_in_are_submitted() {
     let app = common::form_app(
         submitted
             .form()
-            .fill_using(|_| async { Ok(json!({ "locked": "server", "token": "t0", "items": [{ "name": "Ada" }] })) })
+            .fill_using(|_| async {
+                Ok(json!({ "locked": "server", "token": "t0", "items": [{ "name": "Ada" }] }))
+            })
             .schema([
                 // A disabled field submits the server's value, whatever the browser sends.
-                Component::from(TextInput::new("locked").disabled(true).submitted_when_disabled(true)),
+                Component::from(
+                    TextInput::new("locked")
+                        .disabled(true)
+                        .submitted_when_disabled(true),
+                ),
                 // A field an `Expression` hides submits the browser's value, validated.
                 Component::from(
                     TextInput::new("secret")
@@ -281,7 +314,11 @@ async fn hidden_or_disabled_fields_that_opt_in_are_submitted() {
                         .submitted_when_hidden(true),
                 ),
                 // One a fixed value hides submits the server's value, as a disabled one does.
-                Component::from(TextInput::new("token").hidden(true).submitted_when_hidden(true)),
+                Component::from(
+                    TextInput::new("token")
+                        .hidden(true)
+                        .submitted_when_hidden(true),
+                ),
                 // One that's both needs both.
                 Component::from(
                     TextInput::new("both")
@@ -341,7 +378,9 @@ async fn hidden_or_disabled_fields_that_opt_in_are_submitted() {
         .assert_submitted();
     assert_eq!(
         submitted.get(),
-        Some(json!({ "locked": "server", "secret": "skip", "token": "t0", "items": [{ "name": "Ada" }] }))
+        Some(
+            json!({ "locked": "server", "secret": "skip", "token": "t0", "items": [{ "name": "Ada" }] })
+        )
     );
 
     app.post(METHODS)
@@ -354,13 +393,19 @@ async fn hidden_or_disabled_fields_that_opt_in_are_submitted() {
 async fn an_opted_in_field_inside_a_repeater_that_isnt_submitted_isnt_submitted_or_validated() {
     let submitted = Submitted::default();
     let app = common::form_app(
-        submitted.form().schema([Repeater::new("items")
-            .hidden(true)
-            .schema([TextInput::new("name").required(true).submitted_when_hidden(true)])]),
+        submitted
+            .form()
+            .schema([Repeater::new("items")
+                .hidden(true)
+                .schema([TextInput::new("name")
+                    .required(true)
+                    .submitted_when_hidden(true)])]),
     );
 
     app.post(METHODS)
-        .json(common::submit(json!({ "items": ["k1"], "items.k1.name": "" })))
+        .json(common::submit(
+            json!({ "items": ["k1"], "items.k1.name": "" }),
+        ))
         .await
         .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({})));
@@ -407,9 +452,13 @@ async fn a_disabled_field_that_opts_in_validates_a_value_a_field_that_isnt_disab
 }
 
 #[laravel::test]
-async fn a_field_hidden_by_a_fixed_value_or_a_closure_keeps_its_initial_value_for_expressions_and_callbacks() {
+async fn a_field_hidden_by_a_fixed_value_or_a_closure_keeps_its_initial_value_for_expressions_and_callbacks()
+ {
     let hidden_by: [(&str, Component); 3] = [
-        ("a fixed value", TextInput::new("approved").hidden(true).into()),
+        (
+            "a fixed value",
+            TextInput::new("approved").hidden(true).into(),
+        ),
         (
             "a closure",
             TextInput::new("approved")
@@ -438,7 +487,9 @@ async fn a_field_hidden_by_a_fixed_value_or_a_closure_keeps_its_initial_value_fo
                         .submitted_when_disabled(true)
                         .into(),
                     TextInput::new("seen")
-                        .submit_using(|context: Context, _| async move { Ok(context.get("approved")) })
+                        .submit_using(
+                            |context: Context, _| async move { Ok(context.get("approved")) },
+                        )
                         .into(),
                 ]),
         );
@@ -449,7 +500,11 @@ async fn a_field_hidden_by_a_fixed_value_or_a_closure_keeps_its_initial_value_fo
             ))
             .await
             .assert_submitted();
-        assert_eq!(submitted.get(), Some(json!({ "payout": "safe", "seen": "" })), "{name}");
+        assert_eq!(
+            submitted.get(),
+            Some(json!({ "payout": "safe", "seen": "" })),
+            "{name}"
+        );
     }
 
     // A field an `Expression` hides shows again as the user changes the form, so it keeps the
@@ -460,13 +515,17 @@ async fn a_field_hidden_by_a_fixed_value_or_a_closure_keeps_its_initial_value_fo
             .form()
             .fill_using(|_| async { Ok(json!({ "approved": "", "payout": "safe" })) })
             .schema([
-                TextInput::new("approved").hidden(state("payout").is_filled()).into(),
+                TextInput::new("approved")
+                    .hidden(state("payout").is_filled())
+                    .into(),
                 Component::from(TextInput::new("payout").disabled(state("approved").is_blank())),
             ]),
     );
 
     app.post(METHODS)
-        .json(common::submit(json!({ "approved": "yes", "payout": "chosen" })))
+        .json(common::submit(
+            json!({ "approved": "yes", "payout": "chosen" }),
+        ))
         .await
         .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "payout": "chosen" })));
@@ -490,7 +549,11 @@ async fn the_browser_never_gets_the_value_of_a_field_hidden_by_a_fixed_value_or_
                 Component::from(TextInput::new("name")),
                 Component::from(TextInput::new("note").hidden(true)),
                 Component::from(TextInput::new("cost").hidden(|_: Context| async { Ok(true) })),
-                Component::from(Repeater::new("audit").hidden(true).schema([TextInput::new("by")])),
+                Component::from(
+                    Repeater::new("audit")
+                        .hidden(true)
+                        .schema([TextInput::new("by")]),
+                ),
                 // The browser shows a field an `Expression` hides again, and a disabled one, so it
                 // needs their values.
                 Component::from(TextInput::new("shown_later").hidden(state("name").is_blank())),
@@ -510,7 +573,10 @@ async fn the_browser_never_gets_the_value_of_a_field_hidden_by_a_fixed_value_or_
         .await
         .assert_ok()
         .json();
-    assert_eq!(response["state"], json!({ "shown_later": "", "locked": "visible" }));
+    assert_eq!(
+        response["state"],
+        json!({ "shown_later": "", "locked": "visible" })
+    );
 
     let response = app
         .post(METHODS)
@@ -519,7 +585,10 @@ async fn the_browser_never_gets_the_value_of_a_field_hidden_by_a_fixed_value_or_
         .assert_submitted()
         .json();
     assert!(!response.to_string().contains("s3cret-fixed"), "{response}");
-    assert!(!response.to_string().contains("s3cret-closure"), "{response}");
+    assert!(
+        !response.to_string().contains("s3cret-closure"),
+        "{response}"
+    );
     assert!(!response.to_string().contains("s3cret-item"), "{response}");
 }
 
@@ -532,9 +601,11 @@ async fn a_field_locked_by_a_value_the_browser_sent_unlocks_once_the_server_valu
             .fill_using(|_| async { Ok(json!({ "plan": "pro", "nickname": "old" })) })
             .schema([
                 Component::from(TextInput::new("plan").hidden(true)),
-                Component::from(TextInput::new("nickname").disabled(|context: Context| async move {
-                    Ok(context.get_string("plan").as_deref() != Some("pro"))
-                })),
+                Component::from(TextInput::new("nickname").disabled(
+                    |context: Context| async move {
+                        Ok(context.get_string("plan").as_deref() != Some("pro"))
+                    },
+                )),
             ]),
     );
 
@@ -547,7 +618,8 @@ async fn a_field_locked_by_a_value_the_browser_sent_unlocks_once_the_server_valu
 }
 
 #[laravel::test]
-async fn a_hidden_field_that_opts_in_doesnt_validate_the_server_value_a_shown_disabled_field_holds() {
+async fn a_hidden_field_that_opts_in_doesnt_validate_the_server_value_a_shown_disabled_field_holds()
+{
     let submitted = Submitted::default();
     let app = common::form_app(
         submitted
@@ -617,24 +689,28 @@ async fn a_field_that_appears_in_a_locked_repeaters_item_gets_its_default_not_th
 #[laravel::test]
 async fn an_expression_reads_a_field_hidden_by_a_fixed_value_as_null_as_the_browser_does() {
     let submitted = Submitted::default();
-    let app = common::form_app(
-        submitted
-            .form()
-            .fill_using(|_| async { Ok(json!({ "secret": "x" })) })
-            .schema([
-                Component::from(TextInput::new("secret").hidden(true)),
-                // The browser never gets `secret`, so it shows `shown`, and so does the server.
-                Component::from(TextInput::new("shown").hidden(state("secret").is_filled())),
-                // A closure still reads the value the server holds.
-                Component::from(
-                    TextInput::new("seen").submit_using(|context: Context, _| async move { Ok(context.get("secret")) }),
-                ),
-            ]),
-    );
+    let app =
+        common::form_app(
+            submitted
+                .form()
+                .fill_using(|_| async { Ok(json!({ "secret": "x" })) })
+                .schema([
+                    Component::from(TextInput::new("secret").hidden(true)),
+                    // The browser never gets `secret`, so it shows `shown`, and so does the server.
+                    Component::from(TextInput::new("shown").hidden(state("secret").is_filled())),
+                    // A closure still reads the value the server holds.
+                    Component::from(TextInput::new("seen").submit_using(
+                        |context: Context, _| async move { Ok(context.get("secret")) },
+                    )),
+                ]),
+        );
 
     app.post(METHODS)
         .json(common::submit(json!({ "shown": "typed", "seen": "" })))
         .await
         .assert_submitted();
-    assert_eq!(submitted.get(), Some(json!({ "shown": "typed", "seen": "x" })));
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "shown": "typed", "seen": "x" }))
+    );
 }
