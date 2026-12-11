@@ -19,11 +19,6 @@ class ToolbarButtonGroup extends ViewComponent implements HasEmbeddedView
     use HasIcon;
     use HasName;
 
-    /**
-     * @var array<string> | Closure
-     */
-    protected array | Closure $buttons = [];
-
     protected bool | Closure $hasTextualButtons = false;
 
     protected string $evaluationIdentifier = 'toolbarButtonGroup';
@@ -38,10 +33,9 @@ class ToolbarButtonGroup extends ViewComponent implements HasEmbeddedView
     /**
      * @param  array<string> | Closure  $buttons
      */
-    final public function __construct(string $label, array | Closure $buttons = [])
+    final public function __construct(string $label, protected array | Closure $buttons = [])
     {
         $this->name($label);
-        $this->buttons = $buttons;
     }
 
     /**

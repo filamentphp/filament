@@ -4,18 +4,19 @@ title: Subjects
 
 ## Introduction
 
-A subject supplies a server-owned type and optional object to a component and its callbacks. It does not fill fields, save records, grant permissions or manage transactions. You can bind a model, DTO, service or another native struct. Forms without a subject continue to work with data and services alone. An ordinary application struct and string-named fields do not require Filament's `database` feature. The native model descriptors shown below require that feature and a Laravel database driver.
+A subject supplies a server-owned type and optional object to a component's callbacks. It does not fill fields, save records, grant permissions or manage transactions. You may bind a model, service or another struct. Forms without a subject work with data and services alone.
 
-For opt-in native root and owned relationship writes, use [persistence](persistence) instead. The manual subject workflow on this page remains available.
+Ordinary structs and string-named fields do not need Filament's `database` feature. The native model descriptors below need that feature and a Laravel database driver. To load and save models automatically, use [persistence](persistence) instead.
 
 ## Identifying a type without an object
 
 Use `Subject::of()` to identify a type without constructing an object, such as for a creation form:
 
 ```rust
-use crate::models::Post;
 use filament::Subject;
 use filament::forms::Form;
+
+use crate::models::Post;
 
 Form::new("post")
     .subject(Subject::of::<Post>())
@@ -30,27 +31,31 @@ Add `resolve_using()` to resolve an existing object. For records, perform a scop
 <DynamicSetting language="rust" methods="resolve_using()" expressions="none" />
 
 ```rust
-use crate::models::{Post, PostPolicy, User};
-use filament::{Subject, Context};
 use filament::forms::Form;
+use filament::{Context, Subject};
 use laravel::OrAbort;
 use laravel::auth::Authorizable;
 
+use crate::models::{Post, PostPolicy, User};
+
 pub fn edit_form(selected: u64) -> Form {
     Form::new("post")
-        .subject(Subject::of::<Post>().resolve_using(move |context: Context| async move {
-            let user = context.request().user::<User>().await?.or_abort(401)?;
-            let post = Post::query()
-                .filter(Post::user_id.eq(user.id))
-                .find_or_fail(selected)
-                .await?;
-            user.authorize(PostPolicy::update, &post).await?;
-            Ok(post)
-        }))
+        .subject(Subject::of::<Post>()
+            .resolve_using(move |context: Context| async move {
+                let user = context.request().user::<User>().await?.or_abort(401)?;
+                let post = Post::query()
+                    .filter(Post::user_id.eq(user.id))
+                    .find_or_fail(selected)
+                    .await?;
+
+                user.authorize(PostPolicy::update, &post).await?;
+
+                Ok(post)
+            }))
 }
 ```
 
-The resolver runs on each request that uses the scope, including render, search, live updates and submission, before dependent schema callbacks, defaults, conversion, validation or handlers. Filament caches a resolved scope only within that request. It may resolve again when the input state, containing state path or parent record changes, so keep resolution read-only. Lookup and authorization errors retain their host status, including an intentional `404` denial; failure never becomes a creation form. The resolver's return type must match the configured model.
+The resolver runs before callbacks that use the subject, on each render, search, live update and submission that needs it. It may run more than once in a request when the state or parent changes, so keep it read-only. It must return the configured type. Lookup and authorization errors keep their status; a failed lookup never becomes a creation form.
 
 > [!WARNING]
 > Route parameters, form state, hidden IDs and repeater keys are untrusted selectors, not permission to bind a record. Scope the lookup and check authorization on every request. Successful lookup alone is not authorization. Binding a subject does not authorize your application's writes or related records.
@@ -60,10 +65,11 @@ The resolver runs on each request that uses the scope, including render, search,
 Use the existing `fill_using()` callback to project only attributes the form needs, renaming or nesting them as necessary. For example, using your application's native Laravel `#[model]` type `Post`:
 
 ```rust
-use crate::models::Post;
-use filament::{Subject, Context};
 use filament::forms::{Form, TextInput};
+use filament::{Context, Subject};
 use serde_json::json;
+
+use crate::models::Post;
 
 Form::new("post")
     .subject(Subject::of::<Post>())
@@ -80,9 +86,9 @@ Form::new("post")
     ])
 ```
 
-With a type-only subject this fill returns `None`, leaving fields to their defaults. With an existing-record resolver it projects the bound record. Missing keys use field defaults; explicit `null` replaces them. Field conversion, hidden/disabled protection and submission settings are unchanged. A native descriptor names a field but does not activate filling or writing on a passive subject. Submission still receives separate input for your application to map explicitly to model writes or services. There is no automatic mass assignment or persistence.
+With a type-only subject this fill returns `None`, leaving fields to their defaults. With a resolver it loads the bound record's values. Missing keys use defaults; explicit `null` replaces them. Native descriptors name fields but do not load or save their values by themselves. Your submit handler still maps the input to model writes or services.
 
-For an intentional rename, use `TextInput::new("headline").attribute(Post::title)` and project `headline` from `fill_using()`; see [mapping allowed attributes](persistence#mapping-allowed-attributes). With passive subject, your submit handler still maps that input explicitly.
+For an intentional rename, use `TextInput::new("headline").attribute(Post::title)` and return `headline` from `fill_using()`; see [mapping allowed attributes](persistence#mapping-allowed-attributes). With a passive subject, your submit handler still maps that input explicitly.
 
 ## Inheriting and overriding context
 
@@ -100,10 +106,10 @@ Reuse a subject configuration when rebuilding the same existing-record scope ins
 
 ## Replacing the subject after an application write
 
-After your submit handler or a writing component method explicitly creates or updates an object, call `context.replace_subject(post)?` with that object. The replacement must match the subject type. During the handler, `subject()` sees the staged replacement. Filament publishes it only when the handler succeeds, invalidates derived fills and schemas, and refreshes child resolvers whose parent changed. A type-only child override remains independent.
+After your submit handler or a writing component method creates or updates an object, call `context.replace_subject(post)?` with it. The replacement must match the subject type. The handler sees it immediately, but other callbacks receive it only after the handler succeeds. Child resolvers run again when their parent changes; explicit type-only child subjects remain independent.
 
 A state-only ancestor refresh preserves a successful child replacement. A different ancestor key or subject configuration, or explicit parent subject replacement, resets dependent existing-record scopes.
 
 Replacing the subject itself does not clear form input. A successful submit still refills normally, now using the replacement. A failed submit handler does not publish its replacement or refill away the user's input. Reading methods and display callbacks cannot replace records. Application writes, error handling and rollback remain your responsibilities; returning an error does not undo a database write.
 
-The replacement lasts only for this request. Your next request must resolve and authorize the record again using an edit route or a server-owned continuation, not a browser-editable bound ID. The authenticated Post editor in `src/filament/app/posts.rs` uses a server-session continuation keyed by user; `tests/posts.rs` exercises creation, editing, forged IDs and revoked ownership. Its Settings form remains a data-only example.
+The replacement lasts only for this request. On the next request, resolve and authorize the record again using an edit route or a server-owned continuation, such as a record ID stored in the signed-in user's session. Do not trust a browser-editable bound ID.

@@ -9,13 +9,18 @@ Filament for Laravel Go lets you build admin panels for [Laravel Go](https://lar
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewPanel("admin").Pages(
-	filament.NewPage("settings").
-		Title("Settings").
-		Schema([]filament.Component{filament.NewForm("settings").Schema([]filament.Component{
-			filament.NewTextInput("site_name").Required(true),
-		})}),
-)
+filament.NewPanel("admin").
+	Pages(
+		filament.NewPage("settings").
+			Title("Settings").
+			Schema([]filament.Component{
+				filament.NewForm("settings").
+					Schema([]filament.Component{
+						filament.NewTextInput("site_name").
+							Required(true),
+					}),
+			}),
+	)
 ```
 
 > [!WARNING]
@@ -33,11 +38,11 @@ A [schema](../schemas/overview) is a list of components. Layout components, such
 
 ## Forms
 
-A [form](../forms/overview) is a component that holds fields, such as a [text input](../forms/text-input), a [select](../forms/select) or a [repeater](../forms/repeater). It loads its values, validates them and passes them to your submit handler. Fields can follow each other's values with [expressions](../schemas/expressions), and [react to each other](../forms/live-updates) on the server as the user edits them, and you can write [custom fields](../forms/custom-fields) that work exactly as Filament's own do.
+A [form](../forms/overview) holds fields, such as a [text input](../forms/text-input), a [select](../forms/select) or a [repeater](../forms/repeater). It loads values, validates them and passes them to your submit handler. Fields can follow each other's values with [expressions](../schemas/expressions) or [live updates](../forms/live-updates). You may also build [custom fields](../forms/custom-fields).
 
 ## Checking the setup at startup
 
-When your app boots, each panel checks its pages, forms and fields, and stops the app with a list of every mistake it finds, as the [panels documentation](../panels/overview#checking-the-panels-setup) explains.
+When your app boots, each panel checks its configuration and reports any problems before accepting requests. The [panels documentation](../panels/overview#checking-the-panels-setup) explains which components can be checked at startup.
 
 ## Writing the frontend
 

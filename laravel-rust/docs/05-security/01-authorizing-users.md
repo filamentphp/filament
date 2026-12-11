@@ -4,7 +4,7 @@ title: Authorizing users
 
 ## Introduction
 
-A panel's [middleware](../panels/overview#protecting-a-panel) decides who may open the panel, and every request its components make. It doesn't decide what each user may see or change inside it. Your closures do that, from the request.
+A panel's [middleware](../panels/overview#protecting-a-panel) protects its pages and component requests. It does not decide what each user may see or change inside the panel. Check those permissions from the request in your callbacks.
 
 Filament validates each field's value against its own settings, such as a required field or a select's options. Beyond that, everything the browser sends is unvalidated input:
 
@@ -39,19 +39,22 @@ Database rules in a field's [`rules()`](../forms/overview#adding-validation-rule
 - Rules that read the request, such as `ignore_user()`, `ignore_route()`, route filters and `Rule::current_password()`, don't work in `rules()`, which validates without a request. They fail the request with a `500`. Use `.ignore(id)` with an ID read on the server instead.
 
 ```rust
-use crate::models::Post;
 use filament::Context;
 use filament::forms::TextInput;
 use laravel::validation::{DatabaseRules, Rule};
+
+use crate::models::Post;
 
 TextInput::new("slug")
     .rules(|context: Context| async move {
         let id = context.subject::<Post>()?.map(|post| post.id);
 
-        Ok(vec![Rule::unique(Post::slug).ignore(id).into()])
+        Ok(vec![Rule::unique(Post::slug)
+            .ignore(id)
+            .into()])
     })
 ```
 
 ## Checking methods
 
-A method's arguments and the form's state come from the browser. Authorize the user from the request before you query with them, in [custom components' methods](../schemas/custom-components#adding-methods), in a select's [search](../forms/select#searching-the-server), and in its option labels, which validate the chosen values.
+A method's arguments and the form's state come from the browser. Authorize the user before querying with them in [custom component methods](../schemas/custom-components#adding-methods) and a select's [search and selection resolver](../forms/select#searching-the-server). The resolver must apply the same authorization scope as the search; labels alone do not grant access.

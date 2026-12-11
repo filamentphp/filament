@@ -23,6 +23,14 @@ class Items
     }
 
     /** @return array<array-key, array<array-key, mixed>> */
+    public static function fromState(mixed $value): array
+    {
+        return is_array($value) && array_is_list($value) && count(array_filter($value, is_string(...))) === count($value)
+            ? static::browser($value)
+            : static::keyed($value);
+    }
+
+    /** @return array<array-key, array<array-key, mixed>> */
     public static function keyed(mixed $value): array
     {
         $value = $value instanceof stdClass ? (array) $value : $value;

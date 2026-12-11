@@ -18,10 +18,11 @@ Each option is a value the form submits and a label the user sees. You may pass 
 ```rust
 use filament::forms::{Select, SelectOption};
 
-Select::new("status").options([
-    SelectOption::new("draft", "Draft"),
-    SelectOption::new("published", "Published"),
-])
+Select::new("status")
+    .options([
+        SelectOption::new("draft", "Draft"),
+        SelectOption::new("published", "Published"),
+    ])
 ```
 
 A submitted value must be one of the enabled options. An empty select submits `null`.
@@ -33,10 +34,12 @@ You may show an option without letting the user choose it using its `disabled()`
 ```rust
 use filament::forms::{Select, SelectOption};
 
-Select::new("status").options([
-    SelectOption::new("draft", "Draft"),
-    SelectOption::new("published", "Published").disabled(true),
-])
+Select::new("status")
+    .options([
+        SelectOption::new("draft", "Draft"),
+        SelectOption::new("published", "Published")
+            .disabled(true),
+    ])
 ```
 
 To apply one rule across the list, use `disable_option_when()`. The closure receives scoped context and the option's exact string value and label:
@@ -54,11 +57,11 @@ Select::new("status")
     })
 ```
 
-The predicate adds to explicit disabled flags; it cannot re-enable an explicitly disabled option. Explicit flags skip the predicate. Calling it again replaces the previous predicate. It applies to fixed, callback and expression options, remote search results, and resolved remote selections. Each call receives isolated state, so writes do not affect other options or the form. Errors propagate.
+The predicate applies to local options, server search results and resolved selections. It cannot re-enable an explicitly disabled option. Calling `disable_option_when()` again replaces it. Keep it read-only; changes to its context do not reach other options or the form, and errors fail the request.
 
 Make each field it reads `live(true)`. While a predicate is configured, an options expression resolves only on the server, so its dependencies also need live requests. The server checks eligibility again on submission with the current scope. A selected option that becomes disabled keeps its label and value so the user can clear or remove it, but cannot be submitted. Another editable field is not an authorization boundary; use the request's authenticated user and authorized records for access decisions.
 
-The predicate separates eligibility from loading the list. Filament still builds and serializes each option; it does not remove per-option memory or callback work. Keep expensive queries outside the per-option predicate.
+Keep expensive queries outside the predicate, since it runs for each eligible option. Disabling options does not reduce the list sent to the browser.
 
 ## Working out the options from the form's state
 
@@ -70,15 +73,19 @@ Use a closure to load options each time the form renders, such as the cities of 
 use filament::Context;
 use filament::forms::{Select, SelectOption};
 
-Select::new("city").options(|context: Context| async move {
-    let cities: &[&str] = match context.get_string("country").as_deref() {
-        Some("gb") => &["Edinburgh", "London", "Manchester"],
-        Some("fr") => &["Lyon", "Marseille", "Paris"],
-        _ => &[],
-    };
+Select::new("city")
+    .options(|context: Context| async move {
+        let cities: &[&str] = match context.get_string("country").as_deref() {
+            Some("gb") => &["Edinburgh", "London", "Manchester"],
+            Some("fr") => &["Lyon", "Marseille", "Paris"],
+            _ => &[],
+        };
 
-    Ok(cities.iter().map(|city| SelectOption::new(*city, *city)).collect())
-})
+        Ok(cities
+            .iter()
+            .map(|city| SelectOption::new(*city, *city))
+            .collect())
+    })
 ```
 
 Make each field it reads [`live()`](live-updates), so the options follow it as the user changes it. When the new options don't include a chosen value, the select drops it.
@@ -131,7 +138,8 @@ Select::new("owner")
             .collect())
     })
     .resolve_options_using(|_, values: Vec<String>| async move {
-        Ok(PEOPLE.iter()
+        Ok(PEOPLE
+            .iter()
             .filter(|(id, _)| values.iter().any(|value| value == id))
             .map(|(id, name)| SelectOption::new(*id, *name))
             .collect())
@@ -142,7 +150,7 @@ The resolver receives exact string IDs as a vector, even for a single select. Re
 
 <DynamicSetting language="rust" methods="search_options_using() resolve_options_using()" expressions="none" />
 
-Return options in any order: Filament matches exact returned IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored, identical duplicate results coalesce, and conflicting labels or disabled flags for the same ID raise an error. Missing results retain the selected state with a raw-ID display fallback during hydration, but fail submission. Disabled results retain their labels and fail submission too. Callback errors propagate rather than being treated as missing results. Source and predicate writes are isolated from each other and the form.
+Return options in any order: Filament matches exact IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored; conflicting results for the same ID fail the request. Missing results display the raw ID, while disabled results keep their labels. Neither can be submitted. Callback errors fail the request rather than behaving as missing results. Keep both callbacks read-only.
 
 Remote selects always allow searching, ignore `options()` and send no initial options. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `disable_option_when()` for the shared rule.
 
@@ -293,7 +301,7 @@ The optional `locale` entry names the language of these forms, including when yo
 
 The browser selects a form using [`Intl.PluralRules`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules) and formats `:count` with `Intl.NumberFormat`. The category names describe grammar, not exact values: French puts 0 in `one`, while Chinese uses only `other`. Searches with no matching options show `no_search_results_message()`, not the `zero` form.
 
-Filament does not load translation catalogs or require a translation library. Supply strings and maps from your application's chosen translator, retaining `locale` when a map comes from a fallback language. Laravel for Rust currently has no first-party catalog translator; you can supply the text directly or use an application or community translator. Pipe-separated plural strings and interval rules are not converted to category maps.
+Supply strings and maps directly or from your application's translator, retaining `locale` for a fallback language. Filament does not load translation catalogs or convert pipe-separated plural strings and interval rules to category maps.
 
 The panel rejects a fixed map with an unknown key, or a nonempty map without `other`, when the app starts. Maps returned by closures or expressions should also include `other`; if neither the chosen category nor `other` is available, the browser uses the English fallback with English number formatting and plural rules.
 

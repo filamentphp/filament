@@ -1,10 +1,14 @@
 // Package filament is Filament for Laravel Go applications.
 //
 // Install each [Panel] with laravel.Options.Packages. Its pages render with
-// Inertia, so the app needs inertia.Middleware, and its root view loads the
-// panel's assets from the view data that every panel page passes: the theme's
-// CSS in .Data.filament.theme and the page component in .Data.filament.page,
-// as in {{vite .Data.filament.theme "resources/js/app.tsx" .Data.filament.page}}.
+// Inertia, so the app needs inertia.Middleware. Load assets in the root view
+// with the filamentVite template function:
+//
+//	{{filamentVite . "resources/js/app.tsx"}}
+//
+// It loads the current panel's theme and page component, the app entry point,
+// and the React refresh script during development. For non-panel pages, pass
+// optional app styles after the entry point; panel pages load their theme instead.
 //
 // Callbacks, such as a select's options, receive one [*Context], which is the
 // request's context.Context and holds the form's current values in

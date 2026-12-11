@@ -16,7 +16,8 @@
         "opis/json-schema": "^2.6",
         "orchestra/testbench": "^11.0",
         "pestphp/pest": "^4.0",
-        "phpstan/phpstan": "^2.1"
+        "phpstan/phpstan": "^2.1",
+        "rector/rector": "^2.0"
     },
     "autoload": {
         "psr-4": {
@@ -42,6 +43,11 @@
     "scripts": {
         "test": "pest",
         "analyse": "phpstan analyse --memory-limit=512M",
-        "cs": "pint --config=../../pint.json"
+        "cs": [
+            "@rector",
+            "@pint"
+        ],
+        "rector": "rector process src tests --config=../rector.php",
+        "pint": "pint --config=../../pint.json"
     }
 }

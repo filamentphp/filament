@@ -14,10 +14,14 @@ pub use prop::Prop;
 /// [`Expression`](crate::expression::Expression) the browser follows as the user changes the form.
 ///
 /// ```no_run
-/// # use filament::Context;
-/// # use filament::props::{Prop, Props};
+/// use filament::Context;
+/// use filament::props::{Prop, Props};
+///
 /// # async fn example(stars: &Prop<u8>, context: &Context) -> laravel::Result<Props> {
-/// Props::new().insert("half", false).prop("stars", stars, context).await
+/// Props::new()
+///     .insert("half", false)
+///     .prop("stars", stars, context)
+///     .await
 /// # }
 /// ```
 ///

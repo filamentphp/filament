@@ -1,0 +1,62 @@
+package models
+
+import (
+	"context"
+	"errors"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+)
+
+type Post struct {
+	ID       int64         `json:"id"`
+	UserID   int64         `json:"user_id"`
+	Title    string        `json:"title"`
+	Body     *string       `json:"body"`
+	Metadata *PostMetadata `model:"has_one,foreign_key=post_id"`
+	Comments []Comment     `model:"has_many,foreign_key=post_id"`
+	Notes    []PostNote    `model:"has_many,foreign_key=post_id"`
+}
+
+type PostMetadata struct {
+	ID      int64
+	PostID  int64
+	Summary string
+}
+
+type Comment struct {
+	ID       int64
+	PostID   int64
+	Body     string
+	Position int64
+}
+
+type PostNote struct {
+	ID     int64
+	PostID int64
+	Body   string
+}
+
+type User struct {
+	ID int64
+}
+
+// These compile-only application contracts deny access rather than pretending
+// that example compilation establishes an application's authorization policy.
+func CurrentUser(*filament.Context) *User {
+	return &User{}
+}
+
+func AuthorizePost(*filament.Context, filament.PersistenceOperation) error {
+	return errors.New("application policy required")
+}
+
+func AuthorizeComment(*filament.Context, filament.PersistenceOperation) error {
+	return errors.New("application policy required")
+}
+
+func UpdatePost(*Post) auth.Ability[User] {
+	return func(context.Context, *User) error {
+		return errors.New("application policy required")
+	}
+}

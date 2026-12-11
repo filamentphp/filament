@@ -39,6 +39,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
 use Livewire\Component;
 use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\ExpectationFailedException;
 
 use function Filament\Tests\livewire;
 
@@ -1008,7 +1009,7 @@ describe('column properties and assertions', function (): void {
                 return $column->getPrefix() == 'unpublished';
             }, $unpublishedPost);
 
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('Failed asserting that a column with the name [title] and provided configuration exists on the [' . PostsTable::class . '] component');
 
         livewire(PostsTable::class)

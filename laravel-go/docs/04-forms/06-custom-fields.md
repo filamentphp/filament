@@ -4,7 +4,7 @@ title: Custom fields
 
 ## Introduction
 
-A custom field works exactly as Filament's own do: it gets the same setters, such as `Label()`, `Required()`, `Live()` and `AfterStateUpdated()`, and the form handles what they set. Like a [custom component](../schemas/custom-components), it has two halves: a React component that renders it, and a Go type that implements the `Field` interface:
+A custom field uses the same settings as built-in fields, including `Label()`, `Required()` and `Live()`. Pair a React component with a Go type implementing `Field` by embedding `FieldBase`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -34,7 +34,7 @@ func (r *Rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
 - `Props()` returns the props of the React component, besides those every field sends.
 - The `var _ filament.Field` line makes the build fail when a method's signature is wrong. Without it, a method with the wrong signature hides `FieldBase`'s, so the type stops implementing `Field`, and Filament treats it as a plain component without saying so.
 
-Then register the React half under the same `type`, subject it to its form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
+Register the React component under the same `type` and connect it to the form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
 
 Keep each custom field in its own file, named after its type. With several panels, give the ones they share their own package under `filament/`.
 
@@ -80,6 +80,14 @@ When `Props()` already worked out a value from a setting, such as options it loa
 You may validate the field's value by implementing `ValidateState()`, which returns the message to show under the field, or `""` when the value is valid. By default, a required field needs a value that isn't blank. Overriding it replaces that check, so call `field.RequiredError()` yourself:
 
 ```go
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
+
 func (r *Rating) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
 	if value == nil {
 		return field.RequiredError(nil), nil
@@ -103,11 +111,15 @@ func wholeNumber(value any) (int, bool) {
 	case int:
 		return value, true
 	case float64:
-		return int(value), value == math.Trunc(value)
+		if math.IsNaN(value) || value < math.MinInt || value >= math.MaxInt || value != math.Trunc(value) {
+			return 0, false
+		}
+
+		return int(value), true
 	case json.Number:
 		number, err := value.Int64()
 
-		return int(number), err == nil
+		return int(number), err == nil && int64(int(number)) == number
 	}
 
 	return 0, false
@@ -141,7 +153,7 @@ You may report mistakes in the field's setup by implementing `Problems()`, which
 ```go
 func (r *Rating) Problems() []string {
 	if stars, fixed := r.stars.Value(); fixed && stars < 1 {
-		return []string{"it has Stars(0), which shows no stars"}
+		return []string{"it has Stars less than 1, which shows no stars"}
 	}
 
 	return nil

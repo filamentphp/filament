@@ -427,7 +427,7 @@ class SupportServiceProvider extends PackageServiceProvider
 
         Str::macro('ucwords', function (string $value): string {
             return implode(' ', array_map(
-                [Str::class, 'ucfirst'],
+                Str::ucfirst(...),
                 explode(' ', $value),
             ));
         });

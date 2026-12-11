@@ -4,7 +4,7 @@ title: Expressions
 
 ## Introduction
 
-Settings document which inputs they accept beside each configuration method: fixed values, PHP callbacks with injected utilities, expressions, or a combination of these. An `Expression` describes a rule over form state. For settings that send the rule to the browser, the browser follows it as the user types, without a request. The server evaluates the same rule when needed:
+An `Expression` describes a rule over form state. Supported settings follow the rule in the browser as the user types, without a request. The server evaluates the same rule when needed:
 
 ```php
 use Filament\Expression;
@@ -79,7 +79,7 @@ TextInput::make('contact')
     ));
 ```
 
-## Where expressions are followed
+## Evaluating expressions in the browser and on the server
 
 An expression updates in the browser only when the component sends the rule with its props. A server callback sends its resolved result, not executable PHP. Fields read by a callback need [live updates](../04-forms/05-live-updates.md) when their changes should trigger a new server result.
 

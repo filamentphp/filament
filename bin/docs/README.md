@@ -1,0 +1,11 @@
+# Checking Neo documentation
+
+Run `bin/check docs` from the repository root. It uses only Python 3's standard library: no dependency installation, network access, site checkout or compilation.
+
+The check reads Markdown in `laravel-php/docs`, `laravel-rust/docs`, `laravel-go/docs` and `ui/docs`. It checks frontmatter titles and delimiters, closed code fences, `DynamicSetting` attributes, relative page links and heading anchors. It includes the implicit callback/expression links from `DynamicSetting` and rejects raw HTML alias anchors, which the site's Markdown exporter does not support. Code examples are excluded from these prose checks.
+
+Numbered paths and extensionless page links resolve to the same destination. The heading check handles ordinary ATX Markdown headings, duplicate headings, inline formatting and Unicode fragments. It reads README headings when documentation links outside its docs area. It does not render components, compile the site, export Markdown, validate arbitrary HTML, fetch external/site-root links or implement a complete Markdown parser. These are targeted source checks for the documentation conventions used here, not a guarantee of rendered-site or export correctness.
+
+`bin/check docs` also runs small CLI fixtures demonstrating valid references and rejection of invalid components, export-incompatible aliases, missing pages, renamed implicit anchors and unclosed fences. Run those separately with `python3 bin/docs/test.py -v`.
+
+CI includes the **Neo - Documentation** job in **ci passed**. The owning stack checks run language example validation separately; this lightweight check does not compile their examples.

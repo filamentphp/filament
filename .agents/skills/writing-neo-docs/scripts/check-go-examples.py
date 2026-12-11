@@ -1,120 +1,175 @@
 #!/usr/bin/env python3
-"""Builds every ```go block in laravel-go/docs against the filament-laravel-go module.
+"""Build and vet Go guide, README and godoc examples with application fixtures.
 
-Each block becomes its own package in a scratch module that replaces
-`github.com/filamentphp/filament-laravel-go` with `laravel-go/filament`. Declarations stay as
-they are, and each other top-level statement becomes `var _ = ...`, so a block
-may be a builder chain, a type, or functions. A block that calls methods of a
-type or function declared in another block on its page, such as a custom field's
-`Rating` or a form's `settings`, gets that declaration. Blocks that import the app's own packages (`app/...`) are
-skipped, since the scratch module doesn't have them, as are fences tagged other
-than plain ```go.
-
-Every block also gets the imports `encoding/json`, `fmt`, `math` and
-`filament`, so a block that leaves one of them out still builds.
-
-Usage: python3 check-go-examples.py [docs files...]   (default: every page)
+No implicit imports: published snippets must import what they use. Referenced
+declarations on the same page are assembled as before, and reported as fragments.
+Usage: python3 check-go-examples.py [files...]
 """
 
-import pathlib
+import json
 import re
 import shutil
-import subprocess
 import sys
-import tempfile
 
-repo = pathlib.Path(
-    subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()
-)
-files = [pathlib.Path(f).resolve() for f in sys.argv[1:]] or sorted(
-    (repo / "laravel-go/docs").glob("*/*.md")
-)
+sys.dont_write_bytecode = True
+from examples import examples, files, fixtures, report, repository, run, workspace
 
-# Imports every block gets, with a use of each so an unused one still builds.
-defaults = {
-    '"encoding/json"': "var _ = json.Marshal",
-    '"fmt"': "var _ = fmt.Sprintf",
-    '"math"': "var _ = math.Trunc",
-    '"github.com/filamentphp/filament-laravel-go"': "var _ filament.Node",
-}
+module = workspace("go")
+standalone, contextual = [], []
+templates = []
 
-# Each run gets its own module, so concurrent runs can't mix.
-module = pathlib.Path(tempfile.mkdtemp(prefix="filament-laravel-go-docs-check-"))
 
-packages, skipped = 0, []
-for file in files:
-    fences = re.findall(r"```(go[^\n]*)\n(.*?)```", file.read_text(), re.S)
-    blocks = [block for _, block in fences]
-    declared = {
-        name: block
-        for block in blocks
-        for name in re.findall(r"^(?:type (\w+) struct|func (\w+)\()", block, re.M)
-        for name in name
-        if name
-    }
-    for index, (tag, block) in enumerate(fences):
-        where = f"{file.relative_to(repo)} block {index + 1}"
-        if tag != "go" or '"app/' in block:
-            skipped.append(where)
-            continue
-
-        body = block
-        for name, declaration in declared.items():
-            if re.search(rf"\b{name}\b", body) and not re.search(rf"^(?:type {name} struct|func {name}\()", body, re.M):
-                body = declaration + "\n" + body
-
-        imports = set(re.findall(r'^\s*(?:\w+ )?"[^"]+"$', "\n".join(
-            re.findall(r"^import \((.*?)^\)", body, re.S | re.M)
-            + re.findall(r'^import (".*?")$', body, re.M)
-        ), re.M))
-        imports = {line.strip() for line in imports}
-        body = re.sub(r"^import \(.*?^\)\n?", "", body, flags=re.S | re.M)
-        body = re.sub(r'^import ".*?"\n?', "", body, flags=re.M)
-        body = re.sub(r"^package \w+\n", "", body, flags=re.M)
-
-        declarations = []
-        for chunk in re.split(r"\n\s*\n(?=\S)", body.strip()):
-            code = re.sub(r"^(//.*\n)+", "", chunk)
-            if re.match(r"(func|type|var|const)\b", code) or code.startswith("//"):
-                declarations.append(chunk)
-            else:
-                declarations.append("var _ = " + code)
-
-        for path, use in defaults.items():
-            if not any(line.endswith(path) for line in imports):
-                imports.add(path)
-            declarations.append(use)
-
-        directory = module / f"example{packages:03d}"
-        directory.mkdir()
-        (directory / "example.go").write_text(
-            f"// {where}\npackage example{packages:03d}\n\nimport (\n"
-            + "\n".join(sorted(imports))
-            + "\n)\n\n"
-            + "\n\n".join(dict.fromkeys(declarations))
-            + "\n"
+def package(source, name, location):
+    imports = set(
+        line.strip()
+        for line in re.findall(
+            r'^\s*(?:\w+ )?"[^"]+"$',
+            "\n".join(
+                re.findall(r"^import \((.*?)^\)", source, re.S | re.M)
+                + re.findall(r'^import ((?:\w+ )?".*?")$', source, re.M)
+            ),
+            re.M,
         )
-        packages += 1
+    )
+    body = re.sub(r"^import \(.*?^\)\n?", "", source, flags=re.S | re.M)
+    body = re.sub(r'^import (?:\w+ )?".*?"\n?', "", body, flags=re.M)
+    body = re.sub(r"^package \w+\n", "", body, flags=re.M)
+    declarations = []
+    for chunk in re.split(r"\n\s*\n(?=\S)", body.strip()):
+        code = re.sub(r"^(//.*\n)+", "", chunk)
+        declarations.append(
+            chunk
+            if re.match(r"(func|type|var|const)\b", code) or code.startswith("//")
+            else "var _ = " + code
+        )
+    return (
+        f"// {location}\npackage {name}\n\nimport (\n"
+        + "\n".join(sorted(imports))
+        + "\n)\n\n"
+        + "\n\n".join(dict.fromkeys(declarations))
+        + "\n"
+    )
 
-filament_mod = (repo / "laravel-go/filament/go.mod").read_text()
-versions = "\n".join(re.findall(r"^(?:go|toolchain) .*$", filament_mod, re.M))
-(module / "go.mod").write_text(
-    f"module docscheck\n\n{versions}\n\nrequire github.com/filamentphp/filament-laravel-go v0.0.0\n\n"
-    f"replace github.com/filamentphp/filament-laravel-go => {repo / 'laravel-go/filament'}\n"
+
+def write(relative, source):
+    path = module / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source)
+
+
+# Application-owned model / authorization signatures are intentionally fixtures.
+shutil.copytree(fixtures / "go", module, dirs_exist_ok=True)
+quickstart = [
+    example
+    for example in examples(
+        repository / "laravel-go/docs/01-introduction/03-quickstart.md"
+    )
+    if example.tag == "go"
+]
+for example, relative in zip(
+    quickstart,
+    ["filament/panel.go", "settings/settings.go", "filament/pages/settings.go"],
+):
+    write(relative, example.source)
+rating = [
+    example
+    for example in examples(repository / "laravel-go/docs/04-forms/06-custom-fields.md")
+    if example.tag == "go"
+]
+write(
+    "filament/rating/rating.go",
+    package(rating[0].source + "\n" + rating[1].source, "rating", rating[0].location),
 )
 
-print(f"Building {packages} blocks; skipped {len(skipped)}:")
-for where in skipped:
-    print(f"  {where}")
-sys.stdout.flush()
+for path in files(["laravel-go"]):
+    blocks = []
+    for example in examples(path):
+        if example.tag in {"html", "gotemplate"} and "{{" in example.source:
+            templates.append(example)
+            contextual.append(example)
+            continue
+        if re.split(r"[,\s]", example.tag)[0] != "go":
+            continue
+        if example.tag != "go":
+            raise SystemExit(
+                f"{example.location}: unsupported Go fence {example.tag!r}"
+            )
+        blocks.append(example)
+    declared = {
+        name: example.source
+        for example in blocks
+        for name in re.findall(
+            r"^(?:type|func) (\w+)(?: struct|\()", example.source, re.M
+        )
+    }
+    if path.name == "prop.go":
+        field = next(
+            example
+            for example in examples(repository / "laravel-go/filament/field.go")
+            if example.tag == "go"
+        )
+        declared["Rating"] = field.source
+    for example in blocks:
+        source = example.source
+        is_contextual = '"app/' in source
+        for name, declaration in declared.items():
+            if re.search(rf"(?<![\w.]){name}\b", source) and not re.search(
+                rf"^(?:type {name} struct|func {name}\()", source, re.M
+            ):
+                source = declaration + "\n" + source
+                is_contextual = True
+        (contextual if is_contextual else standalone).append(example)
+        name = f"example{len(standalone) + len(contextual):03d}"
+        write(f"{name}/example.go", package(source, name, example.location))
 
-tidy = subprocess.run(["go", "mod", "tidy"], cwd=module)
-if tidy.returncode != 0:
-    shutil.rmtree(module)
-    sys.exit(tidy.returncode)
-result = subprocess.run(["go", "vet", "./..."], cwd=module)
-if result.returncode == 0:
-    shutil.rmtree(module)
-else:
-    print(f"Errors point into {module}/exampleNNN/example.go; each file names its page.")
-sys.exit(result.returncode)
+versions = "\n".join(
+    re.findall(
+        r"^(?:go|toolchain) .*$",
+        (repository / "laravel-go/filament/go.mod").read_text(),
+        re.M,
+    )
+)
+(module / "go.mod").write_text(
+    f"module app\n\n{versions}\n\nrequire github.com/filamentphp/filament-laravel-go v0.0.0\n\n"
+    f"replace github.com/filamentphp/filament-laravel-go => {repository / 'laravel-go/filament'}\n"
+)
+report(
+    standalone,
+    contextual,
+    "Go compilation, vet and template HTTP integration",
+)
+run(["go", "mod", "tidy"], module)
+run(["go", "vet", "./..."], module)
+
+# Reuse the real application's Vite setup and assertions with each documented
+# root-view fragment, without changing the checked-out test or copying its setup.
+native_test = repository / "laravel-go/filament/vite_test.go"
+test_source = native_test.read_text()
+root_view = re.search(r"`<!DOCTYPE html>.*?</html>`", test_source, re.S)[0]
+for index, example in enumerate(templates):
+    print(f"Template HTTP integration: {example.location}", flush=True)
+    replacement = json.dumps(
+        "<!DOCTYPE html><html><head>"
+        + example.source
+        + "{{.Head}}</head><body>{{.Body}}</body></html>"
+    )
+    overlay_source = module / f"template-{index}.go"
+    overlay_source.write_text(
+        test_source.replace(root_view, replacement).replace(
+            "resources/js/console.tsx", "resources/js/app.tsx"
+        )
+    )
+    overlay = module / "overlay.json"
+    overlay.write_text(json.dumps({"Replace": {str(native_test): str(overlay_source)}}))
+    run(
+        [
+            "go",
+            "test",
+            f"-overlay={overlay}",
+            "-run=^TestTheHelperUsesManifestAssetsAndIntegrityWithoutDevelopmentScripts$",
+            "-count=1",
+            ".",
+        ],
+        repository / "laravel-go/filament",
+    )
+shutil.rmtree(module)

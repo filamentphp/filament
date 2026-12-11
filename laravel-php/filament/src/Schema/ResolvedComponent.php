@@ -40,45 +40,21 @@ class ResolvedComponent
 
     public function isServerHidden(Context $context, State $state): bool
     {
-        foreach ([...$this->ancestors, $this] as $entry) {
-            if ($entry->component->getHiddenExpression() === null && $entry->component->isHidden($entry->context($context, $state)->withExpressionValues(null))) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getHiddenExpression() === null && $entry->component->isHidden($entry->context($context, $state)->withExpressionValues(null)));
     }
 
     public function isServerDisabled(Context $context, State $state): bool
     {
-        foreach ([...$this->ancestors, $this] as $entry) {
-            if ($entry->component->getDisabledExpression() === null && $entry->component->isDisabled($entry->context($context, $state))) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getDisabledExpression() === null && $entry->component->isDisabled($entry->context($context, $state)));
     }
 
     public function isHidden(Context $context, State $state): bool
     {
-        foreach ([...$this->ancestors, $this] as $entry) {
-            if ($entry->component->isHidden($entry->context($context, $state))) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->isHidden($entry->context($context, $state)));
     }
 
     public function isDisabled(Context $context, State $state): bool
     {
-        foreach ([...$this->ancestors, $this] as $entry) {
-            if ($entry->component->isDisabled($entry->context($context, $state))) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->isDisabled($entry->context($context, $state)));
     }
 }

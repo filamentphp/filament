@@ -1,0 +1,72 @@
+use filament::Context;
+use filament::persistence::Operation;
+use laravel::auth::{Authenticatable, RememberToken, policy};
+use laravel::hash::PasswordHash;
+use laravel::model::{HasMany, HasOne, model};
+
+#[model]
+#[derive(Authenticatable)]
+pub struct User {
+    pub id: u64,
+    pub email: String,
+    #[serde(skip)]
+    pub password: PasswordHash,
+    #[serde(skip)]
+    pub remember_token: Option<RememberToken>,
+}
+
+#[model]
+pub struct Post {
+    pub id: u64,
+    pub user_id: u64,
+    pub title: String,
+    pub body: Option<String>,
+    pub slug: String,
+    #[has_one]
+    pub metadata: HasOne<PostMetadata>,
+    #[has_many]
+    pub comments: HasMany<Comment>,
+    #[has_many]
+    pub notes: HasMany<PostNote>,
+}
+
+#[model]
+pub struct PostMetadata {
+    pub id: u64,
+    pub post_id: u64,
+    pub summary: String,
+}
+
+#[model]
+pub struct Comment {
+    pub id: u64,
+    pub post_id: u64,
+    pub body: String,
+    pub position: i64,
+}
+
+#[model]
+pub struct PostNote {
+    pub id: u64,
+    pub post_id: u64,
+    pub body: String,
+}
+
+pub struct PostPolicy;
+
+#[policy]
+impl PostPolicy {
+    pub fn update(user: &User, post: &Post) -> bool {
+        user.id == post.user_id
+    }
+}
+
+// The guides require application-owned authorization. These compile-only
+// fixtures deny access; they do not stand in for a tested application policy.
+pub async fn authorize_post(_: Context, _: Operation) -> laravel::Result<()> {
+    Err(laravel::Error::msg("application policy required"))
+}
+
+pub async fn authorize_comment(_: Context, _: Operation) -> laravel::Result<()> {
+    Err(laravel::Error::msg("application policy required"))
+}

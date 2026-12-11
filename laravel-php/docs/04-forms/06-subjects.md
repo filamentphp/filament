@@ -39,16 +39,20 @@ use Illuminate\Support\Facades\Gate;
 
 Form::make('post')
     ->subject(static function (Request $request): Post {
-        $post = $request->user()->posts()->findOrFail($request->route('post'));
+        $post = $request->user()->posts()->findOrFail($request->query('post'));
+
         Gate::authorize('update', $post);
 
         return $post;
     })
     ->fillUsing(static fn (Post $post): array => ['headline' => $post->title])
-    ->schema([TextInput::make('headline')->required()]);
+    ->schema([
+        TextInput::make('headline')
+            ->required(),
+    ]);
 ```
 
-Protect the panel with authentication middleware. Route parameters, browser state and item keys are untrusted selectors, not authorization. Binding a subject does not authorize your writes or related records. A failed resolver retains its native status and never falls back to a creation form.
+This example opens with a query such as `/admin/posts?post=123`; panel pages do not add record route parameters. Protect the panel with authentication middleware. Query values, browser state and item keys are untrusted selectors, not authorization. Binding a subject does not authorize your writes or related records. A failed resolver retains its native status and never falls back to a creation form.
 
 Resolution runs on each request that uses the scope, before dependent schemas, defaults, validation and handlers. Filament caches a resolution only within that request. State, ancestry or resolver changes may cause it to resolve again, so keep resolvers read-only.
 
@@ -65,10 +69,15 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 
 Form::make('contact')
-    ->subject(static fn (ContactService $service): ContactData => $service->load())
+    ->subject(static fn (ContactService $contactService): ContactData => $contactService->load())
     ->fillUsing(static fn (ContactData $contact): array => ['name' => $contact->name])
-    ->submitUsing(static fn (ContactService $service, array $data) => $service->save($data))
-    ->schema([TextInput::make('name')->required()]);
+    ->schema([
+        TextInput::make('name')
+            ->required(),
+    ])
+    ->submitUsing(static function (ContactService $contactService, array $data): void {
+        $contactService->save($data);
+    });
 ```
 
 Your service handles access checks and writes. `ModelPersistence` is only for automatic Eloquent loading and saving; a custom save callback does not turn it into a service-backed persistence adapter.
@@ -94,6 +103,7 @@ Form::make('post')
     ->submitUsing(static function (Context $context, Post $post, array $data): void {
         $post->title = $data['headline'];
         $post->saveOrFail();
+
         $context->replaceSubject($post->fresh());
     });
 ```

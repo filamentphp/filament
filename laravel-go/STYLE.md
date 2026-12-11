@@ -9,6 +9,8 @@ How code in `filament/` and `demo/` is written, beyond what golangci-lint enforc
 
 ## Functions and errors
 
+- Separate logical phases within a function with blank lines, such as validation, state resolution, persistence and the result. Keep closely related statements together.
+- Follow `gofumpt` and the configured `wsl_v5` return and branch spacing rules; keep short functions compact where those rules allow it.
 - `ctx` is the first parameter; revive's `context-as-argument` checks it in `filament/`.
 - Use `cmp.Or` for fallbacks, `errors.AsType` instead of `errors.As`, and `errors.New` for a fixed message. Wrap with `: %w` at the end, and never cut the error chain.
 - No type aliases for pointers.

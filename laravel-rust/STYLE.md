@@ -11,6 +11,8 @@ How code in `filament/` and `demo/` is written, beyond what `cargo fmt` and clip
 
 ## Functions and errors
 
+- Separate logical phases within a function with blank lines, such as validation, state resolution, persistence and the result. Keep closely related statements together.
+- Keep short builders and simple functions compact. A `return` or tail expression does not need a preceding blank line unless it starts a separate logical phase.
 - Inline a helper that only passes a call through and has one caller. Share logic that is written out twice.
 - Developer errors (`laravel::Error::msg`) are lowercase without a trailing period. Messages users see, such as validation messages, are sentences.
 - Use `#[expect(lint, reason = "...")]`, not `#[allow]`.

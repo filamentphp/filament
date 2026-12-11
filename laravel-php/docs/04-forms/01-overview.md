@@ -7,17 +7,18 @@ title: Overview
 A form fills fields, validates their values and passes a nested array to your submit handler. Add it to a page's schema:
 
 ```php
-use Filament\Context;
+use App\Models\User;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
+use Illuminate\Container\Attributes\CurrentUser;
 
 Page::make('settings')
     ->schema([
         Form::make('settings')
-            ->fillUsing(static fn (Context $context): array => [
-                'name' => $context->request->user()->name,
-                'email' => $context->request->user()->email,
+            ->fillUsing(static fn (#[CurrentUser] User $user): array => [
+                'name' => $user->name,
+                'email' => $user->email,
             ])
             ->schema([
                 TextInput::make('name')
@@ -26,15 +27,17 @@ Page::make('settings')
                     ->email()
                     ->required(),
             ])
-            ->submitUsing(static function (Context $context, array $data): void {
-                $context->request->user()->update($data);
+            ->submitUsing(static function (#[CurrentUser] User $user, array $data): void {
+                $user->name = $data['name'];
+                $user->email = $data['email'];
+                $user->saveOrFail();
             }),
     ]);
 ```
 
 Protect this page's panel with authentication middleware. Your application must authorize changes and choose which attributes to write. Form state and method arguments come from the browser; validation does not establish permission. Filament uses the panel's native Laravel `web` and application middleware for GET and POST routes, including sessions and CSRF protection.
 
-Laravel PHP provides `TextInput`, [Select](03-select.md), nested [Repeater](04-repeater.md), browser [expressions](../03-schemas/02-expressions.md), passive [subjects](06-subjects.md) and opt-in [Eloquent persistence](07-persistence.md). Forms remain data-only unless you configure persistence or write through your submit handler.
+You can use [text inputs](02-text-input.md), [selects](03-select.md) and nested [repeaters](04-repeater.md) in forms. Forms do not save data unless you configure [Eloquent persistence](07-persistence.md) or write through your submit handler.
 
 ## Filling a form
 
@@ -59,12 +62,13 @@ The submit label reads the form's initial state when the page renders.
 Throw Laravel's `ValidationException` from the handler to return field errors without reloading the form:
 
 ```php
-use Filament\Context;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
 use Illuminate\Validation\ValidationException;
 
 Form::make('settings')
-    ->submitUsing(static function (Context $context, array $data): void {
+    ->schema([TextInput::make('name')])
+    ->submitUsing(static function (array $data): void {
         if ($data['name'] === 'admin') {
             throw ValidationException::withMessages(['name' => 'This name is reserved.']);
         }
@@ -105,8 +109,6 @@ TextInput::make('role')
 `validationMessages()` accepts an array keyed by Laravel rule name and `validationAttribute()` overrides the attribute name in validation messages without changing the visible label. Passing `null` to `validationAttribute()` restores the inferred attribute. Calling `rules()` or `validationMessages()` again replaces the previous custom configuration; built-in constraints remain.
 
 <DynamicSetting language="php" methods="rules() validationMessages() validationAttribute()" expressions="none" />
-
-These methods accept their fixed array or string forms too. Laravel Rust and Laravel Go also support expressions for validation attributes and messages.
 
 Cross-field rules such as `same:email` and `required_if:plan,team` name other fields relative to the field's container, as `Get` does: the [repeater](04-repeater.md) item the field is in, a section with a `statePath()`, or otherwise the form. Inside a repeater item, `same:email` compares with that item's `email`, not a form-level `email`:
 
@@ -185,14 +187,13 @@ Fields fill in schema order. A callback reading a sibling sees its transformed v
 `submitted(false)` excludes a field from the handler's array while still validating it, unless it also has [`validated(false)`](#skipping-validation-of-a-field-that-isnt-submitted). A field's `submitUsing()` transforms its value only after every field validates, for example to hash a password:
 
 ```php
-use Filament\Context;
 use Filament\Forms\Components\TextInput;
 use Illuminate\Support\Facades\Hash;
 
 TextInput::make('password')
     ->password()
     ->required()
-    ->submitUsing(static fn (Context $context, mixed $value): string => Hash::make($value));
+    ->submitUsing(static fn (string $value): string => Hash::make($value));
 ```
 
 <DynamicSetting language="php" methods="submitted()" expressions="server" />

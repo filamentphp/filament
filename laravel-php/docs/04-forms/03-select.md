@@ -26,7 +26,8 @@ use Filament\Forms\SelectOption;
 Select::make('status')
     ->options([
         SelectOption::make('draft', 'Draft'),
-        SelectOption::make('published', 'Published')->disabled(),
+        SelectOption::make('published', 'Published')
+            ->disabled(),
     ]);
 ```
 
@@ -40,15 +41,14 @@ use Filament\Forms\Get;
 
 Select::make('status')
     ->options(['draft' => 'Draft', 'published' => 'Published'])
-    ->disableOptionWhen(static fn (Get $get, string $value): bool =>
-        $value === 'published' && $get('reviewed') !== 'yes');
+    ->disableOptionWhen(static fn (Get $get, string $value): bool => $value === 'published' && $get('reviewed') !== 'yes');
 ```
 
 The predicate adds to explicit disabled flags; it cannot re-enable an explicitly disabled option. Explicit flags skip the predicate. Calling `disableOptionWhen()` again replaces the previous predicate; pass `null` to remove it. It applies to fixed, callback and expression options, remote search results, and resolved remote selections. Each call receives isolated state, so writes do not affect other options or the form.
 
 Make each field it reads `live()`. While a predicate is configured, an options expression resolves only on the server, so its dependencies also need live requests. The server checks eligibility again on submission with the current scope. A selected option that becomes disabled keeps its label and value so the user can clear or remove it, but cannot be submitted. Another editable field is not an authorization boundary; use the request's authenticated user and authorized records for access decisions.
 
-This callback avoids constructing `SelectOption` objects in application code solely to set flags. Filament still normalizes and serializes each option; it does not remove per-option memory or callback work. Keep expensive queries outside the per-option predicate.
+Keep expensive queries outside the per-option callback, which runs separately for each eligible option.
 
 ## Working out the options from the form's state
 
@@ -122,7 +122,7 @@ The resolver receives a list of exact string IDs as `$values`, even for a single
 
 <DynamicSetting language="php" methods="searchOptionsUsing() resolveOptionsUsing()" expressions="none" />
 
-Return options in any order: Filament matches exact returned IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored, identical duplicate results coalesce, and conflicting labels or disabled flags for the same ID raise an error. Missing results retain the selected state with a raw-ID display fallback during hydration, but fail submission. Disabled results retain their labels and fail submission too. Callback errors propagate rather than being treated as missing results.
+Return options in any order: Filament matches exact IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored. Conflicting labels or disabled flags for the same ID raise an error. Missing results display the raw ID but fail submission; disabled results retain their labels and also fail submission. Callback errors are not treated as missing results.
 
 Both callbacks can inject the request, `Context`, `Get` and application services. Source and predicate writes are isolated from each other and the form. The search text and form state come from the browser unvalidated. Apply authorization and bound your database query in the application; Filament does not add a result limit to the search callback. Remote selects always allow searching, ignore `options()` and send no initial options. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return the canonical eligibility, or use `disableOptionWhen()` for the shared rule.
 
@@ -267,8 +267,8 @@ return [
 use Filament\Forms\Components\Select;
 
 Select::make('owner')
-    ->noOptionsMessage(fn () => __('select.empty'))
-    ->searchResultsMessage(fn () => trans('select.results'));
+    ->noOptionsMessage(static fn (): string => __('select.empty'))
+    ->searchResultsMessage(static fn (): array => trans('select.results'));
 ```
 
 `__()` and `trans()` resolve your application's translations; Filament only selects a form and substitutes the browser's count. `trans_choice()` needs a count on the server and returns one string, so it cannot supply this map. Laravel's pipe-separated plural strings and interval rules are not converted to category maps. Ensure the key exists: Laravel returns the key itself for a missing translation.

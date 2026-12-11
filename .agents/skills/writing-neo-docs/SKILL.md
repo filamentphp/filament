@@ -9,16 +9,16 @@ Document supported developer usage and configuration, not implementation details
 
 Neo is the internal name for this experimental Inertia implementation family; Classic is the existing Livewire Filament in `packages/`. User-facing docs and package-source comments call it Filament, qualified as Filament for Laravel PHP, Filament for Laravel Rust or Filament for Laravel Go when naming an implementation. Reserve Neo for internal tooling, CI and agent guidance. Use unqualified language names only for languages and their tools. These Inertia implementations are unreleased and have no compatibility guarantees; do not promise a 1.0 compatibility boundary.
 
-Write user-facing documentation so it stands alone, without Classic or Livewire comparisons. Internal research and agent guidance may compare implementations. When related text settings could be confused, explain where and when each appears, including single/multiple differences where applicable; use the naming distinctions in `designing-neo-apis`.
+Write user-facing documentation so it stands alone, without Classic or Livewire comparisons. Explain setup in the reader's own application, including prerequisites, installation and application wiring; do not refer readers to demos or development harnesses. Internal research and agent guidance may compare implementations. When related text settings could be confused, explain where and when each appears, including single/multiple differences where applicable; use the naming distinctions in `designing-neo-apis`.
 
 ## Keeping them current
 
 - Update the docs in the same commit as the API or behaviour change they describe.
 - Keep each implementation's README and capability descriptions aligned with its source and tests as features land. Document supported usage without implying parity for features it does not implement.
 - Check `laravel-php/docs/`, `laravel-rust/docs/` and `laravel-go/docs/` for every shared change, and update each affected implementation. Rust and Go have parallel pages and headings; PHP groups some topics differently. Keep shared concepts and terms aligned without forcing identical APIs or page layouts. State language-specific differences beside the affected usage.
-- `ui/docs/` covers the frontend half: props, the form sync protocol, `useField()`, the Vite plugin and themes. It stays backend-neutral; all three backend docs link to it instead of repeating it. Link to PHP's README for development setup and its schema overview for custom components; do not invent matching Rust/Go page paths.
+- `ui/docs/` covers the frontend half: props, the form sync protocol, `useField()`, the Vite plugin and themes. It stays backend-neutral; all three backend docs link to it instead of repeating it. Link to [PHP's installation guide](../../../laravel-php/docs/01-introduction/02-installation.md) for application setup and its schema overview for custom components; do not invent matching Rust/Go page paths.
 - Keep headings stable; they're link anchors across the backend and UI docs. When you rename one, update every link to it.
-- Laravel PHP's README lists its PHP/Composer/Laravel baseline; Rust and Go installation pages list theirs (`rust-version`, the `go` directive) and the `npm install` command from `ui/package.json` `peerDependencies`. Keep setup instructions aligned with manifests, `.agents/toolchain` and each demo when those change.
+- Each backend's installation page lists its runtime and framework requirements (`rust-version`, the `go` directive) and frontend dependencies from `ui/package.json` `peerDependencies`. Keep setup instructions aligned with manifests and `.agents/toolchain` when those change.
 
 ## Examples
 
@@ -34,13 +34,23 @@ Write user-facing documentation so it stands alone, without Classic or Livewire 
 
 ## Checking
 
+Run the lightweight structure and relative-reference checks without installing dependencies or compiling the site:
+
 ```bash
-python3 .agents/skills/writing-neo-docs/scripts/check-rust-examples.py [pages...]
-python3 .agents/skills/writing-neo-docs/scripts/check-go-examples.py [pages...]
+bin/check docs
 ```
 
-These scripts compile Rust and Go blocks and list the ones they skip, such as blocks using the app's own modules; check those by hand. Keep examples at the top level of a page, not inside a note or list, where the checker can't read them. There is no equivalent PHP documentation example checker: lint complete snippets, check names against `laravel-php/filament/src/`, and exercise changed usage through the package's Pest/Testbench harness or the demo. Use PHP's separate Composer installation, not Classic's root tests. Nothing compiles `ui/docs`; check names against `ui/core/contract.ts` and `ui/react/index.ts`.
+This checks source conventions, including `DynamicSetting` attributes and export-incompatible alias anchors. It does not render components, export Markdown or guarantee rendered-anchor correctness.
 
-For documentation component syntax or link changes, check HTML rendering and Markdown export through `filamentphp/site`'s shared compiler, including language-specific copy, page-relative links and anchors.
+With the owning stack's dependencies installed, run its example checker:
 
-Compiling proves names and types only; PHP lint proves syntax only. Check each behavioural claim, such as a status code or when a hook runs, against the code and its tests. `bin/check laravel-php`, `bin/check laravel-rust`, `bin/check laravel-go` and `bin/check ui` run the owning checks; backend docs are not compiled by CI.
+```bash
+python3 .agents/skills/writing-neo-docs/scripts/check-php-examples.py [pages...]
+python3 .agents/skills/writing-neo-docs/scripts/check-rust-examples.py [pages...]
+python3 .agents/skills/writing-neo-docs/scripts/check-go-examples.py [pages...]
+python3 .agents/skills/writing-neo-docs/scripts/check-typescript-examples.py [pages...]
+```
+
+These scripts check guides, READMEs and source-documentation examples, reporting fixture-backed application fragments separately. PHP lints, constructs examples through Testbench and checks callback bodies with PHPStan; Rust compiles guides and READMEs, with native rustdoc owned by `cargo test --locked --all-features`; Go builds and vets examples and exercises root-view templates through HTTP tests; TypeScript checks TS/TSX and parses JSON across all four documentation areas. Keep examples at the top level of a page, not inside a note or list, where the checker can't read them. Use PHP's separate Composer installation, not Classic's root tests.
+
+Compiling proves names and types, not application behaviour or authorization. Check each behavioural claim, such as a status code or when a hook runs, against the code and its tests. `bin/check laravel-php`, `bin/check laravel-rust`, `bin/check laravel-go` and `bin/check ui` include the owning example checks in CI.

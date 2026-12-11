@@ -10,14 +10,13 @@ A custom field works exactly as Filament's own do: it gets the same builders, su
 use filament::Context;
 use filament::forms::{BoxFuture, Field, FieldBase, FieldName, ResolvedField};
 use filament::props::{Prop, Props};
+use serde_json::Value;
 
 #[derive(Clone, Debug)]
 pub struct Rating {
     field: FieldBase,
     stars: Prop<u64>,
 }
-
-filament::field_builders!(Rating);
 
 impl Rating {
     pub fn new(name: impl Into<FieldName>) -> Self {
@@ -38,16 +37,19 @@ impl Field for Rating {
     }
 
     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
-        Box::pin(Props::new().prop("stars", &self.stars, context))
+        Box::pin(Props::new()
+            .prop("stars", &self.stars, context))
     }
 }
+
+filament::field_builders!(Rating);
 ```
 
 - `FieldBase::new()` takes the `type` of the field's React component and the field's name. The field keeps it and returns it from `base()` and `base_mut()`.
 - `filament::field_builders!()` gives the type the builders every field has.
 - `props()` returns the props of the React component, besides those every field sends, built with `Props`, as [adding settings](#adding-settings) explains.
 
-Then register the React half under the same `type`, subject it to its form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
+Then register the React half under the same `type` and connect it to the form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
 
 Keep each custom field in its own file. With several panels, keep the ones they share directly in `src/filament/`.
 
@@ -103,33 +105,7 @@ When `props()` already worked out a value from a setting, such as options it loa
 
 ## Validating the value
 
-You may validate the field's value by overriding `validate_state()`, which returns the message to show under the field, or `None` when the value is valid. By default, a required field needs a value that isn't blank. Overriding it replaces that check, so call `field.required_error()` yourself:
-
-```rust
-fn validate_state<'a>(
-    &'a self,
-    context: &'a Context,
-    value: &'a Value,
-    field: &'a ResolvedField,
-) -> BoxFuture<'a, Option<String>> {
-    Box::pin(async move {
-        if value.is_null() {
-            return Ok(field.required_error(value));
-        }
-
-        let stars = self.stars.resolve(context).await?;
-
-        Ok(match value.as_u64() {
-            Some(number) if (1..=stars).contains(&number) => None,
-            _ => Some(format!("The {} field must be between 1 and {stars} stars.", field.validation_label())),
-        })
-    })
-}
-```
-
-The value comes from the browser, so check its type as well as its contents.
-
-Build messages with `field.validation_message()`, which takes the constraint's key and a default message, so apps can replace it with the field's `validation_messages()`. Name each key after the Laravel rule it mirrors, such as `integer` or `between`. `:attribute` in the message becomes `field.validation_label()`, which is the field's `validation_attribute()` when the app sets one, otherwise its label. Replace other placeholders yourself:
+Override `validate_state()` in the `Field` implementation to return a validation message, or `None` for a valid value. This replaces the default required check, so call `field.required_error()` yourself. Check the value's type as well as its contents, since it comes from the browser:
 
 ```rust
 fn validate_state<'a>(
@@ -157,7 +133,9 @@ fn validate_state<'a>(
 }
 ```
 
-`field.required_error()` looks up the `required` key the same way. The field also gets `rules()`, `validation_attribute()`, `validation_messages()` and `validated()` from `field_builders!`, and the form runs its `rules()` after `validate_state()` passes, as it does for Filament's own fields.
+Use `field.validation_message()` with a constraint key and default message so applications can customize it with `validation_messages()`. Name keys after the Laravel rule they mirror, such as `between`. `:attribute` uses `validation_attribute()` or the field label; replace other placeholders yourself. `field.required_error()` uses the `required` key.
+
+The field gets `rules()`, `validation_attribute()`, `validation_messages()` and `validated()` from `field_builders!`. The form runs `rules()` after `validate_state()` passes.
 
 ## Converting the value
 

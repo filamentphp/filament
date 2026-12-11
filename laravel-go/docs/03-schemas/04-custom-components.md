@@ -4,7 +4,7 @@ title: Custom components
 
 ## Introduction
 
-A custom component has two halves: a React component that renders it, and a Go type that sends that component's props. The Go type implements `Component`, whose `Node()` returns a `filament.Node` with the `type` of its React component and its props, which encode to a JSON object. The page adds the rest, such as the component's key and whether it's hidden:
+A custom component pairs a React component with a Go type implementing `Component`. Its `Node()` returns the registered React component's type and JSON-compatible props:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -55,6 +55,8 @@ type Badge struct {
 	label filament.Prop[string]
 }
 
+var _ filament.Renderer = (*Badge)(nil)
+
 func (b *Badge) Label[V string | func(*filament.Context) (string, error) | filament.Expression[string]](label V) *Badge {
 	b.label = filament.NewProp[string](label)
 
@@ -83,6 +85,8 @@ type Card struct {
 	filament.ComponentBase[*Card]
 }
 
+var _ filament.Component = (*Card)(nil)
+
 func NewCard() *Card {
 	card := &Card{}
 	card.ComponentBase = filament.NewComponentBase(card)
@@ -106,8 +110,8 @@ NewCard().
 
 `ComponentBase` gives it every other method a section has too:
 
-- `Key()` sets its [key](overview#keys), which its [methods](#adding-methods) need.
-- `StatePath()` [nests the state](overview#state-paths) of the fields inside it.
+- `Key()` sets its [key](overview#setting-component-keys), which its [methods](#adding-methods) need.
+- `StatePath()` [nests the state](overview#nesting-state) of the fields inside it.
 - `AfterStateUpdated()` runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside it changes.
 
 A component that only shows content doesn't need to embed it.
@@ -127,10 +131,11 @@ NewCard().
 
 ## Adding methods
 
-A component gets methods that its React component calls on the server by implementing `MethodComponent`, such as to load data as the user types. `Methods()` returns its methods by name, which requests address by its [key](overview#keys), so it embeds [`ComponentBase`](#holding-other-components) and needs `Key()`. `NewMethod()` makes one from a function that receives the `Context` and the JSON arguments the browser sent, decoded into a type, and returns a result the browser receives as JSON:
+Implement `MethodComponent` to expose server methods to your React component. Embed [`ComponentBase`](#holding-other-components) and set a [key](overview#setting-component-keys) so requests can address it. `Methods()` returns named handlers created with `NewMethod()`. Each receives the `Context` and typed JSON arguments, and returns a JSON-compatible result:
 
 ```go
 import (
+	"html"
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -158,21 +163,21 @@ func (*MarkdownPreview) Methods() map[string]filament.Method {
 		"render": filament.NewMethod(func(_ *filament.Context, preview struct {
 			Text string `json:"text"`
 		}) (map[string]string, error) {
-			return map[string]string{"html": strings.ToUpper(preview.Text)}, nil
+			return map[string]string{"html": html.EscapeString(strings.ToUpper(preview.Text))}, nil
 		}),
 	}
 }
 ```
 
-This example only uppercases the text. A real preview must return sanitized HTML, since its React component renders it as HTML.
+This example uppercases and escapes plain text. To render Markdown, use a parser and sanitize its HTML before sending it to a React component that renders HTML.
 
 Arguments that don't fit the type fail with a `422`. At any depth, each field is required unless it's a pointer or tagged `omitempty` or `omitzero`. Only a pointer, an interface such as `any`, or a type with its own `UnmarshalJSON` other than `time.Time`, such as `json.RawMessage`, accepts a `null`. A method without arguments takes `struct{}`.
 
 Field names bind case-insensitively, and unknown members are ignored, as in `encoding/json`. If several member names match one field, each value must independently satisfy its required-field, `null` and shape rules, even when merging those values could produce a valid final object.
 
-The server refuses a method request whose body is larger than 512 KB, or that holds more JSON values than the app's `SERVER_MAX_INPUT_VARS` setting allows, 1,000 by default, with a `413`. A body nested more than 64 levels deep, or that isn't valid JSON, fails with a `400`, and a component's key or a method's name longer than 1,024 bytes with a `422`.
+Method requests follow the [panel's body limits](../panels/overview#calling-component-methods). Invalid JSON fails with `400`; a component key or method name longer than 1,024 bytes fails with `422`.
 
-Methods only read: they may run alongside the form's other requests, so changes they make to `ctx.State` are dropped, the user's pending changes stay pending, and nothing renders again.
+Reading methods may run alongside other form requests. They do not apply state changes or render the form again. Use a writing method to change form state.
 
 > [!WARNING]
 > The arguments and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them, as [authorizing users](../security/authorizing-users) explains.

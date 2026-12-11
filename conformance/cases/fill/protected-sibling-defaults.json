@@ -1,5 +1,5 @@
 {
-    "description": "Defaults for new protected repeater fields read restored siblings, never forged browser values, and refresh after hooks. Top-level protected defaults follow the same rule, and so do defaults of editable fields the browser omits. A default computed in an earlier pass, before a field became protected, never survives into the settled pass. Editable defaults that a protected default reads are recomputed from restored values too.",
+    "description": "Defaults for new protected repeater fields read restored siblings, never forged browser values, and refresh after hooks. Top-level protected defaults follow the same rule, and so do defaults of editable fields the browser omits. A default computed in an earlier pass, before a field became protected, never survives into the settled pass. Editable defaults that a protected default reads are recomputed from restored values too. Fields introduced by hooks also read restored siblings, including chained protection. Hook assignments and nulls survive when a default reveals a nested field, and a select submits the hook's value in the mode its sibling selects.",
     "steps": [
         {
             "request": {
@@ -409,6 +409,382 @@
                                 "props": {
                                     "$etc": true,
                                     "content": "items.0.code: \"code-label-real\", items.0.label: \"label-real\", plan: \"real\", seen: \"code-label-real\", trigger: \"go\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "new-defaults",
+                    "method": "afterStateUpdated",
+                    "updated": ["phase"],
+                    "state": {
+                        "source": "a",
+                        "secondary_source": "c",
+                        "phase": "advance"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "choice": "b",
+                        "secondary_choice": "d"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "new-defaults",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "source": "a",
+                        "secondary_source": "c",
+                        "phase": "advance"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "choice: \"b\", pick: null, secondary_choice: \"d\", secondary_source: \"d\", source: \"b\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "new-defaults",
+                    "method": "afterStateUpdated",
+                    "updated": ["phase"],
+                    "state": {
+                        "source": "a",
+                        "secondary_source": "c",
+                        "phase": "clear"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "choice": null,
+                        "secondary_choice": "c"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "new-defaults",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "source": "a",
+                        "secondary_source": "c",
+                        "phase": "assign"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "choice: \"a\", pick.0: \"7\", secondary_choice: \"c\", secondary_source: \"c\", source: \"b\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "converted-defaults",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "draft",
+                        "source": "edited",
+                        "phase": "advance"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "after_conversion: \"b\", choice: \"b\", cleared.0: \"fallback\", confirmation: \"confirmed\", mode: \"7\", pick: \"7\", rows: [], source: \"b\", switching: []"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "converted-defaults",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "draft",
+                        "source": "edited",
+                        "phase": "assign"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "after_conversion: \"b\", choice: \"b\", cleared: [], confirmation: \"confirmed\", mode: \"7\", pick: \"7\", rows.0.clear: null, rows.0.derived: \"b\", rows.0.name: \"written\", source: \"b\", switching.0: \"7\", switching.1: \"8\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "converted-defaults",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "draft",
+                        "source": "edited",
+                        "phase": "invalid"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "confirmation": "$any" },
+                    "state": {
+                        "$etc": true,
+                        "mode": "7",
+                        "choice": "b",
+                        "switching": ["7", "8"],
+                        "after_conversion": "b",
+                        "pick": "7",
+                        "cleared": [],
+                        "rows": ["0"],
+                        "rows.0.name": "written",
+                        "rows.0.clear": null,
+                        "rows.0.derived": "b"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "converted-defaults",
+                    "method": "afterStateUpdated",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "draft",
+                        "source": "edited",
+                        "phase": "assign"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "mode": "7",
+                        "choice": "b",
+                        "switching": ["7", "8"],
+                        "after_conversion": "b",
+                        "pick": "7",
+                        "cleared": [],
+                        "rows": ["0"],
+                        "rows.0.name": "written",
+                        "rows.0.clear": null,
+                        "rows.0.derived": "b"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "protected-numbers",
+                    "method": "afterStateUpdated",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "draft",
+                        "phase": "advance",
+                        "source": "99",
+                        "reverse": 42,
+                        "rows": ["forged"],
+                        "rows.forged.quantity": "80"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": { "$etc": true, "derived": "converted" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "protected-numbers",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "draft",
+                        "phase": "advance",
+                        "source": "99",
+                        "reverse": 42,
+                        "rows": ["forged"],
+                        "rows.forged.quantity": "80"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "confirmation": "$any" },
+                    "state": { "$etc": true, "derived": "converted" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "protected-numbers",
+                    "method": "submit",
+                    "updated": ["phase"],
+                    "state": {
+                        "mode": "review",
+                        "phase": "advance",
+                        "source": "99",
+                        "reverse": 42,
+                        "rows": ["forged"],
+                        "rows.forged.quantity": "80",
+                        "confirmation": "confirmed"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "choices.0: \"7\", choices.1: \"8\", confirmation: \"confirmed\", derived: \"converted\", protected_derived: \"converted\", reverse: \"23\", rows.0.quantity: 11, source: 7"
                                 }
                             }
                         ]

@@ -120,20 +120,22 @@ where
 /// [`Text`](crate::schema::Text) use it, and so do custom components:
 ///
 /// ```no_run
-/// # use filament::Context;
-/// # use filament::props::{Prop, Props};
-/// # use filament::schema::{Component, CustomComponent};
+/// use filament::props::{Prop, Props};
+/// use filament::schema::{Component, CustomComponent};
+/// use filament::{Context, component_builders};
+///
 /// #[derive(Clone, Debug)]
 /// pub struct Callout {
 ///     component: CustomComponent,
 ///     tone: Prop<String>,
 /// }
 ///
-/// filament::component_builders!(Callout);
-///
 /// impl Callout {
 ///     pub fn new() -> Self {
-///         Self { component: CustomComponent::new("callout", ()), tone: Prop::fixed("info".to_owned()) }
+///         Self {
+///             component: CustomComponent::new("callout", ()),
+///             tone: Prop::fixed("info".to_owned()),
+///         }
 ///     }
 ///
 ///     /// Sets the tone: text, a closure, or an [`Expression`](filament::expression::Expression) that the browser
@@ -152,11 +154,18 @@ where
 ///             .component
 ///             .props(move |context: Context| {
 ///                 let tone = tone.clone();
-///                 async move { Props::new().prop("tone", &tone, &context).await }
+///
+///                 async move {
+///                     Props::new()
+///                         .prop("tone", &tone, &context)
+///                         .await
+///                 }
 ///             })
 ///             .into()
 ///     }
 /// }
+///
+/// component_builders!(Callout);
 /// ```
 #[macro_export]
 macro_rules! component_builders {
@@ -303,9 +312,10 @@ impl CustomComponent {
     /// [`Expression`](crate::expression::Expression), as [`Section`] does:
     ///
     /// ```no_run
-    /// # use filament::Context;
-    /// # use filament::schema::CustomComponent;
-    /// # use serde_json::json;
+    /// use filament::Context;
+    /// use filament::schema::CustomComponent;
+    /// use serde_json::json;
+    ///
     /// CustomComponent::new("greeting", |context: Context| async move {
     ///     Ok(json!({ "path": context.request().path() }))
     /// });
@@ -440,18 +450,20 @@ impl CustomComponent {
     /// [`Context::request`] before querying with them:
     ///
     /// ```no_run
-    /// # use filament::Context;
-    /// # use filament::schema::CustomComponent;
-    /// # use serde_json::json;
-    /// #[derive(serde::Deserialize)]
-    /// struct Preview {
+    /// use filament::Context;
+    /// use filament::schema::CustomComponent;
+    /// use serde::Deserialize;
+    /// use serde_json::json;
+    ///
+    /// #[derive(Deserialize)]
+    /// struct TransformText {
     ///     text: String,
     /// }
     ///
-    /// CustomComponent::new("markdown-preview", ())
-    ///     .key("preview")
-    ///     .method("render", |_: Context, preview: Preview| async move {
-    ///         Ok(json!({ "html": preview.text.to_uppercase() }))
+    /// CustomComponent::new("text-transform", ())
+    ///     .key("transform")
+    ///     .method("uppercase", |_: Context, arguments: TransformText| async move {
+    ///         Ok(json!({ "text": arguments.text.to_uppercase() }))
     ///     });
     /// ```
     #[must_use]

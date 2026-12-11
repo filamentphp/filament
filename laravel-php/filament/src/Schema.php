@@ -61,7 +61,7 @@ class Schema
      */
     public static function render(array | self $components, Context $context): array
     {
-        return (new Tree($components, $context, $context->state))->render($context, $context->state);
+        return new Tree($components, $context, $context->state)->render($context, $context->state);
     }
 
     /**

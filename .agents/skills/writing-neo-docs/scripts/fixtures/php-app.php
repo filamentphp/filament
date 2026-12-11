@@ -1,0 +1,55 @@
+<?php
+
+namespace App\Models {
+    use Illuminate\Database\Eloquent\Model;
+    use Illuminate\Database\Eloquent\Relations\HasMany;
+
+    /**
+     * @property string $name
+     * @property string $email
+     */
+    class User extends \Illuminate\Foundation\Auth\User
+    {
+        /** @return HasMany<Post, $this> */
+        public function posts(): HasMany
+        {
+            return $this->hasMany(Post::class);
+        }
+    }
+
+    /** @property string $title */
+    class Post extends Model {}
+
+    class Comment extends Model {}
+}
+
+namespace App\Data {
+    class ContactData
+    {
+        public string $name;
+    }
+}
+
+namespace App\Services {
+    use App\Data\ContactData;
+    use LogicException;
+
+    class ContactService
+    {
+        public function load(): ContactData
+        {
+            throw new LogicException('Application service required.');
+        }
+
+        public function save(array $data): void
+        {
+            throw new LogicException('Application service required.');
+        }
+    }
+}
+
+namespace App\Http\Middleware {
+    use Inertia\Middleware;
+
+    class HandleInertiaRequests extends Middleware {}
+}

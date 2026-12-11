@@ -9,19 +9,11 @@ use Throwable;
 
 abstract class Asset
 {
-    protected string $id;
-
-    protected ?string $path = null;
-
     protected bool $isLoadedOnRequest = false;
 
     protected ?string $package = null;
 
-    final public function __construct(string $id, ?string $path = null)
-    {
-        $this->id = $id;
-        $this->path = $path;
-    }
+    final public function __construct(protected string $id, protected ?string $path = null) {}
 
     public static function make(string $id, ?string $path = null): static
     {

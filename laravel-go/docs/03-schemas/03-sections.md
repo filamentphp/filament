@@ -9,7 +9,10 @@ A section groups components under a heading:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewSection("General").Schema([]filament.Component{filament.NewTextInput("site_name")})
+filament.NewSection("General").
+	Schema([]filament.Component{
+		filament.NewTextInput("site_name"),
+	})
 ```
 
 ## Adding a description
@@ -35,7 +38,7 @@ Sections use an `h2` heading by default. Use `HeadingLevel()` with `HeadingLevel
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewSection("Billing").
-    HeadingLevel(filament.HeadingLevelH3)
+	HeadingLevel(filament.HeadingLevelH3)
 ```
 
 <DynamicSetting language="go" methods="HeadingLevel()" expressions="browser" />
@@ -50,22 +53,25 @@ Pass an empty heading to keep the card without a heading:
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewSection("").
-    Schema([]filament.Component{filament.NewTextInput("reference")})
+	Schema([]filament.Component{filament.NewTextInput("reference")})
 ```
 
 A description can appear without a heading. When heading, description and header schema content are all empty, the entire header is omitted. The card and its fields remain visible and participate in the form normally.
 
 ## Placing the heading beside the content
 
-Use `Aside(true)` for a settings section with its heading and description beside the content card when the section's available width is at least `64rem` (1024px at the default root font size). Below that width they appear above the card, in the same reading order. This uses a container query, so a section inside a narrow column stays stacked even on a wide screen:
+Use `Aside(true)` to place the heading and description beside the card when the section is at least `64rem` wide. Narrower sections keep the heading above the card, even on a wide screen:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewSection("Billing").
-    Description("Choose where invoices are sent.").
-    Aside(true).
-    Schema([]filament.Component{filament.NewTextInput("billing_email").Email()})
+	Description("Choose where invoices are sent.").
+	Aside(true).
+	Schema([]filament.Component{
+		filament.NewTextInput("billing_email").
+			Email(),
+	})
 ```
 
 <DynamicSetting language="go" methods="Aside()" expressions="browser" />
@@ -74,25 +80,33 @@ Use `Aside(false)` to restore the standard card. Without header content, it rend
 
 ## Composing headers and footers
 
-Use `Header()` for schema content below the heading and description, and `Footer()` for content below the body. Plain content needs no action system:
+Use `Header()` to add components below the heading and description, and `Footer()` to add them below the body:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewSection("Billing").
-    Key("billing").
-    Header([]filament.Component{filament.NewText("Monthly plan").Key("summary")}).
-    Schema([]filament.Component{filament.NewText("Your current subscription.")}).
-    Footer([]filament.Component{filament.NewText("Prices exclude tax.").Key("summary")})
+	Key("billing").
+	Header([]filament.Component{
+		filament.NewText("Monthly plan").
+			Key("summary"),
+	}).
+	Schema([]filament.Component{filament.NewText("Your current subscription.")}).
+	Footer([]filament.Component{
+		filament.NewText("Prices exclude tax.").
+			Key("summary"),
+	})
 ```
 
-Both methods accept component slices, a `Schema` with its own columns, or a server callback returning either with an error. The last call replaces that position without changing the body or other positions. An empty schema clears it. Slot callbacks read the owner's child state scope; callbacks on components inside a slot read the slot's nested scope. Browser expressions belong on those components, not on the schema itself.
+Both methods accept a component slice, a `*Schema` with its own columns, or a callback returning either with an error. Each call replaces only that position; an empty schema clears it. Callbacks read the section's child state scope, while components inside a slot read its nested scope. Put browser expressions on those components, not on the schema.
+
+<DynamicSetting language="go" methods="Header() Footer()" expressions="none" />
 
 Give sections distinct keys when they share slot names under the same keyed ancestor. Use separate state paths too when their fields have the same name; a key alone does not change state paths.
 
 Named slots are ordinary schema containers. Their children participate in defaults, visibility, disabling, validation, update hooks, methods and partial renders. The slot name adds a level to both keys and state paths: the summaries above have keys `billing.header.summary` and `billing.footer.summary`. Inside a section with `StatePath("billing")`, a header field named `note` has state path `billing.header.note`; its callback reads `../mode` to reach a body field named `mode`. Repeated items retain their own scope. Form state, validation and submission still belong to the enclosing form.
 
-Custom layout components use `Slot("name", schema)` through `ComponentBase`, and render named content through the [shared registry](../../../ui/docs/03-custom-components.md#rendering-named-slots). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Give body components different keys from slot containers; duplicate absolute keys fail as usual. Built-in fields, forms and `Text` do not accept named slots. Additional section positions and actions are not included.
+Custom layout components use `Slot("name", schema)` through `ComponentBase`, and render named content through the [shared registry](../../../ui/docs/03-custom-components.md#rendering-named-slots). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Give body components different keys from slot containers to avoid duplicate absolute keys. Built-in fields, forms and `Text` do not accept named slots.
 
 ## Giving a section a key
 

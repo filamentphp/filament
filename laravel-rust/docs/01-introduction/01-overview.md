@@ -4,17 +4,18 @@ title: Overview
 
 ## Introduction
 
-Filament for Laravel Rust lets you build admin panels for [Laravel Rust](https://laravel.com/rust) applications. You describe each page in Rust, as a tree of components such as sections, forms and fields, and Filament renders it with React through [Inertia](https://inertiajs.com):
+Filament for Laravel Rust lets you build admin panels for [Laravel Rust](https://laravel.com/rust) applications. You define pages using components such as sections, forms and fields. Filament renders them with React through [Inertia](https://inertiajs.com):
 
 ```rust
 use filament::forms::{Form, TextInput};
 use filament::{Page, Panel};
 
-Panel::new("admin").pages([Page::new("settings")
-    .title("Settings")
-    .schema([Form::new("settings").schema([
-        TextInput::new("site_name").required(true),
-    ])])])
+Panel::new("admin")
+    .pages([Page::new("settings")
+        .title("Settings")
+        .schema([Form::new("settings")
+            .schema([TextInput::new("site_name")
+                .required(true)])])])
 ```
 
 > [!WARNING]
@@ -32,7 +33,7 @@ A [schema](../schemas/overview) is a list of components. Layout components, such
 
 ## Forms
 
-A [form](../forms/overview) is a component that holds fields, such as a [text input](../forms/text-input), a [select](../forms/select) or a [repeater](../forms/repeater). It loads its values, validates them and passes them to your submit handler. Fields can follow each other's values with [expressions](../schemas/expressions), and [react to each other](../forms/live-updates) on the server as the user edits them, and you can write [custom fields](../forms/custom-fields) that work exactly as Filament's own do.
+A [form](../forms/overview) holds fields, such as a [text input](../forms/text-input), a [select](../forms/select) or a [repeater](../forms/repeater). It loads and validates values, then passes them to your submit handler. Fields can follow each other's values with [expressions](../schemas/expressions) or [live updates](../forms/live-updates). You may also build [custom fields](../forms/custom-fields).
 
 ## Checking the setup at startup
 

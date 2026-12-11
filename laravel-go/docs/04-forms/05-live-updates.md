@@ -6,7 +6,7 @@ title: Live updates
 
 Fields can react to each other as the user edits them: a select's options can follow the chosen country, a label can follow a type, and a hook can fill a slug from a title.
 
-A setting given an [expression](../schemas/expressions) follows the form's state in the browser as the user types, without a request, so the fields it reads don't need to be live. Live updates are for what only the server can work out: callbacks, which may read the request, the database or the time, components from `Schema()`, and [hooks](#running-a-hook-when-a-field-changes). A callback reads the form's state each time the form renders, so all a field needs to do is make the form render again when it changes. The `Live()` method does that:
+Use an [expression](../schemas/expressions) for a setting that can follow field values in the browser without a request. Use `Live()` when changes need a server callback, dynamic schema or [hook](#running-a-hook-when-a-field-changes):
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -57,7 +57,7 @@ filament.NewTextInput("title").
 	LiveDebounce(750 * time.Millisecond)
 ```
 
-Each `Live()`, `LiveOnBlur()` or `LiveDebounce()` call replaces the entire live configuration. A shortcut enables live updates itself; you do not need `Live(true)` too. For example, `LiveOnBlur().LiveDebounce(duration)` selects debounce only, and the reverse selects blur only. Replaced callbacks do not run.
+Each `Live()`, `LiveOnBlur()` or `LiveDebounce()` call replaces the live configuration. The shortcuts enable live updates themselves, so you do not need `Live(true)` too.
 
 The `Live()` method also takes `false`, for a field that isn't live, or a `filament.Live` value. To configure both timing options, combine them in that value:
 
@@ -123,9 +123,9 @@ func slug(title string) string {
 filament.NewTextInput("title").
 	LiveOnBlur().
 	AfterStateUpdated(func(ctx *filament.Context) error {
-		old, _ := ctx.Old.(string)
+		oldTitle, _ := ctx.Old.(string)
 
-		if ctx.String("slug") == slug(old) {
+		if ctx.String("slug") == slug(oldTitle) {
 			ctx.Set("slug", slug(ctx.String("title")))
 		}
 
