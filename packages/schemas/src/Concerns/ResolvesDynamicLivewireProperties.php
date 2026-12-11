@@ -2,6 +2,7 @@
 
 namespace Filament\Schemas\Concerns;
 
+use Filament\Actions\Action;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Support\Components\Attributes\Unexposed;
@@ -78,7 +79,7 @@ trait ResolvesDynamicLivewireProperties
         if ($this instanceof HasActions) {
             $actionName = Str::endsWith($property, 'Action') ? Str::beforeLast($property, 'Action') : null;
 
-            if ($action = (filled($actionName) ? $this->getAction($actionName, isMounting: false) : null) ?? $this->getAction($property, isMounting: false)) {
+            if (($action = (filled($actionName) ? $this->getAction($actionName, isMounting: false) : null) ?? $this->getAction($property, isMounting: false)) instanceof Action) {
                 return $action;
             }
 

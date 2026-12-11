@@ -67,7 +67,7 @@ class IsAfterOperator extends Operator
                 'filament-query-builder::query-builder.operators.date.is_after.summary.direct',
             [
                 'attribute' => $constraint->getAttributeLabel(),
-                'date' => $parsedDate === null ? null : ($hasTime ? $parsedDate->toFormattedDayDateString() . ' ' . $parsedDate->format('H:i:s') : $parsedDate->toFormattedDateString()),
+                'date' => ! $parsedDate instanceof Carbon ? null : ($hasTime ? $parsedDate->toFormattedDayDateString() . ' ' . $parsedDate->format('H:i:s') : $parsedDate->toFormattedDateString()),
             ],
         );
     }
@@ -125,7 +125,7 @@ class IsAfterOperator extends Operator
                         collect(DateUnit::cases())
                             ->reject(fn (DateUnit $unit): bool => (! $hasTime) && $unit->isTimeUnit())
                             ->mapWithKeys(fn (DateUnit $unit): array => [$unit->value => $unit->getLabel()])
-                            ->all()
+                            ->all(),
                     )
                     ->default(DateUnit::Day->value)
                     ->required(),

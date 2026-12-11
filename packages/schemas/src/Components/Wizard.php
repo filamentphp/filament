@@ -4,6 +4,7 @@ namespace Filament\Schemas\Components;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Schemas\Components\Concerns\HasLabel;
 use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -402,7 +403,7 @@ class Wizard extends Component implements HasEmbeddedView
     {
         return array_values(array_filter(
             $this->getChildSchema()->getComponents(),
-            static fn ($component): bool => $component instanceof Step,
+            static fn (\Filament\Schemas\Components\Component | \Filament\Actions\Action | ActionGroup $component): bool => $component instanceof Step,
         ));
     }
 

@@ -114,9 +114,11 @@ describe('rendering', function (): void {
     it('preserves the accessible required marker with plain child wrappers', function (bool $customField, bool $bladeWrapper, bool $keyed): void {
         $field = $customField ? TagsInput::make('answer') : TextInput::make('answer');
         $group = FusedGroup::make([$field->required()])->label('Details');
+
         if ($bladeWrapper) {
             $group->fieldWrapperView('test-plugin-wrapper');
         }
+
         if ($keyed) {
             $group->key('details');
         }
@@ -128,6 +130,7 @@ describe('rendering', function (): void {
             ->and($query->query('//sup')->item(0)->getAttribute('aria-hidden'))->toBe('true')
             ->and($query->query('//*[contains(text(), "(required)")]')->length)->toBe(1)
             ->and($query->query('//input[@aria-describedby]')->length)->toBe(0);
+
         foreach ($query->query('//*[@aria-labelledby]') as $control) {
             expect($query->query('//*[@id="' . $control->getAttribute('aria-labelledby') . '"]')->length)->toBe(1);
         }

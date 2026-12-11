@@ -66,20 +66,24 @@ class Subject
 
         if ($same && ($passive || ($cached['parent'] === $parent && $cached['parentRevision'] === $parentRevision && $cached['container'] === $context->getContainer()))) {
             $scope = $cached['scope'];
+
             if ($passive || $scope->revision > 0 || ($cached['parentResolution'] === $parentResolution && $cached['state'] === $context->state->all())) {
                 return $context->withSubjectScope($scope);
             }
         }
 
         $value = $context->evaluate($this->value);
+
         if ((! is_string($value) && ! is_object($value)) && ! ($value === null && $this->allowsMissingSubject)) {
             throw new LogicException('A subject resolver must return a class or object, never a missing edit target.');
         }
         $subjectType = $this->type ?? (is_object($value) ? $value::class : $value);
+
         if ($subjectType === null || (! class_exists($subjectType) && ! interface_exists($subjectType))) {
             throw new LogicException('A subject requires a native class or object.');
         }
         $subject = is_object($value) ? $value : null;
+
         if ($this->type !== null && ! (($subject === null && $this->allowsMissingSubject) || $subject instanceof $subjectType)) {
             throw new LogicException('A related subject must match the configured subject type.');
         }

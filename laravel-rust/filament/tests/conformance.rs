@@ -24,7 +24,7 @@ use filament::forms::{
     TextInput,
 };
 use filament::props::{Prop, Props};
-use filament::schema::{Component, CustomComponent, Section, Text, TextSize, TextWeight};
+use filament::schema::{Component, CustomComponent, HeadingLevel, Section, Text, TextSize, TextWeight};
 use filament::{Color, Context, Page, Panel, Schema};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -162,6 +162,7 @@ fn fixture() -> Panel {
         option_predicates(),
         text_inputs(),
         repeater_operations(),
+        sections(),
         fill_callbacks::page(),
         fill_callbacks::error_page(),
         expression_basics(),
@@ -1093,6 +1094,48 @@ fn settled_defaults(key: &str, hidden_sibling: bool, via_helper: bool) -> Form {
     ]);
 
     recording(key, schema).fill_using(|_| async { Ok(json!({ "a": "real", "b": "server" })) })
+}
+
+fn sections() -> Page {
+    Page::new("sections").schema([
+        Component::from(Section::new("Default")),
+        Section::new("").description("Description only").into(),
+        Section::new("Billing")
+            .heading_level(HeadingLevel::H3)
+            .aside(true)
+            .into(),
+        Section::new("Reset")
+            .heading_level(|_| async { Err(laravel::Error::msg("replaced heading level ran")) })
+            .heading_level(HeadingLevel::H2)
+            .aside(|_| async { Err(laravel::Error::msg("replaced aside ran")) })
+            .aside(false)
+            .into(),
+        Form::new("presentation")
+            .schema([
+                Component::from(TextInput::new("layout").default("card").live(true)),
+                Section::new("Billing")
+                    .key("expression")
+                    .heading(when(state("layout").is("headerless"), "", "Billing"))
+                    .heading_level(when(state("layout").is("aside"), HeadingLevel::H4, HeadingLevel::H3))
+                    .aside(state("layout").is("aside"))
+                    .schema([TextInput::new("name").default("Ada")])
+                    .into(),
+                Section::new("Notes")
+                    .key("callback")
+                    .heading_level(|context: Context| async move {
+                        Ok(if context.get_string("layout").as_deref() == Some("aside") {
+                            HeadingLevel::H5
+                        } else {
+                            HeadingLevel::H2
+                        })
+                    })
+                    .aside(
+                        |context: Context| async move { Ok(context.get_string("layout").as_deref() == Some("aside")) },
+                    )
+                    .into(),
+            ])
+            .into(),
+    ])
 }
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text

@@ -155,6 +155,7 @@ it('preserves CSV cells when importing RFC CSV and re-importing generated CSV', 
             'total_rows' => count($values),
             'user_id' => auth()->id(),
         ]);
+
         foreach ($csvRows as $data) {
             $import->failedRows()->create(['data' => $data, 'validation_error' => 'INERT_ERROR']);
         }

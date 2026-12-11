@@ -19,7 +19,7 @@ it('renders the shared panel page and only loads its selected theme', function (
     ])
         ->assertOk()
         ->assertJsonPath('component', 'filament/Page')
-        ->assertJsonPath('props.panel.navigation.1.active', true)
+        ->assertJsonPath('props.panel.navigation.2.active', true)
         ->assertJsonPath('props.page.schema.0.props.heading', 'Site settings');
 
     $this->get('/')->assertOk()

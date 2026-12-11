@@ -13,7 +13,7 @@ test('computed properties used to generate form schema can be accessed before ca
         ->getSchemaArray()
         ->toBeArray()
         ->sequence(
-            fn (Expectation $expect) => $expect->toBeInstanceOf(TextInput::class)
+            fn (Expectation $expect) => $expect->toBeInstanceOf(TextInput::class),
         );
 });
 

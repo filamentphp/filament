@@ -5,6 +5,7 @@ namespace Filament\Actions\Concerns;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\Contracts\HasActions;
 use Filament\Support\ArrayRecord;
 use Filament\Support\Contracts\HasLabel;
 use Illuminate\Contracts\Support\Htmlable;
@@ -384,7 +385,7 @@ trait InteractsWithRecord
             return $hasActionsLivewire?->getDefaultActionModelLabel($this);
         }
 
-        if ($hasActionsLivewire && ($model === $hasActionsLivewire->getDefaultActionModel($this))) {
+        if ($this instanceof Action && $hasActionsLivewire instanceof HasActions && ($model === $hasActionsLivewire->getDefaultActionModel($this))) {
             return $hasActionsLivewire->getDefaultActionModelLabel($this);
         }
 

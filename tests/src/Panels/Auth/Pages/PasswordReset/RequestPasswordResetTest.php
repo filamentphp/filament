@@ -55,7 +55,7 @@ describe('requesting password reset', function (): void {
                 FilamentNotification::make()
                     ->success()
                     ->title(__('passwords.sent'))
-                    ->body(__('filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.body'))
+                    ->body(__('filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.body')),
             );
 
         Notification::assertSentTo($userToResetPassword, ResetPassword::class);
@@ -151,7 +151,7 @@ describe('requesting password reset', function (): void {
                 FilamentNotification::make()
                     ->success()
                     ->title(__('passwords.sent'))
-                    ->body(__('filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.body'))
+                    ->body(__('filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.body')),
             );
 
         expect($hasCreatedConcurrentToken)->toBeTrue();
@@ -177,7 +177,7 @@ describe('requesting password reset', function (): void {
                 FilamentNotification::make()
                     ->success()
                     ->title(__('passwords.sent'))
-                    ->body(__('filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.body'))
+                    ->body(__('filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.body')),
             );
 
         Notification::assertNotSentTo($userToResetPassword, ResetPassword::class);
@@ -238,7 +238,7 @@ describe('requesting password reset', function (): void {
                     FilamentNotification::make()
                         ->success()
                         ->title(__('passwords.sent'))
-                        ->body(__('filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.body'))
+                        ->body(__('filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.body')),
                 );
         }
 

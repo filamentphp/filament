@@ -1,5 +1,6 @@
 <?php
 
+use Carbon\CarbonInterface;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
@@ -685,7 +686,7 @@ describe('typed accessors', function (): void {
                     ->statePath('empty')
                     ->default(''),
                 $placeholder = Placeholder::make('result')
-                    ->content(fn (Get $get): ?string => $get->date('empty', isNullable: true) === null ? 'null' : 'not-null'),
+                    ->content(fn (Get $get): ?string => ! $get->date('empty', isNullable: true) instanceof CarbonInterface ? 'null' : 'not-null'),
             ])
             ->fill();
 
@@ -715,7 +716,7 @@ describe('typed accessors', function (): void {
                     ->statePath('empty')
                     ->default(''),
                 $placeholder = Placeholder::make('result')
-                    ->content(fn (Get $get): string => $get->enum('empty', GetTestStatus::class, isNullable: true) === null ? 'null' : 'not-null'),
+                    ->content(fn (Get $get): string => ! $get->enum('empty', GetTestStatus::class, isNullable: true) instanceof BackedEnum ? 'null' : 'not-null'),
             ])
             ->fill();
 

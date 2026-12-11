@@ -90,7 +90,7 @@ describe('setup flow', function (): void {
             ->assertNotified(
                 FilamentNotification::make()
                     ->title(__('filament-panels::auth/multi-factor/email/actions/set-up.modal.form.code.actions.resend.notifications.resent.title'))
-                    ->success()
+                    ->success(),
             );
 
         Notification::assertSentTimes(VerifyEmailAuthentication::class, 2);
@@ -111,7 +111,7 @@ describe('setup flow', function (): void {
             ->assertNotified(
                 FilamentNotification::make()
                     ->title(__('filament-panels::auth/multi-factor/email/actions/set-up.modal.form.code.actions.resend.notifications.resent.title'))
-                    ->success()
+                    ->success(),
             );
 
         Notification::assertSentTimes(VerifyEmailAuthentication::class, 2);
@@ -122,7 +122,7 @@ describe('setup flow', function (): void {
             ->assertNotified(
                 FilamentNotification::make()
                     ->title(__('filament-panels::auth/multi-factor/email/actions/set-up.modal.form.code.actions.resend.notifications.throttled.title'))
-                    ->danger()
+                    ->danger(),
             );
 
         Notification::assertSentTimes(VerifyEmailAuthentication::class, 2);
@@ -135,7 +135,7 @@ describe('setup flow', function (): void {
             ->assertNotified(
                 FilamentNotification::make()
                     ->title(__('filament-panels::auth/multi-factor/email/actions/set-up.modal.form.code.actions.resend.notifications.resent.title'))
-                    ->success()
+                    ->success(),
             );
 
         Notification::assertSentTimes(VerifyEmailAuthentication::class, 3);

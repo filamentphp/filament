@@ -90,7 +90,7 @@ abstract class Page extends BasePage
         $parentRecord = $this->getParentRecord();
         $modifyQuery = fn (Builder $query): Builder => $query->useWritePdo();
 
-        if ($parentRecord) {
+        if ($parentRecord instanceof Model) {
             $modifyQuery = fn (Builder $query): Builder => static::getResource()::scopeEloquentQueryToParent($query->useWritePdo(), $parentRecord);
         }
 
@@ -100,7 +100,7 @@ abstract class Page extends BasePage
             throw (new ModelNotFoundException)->setModel(static::getResource()::getModel(), [$key]);
         }
 
-        if ($parentRecord) {
+        if ($parentRecord instanceof Model) {
             $this->cacheParentRecordInInverseRelationship(static::getResource()::getParentResourceRegistration(), $record, $parentRecord);
         }
 
@@ -265,7 +265,7 @@ abstract class Page extends BasePage
             $parentResource = $parentResourceRegistration?->getParentResource();
             $parentRecord = $this->getParentRecord();
 
-            while ($parentResourceRegistration && $parentRecord) {
+            while ($parentResourceRegistration && $parentRecord instanceof Model) {
                 $parentRecordTitle = $parentResource::hasRecordTitle() ?
                     $parentResource::getRecordTitle($parentRecord) :
                     $parentResource::getTitleCaseModelLabel();

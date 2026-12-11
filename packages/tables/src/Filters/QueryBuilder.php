@@ -97,7 +97,7 @@ class QueryBuilder extends BaseFilter
         foreach ($rules as $ruleIndex => $rule) {
             $ruleBuilderBlockContainer = $ruleBuilder->getChildSchema($ruleIndex);
 
-            if (! $ruleBuilderBlockContainer) {
+            if (! $ruleBuilderBlockContainer instanceof Schema) {
                 continue;
             }
 
@@ -173,7 +173,7 @@ class QueryBuilder extends BaseFilter
         foreach ($rules as $ruleIndex => $rule) {
             $ruleBuilderBlockContainer = $ruleBuilder->getChildSchema($ruleIndex);
 
-            if (! $ruleBuilderBlockContainer) {
+            if (! $ruleBuilderBlockContainer instanceof Schema) {
                 continue;
             }
 
@@ -210,7 +210,7 @@ class QueryBuilder extends BaseFilter
         foreach ($rules as $ruleIndex => $rule) {
             $ruleBuilderBlockContainer = $ruleBuilder->getChildSchema($ruleIndex);
 
-            if (! $ruleBuilderBlockContainer) {
+            if (! $ruleBuilderBlockContainer instanceof Schema) {
                 continue;
             }
 
@@ -256,7 +256,7 @@ class QueryBuilder extends BaseFilter
         foreach ($rules as $ruleIndex => $rule) {
             $ruleBuilderBlockContainer = $ruleBuilder->getChildSchema($ruleIndex);
 
-            if (! $ruleBuilderBlockContainer) {
+            if (! $ruleBuilderBlockContainer instanceof Schema) {
                 continue;
             }
 
@@ -461,7 +461,7 @@ class QueryBuilder extends BaseFilter
 
         $operator = $constraint->getOperator($operatorName);
 
-        if (! $operator) {
+        if (! $operator instanceof Operator) {
             return;
         }
 

@@ -163,7 +163,7 @@ trait CanGetStateFromRelationships
             return null;
         }
 
-        if (! $record) {
+        if (! $record instanceof Model) {
             return (string) str($statePath)->beforeLast('.');
         }
 

@@ -59,7 +59,7 @@ use function Filament\Tests\livewire;
 
 uses(TestCase::class);
 
-$applyQueryBuilderFilter = function (array $rules) {
+$applyQueryBuilderFilter = function (array $rules): Closure {
     return fn ($livewire) => $livewire
         ->set('tableDeferredFilters.query_builder.rules', $rules)
         ->call('applyTableFilters');
@@ -1848,7 +1848,7 @@ describe('complex rules', function () use ($applyQueryBuilderFilter): void {
                 $publishedHighRated
                     ->merge($publishedFeatured)
                     ->merge($unpublishedHighRated)
-                    ->merge($unpublishedFeatured)
+                    ->merge($unpublishedFeatured),
             )
             ->tap($applyQueryBuilderFilter([
                 [

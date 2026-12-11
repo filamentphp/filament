@@ -2,6 +2,7 @@
 
 namespace Filament\QueryBuilder\Constraints\SelectConstraint\Operators;
 
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Select;
@@ -42,7 +43,7 @@ class IsOperator extends Operator
 
         $values = $this->getValueSetting();
 
-        $labels = $getLabels ?
+        $labels = $getLabels instanceof Closure ?
             Arr::wrap($this->evaluate($getLabels, [$valuesKey => $values])) :
             Arr::only($constraint->getOptions(), Arr::wrap($values));
 
@@ -80,19 +81,19 @@ class IsOperator extends Operator
             ->required()
             ->columnSpanFull();
 
-        if ($getOptionLabelUsing = $constraint->getOptionLabelUsingCallback()) {
+        if (($getOptionLabelUsing = $constraint->getOptionLabelUsingCallback()) instanceof Closure) {
             $field->getOptionLabelUsing($getOptionLabelUsing);
         }
 
-        if ($getOptionLabelsUsing = $constraint->getOptionLabelsUsingCallback()) {
+        if (($getOptionLabelsUsing = $constraint->getOptionLabelsUsingCallback()) instanceof Closure) {
             $field->getOptionLabelsUsing($getOptionLabelsUsing);
         }
 
-        if ($getOptionLabelFromRecordUsing = $constraint->getOptionLabelFromRecordUsingCallback()) {
+        if (($getOptionLabelFromRecordUsing = $constraint->getOptionLabelFromRecordUsingCallback()) instanceof Closure) {
             $field->getOptionLabelFromRecordUsing($getOptionLabelFromRecordUsing);
         }
 
-        if ($getSearchResultsUsing = $constraint->getSearchResultsUsingCallback()) {
+        if (($getSearchResultsUsing = $constraint->getSearchResultsUsingCallback()) instanceof Closure) {
             $field->getSearchResultsUsing($getSearchResultsUsing);
         }
 

@@ -7,6 +7,7 @@ export type {
     FieldProps,
     FormProps,
     FormValue,
+    HeadingLevel,
     HiddenSchemaComponent,
     MethodResponse,
     NavigationItem,

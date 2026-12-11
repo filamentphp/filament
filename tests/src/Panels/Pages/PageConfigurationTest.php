@@ -53,7 +53,7 @@ describe('configuration access', function (): void {
     });
 
     it('can use `withConfiguration()` to execute callback in configuration context', function (): void {
-        $result = ConfigurableSettings::withConfiguration('general', function () {
+        $result = ConfigurableSettings::withConfiguration('general', function (): ?string {
             $configuration = ConfigurableSettings::getConfiguration();
 
             return $configuration?->getKey();

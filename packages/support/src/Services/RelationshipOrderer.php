@@ -114,7 +114,7 @@ class RelationshipOrderer
         }
 
         throw new InvalidArgumentException(
-            'Nested sorting only supports [BelongsTo], [HasOne], [MorphOne], [BelongsToThrough], and [HasOneThrough] relationships, [' . $relationship::class . '] found.'
+            'Nested sorting only supports [BelongsTo], [HasOne], [MorphOne], [BelongsToThrough], and [HasOneThrough] relationships, [' . $relationship::class . '] found.',
         );
     }
 }

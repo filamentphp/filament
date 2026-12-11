@@ -160,7 +160,7 @@ class SpatieMediaLibraryImageEntry extends ImageEntry
                 )
                 ->when(
                     $this->hasMediaFilter(),
-                    fn (Collection $media) => $this->filterMedia($media)
+                    fn (Collection $media) => $this->filterMedia($media),
                 )
                 ->sortBy('order_column');
 

@@ -27,12 +27,12 @@ it('can use `extractTableSearchWords()` for whitespace and quoted phrases', func
 
     $this->assertSame(
         ['test', 'phrase one'],
-        $trait->extractTableSearchWords('test   "phrase    one"')
+        $trait->extractTableSearchWords('test   "phrase    one"'),
     );
 
     $this->assertSame(
         ['phrase one', 'test', 'number 2'],
-        $trait->extractTableSearchWords('"phrase one"   test  "number   2"')
+        $trait->extractTableSearchWords('"phrase one"   test  "number   2"'),
     );
 
     $this->assertSame([], $trait->extractTableSearchWords(''));

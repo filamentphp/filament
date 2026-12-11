@@ -516,7 +516,7 @@ class ScopePestTestHelpersRector extends AbstractRector
                 return true;
             }
 
-            if ($argument->name?->toString() === 'callback' || ($index === $callbackPosition && $argument->name === null)) {
+            if ($argument->name?->toString() === 'callback' || ($index === $callbackPosition && ! $argument->name instanceof Identifier)) {
                 $callback = $argument->value;
 
                 break;

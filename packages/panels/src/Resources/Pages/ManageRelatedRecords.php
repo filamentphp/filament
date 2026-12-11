@@ -34,6 +34,7 @@ use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables;
+use Filament\Tables\Table;
 use Filament\View\PanelsIconAlias;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -218,7 +219,7 @@ class ManageRelatedRecords extends Page implements Tables\Contracts\HasTable
             return null;
         }
 
-        if ($action->getTable()) {
+        if ($action->getTable() instanceof Table) {
             return null;
         }
 
@@ -265,7 +266,7 @@ class ManageRelatedRecords extends Page implements Tables\Contracts\HasTable
             return null;
         }
 
-        if ($action->getTable()) {
+        if ($action->getTable() instanceof Table) {
             return null;
         }
 
@@ -275,7 +276,7 @@ class ManageRelatedRecords extends Page implements Tables\Contracts\HasTable
     #[Unexposed]
     public function getDefaultActionSuccessRedirectUrl(Action $action): ?string
     {
-        if ($action->getTable()) {
+        if ($action->getTable() instanceof Table) {
             return null;
         }
 
@@ -291,7 +292,7 @@ class ManageRelatedRecords extends Page implements Tables\Contracts\HasTable
                 : Gate::inspect('create', $action->getModel());
         }
 
-        if ($action->getTable()) {
+        if ($action->getTable() instanceof Table) {
             return match (true) {
                 $action instanceof AssociateAction => $this->getOverriddenAuthorizationResponse('getAssociateAuthorizationResponse'),
                 $action instanceof AttachAction => $this->getOverriddenAuthorizationResponse('getAttachAuthorizationResponse'),
@@ -319,9 +320,9 @@ class ManageRelatedRecords extends Page implements Tables\Contracts\HasTable
     public function getDefaultActionIndividualRecordAuthorizationResponseResolver(Action $action): ?Closure
     {
         return match (true) {
-            $action instanceof DeleteBulkAction => fn (Model $record): Response => $this->getDeleteAuthorizationResponse($record),
-            $action instanceof ForceDeleteBulkAction => fn (Model $record): Response => $this->getForceDeleteAuthorizationResponse($record),
-            $action instanceof RestoreBulkAction => fn (Model $record): Response => $this->getRestoreAuthorizationResponse($record),
+            $action instanceof DeleteBulkAction => $this->getDeleteAuthorizationResponse(...),
+            $action instanceof ForceDeleteBulkAction => $this->getForceDeleteAuthorizationResponse(...),
+            $action instanceof RestoreBulkAction => $this->getRestoreAuthorizationResponse(...),
             default => null,
         };
     }

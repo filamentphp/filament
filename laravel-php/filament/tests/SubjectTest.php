@@ -84,6 +84,7 @@ it('publishes successful replacements but retains input and the original subject
             ->fillUsing(static fn (BoundArticle $subject): array => ['title' => $subject->title])
             ->submitUsing(static function (Context $context, array $data): void {
                 $context->replaceSubject(new BoundArticle('Saved: ' . $data['title']));
+
                 if ($data['title'] === 'reject') {
                     throw ValidationException::withMessages(['title' => 'Rejected']);
                 }

@@ -48,7 +48,7 @@ trait HasConfiguration
 
     public static function hasConfiguration(): bool
     {
-        return static::getConfiguration() !== null;
+        return static::getConfiguration() instanceof ResourceConfiguration;
     }
 
     /**

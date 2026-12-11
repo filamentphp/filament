@@ -99,7 +99,7 @@ class TagsInput extends Field implements Contracts\HasAffixes, Contracts\HasNest
         }
 
         $state = explode($separator, $state ?? '');
-        $state = array_values(array_filter($state, static fn (string $tag): bool => filled($tag)));
+        $state = array_values(array_filter($state, filled(...)));
 
         $this->state($state);
     }

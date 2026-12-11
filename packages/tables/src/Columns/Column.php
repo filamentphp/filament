@@ -84,7 +84,7 @@ class Column extends ViewComponent
         $name ??= static::getDefaultName();
 
         if (blank($name)) {
-            throw new LogicException("Column of class [$columnClass] must have a unique name, passed to the [make()] method.");
+            throw new LogicException("Column of class [{$columnClass}] must have a unique name, passed to the [make()] method.");
         }
 
         $static = app($columnClass, ['name' => $name]);
@@ -269,9 +269,9 @@ class Column extends ViewComponent
             if ($wrapperTag === 'button') {
                 if ($action instanceof Action) {
                     $wireClickAction = "mountAction('{$action->getName()}', {}, " . Js::from(['table' => true, 'recordKey' => $recordKey]) . ')';
-                } elseif ($action) {
+                } elseif ($action instanceof \Closure) {
                     $wireClickAction = "callTableColumnAction('{$this->getName()}', " . Js::from($recordKey) . ')';
-                } elseif ($table->getAction($recordAction)) {
+                } elseif ($table->getAction($recordAction) instanceof Action) {
                     $wireClickAction = "mountAction('{$recordAction}', {}, " . Js::from(['table' => true, 'recordKey' => $recordKey]) . ')';
                 } else {
                     $wireClickAction = "{$recordAction}(" . Js::from($recordKey) . ')';

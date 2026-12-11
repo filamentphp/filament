@@ -15,6 +15,7 @@ use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Concerns\CanBeContained;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\State\LazyLoadedState;
+use Filament\Support\State\LazyLoadedStateGroup;
 use Generator;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
@@ -84,7 +85,7 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
 
         $schema = $this->getContainer();
 
-        while ($schema !== null) {
+        while ($schema instanceof Schema) {
             if ($schema->isHidden()) {
                 return;
             }
@@ -92,7 +93,7 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
             $schema = $schema->getParentComponent()?->getContainer();
         }
 
-        if ($this->getLazyLoadedStateGroup()) {
+        if ($this->getLazyLoadedStateGroup() instanceof LazyLoadedStateGroup) {
             $state = app(LazyLoadedState::class)->getGroupState([$this->getKey() => $this])[$this->getLazyLoadedStateKey()];
             $component = $this->getClone()->state(static fn (): mixed => $state);
             $this->cachedLazyLoadedState = $component->getConstantState();

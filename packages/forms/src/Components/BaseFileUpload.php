@@ -996,7 +996,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                 $urls[$fileKey]['url'] = Str::sanitizeUrl($urls[$fileKey]['url']);
             }
 
-            if ($openableFileUrlCallback) {
+            if ($openableFileUrlCallback instanceof Closure) {
                 $openableUrl = Str::sanitizeUrl($this->evaluate($openableFileUrlCallback, [
                     'file' => $file,
                     'storedFileNames' => $storedFileNames,
@@ -1007,7 +1007,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                 }
             }
 
-            if ($downloadableFileUrlCallback) {
+            if ($downloadableFileUrlCallback instanceof Closure) {
                 $downloadableUrl = Str::sanitizeUrl($this->evaluate($downloadableFileUrlCallback, [
                     'file' => $file,
                     'storedFileNames' => $storedFileNames,
@@ -1312,7 +1312,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
         if (is_array($ratio)) {
             return array_filter(array_map(
-                fn (string $ratio): ?string => $this->normalizeAspectRatio($ratio),
+                $this->normalizeAspectRatio(...),
                 $ratio,
             ));
         }

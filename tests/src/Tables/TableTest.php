@@ -1016,6 +1016,7 @@ describe('pagination', function (): void {
     it('respects scoped bounds when selecting the current page with `allowDuplicates()`', function (bool $usesOffset): void {
         $ticket = Ticket::factory()->create();
         $department = Department::factory()->create();
+
         foreach ([3, 5, 7] as $quantity) {
             $ticket->departments()->attach($department, ['quantity' => $quantity]);
         }
@@ -1051,6 +1052,7 @@ describe('pagination', function (): void {
         $department = Department::factory()->create();
         $otherTicket->departments()->attach($department);
         $otherTicket->departments()->attach($department);
+
         foreach ([3, 5, 7] as $quantity) {
             $ticket->departments()->attach($department, ['quantity' => $quantity]);
         }

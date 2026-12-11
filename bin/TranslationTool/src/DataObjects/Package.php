@@ -30,7 +30,7 @@ final class Package
         }
 
         $iterator = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($originDir, RecursiveDirectoryIterator::SKIP_DOTS)
+            new RecursiveDirectoryIterator($originDir, RecursiveDirectoryIterator::SKIP_DOTS),
         );
 
         return collect(iterator_to_array($iterator, false))

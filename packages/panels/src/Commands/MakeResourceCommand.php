@@ -142,19 +142,16 @@ class MakeResourceCommand extends Command
             ),
             new InputOption(
                 name: 'embed-schemas',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Embed the form and infolist schemas in the resource class instead of creating separate files',
             ),
             new InputOption(
                 name: 'embed-table',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Embed the table in the resource class instead of creating a separate file',
             ),
             new InputOption(
                 name: 'factory',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Create a factory for the model',
             ),
@@ -166,19 +163,16 @@ class MakeResourceCommand extends Command
             ),
             new InputOption(
                 name: 'migration',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Create a migration for the model',
             ),
             new InputOption(
                 name: 'model',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Create the model class if it does not exist',
             ),
             new InputOption(
                 name: 'model-namespace',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The namespace of the model class, [' . app()->getNamespace() . 'Models] by default',
             ),
@@ -191,25 +185,21 @@ class MakeResourceCommand extends Command
             ),
             new InputOption(
                 name: 'not-embedded',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Even if the resource is simple, create separate files for the form and infolist schemas and table',
             ),
             new InputOption(
                 name: 'panel',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The panel to create the resource in',
             ),
             new InputOption(
                 name: 'record-title-attribute',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The title attribute, used to label each record in the UI',
             ),
             new InputOption(
                 name: 'resource-namespace',
-                shortcut: null,
                 mode: InputOption::VALUE_OPTIONAL,
                 description: 'The namespace of the resource class, such as [' . app()->getNamespace() . 'Filament\\Resources]',
             ),
@@ -221,13 +211,11 @@ class MakeResourceCommand extends Command
             ),
             new InputOption(
                 name: 'soft-deletes',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Indicate if the model uses soft-deletes',
             ),
             new InputOption(
                 name: 'view',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Generate a view page / modal for the resource',
             ),

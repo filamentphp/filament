@@ -393,7 +393,7 @@ it('scopes registration rate limits by authentication guard and user model', fun
                 $registration->assertHasFormErrors(['name' => ['required']]);
             } else {
                 $registration->assertHasNoFormErrors()->assertNotified(
-                    __('filament-panels::auth/pages/register.notifications.throttled.title')
+                    __('filament-panels::auth/pages/register.notifications.throttled.title'),
                 );
             }
         }

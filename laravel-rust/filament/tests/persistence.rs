@@ -854,6 +854,8 @@ async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_d
                                     if context.get_string("../../mode").as_deref() != Some("shown")
                                         || context.get_string("kind").as_deref() != Some("threaded")
                                         || context.get_string("body").as_deref() != Some("Stored thread")
+                                        || context.item_key().is_none()
+                                        || context.item_index() != Some(0)
                                     {
                                         return Ok(Vec::new());
                                     }
@@ -1044,6 +1046,60 @@ async fn collection_transforms_can_reorder_items_with_dynamic_schemas() {
         assert_eq!(notes.len(), 2);
         assert_eq!(notes[0].body, "Second");
         assert_eq!(notes[1].body, "First");
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn transform_created_item_schemas_receive_their_own_key_and_submitted_index() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let editing = Arc::clone(&selected);
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(mapping().record_using(move |_| {
+                let selected = editing.load(Ordering::SeqCst);
+                async move { Article::find_or_fail(selected).await }
+            }))
+            .schema([Repeater::new("notes")
+                .relationship(Article::notes)
+                .schema(|context: Context| async move {
+                    assert!(context.item_key().is_some());
+                    let name = if context.item_index() == Some(1) {
+                        "second"
+                    } else {
+                        "first"
+                    };
+                    Ok(vec![TextInput::new(name).attribute(Note::body).into()])
+                })
+                .submit_using(|_, mut value: Value| async move {
+                    value
+                        .as_array_mut()
+                        .expect("submitted items")
+                        .push(json!({"second": "Created"}));
+                    Ok(value)
+                })])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        let existing = article.notes().create().body("Original").await.expect("note");
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "notes": ["kept"], "notes.kept._record": existing.id, "notes.kept.first": "Updated"
+            })))
+            .await
+            .assert_submitted();
+        let notes = article.notes().order_by(Note::id.asc()).get().await.expect("notes");
+        assert_eq!(
+            notes.iter().map(|note| note.body.as_str()).collect::<Vec<_>>(),
+            ["Updated", "Created"]
+        );
     })
     .await;
 }

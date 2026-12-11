@@ -91,7 +91,7 @@ trait HasGlobalSearch
                     fn (Stringable $string) => $string
                         ->replace('option', 'alt')
                         ->replace('command', 'meta')
-                        ->replace('mod', 'ctrl')
+                        ->replace('mod', 'ctrl'),
                 )
                 ->replace('shift', '⇧')
                 ->upper();

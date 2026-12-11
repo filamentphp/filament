@@ -247,7 +247,7 @@ it('can sort posts by author', function (): void {
             User::query()
                 ->select('name')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();
@@ -257,7 +257,7 @@ it('can sort posts by author', function (): void {
             User::query()
                 ->select('name')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();

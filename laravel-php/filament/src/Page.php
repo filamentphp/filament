@@ -76,6 +76,7 @@ class Page
 
         $entry = $tree->find($request['component']);
         $method = $entry?->component->getMethods()[$request['method']] ?? null;
+
         if ($entry === null || $method === null || $entry->isHidden($context, $state)) {
             abort(404);
         }
@@ -83,6 +84,7 @@ class Page
         abort_if($method->isWriting() && $entry->isDisabled($context, $state), 403, 'This component is disabled.');
 
         $here = $entry->context($context, $state);
+
         if ($method->isWriting()) {
             $here = $here->writingSubjects();
         }

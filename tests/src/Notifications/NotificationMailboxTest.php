@@ -10,6 +10,8 @@ use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Contracts\Cache\Store as CacheStore;
 use Illuminate\Foundation\Http\Middleware\TrimStrings;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Routing\Redirector;
 use Illuminate\Session\Store;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
@@ -22,7 +24,7 @@ uses(TestCase::class);
 
 describe('delivery', function (): void {
     it('does not replay a consumed notification after a stale session is restored', function (): void {
-        Route::middleware('web')->get('/notification-mailbox-send', static function () {
+        Route::middleware('web')->get('/notification-mailbox-send', static function (): Redirector | RedirectResponse {
             Notification::make('mailbox-regression')->title('Saved')->send();
 
             return redirect('/');
@@ -102,7 +104,7 @@ describe('delivery', function (): void {
     it('leaves notifications available for browser delivery while the mailbox is locked', function (): void {
         config(['cache.stores.notification-mount-lock.driver' => 'array', 'filament.cache_store' => 'notification-mount-lock']);
 
-        Route::middleware('web')->get('/notification-locked-send', static function () {
+        Route::middleware('web')->get('/notification-locked-send', static function (): Redirector | RedirectResponse {
             Notification::make()->title('Locked mailbox notification')->send();
 
             return redirect('/');
@@ -127,7 +129,7 @@ describe('delivery', function (): void {
     });
 
     it('keeps the newest 50 pending notifications', function (array $batches, int $firstRetainedId, int $lastRetainedId): void {
-        Route::middleware('web')->get('/notification-limit/{start}/{count}', static function (int $start, int $count) {
+        Route::middleware('web')->get('/notification-limit/{start}/{count}', static function (int $start, int $count): Redirector | RedirectResponse {
             foreach (range($start, $start + $count - 1) as $index) {
                 Notification::make("notification-{$index}")->title("Notification {$index}")->send();
             }
@@ -163,7 +165,7 @@ describe('delivery', function (): void {
         Cache::extend('without-locks', fn (): Repository => Cache::repository($store));
         config(['cache.stores.without-locks.driver' => 'without-locks', 'filament.cache_store' => 'without-locks']);
 
-        Route::middleware('web')->get('/notification-without-locks/{title}', static function (string $title) {
+        Route::middleware('web')->get('/notification-without-locks/{title}', static function (string $title): Redirector | RedirectResponse {
             Notification::make()->title($title)->send();
 
             return redirect('/');
@@ -261,7 +263,7 @@ describe('delivery', function (): void {
 
 describe('session and authentication changes', function (): void {
     it('discards notifications queued before session invalidation on a route with previously gathered middleware', function (bool $shouldSendAfterInvalidation): void {
-        $route = Route::middleware('web')->get('/notification-mailbox-invalidate', static function () use ($shouldSendAfterInvalidation) {
+        $route = Route::middleware('web')->get('/notification-mailbox-invalidate', static function () use ($shouldSendAfterInvalidation): Redirector | \Illuminate\Http\RedirectResponse {
             Notification::make('before-invalidation')->title('Before invalidation')->send();
             session()->invalidate();
 
@@ -299,7 +301,7 @@ describe('session and authentication changes', function (): void {
             $this->actingAs($user);
         }
 
-        Route::middleware('web')->get('/notification-before-invalidation', static function () {
+        Route::middleware('web')->get('/notification-before-invalidation', static function (): Redirector | RedirectResponse {
             Notification::make('owned-before-invalidation')->title('Owned before invalidation')->send();
             app(NotificationMailbox::class)->flush(str_repeat('a', 40));
 
@@ -308,7 +310,7 @@ describe('session and authentication changes', function (): void {
             return redirect('/');
         });
 
-        Route::middleware('web')->get('/notification-invalidated-authentication', static function () use ($user, $shouldLogIn, $shouldInvalidate) {
+        Route::middleware('web')->get('/notification-invalidated-authentication', static function () use ($user, $shouldLogIn, $shouldInvalidate): Redirector | \Illuminate\Http\RedirectResponse {
             Notification::make('pending-before-invalidation')->title('Pending before invalidation')->send();
 
             if ($shouldInvalidate) {
@@ -361,12 +363,12 @@ describe('session and authentication changes', function (): void {
 
     it('isolates login notifications from a revoked guest session', function (): void {
         $user = User::factory()->create();
-        Route::middleware('web')->get('/notification-mailbox-guest', static function () {
+        Route::middleware('web')->get('/notification-mailbox-guest', static function (): Redirector | RedirectResponse {
             Notification::make('pending-guest')->title('Pending guest notification')->send();
 
             return redirect('/');
         });
-        Route::middleware('web')->get('/notification-mailbox-login', static function () use ($user) {
+        Route::middleware('web')->get('/notification-mailbox-login', static function () use ($user): Redirector | \Illuminate\Http\RedirectResponse {
             auth()->login($user);
             Notification::make('private-login')->title('Private login notification')->send();
 
