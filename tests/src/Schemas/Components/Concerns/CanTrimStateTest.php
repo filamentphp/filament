@@ -22,6 +22,7 @@ it('resolves `trim()` conditions lazily and invalidates the cached result when r
     // Hydrating and setting raw display values must not resolve the condition.
     $schema->fill(['value' => $rawState], shouldCallHydrationHooks: false);
     $schema->fillPartially(['value' => $rawState], ['value'], shouldCallHydrationHooks: false);
+
     $field->state($rawState);
     $shouldTrim = true;
 

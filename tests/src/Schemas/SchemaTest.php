@@ -421,6 +421,7 @@ it('invalidates hierarchy caches when a supplied `Schema` is attached', function
         ->components([$group]);
 
     $rootSchema->getComponents();
+
     $group->getChildSchema();
 
     expect($childSchema->getKey())

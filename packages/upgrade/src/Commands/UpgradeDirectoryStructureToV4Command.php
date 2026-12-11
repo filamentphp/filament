@@ -370,6 +370,7 @@ class UpgradeDirectoryStructureToV4Command extends Command
             ], JSON_THROW_ON_ERROR),
         ]);
         $process->timeout(60);
+
         $processOutput = $process->run();
 
         if (! $processOutput->successful()) {

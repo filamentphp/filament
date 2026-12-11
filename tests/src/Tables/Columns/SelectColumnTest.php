@@ -943,6 +943,7 @@ describe('relationship options, labels, and updates', function (): void {
             ->assertTableColumnExists('author_id', function (SelectColumn $column): bool {
                 $missingPost = new Post(['author_id' => 999999]);
                 $missingPost->id = 999999;
+
                 $column->record($missingPost);
 
                 expect($column->getOptionLabel(withDefault: false))->toBeNull();

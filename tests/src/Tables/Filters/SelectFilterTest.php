@@ -447,6 +447,7 @@ describe('options and properties', function (): void {
 
         $relatedModel = $filter->getRelationship()->getRelated();
         $relatedModel->setTable('related_alias');
+
         $query = $relatedModel->newQuery();
 
         expect($filter->getQualifiedRelatedKeyNameForRelationship())->toBe($key)

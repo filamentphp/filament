@@ -40,6 +40,7 @@ it('can display hidden pivot attributes and collisions in infolist entries', fun
     $record = $departments->first();
     $record->setAttribute('quantity', 7);
     $record->setAttribute('pivot_quantity', 7);
+
     $fields = [
         Infolists\Components\TextEntry::make('created_at'),
         Infolists\Components\TextEntry::make('quantity'),

@@ -224,6 +224,7 @@ describe('content trust', function (): void {
     it('evaluates content closures lazily with bound component utilities', function (): void {
         $livewire = Livewire::make();
         $livewire->data = ['caption' => '<em>First & caption</em>'];
+
         $schema = Schema::make($livewire)->statePath('data')->operation('edit');
         $schema->components([
             static function (Text $component, Get $get, Livewire $livewire, string $operation) use ($schema): string {

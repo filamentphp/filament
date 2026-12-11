@@ -78,6 +78,7 @@ it('skips authentication mail when the mail route is disabled', function (string
     $notifiable = (new AnonymousNotifiable)->route('mail', $initialMailRoute);
     $notification = new VerifyEmail;
     $notification->url = 'https://example.com/verify';
+
     $channels = $notification->via($notifiable);
 
     $notifiable->route('mail', false);

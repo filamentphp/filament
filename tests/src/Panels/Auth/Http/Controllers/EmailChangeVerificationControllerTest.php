@@ -27,6 +27,7 @@ it('renders the verified email literally', function (string $newEmail): void {
     $notifications = new Notifications;
     $notifications->mount();
     $notifications->pullNotifications();
+
     $notification = $notifications->notifications->sole();
 
     expect($notification->getBody())->toContain(e($newEmail));

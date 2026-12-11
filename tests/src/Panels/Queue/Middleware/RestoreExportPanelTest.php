@@ -159,6 +159,7 @@ it('restores the originating context throughout a serialized export and restores
     expect(array_values(iterator_to_array(CsvReader::fromString($this->disk->get($directory . '/0000000000000001.csv'))->getRecords())))->toBe([['Exported record']]);
     $reader = new XlsxReader;
     $reader->open($this->disk->path($directory . '/users.xlsx'));
+
     $rows = [];
 
     try {

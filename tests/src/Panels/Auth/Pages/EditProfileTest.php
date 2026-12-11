@@ -513,6 +513,7 @@ describe('saving profile', function (): void {
         $notifications = new Notifications;
         $notifications->mount();
         $notifications->pullNotifications();
+
         $notification = $notifications->notifications->sole(static fn (FilamentNotification $notification): bool => str_starts_with($notification->getTitle(), 'Sent to '));
 
         expect($notification->getTitle())->toBe('Sent to ' . e($newEmail))

@@ -66,6 +66,7 @@ it('renders one reactive tooltip with a configured fallback', function (string |
 
     $document = new DOMDocument;
     $document->loadHTML($html);
+
     $xpath = new DOMXPath($document);
     $expression = $xpath->query('//input[@type="checkbox"]')->item(0)->getAttribute('x-tooltip');
 

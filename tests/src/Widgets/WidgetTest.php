@@ -369,6 +369,7 @@ describe('authorization', function (): void {
 it('preserves native restoration for scope-excluded widget model properties', function (string $property, bool $isLazy): void {
     $post = Post::factory()->create();
     $post->delete();
+
     $component = livewire(ScopedModelTestWidget::class, [
         $property => $post,
         'lazy' => $isLazy,

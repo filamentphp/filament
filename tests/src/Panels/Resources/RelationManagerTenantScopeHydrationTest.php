@@ -226,6 +226,7 @@ it('preserves a soft-deleted owner approved by its resource on mount and later r
     Filament::setCurrentPanel(Filament::getPanel('admin'));
     $ticket = Ticket::factory()->create();
     $ticket->delete();
+
     $owner = TicketResource::resolveRecordRouteBinding($ticket->getKey());
 
     expect($owner)->not->toBeNull();
