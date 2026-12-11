@@ -368,25 +368,22 @@ func (s *Select) SubmittedState(ctx *Context, value any) (any, error) {
 
 // DefaultState returns Default's value, or nothing chosen.
 func (s *Select) DefaultState(ctx *Context) (any, error) {
-	if !s.hasDefault {
-		multiple, err := s.multiple.resolve(ctx, ctx.State)
-		if err != nil || !multiple {
+	if s.hasDefault {
+		value, err := s.value.resolve(ctx, ctx.State)
+		if err != nil {
 			return nil, err
 		}
-		return []any{}, nil
+
+		value, err = normalize(value)
+		if err != nil || s.fillUsing != nil {
+			return value, err
+		}
+		if value != "" {
+			return s.BrowserState(ctx, value)
+		}
 	}
 
-	value, err := s.value.resolve(ctx, ctx.State)
-	if err != nil {
-		return nil, err
-	}
-
-	value, err = normalize(value)
-	if err != nil || s.fillUsing != nil {
-		return value, err
-	}
-
-	return s.BrowserState(ctx, value)
+	return s.BrowserState(ctx, nil)
 }
 
 // ValidateState checks each chosen value is one of the options, or one

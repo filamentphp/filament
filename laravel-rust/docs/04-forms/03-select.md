@@ -194,7 +194,7 @@ A closure may return a `Vec<String>` instead. Defaults initialize missing fields
 
 Use `String` or `&str` for option values, converting domain types such as enums to their option-value strings first. A fixed default accepts an array of any length. For closures, `Prop` values and expression branches, use a `Vec` when you need more than 32 entries.
 
-A field's `fill_using()` receives its raw configured default or loaded value before representation conversion. Without a configured default, an unfilled multiple select supplies an empty list to the callback; an explicitly loaded `null` stays `null` at that boundary.
+An empty string default starts a single select at `null` and a multiple select at an empty list. If you use `fill_using()`, the callback receives the raw configured default (including `""`) or loaded value, and Filament converts its return value instead. Without a configured default, an unfilled multiple select supplies an empty list to the callback; an explicitly loaded `null` stays `null` at that boundary.
 
 Defaults follow the same conversion and validation as filled choices: repeated values keep their first position, and submission rejects unknown or disabled options. Remote choices use `resolve_options_using()` for validation too. A single select takes the first choice of a list; a multiple select wraps a single choice in a list. Switching modes converts the current value without restoring removed defaults.
 

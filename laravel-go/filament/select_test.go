@@ -440,6 +440,27 @@ func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) 
 	assertJSONEqual(t, submitted, map[string]any{"plan": "solo", "role": "viewer", "tags": "a"})
 }
 
+func TestAnEmptyScalarDefaultMeansNoSelectionInTheCurrentMode(t *testing.T) {
+	client := newRawInputPage(t, filament.NewForm("form").
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"loaded": ""}, nil }).
+		Schema([]filament.Component{
+			filament.NewSelect("fixed").Default(""),
+			filament.NewSelect("derived").Default(func(*filament.Context) (string, error) { return "", nil }),
+			filament.NewSelect("multiple").Multiple(true).Default(""),
+			filament.NewSelect("loaded").Default("draft"),
+			filament.NewSelect("transformed").Default("").FillUsing(func(_ *filament.Context, value any) (any, error) {
+				if value == "" {
+					return "draft", nil
+				}
+				return value, nil
+			}),
+		}))
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
+		"fixed": nil, "derived": nil, "multiple": []any{}, "loaded": "", "transformed": "draft",
+	})
+}
+
 func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *testing.T) {
 	var submitted map[string]any
 

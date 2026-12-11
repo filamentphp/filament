@@ -127,7 +127,7 @@ Panels load Filament's default theme. You may load your own using the `vite_them
 When your app boots, each panel checks the setup of its pages, forms and fields, such as two fields with the same name, a form without a key, or a component with methods but no key. If anything is wrong, the app stops and lists every problem once, in definition order, each with its location:
 
 ```
-panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs option_label_using(), which labels and validates chosen values
+panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values
 ```
 
 This means mistakes show when you start the app, not when a user opens the page.

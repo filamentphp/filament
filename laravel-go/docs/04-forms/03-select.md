@@ -211,7 +211,7 @@ filament.NewSelect("tags").
 
 A callback may return `([]string, error)` instead. Defaults initialize missing fields, including fields introduced by a schema callback and new repeater items. A filled `nil` or empty list overrides the default with no choices. Reactive renders keep the user's current choices, including an empty list after removing them; changing the default does not reset existing state.
 
-A field's `FillUsing()` receives its raw configured default or loaded value before representation conversion. Without a configured default, an unfilled multiple select supplies an empty list to the callback; an explicitly loaded `nil` stays `nil` at that boundary.
+An empty string default starts a single select at `nil` and a multiple select at an empty list. If you use `FillUsing()`, the callback receives the raw configured default (including `""`) or loaded value, and Filament converts its return value instead. Without a configured default, an unfilled multiple select supplies an empty list to the callback; an explicitly loaded `nil` stays `nil` at that boundary.
 
 Defaults follow the same conversion and validation as filled choices: repeated values keep their first position, and submission rejects unknown or disabled options. Remote choices use `ResolveOptionsUsing()` for validation too. A single select takes the first choice of a list; a multiple select wraps a single choice in a list. Switching modes converts the current value without restoring removed defaults.
 

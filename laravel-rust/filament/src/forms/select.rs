@@ -531,18 +531,17 @@ impl Field for Select {
 
     fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            let Some(default) = &self.default else {
-                return Ok(if self.multiple.resolve(context).await? {
-                    Value::Array(Vec::new())
-                } else {
-                    Value::Null
-                });
-            };
-            let value = default.resolve(context).await?;
-            if self.field.fill_using.is_some() {
-                return Ok(value);
+            if let Some(default) = &self.default {
+                let value = default.resolve(context).await?;
+                if self.field.fill_using.is_some() {
+                    return Ok(value);
+                }
+                if value != "" {
+                    return self.browser_state(context, value).await;
+                }
             }
-            self.browser_state(context, value).await
+
+            self.browser_state(context, Value::Null).await
         })
     }
 
