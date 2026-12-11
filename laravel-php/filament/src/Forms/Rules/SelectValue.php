@@ -49,6 +49,7 @@ class SelectValue implements ValidationRule
         }
 
         $labels = $this->select->getEnabledLabels($this->select->rememberOptions($this->context, $values));
+
         foreach ($values as $item) {
             if (! array_key_exists($item, $labels)) {
                 $invalid();

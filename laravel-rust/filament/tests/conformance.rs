@@ -724,7 +724,9 @@ fn typed_choices() -> Page {
             "choices",
             vec![
                 Select::new("status").options(OrderStatus).into(),
-                Select::new("priority").options([(1, "Low"), (2, "High")]).into(),
+                Select::new("priority")
+                    .options([(1, "Low"), (2, "High")])
+                    .into(),
                 Select::new("public").boolean("Public", "Private").into(),
                 Select::new("statuses")
                     .multiple(true)

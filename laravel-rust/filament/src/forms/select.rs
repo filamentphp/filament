@@ -8,10 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, non_empty, to_text};
-use crate::{Context, HasLabel, Variants, VariantsOf};
 use crate::props::{Prop, Props};
 use crate::schema::Method;
 use crate::tree::SelectLookup;
+use crate::{Context, HasLabel, Variants, VariantsOf};
 
 type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
 type ResolveFn =
@@ -718,8 +718,12 @@ impl Field for Select {
     fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             let value = match value {
-                Value::Null if self.multiple.resolve(context).await? => return Ok(Value::Array(Vec::new())),
-                Value::String(text) if text.is_empty() && !self.multiple.resolve(context).await? => {
+                Value::Null if self.multiple.resolve(context).await? => {
+                    return Ok(Value::Array(Vec::new()));
+                }
+                Value::String(text)
+                    if text.is_empty() && !self.multiple.resolve(context).await? =>
+                {
                     return Ok(Value::Null);
                 }
                 value => value,
@@ -737,7 +741,10 @@ impl Field for Select {
             // A value that wasn't validated, such as one the server holds for a disabled field,
             // looks them up. Disabled options keep their values too, since validation rejects
             // them.
-            let options = match context.memo().select_options(&self.lookup(context, &values)) {
+            let options = match context
+                .memo()
+                .select_options(&self.lookup(context, &values))
+            {
                 Some(options) => options,
                 None => match &self.resolve_options {
                     Some(resolve) => {
@@ -752,10 +759,17 @@ impl Field for Select {
                     None => self.options.resolve(context).await?,
                 },
             };
+
             let mut submitted = HashMap::new();
 
-            for option in options.iter().filter(|option| !option.disabled).chain(&options) {
-                submitted.entry(option.value.as_str()).or_insert_with(|| option.submitted());
+            for option in options
+                .iter()
+                .filter(|option| !option.disabled)
+                .chain(&options)
+            {
+                submitted
+                    .entry(option.value.as_str())
+                    .or_insert_with(|| option.submitted());
             }
 
             let submit = |value: Value| match &value {

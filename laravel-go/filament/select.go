@@ -477,6 +477,7 @@ func (s *Select) SubmittedState(ctx *Context, value any) (any, error) {
 	options, ok := memoOf(ctx).keptSelectOptions(selectLookup{s, ctx.where.path, strings.Join(values, "\x00")})
 	if !ok {
 		var err error
+
 		if s.resolveOptions != nil {
 			options, err = s.resolveOptions(newContext(ctx, ctx.State), slices.Compact(slices.Sorted(slices.Values(values))))
 		} else {
@@ -485,6 +486,7 @@ func (s *Select) SubmittedState(ctx *Context, value any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		if err := checkOptions(options); err != nil {
 			return nil, err
 		}
@@ -771,10 +773,12 @@ func (s *Select) selectedOptions(ctx context.Context, values []string, state *Fo
 	if err := checkOptions(options); err != nil {
 		return nil, err
 	}
+
 	requested := make(map[string]bool, len(values))
 	for _, value := range values {
 		requested[value] = true
 	}
+
 	matched := make(map[string]SelectOption, len(options))
 	for _, option := range options {
 		if text := option.text(); requested[text] {
