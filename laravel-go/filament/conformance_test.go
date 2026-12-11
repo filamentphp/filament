@@ -1106,12 +1106,14 @@ func textInputsConformancePage() *filament.Page {
 					if ctx.String("mode") == "enabled" {
 						return "Ready", nil
 					}
+
 					return "Waiting", nil
 				}).
 				CopyMessageDuration(func(ctx *filament.Context) (float64, error) {
 					if ctx.String("mode") == "enabled" {
 						return 3000, nil
 					}
+
 					return 1000, nil
 				}),
 			filament.NewTextInput("expression").
