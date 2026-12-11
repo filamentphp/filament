@@ -191,7 +191,10 @@ macro_rules! component_builders {
             /// works them out from the [`Context`]($crate::Context), as
             /// [`CustomComponent::schema`]($crate::schema::CustomComponent::schema) describes.
             #[must_use]
-            pub fn schema<Kind>(mut self, components: impl Into<$crate::schema::ComponentSchema<Kind>>) -> Self {
+            pub fn schema<Kind>(
+                mut self,
+                components: impl Into<$crate::schema::ComponentSchema<Kind>>,
+            ) -> Self {
                 self.component = self.component.schema(components);
                 self
             }
@@ -214,7 +217,9 @@ macro_rules! component_builders {
             pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
             where
                 F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<()>> + Send + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<()>>
+                    + Send
+                    + 'static,
             {
                 self.component = self.component.after_state_updated(hook);
                 self
@@ -523,13 +528,19 @@ impl CustomComponent {
     /// Panics unless the name starts with an ASCII letter and contains only ASCII letters,
     /// digits, underscores or hyphens.
     #[must_use]
-    pub fn slot<Kind>(mut self, name: impl Into<String>, components: impl Into<ComponentSchema<Kind>>) -> Self {
+    pub fn slot<Kind>(
+        mut self,
+        name: impl Into<String>,
+        components: impl Into<ComponentSchema<Kind>>,
+    ) -> Self {
         let name = name.into();
         assert!(
             name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
                 && name
                     .bytes()
-                    .all(|character| character.is_ascii_alphanumeric() || character == b'_' || character == b'-'),
+                    .all(|character| character.is_ascii_alphanumeric()
+                        || character == b'_'
+                        || character == b'-'),
             "invalid slot name"
         );
         let mut slot = CustomComponent::new("slot", serde_json::json!({ "slot": name }))
@@ -558,7 +569,8 @@ impl From<CustomComponent> for Component {
 
 pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Props> + Send + Sync>;
 
-pub(crate) type MethodFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
+pub(crate) type MethodFn =
+    Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
 
 /// A method of a component that its React component calls on the server, which takes its JSON
 /// arguments and returns its JSON result: one that reads, made with [`Method::new`], or one
@@ -615,7 +627,8 @@ impl Method {
                         column = error.column(),
                         "A component method's arguments are invalid."
                     );
-                    let invalid = InvalidInput::new().with("arguments", "The arguments are invalid.");
+                    let invalid =
+                        InvalidInput::new().with("arguments", "The arguments are invalid.");
                     return Box::pin(async move { Err(invalid.into()) });
                 }
             };
@@ -624,7 +637,9 @@ impl Method {
             Box::pin(async move {
                 let result = future.await?;
                 serde_json::to_value(result).map_err(|error| {
-                    laravel::Error::msg(format!("the method's result doesn't serialize to JSON: {error}"))
+                    laravel::Error::msg(format!(
+                        "the method's result doesn't serialize to JSON: {error}"
+                    ))
                 })
             })
         });
@@ -632,7 +647,11 @@ impl Method {
         Self { function, writes }
     }
 
-    pub(crate) fn call(&self, context: Context, arguments: Map<String, Value>) -> CallbackFuture<Value> {
+    pub(crate) fn call(
+        &self,
+        context: Context,
+        arguments: Map<String, Value>,
+    ) -> CallbackFuture<Value> {
         (self.function)(context, arguments)
     }
 }

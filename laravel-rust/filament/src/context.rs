@@ -188,7 +188,12 @@ impl Context {
     pub(crate) fn browser_value(&self, path: &str) -> Value {
         let path = relative(&self.container, &[], path);
 
-        if self.withheld.contains(&path) || self.field_paths.as_ref().is_some_and(|paths| !paths.contains(&path)) {
+        if self.withheld.contains(&path)
+            || self
+                .field_paths
+                .as_ref()
+                .is_some_and(|paths| !paths.contains(&path))
+        {
             return Value::Null;
         }
 
@@ -204,7 +209,10 @@ impl Context {
     /// The same request and state, for the `after_state_updated()` hook of a field whose value
     /// was `old` before the change.
     pub(crate) fn with_old(&self, old: Value) -> Self {
-        Self { old, ..self.clone() }
+        Self {
+            old,
+            ..self.clone()
+        }
     }
 
     /// The levels of the state path of the container around the component.

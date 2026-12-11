@@ -721,8 +721,10 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after 
 			if field.ItemIdentity() != "" {
 				return field.itemSkeleton(value), true
 			}
+
 			return field.flat(value), true
 		}
+
 		return value, ok
 	}
 	restored, err := f.restoreState(ctx, key, false, source)

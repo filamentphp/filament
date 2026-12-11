@@ -37,7 +37,9 @@ async fn hooks_bubble_to_every_component_around_a_field_once_innermost_first() {
                 Section::new("Team")
                     .schema([Repeater::new("members")
                         .schema([
-                            Component::from(TextInput::new("name").after_state_updated(record("name"))),
+                            Component::from(
+                                TextInput::new("name").after_state_updated(record("name")),
+                            ),
                             TextInput::new("role").into(),
                         ])
                         .after_state_updated(record("repeater"))])
@@ -103,31 +105,35 @@ async fn a_bubbled_hook_runs_on_whatever_holds_the_changed_value_after_earlier_h
     };
     let (company, person) = (record("company"), record("person"));
     let app = common::form_app(Submitted::default().form().schema([
-        Component::from(Select::new("type").options([("company", "Company"), ("person", "Person")])),
+        Component::from(
+            Select::new("type").options([("company", "Company"), ("person", "Person")]),
+        ),
         Component::from(Section::new("Details").schema(move |context: Context| {
             let (company, person) = (company.clone(), person.clone());
             async move {
-                Ok(vec![if context.get_string("type").as_deref() == Some("person") {
-                    Component::from(
-                        Section::new("Person")
-                            .schema([TextInput::new("name")])
-                            .after_state_updated(person),
-                    )
-                } else {
-                    Component::from(
-                        Section::new("Company")
-                            .schema([TextInput::new("name")])
-                            .after_state_updated(company),
-                    )
-                }])
+                Ok(vec![
+                    if context.get_string("type").as_deref() == Some("person") {
+                        Component::from(
+                            Section::new("Person")
+                                .schema([TextInput::new("name")])
+                                .after_state_updated(person),
+                        )
+                    } else {
+                        Component::from(
+                            Section::new("Company")
+                                .schema([TextInput::new("name")])
+                                .after_state_updated(company),
+                        )
+                    },
+                ])
             }
         })),
-        Component::from(
-            TextInput::new("switch").after_state_updated(|context: Context| async move {
+        Component::from(TextInput::new("switch").after_state_updated(
+            |context: Context| async move {
                 context.set("type", "person");
                 Ok(())
-            }),
-        ),
+            },
+        )),
     ]));
 
     app.post(METHODS)
@@ -176,7 +182,9 @@ async fn a_bubbled_hook_runs_once_when_hooks_move_its_component() {
         Component::from(Section::new("Log").schema(move |context: Context| {
             let counted = Arc::clone(&counted);
             async move {
-                let mut schema: Vec<Component> = (0..count(&context)).map(|_| Section::new("Entry").into()).collect();
+                let mut schema: Vec<Component> = (0..count(&context))
+                    .map(|_| Section::new("Entry").into())
+                    .collect();
                 // Adds an entry above its own section each time it runs.
                 schema.push(Component::from(
                     Section::new("Inner")
@@ -192,7 +200,10 @@ async fn a_bubbled_hook_runs_once_when_hooks_move_its_component() {
     ]));
 
     app.post(METHODS)
-        .json(common::update("name", &json!({ "count": "0", "name": "Ada" })))
+        .json(common::update(
+            "name",
+            &json!({ "count": "0", "name": "Ada" }),
+        ))
         .await
         .assert_ok()
         .assert_json_path("state.count", "1");
@@ -204,22 +215,27 @@ async fn bubbled_hooks_that_keep_adding_hooked_components_fail_the_request() {
     // Each hook wraps the field in one more section with the same hook.
     let app = common::form_app(Submitted::default().form().schema([
         Component::from(TextInput::new("count")),
-        Component::from(Section::new("Levels").schema(|context: Context| async move {
-            let mut component = Component::from(TextInput::new("name"));
+        Component::from(
+            Section::new("Levels").schema(|context: Context| async move {
+                let mut component = Component::from(TextInput::new("name"));
 
-            for _ in 0..=count(&context) {
-                component = Section::new("Level")
-                    .schema([component])
-                    .after_state_updated(increment)
-                    .into();
-            }
+                for _ in 0..=count(&context) {
+                    component = Section::new("Level")
+                        .schema([component])
+                        .after_state_updated(increment)
+                        .into();
+                }
 
-            Ok(vec![component])
-        })),
+                Ok(vec![component])
+            }),
+        ),
     ]));
 
     app.post(METHODS)
-        .json(common::update("name", &json!({ "count": "0", "name": "Ada" })))
+        .json(common::update(
+            "name",
+            &json!({ "count": "0", "name": "Ada" }),
+        ))
         .await
         .assert_status(500);
 }
@@ -276,11 +292,13 @@ async fn bubbled_hooks_run_once_each_when_a_hook_adds_or_removes_a_wrapper_witho
                     Section::new("Outer")
                         .schema([Section::new("Inner")
                             .schema(|context: Context| async move {
-                                Ok(vec![if context.get_string("wrap").as_deref() == Some("yes") {
-                                    Section::new("Grid").schema([TextInput::new("name")]).into()
-                                } else {
-                                    Component::from(TextInput::new("name"))
-                                }])
+                                Ok(vec![
+                                    if context.get_string("wrap").as_deref() == Some("yes") {
+                                        Section::new("Grid").schema([TextInput::new("name")]).into()
+                                    } else {
+                                        Component::from(TextInput::new("name"))
+                                    },
+                                ])
                             })
                             .after_state_updated(move |context: Context| {
                                 let inner = Arc::clone(&inner);
@@ -302,10 +320,17 @@ async fn bubbled_hooks_run_once_each_when_a_hook_adds_or_removes_a_wrapper_witho
         );
 
         app.post(METHODS)
-            .json(common::update("name", &json!({ "wrap": from, "name": "Ada" })))
+            .json(common::update(
+                "name",
+                &json!({ "wrap": from, "name": "Ada" }),
+            ))
             .await
             .assert_ok();
-        assert_eq!(*runs.lock().expect("lock"), ["inner", "outer"], "wrap {from} to {to}");
+        assert_eq!(
+            *runs.lock().expect("lock"),
+            ["inner", "outer"],
+            "wrap {from} to {to}"
+        );
     }
 }
 
@@ -315,27 +340,33 @@ async fn a_hook_that_replaces_its_own_component_with_one_without_a_hook_still_bu
     let (company, outer) = (Arc::clone(&runs), Arc::clone(&runs));
     let app = common::form_app(
         Submitted::default().form().schema([
-            Component::from(Select::new("type").options([("company", "Company"), ("person", "Person")])),
+            Component::from(
+                Select::new("type").options([("company", "Company"), ("person", "Person")]),
+            ),
             Component::from(
                 Section::new("Outer")
                     .schema([Section::new("Details").schema(move |context: Context| {
                         let company = Arc::clone(&company);
                         async move {
-                            Ok(vec![if context.get_string("type").as_deref() == Some("company") {
-                                Section::new("Company")
-                                    .schema([TextInput::new("name")])
-                                    .after_state_updated(move |context: Context| {
-                                        let company = Arc::clone(&company);
-                                        async move {
-                                            company.lock().expect("lock").push("company");
-                                            context.set("type", "person");
-                                            Ok(())
-                                        }
-                                    })
-                                    .into()
-                            } else {
-                                Component::from(Section::new("Person").schema([TextInput::new("name")]))
-                            }])
+                            Ok(vec![
+                                if context.get_string("type").as_deref() == Some("company") {
+                                    Section::new("Company")
+                                        .schema([TextInput::new("name")])
+                                        .after_state_updated(move |context: Context| {
+                                            let company = Arc::clone(&company);
+                                            async move {
+                                                company.lock().expect("lock").push("company");
+                                                context.set("type", "person");
+                                                Ok(())
+                                            }
+                                        })
+                                        .into()
+                                } else {
+                                    Component::from(
+                                        Section::new("Person").schema([TextInput::new("name")]),
+                                    )
+                                },
+                            ])
                         }
                     })])
                     .after_state_updated(move |_: Context| {
@@ -350,7 +381,10 @@ async fn a_hook_that_replaces_its_own_component_with_one_without_a_hook_still_bu
     );
 
     app.post(METHODS)
-        .json(common::update("name", &json!({ "type": "company", "name": "Acme" })))
+        .json(common::update(
+            "name",
+            &json!({ "type": "company", "name": "Acme" }),
+        ))
         .await
         .assert_ok();
     assert_eq!(*runs.lock().expect("lock"), ["company", "outer"]);
@@ -360,14 +394,12 @@ async fn a_hook_that_replaces_its_own_component_with_one_without_a_hook_still_bu
 async fn changes_to_one_field_run_its_hook_once_and_paths_that_arent_fields_run_nothing() {
     let hooks = Arc::new(Mutex::new(0));
     let counted = Arc::clone(&hooks);
-    let app = common::form_app(
-        Submitted::default()
-            .form()
-            .schema([TextInput::new("title").after_state_updated(move |_| {
-                *counted.lock().expect("lock") += 1;
-                async { Ok(()) }
-            })]),
-    );
+    let app = common::form_app(Submitted::default().form().schema([
+        TextInput::new("title").after_state_updated(move |_| {
+            *counted.lock().expect("lock") += 1;
+            async { Ok(()) }
+        }),
+    ]));
     let mut updated = vec![json!("title"); 500];
     updated.extend((0..400).map(|path| json!(format!("nope.{path}"))));
 
@@ -379,7 +411,8 @@ async fn changes_to_one_field_run_its_hook_once_and_paths_that_arent_fields_run_
 }
 
 #[laravel::test]
-async fn changes_to_fields_without_hooks_or_that_are_disabled_run_no_hook_and_keep_the_servers_values() {
+async fn changes_to_fields_without_hooks_or_that_are_disabled_run_no_hook_and_keep_the_servers_values()
+ {
     let submitted = Submitted::default();
     let panics = |_: Context| async { panic!("the hook of a disabled field ran") };
     let app = common::form_app(
@@ -432,19 +465,21 @@ async fn changes_to_fields_without_hooks_or_that_are_disabled_run_no_hook_and_ke
 async fn a_request_runs_the_hooks_of_at_most_max_hooked_changes_fields() {
     let hooks = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&hooks);
-    let app = common::form_app(
-        Submitted::default()
-            .form()
-            .schema([Repeater::new("items")
-                .max_items(200)
-                .schema([TextInput::new("name").after_state_updated(move |_| {
+    let app =
+        common::form_app(Submitted::default().form().schema([
+            Repeater::new("items").max_items(200).schema([
+                TextInput::new("name").after_state_updated(move |_| {
                     counted.fetch_add(1, Ordering::SeqCst);
                     async { Ok(()) }
-                })])]),
-    );
+                }),
+            ]),
+        ]));
     let request = |count: usize| {
         let items: Vec<String> = (0..count).map(|item| format!("i{item}")).collect();
-        let updated: Vec<String> = items.iter().map(|item| format!("items.{item}.name")).collect();
+        let updated: Vec<String> = items
+            .iter()
+            .map(|item| format!("items.{item}.name"))
+            .collect();
         let mut state = Map::new();
         state.insert("items".to_owned(), json!(items));
 
@@ -455,7 +490,10 @@ async fn a_request_runs_the_hooks_of_at_most_max_hooked_changes_fields() {
         json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": updated })
     };
 
-    app.post(METHODS).json(request(MAX_HOOKED_CHANGES)).await.assert_ok();
+    app.post(METHODS)
+        .json(request(MAX_HOOKED_CHANGES))
+        .await
+        .assert_ok();
     assert_eq!(hooks.load(Ordering::SeqCst), MAX_HOOKED_CHANGES);
 
     hooks.store(0, Ordering::SeqCst);
@@ -471,12 +509,12 @@ async fn a_request_runs_the_hooks_of_at_most_max_hooked_changes_fields() {
 async fn a_value_a_hook_sets_validates_as_the_browser_holds_it_in_the_same_request() {
     let submitted = Submitted::default();
     let app = common::form_app(submitted.form().schema([
-        Component::from(
-            TextInput::new("seed").after_state_updated(|context: Context| async move {
+        Component::from(TextInput::new("seed").after_state_updated(
+            |context: Context| async move {
                 context.set("qty", 5);
                 Ok(())
-            }),
-        ),
+            },
+        )),
         Component::from(TextInput::new("qty")),
     ]));
 

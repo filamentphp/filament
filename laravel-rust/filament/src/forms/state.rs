@@ -36,14 +36,19 @@ impl FormState {
     /// Which values these are, and how many times they changed: equal versions hold the same
     /// values, so a comparison with them can be remembered.
     pub(crate) fn version(&self) -> (usize, u64) {
-        (Arc::as_ptr(&self.0) as usize, self.0.changes.load(Ordering::SeqCst))
+        (
+            Arc::as_ptr(&self.0) as usize,
+            self.0.changes.load(Ordering::SeqCst),
+        )
     }
 
     /// The value at the state path `path`, such as `"city"` or `"address.city"`, or `null` when
     /// the form has no such value.
     #[must_use]
     pub fn get(&self, path: &str) -> Value {
-        get_path(&self.values(), path).cloned().unwrap_or(Value::Null)
+        get_path(&self.values(), path)
+            .cloned()
+            .unwrap_or(Value::Null)
     }
 
     /// The text value at the state path `path`, or `None` when it's empty or not text.
@@ -58,7 +63,11 @@ impl FormState {
     /// Sets the value at the state path `path`, such as `state.set("city", Value::Null)` to clear
     /// it. Later reads see it.
     pub fn set(&self, path: impl AsRef<str>, value: impl Into<Value>) {
-        set_path(Arc::make_mut(&mut self.values()), path.as_ref(), value.into());
+        set_path(
+            Arc::make_mut(&mut self.values()),
+            path.as_ref(),
+            value.into(),
+        );
         self.0.changes.fetch_add(1, Ordering::SeqCst);
     }
 
@@ -96,7 +105,9 @@ fn ordered_eq(left: &Map<String, Value>, right: &Map<String, Value>) -> bool {
         && left
             .iter()
             .zip(right)
-            .all(|((left_key, left), (right_key, right))| left_key == right_key && ordered_value_eq(left, right))
+            .all(|((left_key, left), (right_key, right))| {
+                left_key == right_key && ordered_value_eq(left, right)
+            })
 }
 
 fn ordered_value_eq(left: &Value, right: &Value) -> bool {
@@ -157,12 +168,19 @@ pub(crate) fn item_keys(value: &Value) -> impl Iterator<Item = String> + '_ {
         Value::Object(items) => (Some(items.keys().cloned()), None),
         Value::Array(items) => (
             None,
-            Some(items.iter().filter_map(|key| key.as_str().map(str::to_owned))),
+            Some(
+                items
+                    .iter()
+                    .filter_map(|key| key.as_str().map(str::to_owned)),
+            ),
         ),
         _ => (None, None),
     };
 
-    object.into_iter().flatten().chain(list.into_iter().flatten())
+    object
+        .into_iter()
+        .flatten()
+        .chain(list.into_iter().flatten())
 }
 
 /// The value of a field with items, with an empty item at each of `keys`, in order, which the

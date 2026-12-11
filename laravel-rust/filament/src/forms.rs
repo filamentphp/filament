@@ -405,7 +405,9 @@ fn float_text(float: f64) -> String {
         let text = format!("{float:e}");
 
         return match text.split_once('e') {
-            Some((mantissa, exponent)) if !exponent.starts_with('-') => format!("{mantissa}e+{exponent}"),
+            Some((mantissa, exponent)) if !exponent.starts_with('-') => {
+                format!("{mantissa}e+{exponent}")
+            }
             _ => text,
         };
     }

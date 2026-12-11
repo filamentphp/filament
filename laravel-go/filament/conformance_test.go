@@ -631,6 +631,7 @@ func conformanceFixture() *filament.Panel {
 							if ctx.Get("secondary_choice") == nil {
 								return nil, nil
 							}
+
 							return []filament.Component{filament.NewTextInput("choice").Default(func(ctx *filament.Context) (string, error) {
 								return ctx.String("source"), nil
 							})}, nil
@@ -642,7 +643,8 @@ func conformanceFixture() *filament.Panel {
 				}),
 			).FillUsing(func(*filament.Context) (any, error) {
 				return map[string]any{"source": "b", "secondary_source": "d", "phase": "draft"}, nil
-			})}),
+			}),
+		}),
 		filament.NewPage("expression-basics").Schema([]filament.Component{recordingConformanceForm("form",
 			filament.NewTextInput("mode"),
 			filament.NewTextInput("secret").Default("server-only").Hidden(true),

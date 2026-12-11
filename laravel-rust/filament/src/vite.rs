@@ -8,7 +8,11 @@ use laravel::view::minijinja::{Error, State, Value};
     clippy::needless_pass_by_value,
     reason = "MiniJinja passes keyword arguments by value"
 )]
-pub(crate) fn render(state: &State<'_, '_>, entry_point: String, options: Kwargs) -> Result<Value, Error> {
+pub(crate) fn render(
+    state: &State<'_, '_>,
+    entry_point: String,
+    options: Kwargs,
+) -> Result<Value, Error> {
     let app_styles: Option<Vec<String>> = options.get("app_styles")?;
     options.assert_all_used()?;
 
