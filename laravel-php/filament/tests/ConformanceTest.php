@@ -18,6 +18,7 @@ use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\HeadingLevel;
 use Filament\Schema\Method;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -202,7 +203,7 @@ class ConformanceFixture
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
-            static::subjectPage(), static::persistencePage(), Page::make('lock-resolution')->schema([$lockResolution]),
+            static::subjectPage(), static::persistencePage(), static::sectionsPage(), Page::make('lock-resolution')->schema([$lockResolution]),
             Page::make('protected-defaults')->schema([static::recordingForm('form', [
                 Repeater::make('items')->schema([
                     TextInput::make('kind')->disabled()->default('K')->submittedWhenDisabled(),
@@ -587,6 +588,30 @@ class ConformanceFixture
                 $remote('remote'),
             ]),
         ])]);
+    }
+
+    protected static function sectionsPage(): Page
+    {
+        return Page::make('sections')->schema([
+            Section::make('Default'),
+            Section::make()->description('Description only'),
+            Section::make('Billing')->headingLevel(HeadingLevel::H3)->aside(true),
+            Section::make('Reset')
+                ->headingLevel(static fn (): never => throw new RuntimeException('replaced heading level ran'))
+                ->headingLevel(HeadingLevel::H2)
+                ->aside(static fn (): never => throw new RuntimeException('replaced aside ran'))->aside(false),
+            Form::make('presentation')->schema([
+                TextInput::make('layout')->default('card')->live(),
+                Section::make('Billing')->key('expression')
+                    ->heading(Expression::when(Expression::state('layout')->is('headerless'), then: '', otherwise: 'Billing'))
+                    ->headingLevel(Expression::when(Expression::state('layout')->is('aside'), then: HeadingLevel::H4, otherwise: HeadingLevel::H3))
+                    ->aside(Expression::state('layout')->is('aside'))
+                    ->schema([TextInput::make('name')->default('Ada')]),
+                Section::make('Notes')->key('callback')
+                    ->headingLevel(static fn (Context $context): HeadingLevel => $context->getString('layout') === 'aside' ? HeadingLevel::H5 : HeadingLevel::H2)
+                    ->aside(static fn (Context $context): bool => $context->getString('layout') === 'aside'),
+            ]),
+        ]);
     }
 
     protected static function combinationsPage(): Page
