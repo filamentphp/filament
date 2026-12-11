@@ -744,7 +744,7 @@ return [
             'align_center' => 'Allinea al centro',
             'align_end' => 'Allinea alla fine',
             'align_justify' => 'Giustifica',
-            'align_start' => 'Allinea all\'inizio',
+            'align_start' => "Allinea all'inizio",
             'attach_files' => 'Allega file',
             'blockquote' => 'Citazione',
             'bold' => 'Grassetto',

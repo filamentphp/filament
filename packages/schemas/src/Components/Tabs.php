@@ -324,7 +324,7 @@ class Tabs extends Component implements HasEmbeddedView
 
         if (! $isScrollable) {
             $navAttributes = $navAttributes->merge([
-                'x-bind:class' => '{ \'fi-invisible\': ! overflowReady }',
+                'x-bind:class' => "{ 'fi-invisible': ! overflowReady }",
             ], escape: false);
         }
 

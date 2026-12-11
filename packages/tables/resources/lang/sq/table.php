@@ -92,7 +92,7 @@ return [
 
     'empty' => [
 
-        'heading' => 'S\'ka :model',
+        'heading' => "S'ka :model",
 
         'description' => 'Krijo një :model për të filluar.',
 

@@ -8,13 +8,13 @@ return [
 
         'heading' => 'Configurar codis de verificació per correu electrònic',
 
-        'description' => 'Necessitaràs introduïr el codi de 6 dígits que t\'enviem per correu electrònic cada cop que iniciïs sessió o realitzis accions sensibles. Revisa el correu per trobar el codi de 6 dígits i completar la configuració.',
+        'description' => "Necessitaràs introduïr el codi de 6 dígits que t'enviem per correu electrònic cada cop que iniciïs sessió o realitzis accions sensibles. Revisa el correu per trobar el codi de 6 dígits i completar la configuració.",
 
         'form' => [
 
             'code' => [
 
-                'label' => 'Introdueix el codi de 6 dígits que t\'enviem per correu electrònic',
+                'label' => "Introdueix el codi de 6 dígits que t'enviem per correu electrònic",
 
                 'validation_attribute' => 'codi',
 
@@ -27,7 +27,7 @@ return [
                         'notifications' => [
 
                             'resent' => [
-                                'title' => 'T\'hem enviat un codi nou per correu electrònic.',
+                                'title' => "T'hem enviat un codi nou per correu electrònic.",
                             ],
 
                             'throttled' => [
@@ -65,7 +65,7 @@ return [
     'notifications' => [
 
         'enabled' => [
-            'title' => 'S\'han activat els codis de verificació per correu electrònic',
+            'title' => "S'han activat els codis de verificació per correu electrònic",
         ],
 
     ],

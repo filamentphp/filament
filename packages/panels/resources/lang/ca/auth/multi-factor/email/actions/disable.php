@@ -14,7 +14,7 @@ return [
 
             'code' => [
 
-                'label' => 'Ingressa el codi de 6 dígits que t\'enviem per correu electrònic',
+                'label' => "Ingressa el codi de 6 dígits que t'enviem per correu electrònic",
 
                 'validation_attribute' => 'codi',
 
@@ -27,7 +27,7 @@ return [
                         'notifications' => [
 
                             'resent' => [
-                                'title' => 'T\'hem enviat un codi nou per correu electrònic.',
+                                'title' => "T'hem enviat un codi nou per correu electrònic.",
                             ],
 
                             'throttled' => [

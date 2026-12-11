@@ -1177,17 +1177,17 @@ describe('relationship columns', function (): void {
         // Create posts with those authors (posts table has searchable 'title' column)
         $postByAlice = Post::factory()->create([
             'author_id' => $userAlice->id,
-            'title' => 'Alice\'s Post',
+            'title' => "Alice's Post",
         ]);
 
         $postByBob = Post::factory()->create([
             'author_id' => $userBob->id,
-            'title' => 'Bob\'s Post',
+            'title' => "Bob's Post",
         ]);
 
         $postByCharlie = Post::factory()->create([
             'author_id' => $userCharlie->id,
-            'title' => 'Charlie\'s Post',
+            'title' => "Charlie's Post",
         ]);
 
         livewire(PostsTableWithQualifiedColumns::class)

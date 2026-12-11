@@ -182,7 +182,7 @@ describe('basic validation', function (): void {
 });
 
 describe('string validation rules', function (): void {
-    test('the `in()` rule behaves the same as Laravel\'s', function (?string $input, array | Arrayable | string | Closure $allowed): void {
+    test("the `in()` rule behaves the same as Laravel's", function (?string $input, array | Arrayable | string | Closure $allowed): void {
         $filamentFails = [];
 
         $laravelFails = [];
@@ -303,7 +303,7 @@ describe('string validation rules', function (): void {
             ->toBeEmpty();
     });
 
-    test('the `notIn()` rule behaves the same as Laravel\'s', function (?string $input, array | Arrayable | string | Closure $allowed): void {
+    test("the `notIn()` rule behaves the same as Laravel's", function (?string $input, array | Arrayable | string | Closure $allowed): void {
         $filamentFails = [];
 
         $laravelFails = [];
@@ -428,7 +428,7 @@ describe('string validation rules', function (): void {
             ->toBeEmpty();
     });
 
-    test('the `startsWith()` rule behaves the same as Laravel\'s', function (?string $input, array | Arrayable | string | Closure $allowed): void {
+    test("the `startsWith()` rule behaves the same as Laravel's", function (?string $input, array | Arrayable | string | Closure $allowed): void {
         $filamentFails = [];
 
         $laravelFails = [];
@@ -562,7 +562,7 @@ describe('string validation rules', function (): void {
             ->toBeEmpty();
     });
 
-    test('the `doesntStartWith()` rule behaves the same as Laravel\'s', function (?string $input, array | Arrayable | string | Closure $allowed): void {
+    test("the `doesntStartWith()` rule behaves the same as Laravel's", function (?string $input, array | Arrayable | string | Closure $allowed): void {
         $filamentFails = [];
 
         $laravelFails = [];
@@ -696,7 +696,7 @@ describe('string validation rules', function (): void {
             ->toBeEmpty();
     });
 
-    test('the `endsWith()` rule behaves the same as Laravel\'s', function (?string $input, array | Arrayable | string | Closure $allowed): void {
+    test("the `endsWith()` rule behaves the same as Laravel's", function (?string $input, array | Arrayable | string | Closure $allowed): void {
         $filamentFails = [];
 
         $laravelFails = [];
@@ -830,7 +830,7 @@ describe('string validation rules', function (): void {
             ->toBeEmpty();
     });
 
-    test('the `doesntEndWith()` rule behaves the same as Laravel\'s', function (?string $input, array | Arrayable | string | Closure $allowed): void {
+    test("the `doesntEndWith()` rule behaves the same as Laravel's", function (?string $input, array | Arrayable | string | Closure $allowed): void {
         $filamentFails = [];
 
         $laravelFails = [];

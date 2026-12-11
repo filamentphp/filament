@@ -1134,7 +1134,7 @@ describe('session persistence', function (): void {
             ->toBe('filament.tables.' . hash('sha256', $livewire::class) . '.grouping');
     });
 
-    it('can persist the grouping in the user\'s session', function (): void {
+    it("can persist the grouping in the user's session", function (): void {
         Post::factory()->count(10)->create();
 
         livewire(PostsTableWithGroupPersistedInSession::class)
@@ -1146,7 +1146,7 @@ describe('session persistence', function (): void {
             ->assertSet('tableGrouping', 'author.name:asc');
     });
 
-    it('can clear the persisted grouping in the user\'s session', function (): void {
+    it("can clear the persisted grouping in the user's session", function (): void {
         Post::factory()->count(10)->create();
 
         livewire(PostsTableWithGroupPersistedInSession::class)
@@ -1167,7 +1167,7 @@ describe('session persistence', function (): void {
             ->assertSet('tableGrouping', 'author.name:asc');
     });
 
-    it('does not persist the grouping in the user\'s session by default', function (): void {
+    it("does not persist the grouping in the user's session by default", function (): void {
         Post::factory()->count(10)->create();
 
         livewire(PostsTable::class)

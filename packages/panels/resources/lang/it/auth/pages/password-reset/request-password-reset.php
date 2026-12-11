@@ -33,7 +33,7 @@ return [
     'notifications' => [
 
         'sent' => [
-            'body' => 'Se il tuo account non esiste, non riceverai l\'email.',
+            'body' => "Se il tuo account non esiste, non riceverai l'email.",
         ],
 
         'throttled' => [

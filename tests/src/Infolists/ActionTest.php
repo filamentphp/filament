@@ -37,7 +37,7 @@ describe('calling actions', function (): void {
             ->assertDispatched('foo', $value);
     });
 
-    it('can validate an action\'s data', function (): void {
+    it("can validate an action's data", function (): void {
         livewire(InfolistActions::class)
             ->callAction(TestAction::make('setValue')->schemaComponent('textEntry'), data: [
                 'value' => null,

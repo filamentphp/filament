@@ -12,7 +12,7 @@ use function Filament\Tests\livewire;
 uses(TestCase::class);
 
 describe('form and field existence', function (): void {
-    it('has a form with the default name \'form\'', function (): void {
+    it("has a form with the default name 'form'", function (): void {
         livewire(TestComponentWithForm::class)
             ->assertFormExists();
     });

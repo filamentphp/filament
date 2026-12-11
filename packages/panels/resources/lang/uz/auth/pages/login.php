@@ -10,7 +10,7 @@ return [
 
         'register' => [
             'before' => 'yoki',
-            'label' => 'hisob qaydnomasini ro\'yxatdan o\'tkazing',
+            'label' => "hisob qaydnomasini ro'yxatdan o'tkazing",
         ],
 
         'request_password_reset' => [
@@ -45,7 +45,7 @@ return [
 
     'messages' => [
 
-        'failed' => 'Siz kiritgan foydalanuvchi nomi yoki parol noto\'g\'ri.',
+        'failed' => "Siz kiritgan foydalanuvchi nomi yoki parol noto'g'ri.",
 
     ],
 
@@ -53,7 +53,7 @@ return [
 
         'throttled' => [
             'title' => 'Kirish uchun urinishlar soni juda koʻp',
-            'body' => 'Iltimos, :seconds soniyadan keyin qayta urinib ko\'ring.',
+            'body' => "Iltimos, :seconds soniyadan keyin qayta urinib ko'ring.",
         ],
 
     ],

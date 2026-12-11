@@ -527,7 +527,7 @@ describe('reordering', function (): void {
             ->and(DB::table('department_ticket')->where('ticket_id', $ticket->getKey())->where('department_id', $admittedDepartment->getKey())->value('sort'))->toEqual(1);
     })->with(['modifyQueryUsing', 'global scope']);
 
-    it('does not reorder another parent\'s pivot records', function (): void {
+    it("does not reorder another parent's pivot records", function (): void {
         $departments = Department::factory()->count(3)->create();
 
         $ticket = Ticket::factory()->create();
