@@ -50,6 +50,7 @@ func (p *Page) Colors(colors ...ColorRegistration) *Page {
 		registrations = append(registrations, colorRegistration{color.name, color.format, slices.Clone(color.shades)})
 	}
 	p.colors = registrations
+
 	return p
 }
 

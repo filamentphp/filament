@@ -915,6 +915,7 @@ fn registered_colors() -> Page {
     let navy = ColorRegistration::single("navy");
     let status = ColorRegistration::pair("status");
     let brand = ColorRegistration::palette("brand", [900, 50, 500]);
+
     let (navy_color, status_color, brand_color) = (navy.color(), status.color(), brand.color());
 
     Page::new("registered-colors")
@@ -931,6 +932,7 @@ fn registered_colors() -> Page {
             Text::new("Callback")
                 .color(move |_: Context| {
                     let color = status_color.clone();
+
                     async move { Ok(color) }
                 })
                 .into(),
@@ -938,7 +940,9 @@ fn registered_colors() -> Page {
                 .color(when(state("mode").is("brand"), brand_color, navy_color))
                 .into(),
             Text::new("Reset")
-                .color(|_: Context| async { Err(laravel::Error::msg("the replaced color callback ran")) })
+                .color(|_: Context| async {
+                    Err(laravel::Error::msg("the replaced color callback ran"))
+                })
                 .color(Color::Gray)
                 .badge(true)
                 .badge(false)

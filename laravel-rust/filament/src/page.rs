@@ -58,14 +58,19 @@ impl Page {
     #[must_use]
     pub fn colors(mut self, colors: impl IntoIterator<Item = ColorRegistration>) -> Self {
         let colors: Vec<_> = colors.into_iter().collect();
+
         for (index, color) in colors.iter().enumerate() {
             assert!(
-                !colors[..index].iter().any(|previous| previous.name() == color.name()),
+                !colors[..index]
+                    .iter()
+                    .any(|previous| previous.name() == color.name()),
                 "duplicate color registration {:?}",
                 color.name()
             );
         }
+
         self.colors = colors;
+
         self
     }
 

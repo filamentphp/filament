@@ -75,13 +75,16 @@ impl ColorRegistration {
     #[must_use]
     pub fn palette(name: impl Into<String>, shades: impl IntoIterator<Item = u16>) -> Self {
         let shades: Vec<_> = shades.into_iter().collect();
+
         assert!(!shades.is_empty(), "a palette needs shades");
+
         for (index, shade) in shades.iter().enumerate() {
             assert!(
                 *shade <= 1000 && !shades[..index].contains(shade),
                 "palette shades must be distinct integers from 0 to 1000"
             );
         }
+
         Self::new(name, ColorFormat::Palette { shades })
     }
 
@@ -97,13 +100,15 @@ impl ColorRegistration {
 
     fn new(name: impl Into<String>, format: ColorFormat) -> Self {
         let name = name.into();
+
         assert!(
             name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-                && name
-                    .bytes()
-                    .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == b'-'),
+                && name.bytes().all(|character| character.is_ascii_lowercase()
+                    || character.is_ascii_digit()
+                    || character == b'-'),
             "invalid color name {name:?}"
         );
+
         Self { name, format }
     }
 }

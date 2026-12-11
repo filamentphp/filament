@@ -36,6 +36,7 @@ func PaletteColor(name string, shades ...int) ColorRegistration {
 		}
 		seen[shade] = true
 	}
+
 	return newColorRegistration(name, "palette", shades)
 }
 
@@ -48,6 +49,7 @@ func newColorRegistration(name, format string, shades []int) ColorRegistration {
 	if !colorName.MatchString(name) {
 		panic("filament: invalid color name " + name)
 	}
+
 	return ColorRegistration{name: name, format: format, shades: slices.Clone(shades)}
 }
 

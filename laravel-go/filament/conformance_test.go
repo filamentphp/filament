@@ -667,6 +667,7 @@ func conformanceRegisteredColors() *filament.Page {
 	navy := filament.SingleColor("navy")
 	status := filament.PairedColor("status")
 	brand := filament.PaletteColor("brand", 900, 50, 500)
+
 	return filament.NewPage("registered-colors").
 		Colors(filament.SingleColor("replaced")).
 		Colors(navy, status, brand).
