@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Support\Facades\FilamentTimezone;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\Summarizers\Average;
@@ -9,6 +10,7 @@ use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Columns\Summarizers\Values;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
@@ -323,6 +325,67 @@ describe('`Range` summarizer', function (): void {
             ->and(Range::make()->limit(2, null)->formatState(['ééé', '界界']))
             ->toBe(['éé', '界']);
     });
+
+    it('can override the timezone of `minimalDateTimeDifference()`', function (string $method, bool $usesClosure): void {
+        FilamentTimezone::set('America/New_York');
+
+        $range = Range::make()->minimalDateTimeDifference(
+            timezone: $usesClosure ? static fn (): string => 'Pacific/Auckland' : 'Pacific/Auckland',
+        );
+
+        $column = TextColumn::make('published_at')
+            ->table(livewire(PostsTable::class)->instance()->getTable())
+            ->summarize($range);
+
+        if ($method === 'timezone') {
+            $column->dateTime()->timezone('Pacific/Auckland');
+        } else {
+            $column->dateTime(timezone: 'Pacific/Auckland');
+        }
+
+        expect($column->formatState('2024-01-01 23:30:00'))->toBe('Jan 2, 2024 12:30:00')
+            ->and($range->formatState(['2024-01-01 23:30:00', '2024-01-01 23:45:00']))
+            ->toBe(['Jan 2, 2024 12:30:00', 'Jan 2, 2024 12:45:00']);
+    })->with(['timezone', 'dateTime'])->with([false, true]);
+
+    it('formats `minimalDateTimeDifference()` in the Filament timezone', function (bool $usesClosure): void {
+        FilamentTimezone::set('Pacific/Auckland');
+
+        $range = Range::make()->minimalDateTimeDifference(timezone: $usesClosure ? static fn (): ?string => null : null);
+
+        TextColumn::make('published_at')
+            ->dateTime()
+            ->table(livewire(PostsTable::class)->instance()->getTable())
+            ->summarize($range);
+
+        expect($range->formatState(['2024-01-01 10:00:00', '2024-01-01 12:00:00']))
+            ->toBe(['Jan 1, 2024', 'Jan 2, 2024']);
+    })->with([false, true]);
+
+    it('does not apply the Filament timezone to date-only ranges', function (): void {
+        FilamentTimezone::set('America/New_York');
+
+        $range = Range::make()->minimalDateTimeDifference();
+
+        TextColumn::make('published_at')
+            ->date()
+            ->table(livewire(PostsTable::class)->instance()->getTable())
+            ->summarize($range);
+
+        expect($range->formatState(['2024-01-01', '2024-01-02']))
+            ->toBe(['Jan 1, 2024', 'Jan 2, 2024']);
+    });
+
+    it('renders date ranges independently of row-dependent column timezones', function (bool $groupsOnly): void {
+        FilamentTimezone::set('Pacific/Auckland');
+
+        Post::factory()->create(['title' => 'Pacific/Auckland', 'is_published' => true, 'published_at' => '2024-01-01 23:30:00']);
+        Post::factory()->create(['title' => 'America/New_York', 'is_published' => true, 'published_at' => '2024-01-01 23:45:00']);
+
+        livewire(TableWithRowDependentRangeTimezones::class, ['groupsOnly' => $groupsOnly])
+            ->assertSee('Jan 2, 2024 12:30:00')
+            ->assertSee('Jan 2, 2024 12:45:00');
+    })->with([false, true]);
 });
 
 describe('`Sum` summarizer', function (): void {
@@ -381,3 +444,23 @@ describe('`Values` summarizer', function (): void {
         expect($summarizer->query(Post::query()->orderByDesc('rating'))->getState())->toBe([19, 7, 2]);
     });
 });
+
+class TableWithRowDependentRangeTimezones extends PostsTable
+{
+    public bool $groupsOnly = false;
+
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->columns([
+                TextColumn::make('title'),
+                TextColumn::make('published_at')
+                    ->dateTime()
+                    ->timezone(static fn (Post $record, string $state): string => $record->title)
+                    ->summarize(Range::make()->minimalDateTimeDifference()),
+            ])
+            ->groups(['is_published'])
+            ->defaultGroup('is_published')
+            ->groupsOnly($this->groupsOnly);
+    }
+}

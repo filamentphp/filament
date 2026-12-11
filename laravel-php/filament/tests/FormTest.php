@@ -2,6 +2,7 @@
 
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
@@ -336,6 +337,61 @@ it('injects scoped utilities into fills, settings, hooks, transforms and submit 
 
     expect($saved)->toBe(['address' => ['city' => 'YORK:Paris to York'], 'summary' => 'Paris to York']);
 });
+
+it('preserves source objects for custom `toBrowser()` conversions', function (): void {
+    $field = new class('email') extends TextInput
+    {
+        public function toBrowser(Context $context, mixed $value): mixed
+        {
+            return $value instanceof stdClass ? $value->address : parent::toBrowser($context, $value);
+        }
+    };
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')
+            ->fillUsing(static fn (): array => ['email' => (object) ['address' => 'ada@example.com']])
+            ->schema([$field]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state.email', 'ada@example.com');
+});
+
+it('rejects custom simple collections with record identity during requests', function (string $method): void {
+    $field = new class('tags') extends Field
+    {
+        public function getType(): string
+        {
+            return 'checklist';
+        }
+
+        public function getItemSchema(?Context $context = null): ?Schema
+        {
+            return $this->getSchema($context);
+        }
+
+        public function getSimpleItem(): ?string
+        {
+            return 'tag';
+        }
+
+        public function getItemIdentity(): ?string
+        {
+            return '_record';
+        }
+    };
+    $field->schema([TextInput::make('tag')]);
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([
+            Section::make('Dynamic')->schema(static fn (): array => [$field]),
+        ]),
+    ])])->register();
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $method === 'GET'
+        ? $this->get('/admin/settings', ['X-Inertia' => 'true'])
+        : $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => ['tags' => ['0'], 'tags.0.tag' => 'news', 'tags.0._record' => 123]]))
+        ->toThrow(LogicException::class, 'A simple collection cannot have item identity');
+})->with(['GET', 'POST']);
 
 it('keeps method arguments separate from contextual injections and reading methods isolated', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([

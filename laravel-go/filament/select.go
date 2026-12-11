@@ -578,6 +578,7 @@ func (s *Select) applyOptionDisabling(ctx context.Context, options []SelectOptio
 		}
 		option.Disabled = disabled
 	}
+
 	return options, nil
 }
 
@@ -611,6 +612,7 @@ func (s *Select) selectedOptions(ctx context.Context, values []string, state *Fo
 			ordered = append(ordered, option)
 		}
 	}
+
 	return s.applyOptionDisabling(ctx, ordered, state)
 }
 

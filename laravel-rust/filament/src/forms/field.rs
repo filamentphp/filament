@@ -173,6 +173,14 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         None
     }
 
+    /// The name of the one field each item holds, for a field with [`Field::item_schema`] whose
+    /// value is a flat list of that field's values, such as a simple [`Repeater`](super::Repeater),
+    /// or `None` for a list of objects, as by default. The form fills each item from one value,
+    /// holding it under this name, and submits each item as its value.
+    fn simple_item(&self) -> Option<&str> {
+        None
+    }
+
     /// The props of one item's `repeater-item` node besides its `item` key, for a field with
     /// [`Field::item_schema`], built with [`Props`] so the browser follows their
     /// [`Expression`](crate::expression::Expression)s. `context` is inside the item, so

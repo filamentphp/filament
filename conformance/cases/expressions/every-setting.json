@@ -422,6 +422,7 @@
                                             "props": {
                                                 "addActionLabel": "Add to rows",
                                                 "addActionAlignment": "start",
+                                                "simple": false,
                                                 "addBetween": false,
                                                 "addBetweenActionLabel": "Insert between",
                                                 "addable": true,

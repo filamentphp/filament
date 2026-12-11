@@ -38,6 +38,7 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 				}
 				marked := *note
 				marked.Body = "bound-marker"
+
 				return &marked, nil
 			})
 			section := filament.NewSection("Bound").Subject(bound).Hidden(true).Header(func(ctx *filament.Context) ([]filament.Component, error) {
@@ -48,6 +49,7 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 				if conditional && (note == nil || note.Body != "bound-marker") {
 					return nil, nil
 				}
+
 				return []filament.Component{
 					filament.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().
 						AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
@@ -55,6 +57,7 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 								deleteChecks++
 								return web.Errorf(http.StatusForbidden, "Annotation deletion denied.")
 							}
+
 							return nil
 						})).Schema([]filament.Component{filament.NewTextInput("content")}),
 				}, nil
@@ -115,6 +118,7 @@ func TestPersistenceCallbacksKeepExplicitInheritedAndClearedSubjects(t *testing.
 					t.Errorf("%s lost its bound subject: %v, %v", name, post, err)
 				}
 			}
+
 			return false, nil
 		}
 	}
@@ -139,6 +143,7 @@ func TestPersistenceCallbacksKeepExplicitInheritedAndClearedSubjects(t *testing.
 				return false, errors.New("the collection visibility callback lost its owning subject")
 			}
 			_, err := ctx.Subject[persistedArticle]()
+
 			return false, err
 		}).Schema([]filament.Component{
 			filament.NewTextInput("body"),
@@ -178,6 +183,7 @@ func TestPersistenceKeepsTheSubjectResolvedBeforeSubmissionProjection(t *testing
 		if ctx.String("title") == "Changed" && ctx.String("helper") != "kept" {
 			return nil, errors.New("the subject resolver lost its unsubmitted helper")
 		}
+
 		return &subjectPost{ID: ctx.String("helper")}, nil
 	})
 	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
@@ -191,6 +197,7 @@ func TestPersistenceKeepsTheSubjectResolvedBeforeSubmissionProjection(t *testing
 			if ctx.String("helper") != "kept" {
 				return false, errors.New("the visibility callback lost its unsubmitted helper")
 			}
+
 			return false, nil
 		}).Schema([]filament.Component{filament.NewTextInput("title")}),
 	}))
@@ -224,6 +231,7 @@ func TestIndependentPersistenceFormsDoNotShareTypeOnlySubjectParents(t *testing.
 						if note == nil || note.Body != expected {
 							t.Errorf("%s form received parent %v", expected, note)
 						}
+
 						return "helper", nil
 					}),
 				}),
@@ -302,6 +310,7 @@ func TestRelationshipConditionsFreezeValidatedStateAndAuthorizeRecursiveDeletion
 				if operation == filament.PersistenceOperationCreate {
 					creates++
 				}
+
 				return nil
 			})).RelationshipCondition(func(ctx *filament.Context) (bool, error) {
 			checks++
@@ -318,6 +327,7 @@ func TestRelationshipConditionsFreezeValidatedStateAndAuthorizeRecursiveDeletion
 			if ctx.Get("mode") == "error" {
 				return false, web.Errorf(http.StatusForbidden, "Cannot evaluate this condition.")
 			}
+
 			return ctx.Get("mode") == "on", nil
 		}).Schema([]filament.Component{
 			filament.NewTextInput("body").Required(true),
@@ -329,11 +339,13 @@ func TestRelationshipConditionsFreezeValidatedStateAndAuthorizeRecursiveDeletion
 							return web.Errorf(http.StatusForbidden, "Cannot delete this annotation.")
 						}
 					}
+
 					return nil
 				})).RelationshipCondition(func(ctx *filament.Context) (bool, error) {
 				if ctx.Get("../mode") != "on" {
 					return false, fmt.Errorf("descendant condition ran below a false parent condition")
 				}
+
 				return false, nil
 			}).Schema([]filament.Component{filament.NewTextInput("content")}),
 		}),
@@ -484,6 +496,7 @@ func TestRelationshipConditionsKeepRelatedScopesAndOriginalItemContainersAcrossT
 				transformed = true
 				items := value.([]any)
 				slices.Reverse(items)
+
 				return append([]any{map[string]any{"_record": nil, "body": "Extra", "annotation": map[string]any{"content": "Do not create"}}}, items...), nil
 			}).Schema([]filament.Component{
 			filament.NewTextInput("driver").Default("drop").Submitted(false),
@@ -505,6 +518,7 @@ func TestRelationshipConditionsKeepRelatedScopesAndOriginalItemContainersAcrossT
 					if ctx.Get("../../mode") != "enabled" {
 						t.Error("condition lost its root source state")
 					}
+
 					return ctx.Get("driver") == "keep", nil
 				}).Schema([]filament.Component{filament.NewTextInput("content")}),
 		}),
@@ -552,6 +566,7 @@ func TestRelationshipConditionsReadServerOnlyHelpersBeforeCreatingTheirOwner(t *
 							return fmt.Errorf("write authorization lost its saved parent: %w", err)
 						}
 					}
+
 					return nil
 				})).Schema([]filament.Component{filament.NewTextInput("summary")})
 			if callback {
@@ -561,6 +576,7 @@ func TestRelationshipConditionsReadServerOnlyHelpersBeforeCreatingTheirOwner(t *
 					if err != nil || parent != nil {
 						return false, fmt.Errorf("condition did not retain its unsaved owner: %w", err)
 					}
+
 					return ctx.Get("mode") == "on", nil
 				})
 			}

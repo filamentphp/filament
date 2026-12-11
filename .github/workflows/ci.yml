@@ -430,6 +430,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             conformance/package-lock.json
+            ui/package-lock.json
             laravel-php/demo/package-lock.json
             laravel-rust/demo/package-lock.json
             laravel-go/demo/package-lock.json

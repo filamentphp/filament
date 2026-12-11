@@ -7,7 +7,7 @@
 # `--db` (or the `CHECK_DB` environment variable) runs only the Laravel Rust or Laravel Go tests, against
 # that database, as CI's database jobs do. In an orb, start it first with
 # `.agents/database start <db>`. Set `DB_PASSWORD` if the database's root user has one.
-# Formatting is not checked: CI commits it on 5.x.
+# Standalone formatter checks are skipped: CI commits their output on 5.x.
 
 set -euo pipefail
 
@@ -123,6 +123,10 @@ check_ui() {
     # All three Neo backends check their responses against this schema in the conformance tests.
     step conformance npm ci --ignore-scripts
     step conformance npm run schema:check
+
+    step ui npm ci --ignore-scripts
+    step ui npm run types:check
+    step ui npm run lint
 
     # Each Neo demo type-checks and builds the shared frontend.
     for demo in laravel-php/demo laravel-rust/demo laravel-go/demo; do

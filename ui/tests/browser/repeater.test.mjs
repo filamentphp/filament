@@ -17,6 +17,7 @@ function repeater(
         addBetween = false,
         addBetweenActionLabel = 'Insert between',
         addActionAlignment = 'start',
+        simple = false,
         itemProps = () => ({}),
     } = {},
 ) {
@@ -32,6 +33,7 @@ function repeater(
             addBetween,
             addBetweenActionLabel,
             addActionAlignment,
+            simple,
             disabled,
             required: false,
             helperText: null,
@@ -668,6 +670,109 @@ test('`RepeaterField` inserts an item between two others, focuses it and aligns 
         requests.map((request) => [request.method, request.arguments]),
         [['add', { after: 'ada' }]],
     )
+})
+
+test('a simple `RepeaterField` puts each field before its actions, keeps its label as its name and focuses added fields', async (context) => {
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const members = ['ada', 'grace', 'added']
+
+            return route.fulfill({
+                json: {
+                    result: null,
+                    state: { members, 'members.added.name': '' },
+                    nodes: {
+                        'settings.members': repeater(members, { simple: true }),
+                    },
+                },
+            })
+        },
+        {
+            state: {
+                members: ['ada', 'grace'],
+                'members.ada.name': 'Ada',
+                'members.grace.name': 'Grace',
+            },
+            component: repeater(['ada', 'grace'], { simple: true }),
+        },
+    )
+    const names = page.getByRole('textbox', {
+        name: 'Member name',
+        exact: true,
+    })
+
+    await expect(names).toHaveCount(2)
+    // The keyboard reaches each field, then the actions for its own item.
+    await names.first().focus()
+    await page.keyboard.press('Tab')
+    await expect(
+        page.getByRole('toolbar', {
+            name: 'Actions for item 1 of members',
+            exact: true,
+        }),
+    ).toContainText('Duplicate')
+    await expect(page.locator(':focus')).toHaveAccessibleName(
+        /item 1 of members$/,
+    )
+
+    await page.getByRole('button', { name: 'Add member', exact: true }).click()
+    await expect(names).toHaveCount(3)
+    await expect(names.nth(2)).toBeFocused()
+})
+
+test('deleting a simple item that holds a simple repeater focuses the next item\'s own actions', async (context) => {
+    const cells = (row) => ({
+        ...repeater(['c'], {
+            name: `rows.${row}.cells`,
+            label: 'Cells',
+            addLabel: 'Add cell',
+            simple: true,
+        }),
+        key: `settings.rows.${row}.cells`,
+    })
+    const rows = (items) => {
+        const outer = repeater(items, {
+            name: 'rows',
+            label: 'Rows',
+            addLabel: 'Add row',
+            simple: true,
+        })
+        outer.schema = outer.schema.map((item) => ({
+            ...item,
+            schema: [cells(item.props.item)],
+        }))
+
+        return outer
+    }
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({
+                json: {
+                    result: null,
+                    state: { rows: ['b'] },
+                    nodes: { 'settings.rows': rows(['b']) },
+                },
+            }),
+        {
+            state: {
+                rows: ['a', 'b'],
+                'rows.a.cells': ['c'],
+                'rows.a.cells.c.name': 'A',
+                'rows.b.cells': ['c'],
+                'rows.b.cells.c.name': 'B',
+            },
+            component: rows(['a', 'b']),
+        },
+    )
+
+    await page
+        .getByRole('button', { name: 'Delete item 1 of rows', exact: true })
+        .click()
+    await expect(
+        page.getByRole('button', { name: 'Move up item 1 of rows', exact: true }),
+    ).toBeFocused()
 })
 
 test('`RepeaterField` connects its helper and server validation error to Add and focuses the invalid control', async (context) => {

@@ -44,6 +44,7 @@ func posts() *filament.Page {
 					if err != nil {
 						return nil, err
 					}
+
 					return &post, nil
 				})
 			}

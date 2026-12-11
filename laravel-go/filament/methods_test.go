@@ -644,7 +644,8 @@ func (*shaped) Methods() map[string]filament.Method {
 		"case": filament.NewMethod(func(_ *filament.Context, arguments struct {
 			Upper string `json:"WORD"`
 			Lower int    `json:"word"`
-		}) (string, error) {
+		},
+		) (string, error) {
 			return fmt.Sprintf("%s:%d", arguments.Upper, arguments.Lower), nil
 		}),
 		"dominance": filament.NewMethod(func(_ *filament.Context, arguments struct {
@@ -652,12 +653,14 @@ func (*shaped) Methods() map[string]filament.Method {
 			taggedArgument
 			shapedBase
 			Item int `json:"item"`
-		}) (string, error) {
+		},
+		) (string, error) {
 			return fmt.Sprintf("%d:%d", arguments.Number, arguments.Item), nil
 		}),
 		"custom": filament.NewMethod(func(_ *filament.Context, _ struct {
 			Value rejectedArgument `json:"value"`
-		}) (any, error) {
+		},
+		) (any, error) {
 			return nil, nil
 		}),
 		"decoded": filament.NewMethod(func(_ *filament.Context, _ struct{ *argumentDecoder }) (string, error) {
@@ -666,7 +669,8 @@ func (*shaped) Methods() map[string]filament.Method {
 		"optional": filament.NewMethod(func(_ *filament.Context, arguments struct {
 			Count int `json:"count"`
 			*OptionalArgumentGroup
-		}) (bool, error) {
+		},
+		) (bool, error) {
 			return arguments.OptionalArgumentGroup != nil, nil
 		}),
 		"echo": filament.NewMethod(func(_ *filament.Context, arguments struct {
@@ -801,13 +805,16 @@ func TestTypedSubmissionsValidateEveryBoundAlias(t *testing.T) {
 			if invalid {
 				return nil, nil
 			}
+
 			return []string{"earlier"}, nil
 		}),
 	}).SubmitUsing(func(_ *filament.Context, arguments struct {
 		Names []string `json:"names"`
-	}) error {
+	},
+	) error {
 		submissions++
 		assertJSONEqual(t, arguments.Names, []string{})
+
 		return nil
 	}))
 	assertSubmitted(t, submit(client, map[string]any{}))
@@ -826,11 +833,13 @@ func TestTypedSubmissionsKeepOptionalEmbeddingsAndCustomDecoders(t *testing.T) {
 		SubmitUsing(func(_ *filament.Context, arguments struct {
 			Title string `json:"title"`
 			*OptionalArgumentGroup
-		}) error {
+		},
+		) error {
 			submissions++
 			if arguments.Title != "Submitted" || arguments.OptionalArgumentGroup != nil {
 				t.Errorf("got %v, want Submitted with no optional group", arguments)
 			}
+
 			return nil
 		}))
 	assertSubmitted(t, submit(optional, map[string]any{"title": "Submitted"}))

@@ -165,6 +165,7 @@ func missingArgument(input map[string]any, arguments reflect.Type) string {
 			}) {
 				continue
 			}
+
 			return field.name
 		}
 	}
@@ -228,8 +229,10 @@ func argumentFields(arguments reflect.Type) []argumentField {
 			if left.tagged {
 				return -1
 			}
+
 			return 1
 		}
+
 		return slices.Compare(left.field.Index, right.field.Index)
 	})
 	selected := fields[:0]
@@ -244,6 +247,7 @@ func argumentFields(arguments reflect.Type) []argumentField {
 		fields = fields[end:]
 	}
 	slices.SortFunc(selected, func(left, right argumentField) int { return slices.Compare(left.field.Index, right.field.Index) })
+
 	return selected
 }
 
