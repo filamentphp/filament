@@ -178,14 +178,11 @@ trait CanSortRecords
         $qualifiedKeyName = $query->getModel()->getQualifiedKeyName();
 
         foreach (get_query_orders($query) as $order) {
-            if (($order['column'] ?? null) === $qualifiedKeyName) {
-                return $query;
-            }
-
             if (
-                is_string($order['column'] ?? null) &&
-                str($order['column'])->afterLast('.')->is(
-                    (string) str($qualifiedKeyName)->afterLast('.'),
+                in_array($order['column'] ?? null, [$query->getModel()->getKeyName(), $qualifiedKeyName], true) ||
+                (
+                    is_string($order['column'] ?? null) &&
+                    str_ends_with($order['column'], ".{$qualifiedKeyName}")
                 )
             ) {
                 return $query;
