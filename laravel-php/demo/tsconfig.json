@@ -9,6 +9,7 @@
         "isolatedModules": true,
         "esModuleInterop": true,
         "skipLibCheck": true,
+        "preserveSymlinks": true,
         "forceConsistentCasingInFileNames": true,
         "types": ["vite/client", "node"],
         "paths": {
