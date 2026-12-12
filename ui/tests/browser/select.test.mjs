@@ -414,7 +414,7 @@ test('a queued submit keeps a `Select` choice made after a live request was sent
     await page.route('http://select.test/bound', async (route) => {
         const request = route.request().postDataJSON()
         requests.push(request)
-        if (requests.length > 1) {
+        if (request.method === 'submit') {
             return route.fulfill({ json: { result: null } })
         }
 
@@ -425,7 +425,19 @@ test('a queued submit keeps a `Select` choice made after a live request was sent
             props: {
                 name: 'topics',
                 label: 'Topics',
-                options: [{ value: 'draft', label: 'Draft' }],
+                placeholder: 'Choose topics',
+                options:
+                    request.state.display === 'restricted'
+                        ? [{ value: 'archived', label: 'Archived' }]
+                        : [
+                              { value: 'draft', label: 'Draft' },
+                              {
+                                  value: 'review',
+                                  label: 'In review',
+                                  disabled: true,
+                              },
+                              { value: 'published', label: 'Published' },
+                          ],
             },
         }
         return route.fulfill({
@@ -454,6 +466,17 @@ test('a queued submit keeps a `Select` choice made after a live request was sent
     assert.equal(requests[1].state.topics, 'published')
     assert.deepEqual(requests[1].updated, ['display', 'topics'])
     await expect(topics).toHaveText('Published')
+
+    // The next response restores the original options. A choice from the stale list no longer fits.
+    await topics.click()
+    await page.getByRole('option', { name: 'Archived' }).click()
+    await display.fill('all')
+    await page.clock.fastForward(60_000)
+    await expect(topics).toHaveText('Choose topics')
+    await save.click()
+    await expect(save).toBeEnabled()
+    assert.equal(requests.at(-1).state.topics, null)
+    assert.deepEqual(requests.at(-1).updated, ['topics'])
 })
 
 test('hidden selects inside a custom layout leave visible fields at the same paths alone', async (context) => {

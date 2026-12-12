@@ -586,23 +586,20 @@ export function SelectField({
             ? []
             : null
     const optionValues = JSON.stringify(options.map((option) => option.value))
-    const renderedOptions = useRef(optionValues)
-    const staleOptions = useRef<SelectOption[] | undefined>(undefined)
+    const renderedOptions = useRef<string | SelectOption[]>(optionValues)
 
     // When the form renders again with other options, drop chosen values that
     // they don't include, as the user's own change, so the server hears of it.
     // Initial remote options aren't exhaustive, and a disabled field keeps its value.
     useLayoutEffect(() => {
         // An older response can't invalidate a choice the user made after send.
-        // Check again when fresh options arrive, even if their values are identical.
+        // Skip only this list, so even identical values in the next response get checked.
         if (applyingChange(name)?.edited) {
-            staleOptions.current = options
-        } else if (options !== staleOptions.current) {
-            staleOptions.current = undefined
+            renderedOptions.current = options
         }
 
         if (
-            options === staleOptions.current ||
+            options === renderedOptions.current ||
             optionValues === renderedOptions.current ||
             searchesServer ||
             props.disabled
