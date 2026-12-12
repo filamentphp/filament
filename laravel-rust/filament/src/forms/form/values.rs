@@ -66,10 +66,8 @@ impl Form {
     /// Gives each field of the form that has no value in `values` the one `source` returns for
     /// it, or its default, until the fields that appear for the new values have one too. A
     /// repeater's value becomes the skeleton of its items. With `convert`, sources run their
-    /// fill callback before browser normalization; defaults always do. With `browser`, the source is the
-    /// browser's input, and the items it places add to that running total across calls, so a
-    /// request's passes share the form's limit. Returns the form's components for the final
-    /// values.
+    /// fill callback before browser normalization; defaults always do. With `browser`, the
+    /// source is the browser's input. All passes share the form's item limit.
     #[expect(
         clippy::too_many_arguments,
         reason = "protected sources normalize without reapplying fill callbacks"
@@ -80,19 +78,19 @@ impl Form {
         key: &str,
         values: &mut Map<String, Value>,
         convert: bool,
-        mut browser: Option<&mut usize>,
+        browser: bool,
         mut source: impl FnMut(&dyn Field, &str) -> Option<Value> + Send,
         protected: Option<&BTreeMap<String, Value>>,
     ) -> laravel::Result<Arc<Tree>> {
         let form_max = self.max_items.resolve(context).await?;
-        let mut own = 0;
+        let mut total = 0;
+        let mut helper_counts = BTreeMap::new();
         let mut filled = Map::new();
         let mut filled_items = Vec::<String>::new();
 
         for _ in 0..RESOLVE_LIMIT {
             let state = FormState::new(values.clone());
             let tree = self.tree(context, key, &state).await?;
-            let mut changed = false;
             let loaded = match (convert, &self.persistence) {
                 (true, Some(persistence)) => {
                     (persistence.load)(context.with_state(values.clone()), self.schema.clone())
@@ -105,9 +103,22 @@ impl Form {
             // default, reads the earlier ones as converted or defaulted, and the later ones as
             // the source has them.
             let mut missing = Vec::new();
+            let mut replaced = HashSet::new();
 
             for (index, field, path) in tree.state_fields() {
-                if get_path(values, path).is_none() {
+                // An earlier pass may have placed a helper's default or stripped the
+                // browser's selectors. Read the original source with the mapped field
+                // and resolve its children on the next pass, with their actual records.
+                if !replaced.is_empty() && within(path, &replaced) {
+                    continue;
+                }
+                if field.base().has_relationship()
+                    && let Some(count) = helper_counts.remove(path)
+                {
+                    total -= count;
+                    replaced.insert(path.to_owned());
+                }
+                if replaced.contains(path) || get_path(values, path).is_none() {
                     let from_fill = filled_items.iter().any(|parent| inside(path, parent));
                     let value = if from_fill {
                         get_path(&filled, path).cloned()
@@ -145,6 +156,10 @@ impl Form {
                 }
             }
 
+            if missing.is_empty() {
+                return Ok(tree);
+            }
+
             let placed = FormState::new(values.clone());
 
             for (index, field, path, filling, value) in missing {
@@ -152,17 +167,14 @@ impl Form {
                 // Custom defaults already use their browser representation unless a fill
                 // callback transforms them, so preserve their existing conversion contract.
                 let normalize = filling && (value.is_some() || field.base().fill_using.is_some());
-                let value = fill_value(field, &here, &placed, value, filling).await?;
-                let value = if filling && field.item_schema().is_some() {
+                let mut value = fill_value(field, &here, &placed, value, filling).await?;
+                if filling && field.item_schema().is_some() {
                     // Keep transformed item values as the source for descendants, before
                     // the working state drops everything except their keys and identities.
-                    let value = keyed(value, field.simple_item());
+                    value = keyed(value, field.simple_item());
                     set_path(&mut filled, path, value.clone());
                     filled_items.push(path.to_owned());
-                    value
-                } else {
-                    value
-                };
+                }
                 let value = if normalize || field.item_schema().is_some() {
                     field.to_browser(&here, &placed, value).await?
                 } else if let Some(original) = protected.and_then(|sources| sources.get(path)) {
@@ -174,27 +186,16 @@ impl Form {
                 if field.item_schema().is_some()
                     && let Value::Object(items) = &value
                 {
-                    let total = browser.as_deref_mut().unwrap_or(&mut own);
-                    *total += items.len();
+                    if self.persistence.is_some() && !field.base().has_relationship() {
+                        helper_counts.insert(path.to_owned(), items.len());
+                    }
+                    total += items.len();
                     let max = field.max_items(&here).await?;
-                    check_items(
-                        path,
-                        key,
-                        items.len(),
-                        max,
-                        *total,
-                        form_max,
-                        browser.is_some(),
-                    )?;
+                    check_items(path, key, items.len(), max, total, form_max, browser)?;
                 }
 
                 placed.set(path, value.clone());
                 set_path(values, path, value);
-                changed = true;
-            }
-
-            if !changed {
-                return Ok(tree);
             }
         }
 
@@ -253,7 +254,7 @@ impl Form {
                 key,
                 &mut values,
                 true,
-                None,
+                false,
                 |_, path| get_path(&filled, path).cloned(),
                 None,
             )
@@ -294,7 +295,6 @@ impl Form {
 
         for _ in 0..RESOLVE_LIMIT {
             let mut values = Map::new();
-            let mut total = 0;
 
             // A repeater's item keys become the items its fields' values nest under. A locked
             // field takes its initial value, so a locked repeater's items come from the server,
@@ -305,7 +305,7 @@ impl Form {
                     key,
                     &mut values,
                     false,
-                    browser.then_some(&mut total),
+                    browser,
                     |field, path| {
                         if field.item_schema().is_none()
                             && originals.contains_key(path)
@@ -510,7 +510,7 @@ impl Form {
             key,
             &mut defaults,
             false,
-            None,
+            false,
             |_, path| {
                 let original = sources.get(path)?;
 
