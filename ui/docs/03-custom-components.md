@@ -4,13 +4,11 @@ title: Custom components
 
 ## Introduction
 
-A custom component's backend half sends a node with its own `type` and props, as the [Laravel PHP](../../laravel-php/docs/03-schemas/01-overview.md#building-custom-components), [Laravel Rust](../../laravel-rust/docs/03-schemas/04-custom-components.md) and [Laravel Go](../../laravel-go/docs/03-schemas/04-custom-components.md) documentation explains. Its frontend half is a React component, registered under the same `type`. Pass your components to `createPageResolver()` with its `components` option:
+A custom component's backend half sends a node with its own `type` and props. Register a renderer under the same `type` in the `components` option of `createPageResolver()`. For example, the [Laravel PHP](../../laravel-php/docs/03-schemas/01-overview.md#building-custom-components) example sends `status-card` with a `status` prop. The [Laravel Rust](../../laravel-rust/docs/03-schemas/04-custom-components.md) and [Laravel Go](../../laravel-go/docs/03-schemas/04-custom-components.md) examples send `badge` with a `label` prop:
 
 ```tsx
 import { createPageResolver } from '@filament-hq/ui/pages'
 import { createInertiaApp, type ResolvedComponent } from '@inertiajs/react'
-
-import { Badge, type BadgeProps } from './filament/badge'
 
 const pages = import.meta.glob<{ default: ResolvedComponent }>(
     './pages/**/*.tsx',
@@ -20,7 +18,10 @@ void createInertiaApp({
     resolve: createPageResolver(
         async (name) => (await pages[`./pages/${name}.tsx`]()).default,
         {
-            components: { badge: (props: BadgeProps) => <Badge {...props} /> },
+            components: {
+                'status-card': ({ status }: { status: string }) => <p>{status}</p>,
+                badge: ({ label }: { label: string }) => <span>{label}</span>,
+            },
         },
     ),
 })
@@ -30,7 +31,7 @@ Filament's own components register through the same registry. Registering a buil
 
 An app page that renders a `Schema` itself, outside a panel, registers its components with `registerComponents()` before it renders.
 
-Keep each component's React component in its own file, such as `resources/js/filament/badge.tsx`, and its CSS in the panel's [theme](themes).
+For more than a few lines of JSX, put the React component in its own file, such as `resources/js/filament/badge.tsx`, and its CSS in the panel's [theme](themes). If you need React hooks, call them inside that component. Filament calls the renderer as a function, so don't call hooks directly in it.
 
 ## Rendering a component
 
@@ -147,7 +148,7 @@ A writing method needs a form around the component. Outside one, `write()` rejec
 
 ## Writing a custom field
 
-A custom field binds to its form with `useField()`, exactly as Filament's own fields do. Its props extend `FieldProps`, which every field sends, with the props its backend half adds:
+A custom field binds to its form with `useField()`, exactly as Filament's own fields do. Its props extend `FieldProps` with the settings its backend sends. For example, the `rating` field in [Laravel PHP](../../laravel-php/docs/04-forms/01-overview.md#building-a-custom-field), [Laravel Rust](../../laravel-rust/docs/04-forms/06-custom-fields.md) and [Laravel Go](../../laravel-go/docs/04-forms/06-custom-fields.md) sends `stars` and expects an integer from 1 to that number. Save its React component in `resources/js/rating.tsx`:
 
 ```tsx
 import { type FieldProps, useField } from '@filament-hq/ui/react'
@@ -218,12 +219,22 @@ export function RatingField({
 }
 ```
 
+In `resources/js/app.tsx`, pass this map as the `components` option of `createPageResolver()` [as shown above](#introduction), alongside any other renderers:
+
+```tsx
+import { RatingField, type RatingFieldProps } from './rating'
+
+const components = {
+    rating: (props: RatingFieldProps) => <RatingField {...props} />,
+}
+```
+
 `useField()` returns:
 
 - `id`, `descriptionId` and `errorId`, unique IDs for the field's control, its helper text and its error. Put `aria-invalid` and `aria-describedby` on the focusable control, so screen readers announce the error, and the form can move focus to the first invalid field after a failed submit.
-- `value`, the field's value at its state path, or `null`. Values travel as JSON, which the browser reads as JavaScript numbers, so the backend must send an integer larger than 2^53, such as a large ID, as a string.
+- `value`, the field's value at its state path, or `null`. The browser reads JSON numbers as JavaScript numbers. Send IDs outside the safe integer range (±9007199254740991) as strings to preserve them exactly.
 - `error`, its validation message, if any.
-- `setValue()`, to call as the user types. A [live](forms#sending-changes-to-the-server) field sends it once the user stops typing.
+- `setValue()`, to call as the user types. A [live](forms#sending-changes-to-the-server) field sends the change after a typing pause or, with `live.onBlur`, when the user leaves the field.
 - `commit()`, to call when the user chooses a value. A live field sends it at once, or after `live.debounce` when it's set, even when it's live on blur.
 - `blurred()`, to call when the user leaves the field, for fields that are live on blur.
 

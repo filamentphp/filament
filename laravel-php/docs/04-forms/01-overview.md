@@ -236,6 +236,46 @@ The sibling `slug` field must exist in the same form. In a field's `fillUsing()`
 
 Settings and reading methods receive isolated state copies. Only hooks and writing methods change the form's working state. Callbacks can run several times per request, so keep settings free of side effects. Keep writes, emails and other lasting effects in your authorized submit handler. [Subjects](06-subjects.md) supply object context without implicit writes; [persistence](07-persistence.md) opts one form into Eloquent loading and saving.
 
-## Converting custom-field values
+## Building a custom field
+
+Extend `Field` to give your own React control the same labels, state, validation and live updates as a built-in field. For example, create `app/Filament/Forms/Rating.php` for a five-star rating:
+
+```php
+namespace App\Filament\Forms;
+
+use Filament\Context;
+use Filament\Forms\Components\Field;
+
+class Rating extends Field
+{
+    public function getType(): string
+    {
+        return 'rating';
+    }
+
+    public function getProps(Context $context): array
+    {
+        return [...parent::getProps($context), 'stars' => 5];
+    }
+
+    protected function getTypeRules(Context $context): array
+    {
+        return ['integer:strict', 'between:1,5'];
+    }
+}
+```
+
+Register the [React rating field](../../../ui/docs/03-custom-components.md#writing-a-custom-field) under the same `rating` type. `parent::getProps()` supplies the standard field props, including the state path. `stars` tells the control how many choices to show. The browser sends a number, so `getTypeRules()` checks both the type and range on the server. Filament applies these checks alongside `required()` and any [additional rules](#adding-validation-rules).
+
+You can now add the field to a form's schema:
+
+```php
+use App\Filament\Forms\Rating;
+
+Rating::make('satisfaction')
+    ->required();
+```
+
+### Converting custom-field values
 
 Custom fields extending `Filament\Forms\Components\Field` can override `toBrowser()` to convert loaded, default and hook-written values to the type their React component holds. Filament also uses it to normalize outgoing browser state and old values. Make this conversion idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fillUsing()` instead.
