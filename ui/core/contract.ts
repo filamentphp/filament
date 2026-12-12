@@ -51,7 +51,10 @@ export interface Page {
 export interface SchemaComponentProps {
     section: SectionProps
     /** A named child schema. Its key and state scope include the slot name. */
-    slot: { slot: string }
+    slot: {
+        /** @pattern ^[a-zA-Z][a-zA-Z0-9_-]*$ */
+        slot: string
+    }
     text: TextProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -266,8 +269,21 @@ export interface FieldProps {
      * form again; `null` for a field that isn't live. `debounce` is in
      * milliseconds, and `null` leaves it to the field.
      */
-    live: { onBlur: boolean; debounce: number | null } | null
+    live: { onBlur: boolean; debounce: LiveDebounce | null } | null
 }
+
+/**
+ * Milliseconds. A configured delay of zero is sent as `null`.
+ * @minimum 1
+ * @asType integer
+ */
+export type LiveDebounce = number
+
+/**
+ * @minimum 1
+ * @asType integer
+ */
+export type TextInputMaxLength = number
 
 /** The `props` of a `text-input` component. */
 export interface TextInputFieldProps extends FieldProps {
@@ -280,7 +296,7 @@ export interface TextInputFieldProps extends FieldProps {
     placeholder: string | null
     prefix: string | null
     suffix: string | null
-    maxLength: number | null
+    maxLength: TextInputMaxLength | null
     /**
      * Values the browser suggests as the user types, through a `<datalist>`.
      * The user can still enter any other value, and the server doesn't
@@ -305,6 +321,7 @@ export interface TextInputFieldProps extends FieldProps {
     /**
      * How far a `numeric` or `integer` input steps, counted from `minValue`,
      * or from 0 without one. Its value must land on a step.
+     * @exclusiveMinimum 0
      */
     step: number
 }
@@ -420,6 +437,7 @@ export interface RepeaterFieldProps extends FieldProps {
 export interface RepeaterItemProps {
     /** Custom collection fields may supply additional item props. */
     [key: string]: unknown
+    /** @pattern ^[a-zA-Z0-9_-]{1,64}$ */
     item: string
     deletable?: boolean
     duplicable?: boolean
