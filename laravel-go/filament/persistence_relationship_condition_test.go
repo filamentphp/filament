@@ -1038,10 +1038,14 @@ func TestAHookRevealingACollectionKeepsSubmittedAndHookSuppliedRows(t *testing.T
 	}
 }
 
-func TestAHookEditingOneFieldOnFirstRevealKeepsTheLoadedCollection(t *testing.T) {
+func TestAHookCanEditOrReplaceOneLoadedItemOnFirstReveal(t *testing.T) {
 	trigger := filament.NewTextInput("trigger").Live(true).Submitted(false).AfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("show", "yes")
-		ctx.Set("notes.1.body", "Hook")
+		if ctx.String("trigger") == "replace" {
+			ctx.Set("notes.1", map[string]any{"body": "Fresh"})
+		} else {
+			ctx.Set("notes.1.body", "Hook")
+		}
 
 		return nil
 	})
@@ -1064,6 +1068,18 @@ func TestAHookEditingOneFieldOnFirstRevealKeepsTheLoadedCollection(t *testing.T)
 	client.AssertDatabaseCount("persisted_notes", 2).
 		AssertDatabaseHas("persisted_notes", db.Values{"id": first.ID, "body": "First"}).
 		AssertDatabaseHas("persisted_notes", db.Values{"id": second.ID, "body": "Hook"})
+
+	state["trigger"] = "replace"
+	response = client.PostJSON(methodsURL, update("trigger", state)).AssertOK().AssertJSONPath("state", map[string]any{
+		"show": "yes", "notes": []string{"0", "1"},
+		"notes.0._record": first.ID, "notes.0.body": "First",
+		"notes.1._record": nil, "notes.1.body": "Fresh",
+	})
+	assertSubmitted(t, submit(client, holding(state, response.JSON[map[string]any]()["state"].(map[string]any))))
+	client.AssertDatabaseCount("persisted_notes", 2).
+		AssertDatabaseHas("persisted_notes", db.Values{"id": first.ID, "body": "First"}).
+		AssertDatabaseMissing("persisted_notes", db.Values{"id": second.ID}).
+		AssertDatabaseHas("persisted_notes", db.Values{"body": "Fresh"})
 }
 
 func TestOnlyWritingTheWholeReopenedCollectionCanRemoveItsOtherRows(t *testing.T) {
@@ -1075,6 +1091,7 @@ func TestOnlyWritingTheWholeReopenedCollectionCanRemoveItsOtherRows(t *testing.T
 	}{
 		{"field", map[string]any{"show": "yes", "notes.mine.body": "Hook"}, 2, "Hook"},
 		{"item", map[string]any{"show": "yes"}, 2, "Draft"},
+		{"replace", map[string]any{"show": "yes", "notes.mine._record": nil, "notes.mine.body": "Fresh"}, 2, "Fresh"},
 		{"list", map[string]any{"show": "yes", "notes": []string{"mine"}}, 1, "Draft"},
 		{"clear", map[string]any{"show": "yes", "notes": []string{}}, 0, ""},
 	} {
@@ -1087,6 +1104,8 @@ func TestOnlyWritingTheWholeReopenedCollectionCanRemoveItsOtherRows(t *testing.T
 					ctx.Set("notes.mine.body", "Hook")
 				case "item":
 					ctx.State.Set("notes.mine", map[string]any{"_record": first.ID})
+				case "replace":
+					ctx.Set("notes.mine", map[string]any{"body": "Fresh"})
 				case "list":
 					ctx.Set("notes", map[string]any{"mine": map[string]any{"_record": first.ID}})
 				case "clear":
@@ -1109,7 +1128,10 @@ func TestOnlyWritingTheWholeReopenedCollectionCanRemoveItsOtherRows(t *testing.T
 			client.PostJSON(methodsURL, update("trigger", state)).AssertOK().AssertJSONPath("state", test.changes)
 			assertSubmitted(t, submitWith(client, state, "trigger"))
 			client.AssertDatabaseCount("persisted_notes", test.count)
-			if test.count > 0 {
+			if test.write == "replace" {
+				client.AssertDatabaseMissing("persisted_notes", db.Values{"id": first.ID}).
+					AssertDatabaseHas("persisted_notes", db.Values{"body": test.body})
+			} else if test.count > 0 {
 				client.AssertDatabaseHas("persisted_notes", db.Values{"id": first.ID, "body": test.body})
 			}
 			if test.count == 2 {

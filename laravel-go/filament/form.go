@@ -834,7 +834,14 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 				}
 				rows, _ = retained.(Items)
 				if !insidePaths(path, written) {
-					edits, _ = value.(Items)
+					edits, _ = after.Get(path).(Items)
+					for _, edit := range edits {
+						// Replacing a whole item without a selector creates a
+						// new record. Only a field edit inherits the old selector.
+						if _, supplied := edit.Values[identity]; !supplied && written[path+"."+edit.Key] {
+							edit.Values[identity] = nil
+						}
+					}
 					if !sent {
 						// No browser membership yet. Apply edits after the
 						// authorized collection has filled, not in place of it.
