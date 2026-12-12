@@ -200,6 +200,68 @@ test('entries keep all eight slots in reading order and an accessible placeholde
     await expect(page).toHaveURL('http://filament.test/assign')
 })
 
+test('entries preview the current field without a request or a second submitted value', async (context) => {
+    const page = await renderEntries(context, [
+        {
+            type: 'form',
+            key: 'edit',
+            props: {
+                state: { 'review.rating': '3' },
+                submitActionLabel: 'Save',
+            },
+            schema: [
+                {
+                    type: 'text-input',
+                    key: 'edit.rating',
+                    props: {
+                        name: 'review.rating',
+                        label: 'Rating',
+                        type: 'text',
+                        live: null,
+                    },
+                },
+                entry('Original', '3'),
+                {
+                    ...entry('Preview', '3'),
+                    expressions: {
+                        value: { entryState: 'review.rating', fallback: null },
+                    },
+                },
+                {
+                    ...entry('Score', '3', { maximum: 5 }),
+                    type: 'score',
+                    expressions: {
+                        value: { entryState: 'review.rating', fallback: 0 },
+                    },
+                },
+            ],
+        },
+    ])
+    const requests = []
+    page.on('request', (request) => requests.push(request))
+    const input = page.getByRole('textbox', { name: 'Rating' })
+    const preview = page.getByRole('group', { name: 'Preview' })
+    const score = page.getByRole('group', { name: 'Score' })
+    await input.fill('   ')
+    await expect(preview).toContainText('Unknown')
+    await expect(score).toContainText('0 / 5')
+    await input.fill('4')
+    await expect(preview).toContainText('4')
+    await expect(score).toContainText('4 / 5')
+    await expect(page.getByRole('group', { name: 'Original' })).toContainText(
+        '3',
+    )
+    await expect(input).toBeFocused()
+    assert.equal(requests.length, 0)
+    const submission = page.waitForRequest(
+        (request) => request.method() === 'POST',
+    )
+    await page.getByRole('button', { name: 'Save' }).click()
+    assert.deepEqual((await submission).postDataJSON().state, {
+        'review.rating': '4',
+    })
+})
+
 test('live and custom entry updates keep focus and unsent edits in the entry body', async (context) => {
     const summary = (value) => ({
         ...entry('Location', value),
@@ -209,7 +271,12 @@ test('live and custom entry updates keep focus and unsent edits in the entry bod
             {
                 type: 'text-input',
                 key: 'edit.summary.note',
-                props: { name: 'note', label: 'Note', type: 'text', live: null },
+                props: {
+                    name: 'note',
+                    label: 'Note',
+                    type: 'text',
+                    live: null,
+                },
             },
         ],
     })
@@ -341,9 +408,14 @@ test('custom entries share slots and placeholders, follow form expressions and s
     await expect(rating.getByRole('link')).not.toHaveAttribute('target')
     await status.fill('review')
     await expect(rating.getByRole('link')).toHaveAttribute('target', '_blank')
-    await page.context().route('http://filament.test/review', (route) =>
-        route.fulfill({ contentType: 'text/html', body: '<title>Review</title>' }),
-    )
+    await page
+        .context()
+        .route('http://filament.test/review', (route) =>
+            route.fulfill({
+                contentType: 'text/html',
+                body: '<title>Review</title>',
+            }),
+        )
     const popup = page.waitForEvent('popup')
     await rating.getByRole('link').click()
     const review = await popup

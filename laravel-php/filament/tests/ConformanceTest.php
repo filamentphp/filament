@@ -424,14 +424,15 @@ class ConformanceFixture
 
     protected static function entriesPage(): Page
     {
-        $data = ['customer' => ['contacts' => [['display_name' => 'Ada']], 'secret' => 'Private']];
-        $schema = Schema::make()->entryData([
+        $schema = Schema::make()->data([
+            'customer' => ['contacts' => [['display_name' => 'Ada']], 'secret' => 'Private'],
+            'plan' => 'Private',
             'account' => ['contacts' => [['name' => 'Ada', 'region' => '  ', 'secret' => 'Private']]],
             'name' => 'Root', 'secret' => 'Private',
         ]);
 
         return Page::make('entries')->schema($schema->components([
-            TextEntry::make('customer.contacts.0.display_name')->key('customer')->data($data)
+            TextEntry::make('customer.contacts.0.display_name')->key('customer')
                 ->default(static fn (): never => throw new RuntimeException('Unexpected entry default'))
                 ->inlineLabel()->alignment(Alignment::End)
                 ->tooltip(static fn (string $value): string => 'Customer: ' . $value)
@@ -439,9 +440,9 @@ class ConformanceFixture
                 ->slot('belowLabel', [Text::make('Primary contact')]),
             TextEntry::make('count')->value(0)->default(9)->placeholder('Unknown')->hiddenLabel(),
             TextEntry::make('enabled')->value(false)->default(true),
-            TextEntry::make('plan')->data(['plan' => 'Private'])->value(null)->default('Standard')
+            TextEntry::make('plan')->value(null)->default('Standard')
                 ->tooltip(static fn (string $value): string => 'Plan: ' . $value),
-            TextEntry::make('missing')->data($data)->placeholder('Not provided'),
+            TextEntry::make('missing')->placeholder('Not provided'),
             TextEntry::make('secret')->key('secret')->hidden()
                 ->value(static fn (): never => throw new RuntimeException('Hidden entry evaluated'))
                 ->slot('afterContent', static fn (): never => throw new RuntimeException('Hidden slot evaluated')),
@@ -453,12 +454,18 @@ class ConformanceFixture
                 TextInput::make('city'),
                 TextEntry::make('summary')->value(static fn (Context $context): string => 'City: ' . $context->getString('city'))
                     ->label(Expression::when(Expression::state('city')->is('York'), then: 'Office', otherwise: 'Location')),
+                Section::make('Preview')->schema(Schema::make()->fromState()->components([
+                    TextEntry::make('city'),
+                    TextEntry::make('city')->default('Unknown'),
+                    TextEntry::make('city')->value('Original'),
+                    TextEntry::make('summary')->placeholder('Missing'),
+                ])),
             ], initial: ['city' => 'Bath']),
-            Section::make('Account')->key('account')->schema(Schema::make()->entryDataPath('account')->inlineLabel()->components([
-                Section::make('Contacts')->schema(Schema::make()->entryDataPath('contacts.0')->columns(['md' => 2])->gap(Gap::Compact)->components([
+            Section::make('Account')->key('account')->schema(Schema::make()->dataPath('account')->inlineLabel()->components([
+                Section::make('Contacts')->schema(Schema::make()->dataPath('contacts.0')->columns(['md' => 2])->gap(Gap::Compact)->components([
                     TextEntry::make('name')->columnSpanFull(),
                     TextEntry::make('region')->default('Local')->tooltip(static fn (string $value): string => 'Region: ' . $value),
-                    TextEntry::make('name')->data(['name' => 'Override'])->inlineLabel(false),
+                    TextEntry::make('name')->value('Override')->inlineLabel(false),
                     TextEntry::make('name')->value('   ')->placeholder('Unknown'),
                     ConformanceScore::make('rating')->value(4)->maximum(5),
                     TextEntry::make('secret')->hidden(static fn (): bool => true)

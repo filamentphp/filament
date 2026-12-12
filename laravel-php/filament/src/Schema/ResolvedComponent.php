@@ -43,14 +43,20 @@ class ResolvedComponent
         protected Tree $tree,
     ) {}
 
-    public function context(Context $context, State $state, bool $writing = false, mixed $old = null): Context
+    public function context(Context $context, State $state, bool $writing = false, mixed $old = null, bool $resolvingSchema = false): Context
     {
         $state = $writing ? $state : clone $state;
 
-        return $context->withSubjectScope($this->subject)->at($state, $this->container, $old)
+        $here = $context->withSubjectScope($this->subject)->at($state, $this->container, $old)
             ->withEntryScope($this->entryScope)
-            ->withItemScopes($this->itemSubjects, $this->itemEntryScopes)
-            ->withExpressionValues(fn (string $path): mixed => $this->tree->expressionValue($context, $state, $path));
+            ->withItemScopes($this->itemSubjects, $this->itemEntryScopes);
+
+        // The schema and visibility callbacks determine which fields a preview can read.
+        if ($resolvingSchema && ($this->entryScope['fromState'] ?? false)) {
+            return $here->withExpressionValues(null);
+        }
+
+        return $here->withExpressionValues(fn (string $path): mixed => $this->tree->expressionValue($context, $state, $path), $this->tree);
     }
 
     public function isAttributeCollection(): bool
@@ -70,7 +76,9 @@ class ResolvedComponent
 
     public function isHidden(Context $context, State $state): bool
     {
-        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->isHidden($entry->context($context, $state)));
+        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->isHidden(
+            $entry->context($context, $state, resolvingSchema: $entry->component->getHiddenExpression() === null),
+        ));
     }
 
     public function isDisabled(Context $context, State $state): bool

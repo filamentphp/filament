@@ -1,11 +1,11 @@
 package filament
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -17,7 +17,6 @@ type EntryBase[Self any] struct {
 	ComponentBase[Self]
 
 	name            string
-	data            *Prop[any]
 	value           *Prop[any]
 	fallback        Prop[any]
 	label           Prop[string]
@@ -42,28 +41,8 @@ func NewEntryBase[Self any](self Self, name string) EntryBase[Self] {
 	return EntryBase[Self]{ComponentBase: NewComponentBase(self), name: name, label: fixed(label), alignment: fixed(AlignmentStart)}
 }
 
-// Data selects the named value from nested maps and lists, supplied directly
-// or by a callback. A missing path gives nil. Value always takes precedence.
-func (e *EntryBase[Self]) Data[V map[string]any | func(ctx *Context) (map[string]any, error)](data V) Self {
-	switch data := any(data).(type) {
-	case map[string]any:
-		e.data = &Prop[any]{value: entryDataValue(data, e.name)}
-	case func(*Context) (map[string]any, error):
-		e.data = &Prop[any]{using: func(ctx *Context) (any, error) {
-			values, err := data(ctx)
-			if err != nil {
-				return nil, err
-			}
-
-			return entryDataValue(values, e.name), nil
-		}}
-	}
-
-	return e.self
-}
-
-// Value overrides Data with text, a number, a bool, nil, a callback returning
-// (any, error), or a server-side [Expression].
+// Value overrides the schema's source with text, a number, a bool, nil, a
+// callback returning (any, error), or a server-side [Expression].
 func (e *EntryBase[Self]) Value(value any) Self {
 	setting := entryProp(value)
 	e.value = &setting
@@ -72,6 +51,7 @@ func (e *EntryBase[Self]) Value(value any) Self {
 }
 
 // Default replaces a missing, nil or blank value and takes the same inputs as Value.
+// A direct state read sends its fixed default to the browser even when unused.
 func (e *EntryBase[Self]) Default(value any) Self {
 	e.fallback = entryProp(value)
 
@@ -141,7 +121,7 @@ func (e *EntryBase[Self]) OpenURLInNewTab[V bool | func(ctx *Context) (bool, err
 func (e *EntryBase[Self]) ResolveValue(ctx *Context) (any, error) {
 	scope := *ctx
 	scope.where.entryValue = nil
-	value, _, err := e.resolveValue(&scope)
+	value, _, err := e.resolveValue(&scope, e.entryStatePath(&scope))
 
 	return value, err
 }
@@ -149,11 +129,20 @@ func (e *EntryBase[Self]) ResolveValue(ctx *Context) (any, error) {
 // EntryProps resolves the value once for this render and returns the common
 // props. Call it from Render before adding any custom props to the map.
 func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
-	value, wireValue, err := e.resolveValue(ctx)
+	path := e.entryStatePath(ctx)
+	value, wireValue, err := e.resolveValue(ctx, path)
 	if err != nil {
 		return nil, err
 	}
 	ctx.where.entryValue = value
+	if path != "" && !e.fallback.dynamic() {
+		if fallback, ok := entryWireValue(e.fallback.value); ok {
+			if blank(fallback) {
+				fallback = nil
+			}
+			wireValue = ResolvedProp(wireValue, Prop[any]{expr: &expressionNode{op: "entryState", path: path, value: fallback}})
+		}
+	}
 	inlineLabel := fixed(ctx.where.entryScope.inlineLabel)
 	if e.inlineLabel != nil {
 		inlineLabel = *e.inlineLabel
@@ -182,12 +171,38 @@ func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
 	}, nil
 }
 
-func (e *EntryBase[Self]) resolveValue(ctx *Context) (any, any, error) {
-	source := cmp.Or(e.value, e.data)
-	if source == nil {
-		source = &Prop[any]{value: entryDataValue(ctx.where.entryScope.data, e.name)}
+func (e *EntryBase[Self]) entryStatePath(ctx *Context) string {
+	// Schema and visibility callbacks run before the set of shown fields is known.
+	tree := ctx.where.tree
+	scope := ctx.where.entryScope
+	if e.value != nil || !scope.fromState || tree == nil {
+		return ""
 	}
-	for _, setting := range []*Prop[any]{source, &e.fallback} {
+
+	path := join(scope.statePrefix, e.name)
+	fields := tree.fieldsAt(relative(ctx.where.container, nil, path))
+	if len(fields) == 0 || slices.ContainsFunc(fields, func(index int) bool { return tree.entries[index].itemSchema() != nil }) {
+		return ""
+	}
+
+	return path
+}
+
+func (e *EntryBase[Self]) resolveValue(ctx *Context, path string) (any, any, error) {
+	scope := ctx.where.entryScope
+	var source Prop[any]
+	if e.value != nil {
+		source = *e.value
+	} else if path != "" {
+		source.value = State(path).node.evaluate(ctx)
+		switch source.value.(type) {
+		case []any, map[string]any:
+			source.value = nil
+		}
+	} else if !scope.fromState {
+		source.value = entryDataValue(scope.data, e.name)
+	}
+	for _, setting := range []Prop[any]{source, e.fallback} {
 		value, err := setting.Resolve(ctx)
 		if err != nil {
 			return nil, nil, err

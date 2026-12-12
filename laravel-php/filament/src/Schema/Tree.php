@@ -172,7 +172,7 @@ class Tree
                 continue;
             }
 
-            $children = $component->getSchema($entry->isServerHidden($context, $state) ? null : $entry->context($context, $state));
+            $children = $component->getSchema($entry->isServerHidden($context, $state) ? null : $entry->context($context, $state, resolvingSchema: true));
             $entry->schemaLayoutProps = $children->getLayoutProps();
             $childContext = $children->scopeEntries($bound);
 
@@ -220,6 +220,11 @@ class Tree
         }
 
         return null;
+    }
+
+    public function hasEntryField(string $path): bool
+    {
+        return isset($this->byPath[$path]) && ! isset($this->itemLimits[$path]);
     }
 
     public function expressionValue(Context $context, State $state, string $path): mixed

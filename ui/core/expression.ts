@@ -13,6 +13,14 @@ export function evaluate(
         return ownValue(values, expression.state) ?? null
     }
 
+    if ('entryState' in expression) {
+        const value = ownValue(values, expression.entryState) ?? null
+
+        return typeof value === 'object' || blank(value)
+            ? expression.fallback
+            : value
+    }
+
     if ('value' in expression) {
         return expression.value
     }

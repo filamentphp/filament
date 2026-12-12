@@ -1249,7 +1249,7 @@ it('scopes entries to authorized related data without moving the owner or readin
         return $allowed;
     });
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
-        Section::make('Contact')->schema(FilamentSchema::make()->entryDataPath('notes.contacts.0')->components([
+        Section::make('Contact')->schema(FilamentSchema::make()->dataPath('notes.contacts.0')->components([
             TextEntry::make('title'),
             TextEntry::make('address.city')->default('Missing'),
             TextEntry::make('title')->hidden(static fn (Context $context, Entry $component): bool => $component->getValue($context) === 'Contact')
@@ -1276,7 +1276,7 @@ it('checks relationship repeater visibility against the owner before resolving i
     $post = PersistedPost::create(['title' => 'Post', 'notes' => ['plan' => 'Private']]);
     $post->comments()->create(['body' => 'Confidential']);
     $plan = TextEntry::make('plan');
-    $schema = FilamentSchema::make()->entryDataPath('notes')->components([
+    $schema = FilamentSchema::make()->dataPath('notes')->components([
         Section::make('Details')->subject((object) ['notes' => ['plan' => 'Public']])->schema([
             Repeater::make('comments')->relationship('comments')
                 ->hidden(static fn (Context $context): bool => $plan->getValue($context) === 'Private' && $context->get('title') !== null)
@@ -1298,8 +1298,8 @@ it('keeps the owner entry data in related policies during loading, saving and re
     $plan = TextEntry::make('plan');
     $comments = ModelPersistence::make()->authorizeUsing(static fn (Context $context): bool => $plan->getValue($context) === 'Owner');
     $replies = ModelPersistence::make()->authorizeUsing(static fn (Context $context): bool => $plan->getValue($context) === 'Item');
-    $schema = FilamentSchema::make()->entryData(['plan' => 'Owner', 'item' => ['plan' => 'Item']])->components([
-        Repeater::make('comments')->relationship('comments', $comments)->schema(FilamentSchema::make()->entryDataPath('item')->components([
+    $schema = FilamentSchema::make()->data(['plan' => 'Owner', 'item' => ['plan' => 'Item']])->components([
+        Repeater::make('comments')->relationship('comments', $comments)->schema(FilamentSchema::make()->dataPath('item')->components([
             Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
         ])),
     ]);
@@ -1327,6 +1327,10 @@ it('reads entries from each related subject and its immediate parent, not the ed
             TextEntry::make('summary')
                 ->subject(static fn (PersistedComment $subject): object => (object) ['summary' => strtoupper($subject->body)])
                 ->value(static fn (stdClass $subject, PersistedComment $parentSubject): string => $parentSubject->body . ': ' . $subject->summary),
+            Section::make('Preview')->schema(FilamentSchema::make()->fromState()->components([
+                TextEntry::make('_record')->default('Unknown')->tooltip(static fn (string $value): string => $value),
+                TextEntry::make('body'),
+            ])),
         ]),
     ]));
 
@@ -1337,6 +1341,9 @@ it('reads entries from each related subject and its immediate parent, not the ed
     ]])->assertOk()
         ->assertJsonPath('schema.0.schema.0.schema.1.props.tooltip', 'Original: Second')
         ->assertJsonPath('schema.0.schema.0.schema.2.props.value', 'Second: SECOND')
+        ->assertJsonPath('schema.0.schema.0.schema.3.schema.0.props.tooltip', 'Unknown')
+        ->assertJsonMissingPath('schema.0.schema.0.schema.3.schema.0.expressions')
+        ->assertJsonPath('schema.0.schema.0.schema.3.schema.1.props.value', 'Edited')
         ->assertJsonPath('schema.0.schema.1.schema.1.props.tooltip', 'Original: First')
         ->assertJsonPath('schema.0.schema.1.schema.2.props.value', 'First: FIRST');
 });

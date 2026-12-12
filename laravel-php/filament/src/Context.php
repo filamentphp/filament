@@ -9,6 +9,7 @@ use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Forms\State;
 use Filament\Schema\Components\Component;
+use Filament\Schema\Tree;
 use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
@@ -20,7 +21,7 @@ use ReflectionFunction;
 use ReflectionParameter;
 use WeakMap;
 
-/** @phpstan-type EntryScope array{data: array<array-key, mixed> | null, path: string, inlineLabel: bool} */
+/** @phpstan-type EntryScope array{data: array<array-key, mixed> | null, fromState: bool, path: string, inlineLabel: bool} */
 class Context
 {
     /**
@@ -49,6 +50,8 @@ class Context
 
     /** @var Closure(string): mixed | null */
     protected ?Closure $expressionValues = null;
+
+    protected ?Tree $entryFields = null;
 
     /** @var array<string, array<string, mixed>> */
     protected array $expressions = [];
@@ -377,6 +380,24 @@ class Context
         return $this->expressions;
     }
 
+    /** @internal */
+    public function hasEntryField(string $path): bool
+    {
+        return $this->entryFields?->hasEntryField(State::relative($this->container, $path)) ?? false;
+    }
+
+    /** @internal */
+    public function setEntryStateExpression(?string $path, string | int | float | bool | null $fallback = null): void
+    {
+        if ($path === null) {
+            unset($this->expressions['value']);
+
+            return;
+        }
+
+        $this->expressions['value'] = ['entryState' => State::relative($this->container, $path), 'fallback' => $fallback];
+    }
+
     public function getExpressionValue(string $path): mixed
     {
         $path = State::relative($this->container, $path);
@@ -385,10 +406,11 @@ class Context
     }
 
     /** @param Closure(string): mixed | null $values */
-    public function withExpressionValues(?Closure $values): static
+    public function withExpressionValues(?Closure $values, ?Tree $entryFields = null): static
     {
         $context = clone $this;
         $context->expressionValues = $values;
+        $context->entryFields = $entryFields;
 
         return $context;
     }

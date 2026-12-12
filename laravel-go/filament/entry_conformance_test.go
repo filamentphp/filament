@@ -8,16 +8,8 @@ import (
 )
 
 func entriesConformancePage() *filament.Page {
-	data := map[string]any{
-		"customer": map[string]any{
-			"contacts": []any{map[string]any{"display_name": "Ada"}},
-			"secret":   "not for the browser",
-		},
-		"plan": "Private",
-	}
-
 	return filament.NewPage("entries").Schema(filament.NewSchema([]filament.Component{
-		filament.NewTextEntry("customer.contacts.0.display_name").Key("customer").Data(data).
+		filament.NewTextEntry("customer.contacts.0.display_name").Key("customer").
 			Default(func(*filament.Context) (any, error) { return nil, errors.New("unused default evaluated") }).
 			InlineLabel(true).Alignment(filament.AlignmentEnd).
 			Tooltip(func(ctx *filament.Context) (string, error) { return fmt.Sprintf("Customer: %v", ctx.EntryValue()), nil }).
@@ -25,9 +17,9 @@ func entriesConformancePage() *filament.Page {
 			Slot("belowLabel", []filament.Component{filament.NewText("Primary contact")}),
 		filament.NewTextEntry("count").Value(0).Default(9).Placeholder("Unknown").HiddenLabel(true),
 		filament.NewTextEntry("enabled").Value(false).Default(true),
-		filament.NewTextEntry("plan").Data(data).Value(nil).Default("Standard").
+		filament.NewTextEntry("plan").Value(nil).Default("Standard").
 			Tooltip(func(ctx *filament.Context) (string, error) { return fmt.Sprintf("Plan: %v", ctx.EntryValue()), nil }),
-		filament.NewTextEntry("missing").Data(data).Placeholder("Not provided"),
+		filament.NewTextEntry("missing").Placeholder("Not provided"),
 		filament.NewTextEntry("secret").Key("secret").Hidden(true).
 			Value(func(*filament.Context) (any, error) { return nil, errors.New("hidden value evaluated") }).
 			Slot("afterContent", func(*filament.Context) ([]filament.Component, error) {
@@ -42,24 +34,35 @@ func entriesConformancePage() *filament.Page {
 			filament.NewTextEntry("summary").
 				Value(func(ctx *filament.Context) (any, error) { return "City: " + ctx.String("city"), nil }).
 				Label(filament.When(filament.State("city").Is("York"), "Office", "Location")),
+			filament.NewSection("Preview").Schema(filament.NewSchema([]filament.Component{
+				filament.NewTextEntry("city"),
+				filament.NewTextEntry("city").Default("Unknown"),
+				filament.NewTextEntry("city").Value("Original"),
+				filament.NewTextEntry("summary").Placeholder("Missing"),
+			}).FromState(true)),
 		),
 		filament.NewSection("Account").Key("account").Schema(filament.NewSchema([]filament.Component{
 			filament.NewSection("Contacts").Schema(filament.NewSchema([]filament.Component{
 				filament.NewTextEntry("name").ColumnSpanFull(),
 				filament.NewTextEntry("region").Default("Local").
 					Tooltip(func(ctx *filament.Context) (string, error) { return fmt.Sprintf("Region: %v", ctx.EntryValue()), nil }),
-				filament.NewTextEntry("name").Data(map[string]any{"name": "Override"}).InlineLabel(false),
+				filament.NewTextEntry("name").Value("Override").InlineLabel(false),
 				filament.NewTextEntry("name").Value("   ").Placeholder("Unknown"),
 				newScore("rating").Value(4).Maximum(5),
 				filament.NewTextEntry("secret").Hidden(func(*filament.Context) (bool, error) { return true, nil }).
 					Value(func(*filament.Context) (any, error) { return nil, errors.New("hidden value evaluated") }),
-			}).EntryDataPath("contacts.0").Columns(filament.Columns{"md": 2}).Gap(filament.GapCompact)),
-		}).EntryDataPath("account").InlineLabel(true)),
+			}).DataPath("contacts.0").Columns(filament.Columns{"md": 2}).Gap(filament.GapCompact)),
+		}).DataPath("account").InlineLabel(true)),
 		filament.NewTextEntry("name"),
 		filament.NewTextEntry("account.contacts.00.name"),
 		filament.NewTextEntry("missing").Value("").Default("  ").Placeholder("Unknown"),
 		filament.NewTextEntry("code").Value("0").Default("other"),
-	}).EntryData(map[string]any{
+	}).Data(map[string]any{
+		"customer": map[string]any{
+			"contacts": []any{map[string]any{"display_name": "Ada"}},
+			"secret":   "not for the browser",
+		},
+		"plan": "Private",
 		"account": map[string]any{
 			"contacts": []any{map[string]any{"name": "Ada", "region": "  ", "secret": "Private"}},
 		},

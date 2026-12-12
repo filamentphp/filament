@@ -35,6 +35,17 @@ test('state reads only own values, including names inherited by ordinary objects
     }
 })
 
+test('`entryState` previews only nonblank scalars and preserves zero and false', () => {
+    const preview = { entryState: 'constructor', fallback: 'Missing' }
+    assert.equal(evaluate(preview, {}), 'Missing')
+    for (const input of [null, ' \u0085', ['Ada'], { name: 'Ada' }]) {
+        assert.equal(evaluate(preview, { constructor: input }), 'Missing')
+    }
+    for (const input of [0, '0', false, ' Ada ']) {
+        assert.equal(evaluate(preview, { constructor: input }), input)
+    }
+})
+
 test('`eq` compares JSON without converting types', () => {
     const values = { text: '1', number: 1, list: ['a', 'b'] }
 

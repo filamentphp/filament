@@ -683,6 +683,28 @@
                 {
                     "type": "object",
                     "properties": {
+                        "entryState": {
+                            "type": "string"
+                        },
+                        "fallback": {
+                            "type": [
+                                "string",
+                                "number",
+                                "boolean",
+                                "null"
+                            ],
+                            "description": "Includes any default. Only null displays the placeholder."
+                        }
+                    },
+                    "required": [
+                        "entryState",
+                        "fallback"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
                         "value": {
                             "$ref": "#/definitions/FormValue"
                         }
@@ -865,7 +887,7 @@
                     "additionalProperties": false
                 }
             ],
-            "description": "An expression that both the server and the browser evaluate against a form's values, so a setting follows the user's changes without a request. Each is one operation:\n\n- `state`: the value of the field at this state path, absolute in the form,   or `null`.\n- `value`: a fixed value.\n- `eq`: whether two values are the same JSON, without converting types,   comparing numbers by value.\n- `in`: whether the first value, or one of its items when it's a list,   equals one of the items of the second.\n- `gt` and `lt`: whether the first value is a number greater or less than   the second, where text written as a decimal number, such as `\"-1.5\"`,   counts as one. Anything else is neither.\n- `filled`: whether the value isn't `null`, text of only whitespace, or an   empty list or object.\n- `not`, `all` and `any`: logic, where only `true` is true.\n- `if`: the second operation's value while the first is `true`, otherwise   the third's.\n- `switch`: the value of the first case whose value the subject equals, as   `eq` compares them, otherwise `otherwise`'s."
+            "description": "An expression that both the server and the browser evaluate against a form's values, so a setting follows the user's changes without a request. Each is one operation:\n\n- `state`: the value of the field at this state path, absolute in the form,   or `null`.\n- `entryState`: a nonblank scalar at this absolute state path, or `fallback`.\n- `value`: a fixed value.\n- `eq`: whether two values are the same JSON, without converting types,   comparing numbers by value.\n- `in`: whether the first value, or one of its items when it's a list,   equals one of the items of the second.\n- `gt` and `lt`: whether the first value is a number greater or less than   the second, where text written as a decimal number, such as `\"-1.5\"`,   counts as one. Anything else is neither.\n- `filled`: whether the value isn't `null`, text of only whitespace, or an   empty list or object.\n- `not`, `all` and `any`: logic, where only `true` is true.\n- `if`: the second operation's value while the first is `true`, otherwise   the third's.\n- `switch`: the value of the first case whose value the subject equals, as   `eq` compares them, otherwise `otherwise`'s."
         },
         "FormValue": {
             "anyOf": [

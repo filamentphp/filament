@@ -7,11 +7,15 @@ title: Read-only entries
 Use `TextEntry` to display a labelled value as plain text anywhere in a [schema](01-overview.md). For example, show the first contact's name from an array:
 
 ```php
+use Filament\Schema;
 use Filament\Schema\Components\TextEntry;
 
-TextEntry::make('customer.contacts.0.display_name')
+Schema::make()
     ->data([
         'customer' => ['contacts' => [['display_name' => 'Ada']]],
+    ])
+    ->components([
+        TextEntry::make('customer.contacts.0.display_name'),
     ]);
 ```
 
@@ -23,15 +27,13 @@ Authorize access before returning data. Filament sends the resolved value, not t
 
 Filament sends integers outside JavaScript's safe range (±9,007,199,254,740,991) as decimal strings so the browser preserves every digit. PHP callbacks still receive the integer.
 
-<DynamicSetting language="php" methods="data()" expressions="none" />
-
 With a fixed setting or server callback, `hidden()` and `visible()` can withhold the entry's props and children. They do not authorize data access. An expression-hidden entry still reaches the browser, including links and child schemas. Every branch of a browser expression is visible to the user.
 
 <DynamicSetting language="php" methods="hidden() visible()" expressions="browser" />
 
 ## Sharing data and label settings
 
-Use `entryData()` on a `Schema` to share an array across entries. A child schema can use `entryDataPath()` to read from part of that array. Set `inlineLabel()` on a schema to put labels beside values by default:
+Use `data()` on a `Schema` to share an array across entries. A child schema can use `dataPath()` to read from part of that array. Set `inlineLabel()` on a schema to put labels beside values by default:
 
 ```php
 use Filament\Schema;
@@ -39,16 +41,16 @@ use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Components\Section;
 
 Schema::make()
-    ->entryData([
+    ->data([
         'account' => ['name' => 'Acme', 'contacts' => [['name' => 'Ada', 'city' => 'Bath']]],
     ])
-    ->entryDataPath('account')
+    ->dataPath('account')
     ->inlineLabel()
     ->components([
         TextEntry::make('name'),
         Section::make('Primary contact')
             ->schema(Schema::make()
-                ->entryDataPath('contacts.0')
+                ->dataPath('contacts.0')
                 ->components([
                     TextEntry::make('name'),
                     TextEntry::make('city')
@@ -57,7 +59,9 @@ Schema::make()
     ]);
 ```
 
-The outer name is “Acme”. The inner name is “Ada” because the prefixes combine to `account.contacts.0`. These paths do not change component keys or form state paths. Setting `entryData()` on a child starts a new data root. An entry's own `data()` ignores all inherited data and prefixes.
+The outer name is “Acme”. The inner name is “Ada” because the prefixes combine to `account.contacts.0`. These paths do not change component keys or form state paths. Neither the array nor the subject fills any fields.
+
+Calling `data()` or `fromState()` replaces the inherited source and prefix. The last call wins and the schema's own `dataPath()` still applies. Use `fromState(false)` to read from the subject again.
 
 These schema settings are fixed. For request-specific data, return a configured `Schema` from a [child schema callback](01-overview.md#resolving-child-schemas). Settings pass through layouts to their children, including repeater items. Named slots inherit the surrounding settings, not changes made to their owner's body schema. A form starts fresh, even inside a section. Configure its own schema to share data or label settings inside it.
 
@@ -79,7 +83,7 @@ TextEntry::make('account_manager')
     ->placeholder('Unassigned');
 ```
 
-Even `value(null)` skips the lookup, regardless of whether you call `data()` before or after it. Zero, `'0'` and `false` keep their values and do not trigger the default or placeholder. Nonblank text keeps its surrounding spaces. Filament evaluates a default callback only when needed. Presentation callbacks such as `tooltip()` receive the resolved `$value`, including a default but never a placeholder.
+Even `value(null)` skips the schema lookup. Zero, `'0'` and `false` keep their values and do not trigger the default or placeholder. Nonblank text keeps its surrounding spaces. Filament evaluates a default callback only when needed. Presentation callbacks such as `tooltip()` receive the resolved `$value`, including a default but never a placeholder.
 
 <DynamicSetting language="php" methods="value() default()" expressions="server" />
 
@@ -87,7 +91,7 @@ Even `value(null)` skips the lookup, regardless of whether you call `data()` bef
 
 ## Reading a subject and related data
 
-Without `value()`, `data()` or inherited `entryData()`, the entry looks up its name on the nearest [subject](../04-forms/06-subjects.md). An `entryDataPath()` without an array prefixes the lookup on that object. Pass `data(null)` to restore the surrounding lookup. A missing path in a supplied array does not fall back to the subject.
+By default, the entry looks up its name on the nearest [subject](../04-forms/06-subjects.md), even when a field has the same name. `dataPath()` prefixes the lookup on that object. A missing path in a supplied array does not fall back to the subject.
 
 Each segment selects a literal key or property. On an `ArrayAccess` object, a matching offset takes precedence over a public property of the same name.
 
@@ -136,7 +140,7 @@ use Filament\Schema\Components\Text;
 $plan = TextEntry::make('plan');
 
 Schema::make()
-    ->entryData(['plan' => 'Enterprise'])
+    ->data(['plan' => 'Enterprise'])
     ->components([
         $plan
             ->visible(static fn (Context $context): bool => $plan->getValue($context) !== null)
@@ -178,7 +182,35 @@ Only the value or placeholder becomes a link. The UI limits links to relative an
 
 ## Showing entries alongside fields
 
-An entry does not create form state, validate, submit or save a value. To display an edit in progress, read the field explicitly. Here, the label follows an [expression](02-expressions.md) in the browser. The summary updates when the [live field](../04-forms/05-live-updates.md) triggers a server render:
+An entry does not create form state, validate, submit or save a value. Use `fromState()` on a schema to preview edits without a server request. Here the first entry keeps showing “Bath” while the preview follows the field:
+
+```php
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Schema;
+use Filament\Schema\Components\Section;
+use Filament\Schema\Components\TextEntry;
+
+Form::make('edit')
+    ->subject((object) ['city' => 'Bath'])
+    ->fillUsing(static fn (): array => ['city' => 'Bath'])
+    ->schema([
+        TextEntry::make('city')->label('Original city'),
+        TextInput::make('city'),
+        Section::make('Preview')
+            ->schema(Schema::make()->fromState()->components([
+                TextEntry::make('city')->default('Unknown'),
+            ])),
+    ]);
+```
+
+Filament reads the entry name after any `dataPath()` prefix, relative to the current state container. In a repeater, that means the current item. Only declared fields sent to the browser can supply a value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to shared data or a subject.
+
+While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `getValue($context)` treats a direct `fromState()` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `$context->get('city')`.
+
+The browser follows direct reads with no default or a fixed scalar default. **The fixed default reaches the browser even when the field already has a value.** Don't put private information in it.
+
+If you set `value()` or pass a callback or expression to `default()`, the value updates only when the server renders the entry again. Presentation callbacks also run on the server. Here the label follows an expression in the browser, while the summary updates when the [live field](../04-forms/05-live-updates.md) triggers a server render:
 
 ```php
 use Filament\Context;

@@ -62,11 +62,11 @@ type wireColumnSpan map[string]any
 // snapshots its configuration, but does not clone the components themselves.
 // The zero Schema is an empty, one-column schema.
 type Schema struct {
-	components    []Component
-	layout        schemaLayout
-	entryData     any
-	entryDataPath string
-	inlineLabel   *bool
+	components  []Component
+	layout      schemaLayout
+	source      *entrySource
+	dataPath    string
+	inlineLabel *bool
 }
 
 // NewSchema returns a one-column schema containing components.
@@ -97,19 +97,28 @@ func (s *Schema) Gap(gap Gap) *Schema {
 	return s
 }
 
-// EntryData snapshots a new root for the entries in this schema. A nil
+// Data snapshots a new root for the entries in this schema. A nil
 // map clears inherited data. Only the selected scalars reach the browser.
-func (s *Schema) EntryData(data map[string]any) *Schema {
-	s.entryData = cloneValue(data)
+func (s *Schema) Data(data map[string]any) *Schema {
+	s.source = &entrySource{data: cloneValue(data)}
 
 	return s
 }
 
-// EntryDataPath selects a dotted path within this schema's data or, if
-// unset, the surrounding schema's data. It panics for a blank path or segment.
-func (s *Schema) EntryDataPath(path string) *Schema {
+// FromState selects the surrounding form's browser-visible fields for entries.
+// Pass false to return to reading subjects through typed value callbacks.
+// Like [Schema.Data], this resets the inherited source and path.
+func (s *Schema) FromState(enabled bool) *Schema {
+	s.source = &entrySource{fromState: enabled}
+
+	return s
+}
+
+// DataPath prefixes entry names within this schema's data or form state.
+// It panics for a blank path or segment.
+func (s *Schema) DataPath(path string) *Schema {
 	validateEntryPath(path)
-	s.entryDataPath = path
+	s.dataPath = path
 
 	return s
 }
@@ -121,8 +130,14 @@ func (s *Schema) InlineLabel(inline bool) *Schema {
 	return s
 }
 
-type entryScope struct {
+type entrySource struct {
 	data        any
+	fromState   bool
+	statePrefix string
+}
+
+type entryScope struct {
+	entrySource
 	inlineLabel bool
 }
 
@@ -130,11 +145,15 @@ func (s *Schema) entryScope(parent entryScope) entryScope {
 	if s == nil {
 		return parent
 	}
-	if s.entryData != nil {
-		parent.data = s.entryData
+	if s.source != nil {
+		parent.entrySource = *s.source
 	}
-	if s.entryDataPath != "" {
-		parent.data = entryDataValue(parent.data, s.entryDataPath)
+	if s.dataPath != "" {
+		if parent.fromState {
+			parent.statePrefix = join(parent.statePrefix, s.dataPath)
+		} else {
+			parent.data = entryDataValue(parent.data, s.dataPath)
+		}
 	}
 	if s.inlineLabel != nil {
 		parent.inlineLabel = *s.inlineLabel

@@ -250,7 +250,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	// Its own settings, apart from those of the components around it.
 	ownHidden, ownDisabled := resolved.hidden, resolved.disabled
 	if where.hidden {
-		if ownHidden, err = f.hidden.resolve(ctx, ctx.State); err != nil {
+		if ownHidden, err = f.ownHidden(ctx, ctx.State); err != nil {
 			return wireNode{}, err
 		}
 	}

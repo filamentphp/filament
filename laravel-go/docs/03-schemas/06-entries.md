@@ -13,7 +13,7 @@ filament.NewTextEntry("account_owner").
 	Value("Ada Lovelace")
 ```
 
-The name supplies a label, here `Account owner`, and a path into structured data. It does not set a [component key](overview#setting-component-keys) or read a field of the same name. An entry has no form state to fill, validate, submit or save. Use `Key()` if you need to address it.
+The name supplies a label, here `Account owner`, and a path into [structured data](#reading-structured-data) or, if you opt in, [form state](#showing-a-form-summary). An entry has no form state of its own to fill, validate, submit or save. Use `Key()` if you need a [component key](overview#setting-component-keys).
 
 Authorize access before returning data to the browser, including links, tooltips and children. Use a server callback for `Hidden()` or `Visible()` to withhold content. A [browser expression](expressions) can hide content that the browser has already received. Never use form values as permission to show a record.
 
@@ -21,25 +21,25 @@ Authorize access before returning data to the browser, including links, tooltips
 
 ## Reading structured data
 
-Pass a `map[string]any` to `Data()`. Dots descend into maps and lists. In a `[]any` list, use zero-based decimal positions like `0` and `1`, without signs or leading zeros. In maps, keys like `01` are literal. Here the label is `Display name`, from the last segment:
+Pass a `map[string]any` to `Data()` on a schema. Filament takes a snapshot and sends only the selected values to the browser. Dots descend into maps and lists. In a `[]any` list, use zero-based decimal positions like `0` and `1`, without signs or leading zeros. In maps, keys like `01` are literal. Here the label is `Display name`, from the last segment:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewTextEntry("contacts.0.display_name").
+filament.NewSchema([]filament.Component{
+	filament.NewTextEntry("contacts.0.display_name").
+		Placeholder("No contact"),
+}).
 	Data(map[string]any{
 		"contacts": []any{map[string]any{"display_name": "Ada"}},
-	}).
-	Placeholder("No contact")
+	})
 ```
 
-Filament selects a fixed value when you call `Data()`. For request-specific data, pass a `func(ctx *filament.Context) (map[string]any, error)` instead. A missing path gives `nil`. Select a string, number, boolean or `nil`; returning an entire record, map or list as the value fails rendering.
-
-<DynamicSetting language="go" methods="Data()" expressions="none" />
+Select a string, number, boolean or `nil`. Selecting a record, map or list fails rendering. A missing path gives `nil`, not a value from a subject or form field. For request-specific data, return a configured schema from a child, slot or repeater item callback, or set `Value()` on an individual entry.
 
 ## Sharing data and labels in a schema
 
-Use `EntryData()` to share a fixed snapshot across entries. `EntryDataPath()` selects a branch relative to the surrounding schema. Only each entry's selected value reaches the browser, not the whole map:
+Use `DataPath()` to prefix entry names relative to the surrounding schema. Set `InlineLabel(true)` on a schema to put labels beside values by default:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -53,10 +53,10 @@ filament.NewPage("account").
 				filament.NewTextEntry("region").
 					InlineLabel(false),
 			}).
-				EntryDataPath("contacts.0").
+				DataPath("contacts.0").
 				InlineLabel(true)),
 	}).
-		EntryData(map[string]any{
+		Data(map[string]any{
 			"name": "Example Ltd",
 			"contacts": []any{map[string]any{"name": "Ada", "region": "West"}},
 		}))
@@ -64,11 +64,11 @@ filament.NewPage("account").
 
 The first `name` shows `Example Ltd`. The second shows `Ada` with its label beside it. `InlineLabel(false)` overrides the section's default for `region`.
 
-Set these options on a page, form or child schema. For request-specific data, return a configured schema from a child, slot or repeater item callback. A child inherits the surrounding data and label setting unless it overrides them. `EntryData()` starts a new root, and `EntryData(nil)` clears inherited data. An entry's own `Data()` also starts at its own root. A missing path never falls back to a subject or form state.
+Child schemas, including repeater items, inherit the source, prefix and inline label setting. Nested prefixes combine. Named slots inherit from their owner, not from its body schema. Each form starts fresh, without the page's entry settings.
 
-Named slots inherit from their owner, not from its body schema. Each form starts independently, without the page's entry data or inline label setting.
+The last call to `Data()` or `FromState()` replaces the source and drops the inherited prefix. It keeps the schema's own `DataPath()` in either order and does not change inline labels. `Data(nil)` supplies an empty snapshot. `FromState(true)` reads [form fields](#showing-a-form-summary), while `FromState(false)` restores the default [subject mode](#reading-a-subject).
 
-Entry names and `EntryDataPath()` must be nonblank and cannot contain blank segments like `account..name`. The last segment of an entry name must produce a nonblank label, so `___` is invalid. Invalid paths or names panic when configured.
+Entry names and `DataPath()` must be nonblank and cannot contain blank segments like `account..name`. The last segment of an entry name must produce a nonblank label, so `___` is invalid. Invalid paths or names panic when configured.
 
 ## Setting a default or placeholder
 
@@ -86,11 +86,11 @@ filament.NewTextEntry("plan").
 	})
 ```
 
-`Value()` takes precedence over `Data()` in either order. Even `Value(nil)` skips the data callback and inherited data. `Value()` and `Default()` callbacks return `(any, error)`. In presentation callbacks, `ctx.EntryValue()` returns the resolved value including the default, never the placeholder. Reading it does not run the value callback again.
+`Value()` overrides the schema's source, even with `Value(nil)`. `Value()` and `Default()` callbacks return `(any, error)`. In presentation callbacks, `ctx.EntryValue()` returns the resolved value including the default, never the placeholder. Reading it does not run the value callback again.
 
 `ctx.EntryValue()` preserves the Go type of the resolved scalar, including a named type such as `type CustomerID uint64` returned by an expression. The `value` prop uses the underlying scalar, not its custom string or JSON representation.
 
-To avoid rounding in the browser, Filament sends integers outside the range `-9007199254740991` to `9007199254740991` as decimal strings in the `value` prop. This also applies to integer `json.Number` values. When decoding JSON, use `Decoder.UseNumber()` to preserve large identifiers before passing them to `Data()`.
+To avoid rounding in the browser, Filament sends integers outside the range `-9007199254740991` to `9007199254740991` as decimal strings in the `value` prop and in fixed defaults for form state previews. This also applies to integer `json.Number` values. When decoding JSON, use `Decoder.UseNumber()` to preserve large identifiers before passing them to `Data()`.
 
 <DynamicSetting language="go" methods="Value() Default()" expressions="server" />
 
@@ -123,9 +123,11 @@ func planDetails() *filament.TextEntry {
 }
 ```
 
-Each explicit read evaluates the value and any needed default again, using the caller's schema data, subject and form scope. It does not render the entry, bind another subject or check the entry's visibility or permissions. Authorize the caller before reading sensitive values. For ordinary presentation settings, use `ctx.EntryValue()` instead.
+Each explicit read evaluates the value and any needed default again, using the caller's entry source, subject and form scope. It does not render the entry, bind another subject or check the entry's visibility or permissions. Authorize the caller before reading sensitive values. For ordinary presentation settings, use `ctx.EntryValue()` instead.
 
 ## Reading a subject
+
+In the default mode, Filament for Laravel Go does not look up subject attributes by entry name or `DataPath()`. Use a typed `Value()` callback instead. Without one or an explicit source, the entry has no value before its default.
 
 Bind a [subject](../forms/subjects) on a section to share an authorized object with its entries. Supply a resolver that scopes the lookup to the current user and authorizes the read on every request. Read the object through `ctx.Subject[T]()` and return only the attribute you intend to display:
 
@@ -158,7 +160,31 @@ You can read related data in the same callback or bind a related `Subject()` on 
 
 ## Showing a form summary
 
-Read an editable field explicitly with `ctx.String()` or `ctx.Get()`. Make the field live if the server should recalculate the value as the user edits it. The label expression follows changes in the browser without waiting for the server:
+Use `FromState(true)` to preview a field as the user types, without making the field live:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewForm("edit").
+	Schema([]filament.Component{
+		filament.NewTextInput("address.city"),
+		filament.NewSection("Preview").
+			Schema(filament.NewSchema([]filament.Component{
+				filament.NewTextEntry("city").
+					Default("Unknown"),
+			}).
+				FromState(true).
+				DataPath("address")),
+	})
+```
+
+Filament reads `address.city` relative to the current container. In a repeater, each item reads its own fields. `DataPath()` only prefixes the entry lookup, not the fields' state paths. Only declared fields sent to the browser can supply a value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to schema data or a subject.
+
+While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `ResolveValue()` treats a direct `FromState(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `ctx.Get("city")`.
+
+The server resolves the initial value and any needed default. With no default or a fixed scalar default, the browser follows the field directly. **The browser receives the fixed default even when the field already has a value.** Only use a default the user is allowed to see.
+
+An explicit `Value()` or a callback or expression passed to `Default()` keeps the value calculation on the server. A dynamic default runs only when needed. Presentation callbacks also run on the server. Make the fields they depend on [live](../forms/live-updates) to recalculate as the user edits them. Here the server calculates the summary while the browser updates its label immediately:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"

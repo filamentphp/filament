@@ -9,6 +9,13 @@ use filament::{Context, Page, Schema};
 use serde_json::{Value, json};
 
 pub(super) fn page() -> Page {
+    let preview = Schema::new([
+        TextEntry::new("city"),
+        TextEntry::new("city").default("Unknown"),
+        TextEntry::new("city").value("Original"),
+        TextEntry::new("summary").placeholder("Missing"),
+    ])
+    .from_state(true);
     let received = Arc::default();
     let form = super::recording_into(
         "edit",
@@ -21,6 +28,7 @@ pub(super) fn page() -> Page {
                 })
                 .label(when(state("city").is("York"), "Office", "Location"))
                 .into(),
+            Section::new("Preview").schema(preview).into(),
         ],
         Arc::clone(&received),
     )
@@ -31,9 +39,6 @@ pub(super) fn page() -> Page {
 
     let customer = TextEntry::new("customer.contacts.0.display_name")
         .key("customer")
-        .data(json!({
-            "customer": { "contacts": [{ "display_name": "Ada" }], "secret": "Private" }
-        }))
         .default(|_| async { Err(laravel::Error::msg("unused default evaluated")) })
         .inline_label(true)
         .alignment(Alignment::End)
@@ -55,7 +60,6 @@ pub(super) fn page() -> Page {
             .into(),
         TextEntry::new("enabled").value(false).default(true).into(),
         TextEntry::new("plan")
-            .data(json!({"plan": "Private"}))
             .value(Value::Null)
             .default("Standard")
             .tooltip(|context: Context| async move {
@@ -63,10 +67,7 @@ pub(super) fn page() -> Page {
                 Ok(format!("Plan: {plan}"))
             })
             .into(),
-        TextEntry::new("missing")
-            .data(json!({}))
-            .placeholder("Not provided")
-            .into(),
+        TextEntry::new("missing").placeholder("Not provided").into(),
         TextEntry::new("secret")
             .key("secret")
             .hidden(true)
@@ -101,7 +102,9 @@ pub(super) fn page() -> Page {
             .into(),
         TextEntry::new("code").value("0").default("other").into(),
     ])
-    .entry_data(json!({
+    .data(json!({
+        "customer": {"contacts": [{"display_name": "Ada"}], "secret": "Private"},
+        "plan": "Private",
         "account": {"contacts": [{"name": "Ada", "region": "  ", "secret": "Private"}]},
         "name": "Root",
         "secret": "Private"
@@ -121,7 +124,7 @@ fn account() -> Section {
             })
             .into(),
         TextEntry::new("name")
-            .data(json!({"name": "Override"}))
+            .value("Override")
             .inline_label(false)
             .into(),
         TextEntry::new("name")
@@ -139,13 +142,13 @@ fn account() -> Section {
             .value(|_| async { Err(laravel::Error::msg("hidden value evaluated")) })
             .into(),
     ])
-    .entry_data_path("contacts.0")
+    .data_path("contacts.0")
     .columns([(Breakpoint::Md, 2)])
     .gap(Gap::Compact);
 
     Section::new("Account").key("account").schema(
         Schema::new([Section::new("Contacts").schema(contacts)])
-            .entry_data_path("account")
+            .data_path("account")
             .inline_label(true),
     )
 }

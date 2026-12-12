@@ -20,9 +20,11 @@ class Schema
     protected Gap $gap = Gap::Default;
 
     /** @var array<array-key, mixed> | null */
-    protected ?array $entryData = null;
+    protected ?array $data = null;
 
-    protected ?string $entryDataPath = null;
+    protected ?bool $isFromState = null;
+
+    protected ?string $dataPath = null;
 
     protected ?bool $isLabelInline = null;
 
@@ -60,20 +62,29 @@ class Schema
     }
 
     /** @param array<array-key, mixed> | null $data */
-    public function entryData(?array $data): static
+    public function data(?array $data): static
     {
-        $this->entryData = $data;
+        $this->data = $data;
+        $this->isFromState = $data === null ? null : false;
 
         return $this;
     }
 
-    public function entryDataPath(?string $path): static
+    public function fromState(?bool $condition = true): static
+    {
+        $this->data = null;
+        $this->isFromState = $condition;
+
+        return $this;
+    }
+
+    public function dataPath(?string $path): static
     {
         if ($path !== null) {
             static::validateEntryPath($path);
         }
 
-        $this->entryDataPath = $path;
+        $this->dataPath = $path;
 
         return $this;
     }
@@ -96,16 +107,17 @@ class Schema
     /** @internal */
     public function scopeEntries(Context $context): Context
     {
-        if ($this->entryData === null && $this->entryDataPath === null && $this->isLabelInline === null) {
+        if ($this->isFromState === null && $this->dataPath === null && $this->isLabelInline === null) {
             return $context;
         }
 
         $parent = $context->getEntryScope();
-        $path = $this->entryData === null ? ($parent['path'] ?? '') : '';
+        $inherited = $this->isFromState === null ? $parent : null;
 
         return $context->withEntryScope([
-            'data' => $this->entryData ?? $parent['data'] ?? null,
-            'path' => trim($path . '.' . $this->entryDataPath, '.'),
+            'data' => $this->data ?? $inherited['data'] ?? null,
+            'fromState' => $this->isFromState ?? $parent['fromState'] ?? false,
+            'path' => trim(($inherited['path'] ?? '') . '.' . $this->dataPath, '.'),
             'inlineLabel' => $this->isLabelInline ?? $parent['inlineLabel'] ?? false,
         ]);
     }

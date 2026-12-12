@@ -220,16 +220,16 @@ async fn retained_relationships_keep_entry_data_in_slots_and_bodies_during_load_
                         );
                         Ok(vec![TextInput::new(Annotation::content).into()])
                     });
-                    Ok(Schema::new([editor]).entry_data_path("related"))
+                    Ok(Schema::new([editor]).data_path("related"))
                 });
-            Ok(Schema::new([annotation]).entry_data_path("item"))
+            Ok(Schema::new([annotation]).data_path("item"))
         });
     let schema =
-        Schema::new([Section::new("Notes").schema(Schema::new([notes]).entry_data_path("owner"))])
-            .entry_data(json!({"account": {"owner": {
+        Schema::new([Section::new("Notes").schema(Schema::new([notes]).data_path("owner"))])
+            .data(json!({"account": {"owner": {
                 "plan": "Owner", "item": {"plan": "Item", "related": {"plan": "Body"}}
             }}}))
-            .entry_data_path("account");
+            .data_path("account");
     let form = Form::new("settings")
         .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
         .schema(schema);

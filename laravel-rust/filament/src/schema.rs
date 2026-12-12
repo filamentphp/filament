@@ -68,18 +68,31 @@ impl Schema {
 
     /// Supplies server-side JSON data for entries, replacing any inherited data and prefix.
     #[must_use]
-    pub fn entry_data(mut self, data: impl Into<Arc<Value>>) -> Self {
-        self.entry_scope.data = Some(data.into());
+    pub fn data(mut self, data: impl Into<Arc<Value>>) -> Self {
+        self.entry_scope.source = Some(EntrySource::Data(data.into()));
         self
     }
 
-    /// Prefixes entry paths relative to the inherited data, or this schema's own data.
+    /// Reads entries from the form's browser-visible fields, or restores typed subject
+    /// callbacks when `false`. Either choice replaces the inherited source and prefix.
+    /// Direct reads with a fixed default send that default to the browser, even when unused.
+    #[must_use]
+    pub fn from_state(mut self, enabled: bool) -> Self {
+        self.entry_scope.source = Some(if enabled {
+            EntrySource::State
+        } else {
+            EntrySource::Subject
+        });
+        self
+    }
+
+    /// Prefixes entry names relative to the inherited source or this schema's own source.
     ///
     /// # Panics
     ///
     /// Panics if the path or any of its dotted segments is blank.
     #[must_use]
-    pub fn entry_data_path(mut self, path: impl Into<Arc<str>>) -> Self {
+    pub fn data_path(mut self, path: impl Into<Arc<str>>) -> Self {
         let path = path.into();
         assert_entry_path(&path);
         self.entry_scope.path = Some(path);
@@ -112,25 +125,30 @@ impl<ComponentType: Into<Component>, const N: usize> From<[ComponentType; N]> fo
     }
 }
 
+#[derive(Clone, Debug)]
+enum EntrySource {
+    Subject,
+    Data(Arc<Value>),
+    State,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntryScope {
-    data: Option<Arc<Value>>,
+    source: Option<EntrySource>,
     path: Option<Arc<str>>,
     inline_label: Option<bool>,
 }
 
 impl EntryScope {
     pub(crate) fn inside(&self, parent: &Self) -> Self {
-        let path = match (&parent.path, &self.path) {
-            (Some(prefix), Some(path)) if self.data.is_none() => {
-                Some(format!("{prefix}.{path}").into())
-            }
-            (_, None) if self.data.is_none() => parent.path.clone(),
+        let path = match (&self.source, &parent.path, &self.path) {
+            (None, Some(prefix), Some(path)) => Some(format!("{prefix}.{path}").into()),
+            (None, _, None) => parent.path.clone(),
             _ => self.path.clone(),
         };
 
         Self {
-            data: self.data.as_ref().or(parent.data.as_ref()).cloned(),
+            source: self.source.as_ref().or(parent.source.as_ref()).cloned(),
             path,
             inline_label: self.inline_label.or(parent.inline_label),
         }

@@ -212,6 +212,8 @@ func (n *expressionNode) MarshalJSON() ([]byte, error) {
 	switch n.op {
 	case "state":
 		return json.Marshal(map[string]any{"state": n.path})
+	case "entryState":
+		return json.Marshal(map[string]any{"entryState": n.path, "fallback": n.value})
 	case "value":
 		return json.Marshal(map[string]any{"value": n.value})
 	case "filled", "not":
@@ -234,7 +236,7 @@ func (n *expressionNode) MarshalJSON() ([]byte, error) {
 func (n *expressionNode) absolute(container []string) *expressionNode {
 	copied := *n
 
-	if n.op == "state" {
+	if n.op == "state" || n.op == "entryState" {
 		copied.path = relative(container, nil, n.path)
 
 		return &copied

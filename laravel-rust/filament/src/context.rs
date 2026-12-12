@@ -205,6 +205,30 @@ impl Context {
         }
     }
 
+    // The declared fields aren't known yet in schema and visibility callbacks. A preview
+    // must not fall through to raw state or subscribe to an item's identity metadata.
+    pub(crate) fn entry_state(&self, path: &str) -> (Value, Option<String>) {
+        let path = relative(&self.container, &[], path);
+        if !self
+            .field_paths
+            .as_ref()
+            .is_some_and(|paths| paths.contains(&path))
+            || self.items.contains(&path)
+        {
+            return (Value::Null, None);
+        }
+
+        let value = if self.withheld.contains(&path) {
+            Value::Null
+        } else {
+            match self.state.get(&path) {
+                Value::Array(_) | Value::Object(_) => Value::Null,
+                value => value,
+            }
+        };
+        (value, Some(path))
+    }
+
     /// The value at the state path `path` relative to the component's container as the browser
     /// holds it, for expressions: a field with items holds its item keys in order, and a value
     /// the browser doesn't get, a field's hidden by a fixed value or a closure, is `null`.

@@ -1,10 +1,12 @@
 use std::sync::Arc;
 
-use serde_json::{Number, Value};
+use serde_json::{Number, Value, json};
 
-use super::{Component, ComponentProps, CustomComponent, NodeProps, assert_entry_path};
+use super::{
+    Component, ComponentProps, CustomComponent, EntrySource, NodeProps, assert_entry_path,
+};
 use crate::Context;
-use crate::forms::{Alignment, default_label, non_empty};
+use crate::forms::{Alignment, default_label, join, non_empty};
 use crate::props::{Prop, Props};
 
 const MAX_SAFE_INTEGER: u128 = 9_007_199_254_740_991;
@@ -21,7 +23,7 @@ crate::component_builders!(Entry);
 
 impl Entry {
     /// Adds the entry settings to a custom component, keeping its type, methods and children.
-    /// The path selects a value from [`Self::data`] and supplies the default label.
+    /// The path selects a value from the schema's source and supplies the default label.
     /// Its extra props may read [`Context::entry_value`] but must not replace entry props.
     ///
     /// # Panics
@@ -42,7 +44,6 @@ impl Entry {
             settings: Settings {
                 label: Prop::fixed(label),
                 path,
-                data: None,
                 value: None,
                 default: Prop::fixed(Value::Null),
                 placeholder: Prop::fixed(String::new()),
@@ -68,16 +69,8 @@ impl Entry {
         self
     }
 
-    /// Overrides the schema's data and prefix with JSON data for the dotted path. Only the
-    /// selected scalar is sent to the browser. Callbacks and expressions run on the server.
-    #[must_use]
-    pub fn data(mut self, data: impl Into<Prop<Value>>) -> Self {
-        self.settings.data = Some(data.into());
-        self
-    }
-
-    /// Sets a string, number, boolean or `Value::Null`, overriding [`Self::data`] in either
-    /// order. Callbacks return a [`Value`]. Expressions run only on the server.
+    /// Sets a string, number, boolean or `Value::Null`, overriding the schema's source.
+    /// Callbacks return a [`Value`]. Expressions run only on the server.
     #[must_use]
     pub fn value(mut self, value: impl Into<Prop<Value>>) -> Self {
         self.settings.value = Some(value.into());
@@ -100,7 +93,8 @@ impl Entry {
     pub async fn resolve_value(&self, context: &Context) -> laravel::Result<Value> {
         let mut context = context.clone();
         context.entry_value = None;
-        self.settings.resolve_value(&context).await
+        let (value, _) = self.settings.resolve_value(&context).await?;
+        Ok(value)
     }
 
     /// Sets the label. Blank text falls back to the last path segment as a field label.
@@ -170,8 +164,9 @@ impl From<Entry> for Component {
             let extra = extra.clone();
 
             async move {
-                context.entry_value = Some(Arc::new(settings.resolve_value(&context).await?));
-                let mut props = settings.props(&context).await?;
+                let (value, state_path) = settings.resolve_value(&context).await?;
+                context.entry_value = Some(Arc::new(value));
+                let mut props = settings.props(&context, state_path.as_deref()).await?;
                 let extra = match extra {
                     NodeProps::Static(values) => Props::from(values),
                     NodeProps::Render(render) => render(context).await?,
@@ -233,9 +228,7 @@ macro_rules! entry_builders {
     ($type:ty) => {
         $crate::component_builders!($type);
         $crate::entry_builders!(@settings $type,
-            /// Reads the entry's path from this data instead of the schema's data and prefix.
-            data: $crate::__private::serde_json::Value,
-            /// Sets a scalar or null instead of reading from data. Expressions run on the server.
+            /// Overrides the schema's source with a scalar or null. Expressions run on the server.
             value: $crate::__private::serde_json::Value,
             /// Supplies a fallback for missing, null or blank values.
             default: $crate::__private::serde_json::Value,
@@ -287,7 +280,6 @@ macro_rules! entry_builders {
 #[derive(Clone, Debug)]
 struct Settings {
     path: String,
-    data: Option<Prop<Value>>,
     value: Option<Prop<Value>>,
     default: Prop<Value>,
     label: Prop<String>,
@@ -301,30 +293,28 @@ struct Settings {
 }
 
 impl Settings {
-    async fn resolve_value(&self, context: &Context) -> laravel::Result<Value> {
-        let mut value = if let Some(value) = &self.value {
-            value.resolve(context).await?
-        } else {
-            let data = if let Some(data) = &self.data {
-                match data.value() {
-                    Some(data) => data,
-                    None => &data.resolve(context).await?,
-                }
-            } else {
-                let scope = &context.entry_scope;
-                let data = scope.data.as_deref().unwrap_or(&Value::Null);
-                scope
+    async fn resolve_value(&self, context: &Context) -> laravel::Result<(Value, Option<String>)> {
+        let scope = &context.entry_scope;
+        let (mut value, state_path) = match (&self.value, &scope.source) {
+            (Some(value), _) => (value.resolve(context).await?, None),
+            (_, Some(EntrySource::Data(data))) => {
+                let branch = scope
                     .path
                     .as_deref()
-                    .map_or(data, |path| lookup(data, path))
-            };
-            lookup(data, &self.path).clone()
+                    .map_or(data.as_ref(), |path| lookup(data, path));
+                (lookup(branch, &self.path).clone(), None)
+            }
+            (_, Some(EntrySource::State)) => {
+                let path = join(scope.path.as_deref().unwrap_or_default(), &self.path);
+                context.entry_state(&path)
+            }
+            (_, Some(EntrySource::Subject) | None) => (Value::Null, None),
         };
 
         if blank(&value) {
             value = self.default.resolve(context).await?;
             if blank(&value) {
-                return Ok(Value::Null);
+                value = Value::Null;
             }
         }
         if value.is_object() || value.is_array() {
@@ -333,19 +323,28 @@ impl Settings {
             ));
         }
 
-        Ok(value)
+        Ok((value, state_path))
     }
 
-    async fn props(&self, context: &Context) -> laravel::Result<Props> {
-        let value = context.entry_value();
-        let props = if let Some(integer) = value.as_number().and_then(Number::as_i128)
-            && integer.unsigned_abs() > MAX_SAFE_INTEGER
+    async fn props(&self, context: &Context, state_path: Option<&str>) -> laravel::Result<Props> {
+        let mut props = Props::new();
+        props
+            .values
+            .insert("value".to_owned(), browser_scalar(context.entry_value()));
+
+        if let Some(path) = state_path
+            && let Some(fallback) = self.default.value()
+            && !fallback.is_object()
+            && !fallback.is_array()
         {
-            // JavaScript would round the number. Keep the original integer for callbacks.
-            Props::new().insert("value", integer.to_string())
-        } else {
-            Props::new().insert("value", value)
-        };
+            props.expressions.insert(
+                "value".to_owned(),
+                json!({
+                    "entryState": path,
+                    "fallback": browser_scalar(fallback),
+                }),
+            );
+        }
 
         let props = match &self.inline_label {
             Some(inline) => props.prop("inlineLabel", inline, context).await?,
@@ -375,6 +374,19 @@ impl Settings {
 
 fn blank(value: &Value) -> bool {
     value.is_null() || value.as_str().is_some_and(|text| text.trim().is_empty())
+}
+
+fn browser_scalar(value: &Value) -> Value {
+    if blank(value) {
+        return Value::Null;
+    }
+    if let Some(integer) = value.as_number().and_then(Number::as_i128)
+        && integer.unsigned_abs() > MAX_SAFE_INTEGER
+    {
+        // JavaScript would round the number. Keep the original integer for callbacks.
+        return Value::String(integer.to_string());
+    }
+    value.clone()
 }
 
 fn lookup<'a>(data: &'a Value, path: &str) -> &'a Value {

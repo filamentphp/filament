@@ -31,7 +31,9 @@ export function Details() {
 
 The server applies the default to missing, `null`, empty or whitespace-only values. If the result is still blank, it sends `null` so the renderer shows the placeholder. Zero, `'0'` and `false` keep their values. When you build the schema in React, pass `null` to show the placeholder.
 
-Entries have no field `name`, never call `useField()` and add nothing to the surrounding form's submission. Fields you deliberately place in their child schemas still belong to the form. Shared data and path prefixes stay on the server. Each entry receives its own resolved value and `inlineLabel` setting.
+Entries have no field `name`, never call `useField()` and add nothing to the surrounding form's submission. Fields you deliberately place in their child schemas still belong to the form. The subject and shared data stay on the server. Each entry receives its own resolved value and `inlineLabel` setting.
+
+When a schema reads directly from form state, `expressions.value` can also carry the absolute field path and a fixed fallback, for example `{ entryState: 'address.city', fallback: 'Unknown' }`. The browser updates the value as the user edits the field. Missing, blank and non-scalar values use the fallback. The fallback reaches the browser even when unused. Custom renderers receive the updated `value` automatically. Server callbacks still need a server render to run again.
 
 Integers outside JavaScript's safe range (±9,007,199,254,740,991) arrive as decimal strings. Keep them as strings in custom renderers to preserve every digit.
 

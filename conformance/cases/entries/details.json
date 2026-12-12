@@ -120,6 +120,27 @@
                                                 }
                                             }
                                         },
+                                        {
+                                            "type": "section",
+                                            "props": { "$etc": true, "heading": "Preview" },
+                                            "schema": [
+                                                {
+                                                    "type": "text-entry",
+                                                    "props": { "$etc": true, "value": "Bath" },
+                                                    "expressions": { "value": { "entryState": "city", "fallback": null } }
+                                                },
+                                                {
+                                                    "type": "text-entry",
+                                                    "props": { "$etc": true, "value": "Bath" },
+                                                    "expressions": { "value": { "entryState": "city", "fallback": "Unknown" } }
+                                                },
+                                                { "type": "text-entry", "props": { "$etc": true, "value": "Original" } },
+                                                {
+                                                    "type": "text-entry",
+                                                    "props": { "$etc": true, "value": null, "placeholder": "Missing" }
+                                                }
+                                            ]
+                                        },
                                         "$any"
                                     ]
                                 },
@@ -204,6 +225,15 @@
                             "type": "text-entry",
                             "props": { "$etc": true, "value": "City: Leeds", "label": "Location" }
                         },
+                        {
+                            "$etc": true,
+                            "schema": [
+                                { "$etc": true, "props": { "$etc": true, "value": "Leeds" } },
+                                { "$etc": true, "props": { "$etc": true, "value": "Leeds" } },
+                                { "$etc": true, "props": { "$etc": true, "value": "Original" } },
+                                { "$etc": true, "props": { "$etc": true, "value": null } }
+                            ]
+                        },
                         "$any"
                     ]
                 }
@@ -231,6 +261,15 @@
                                 "$etc": true,
                                 "type": "text-entry",
                                 "props": { "$etc": true, "value": "City: York", "label": "Office" }
+                            },
+                            {
+                                "$etc": true,
+                                "schema": [
+                                    { "$etc": true, "props": { "$etc": true, "value": "York" } },
+                                    "$any",
+                                    "$any",
+                                    { "$etc": true, "props": { "$etc": true, "value": null } }
+                                ]
                             },
                             {
                                 "type": "text",

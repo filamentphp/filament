@@ -9,8 +9,8 @@ pub struct TextEntry {
 crate::entry_builders!(TextEntry);
 
 impl TextEntry {
-    /// The path supplies the default label and selects a value from the entry's data.
-    /// It isn't a key, a form state path or a subject attribute.
+    /// The path supplies the default label and selects a value from the schema's data or
+    /// form state. It doesn't register a key or read a subject attribute.
     ///
     /// # Panics
     ///
