@@ -280,9 +280,11 @@ class ModelPersistence
 
         try {
             $saved = $connection->transaction(function () use ($context, $record, $connection, $source, $tree, $scopes, &$committed): Model {
-                // Register before the write so Eloquent's after-commit observers run after this signal.
-                $connection->afterCommit(static function () use (&$committed): void {
-                    $committed = true;
+                // Laravel stages nested callbacks before their parent's. Stage this signal before writes like `saveOrFail()`.
+                $connection->transaction(static function (Connection $connection) use (&$committed): void {
+                    $connection->afterCommit(static function () use (&$committed): void {
+                        $committed = true;
+                    });
                 });
 
                 $saved = $this->write($context->withSubjectScope(null), $record === null ? null : $this->checkedRecord($record), $context->state->all(), $connection, $tree, source: $context->at(clone $source), submitted: $scopes);

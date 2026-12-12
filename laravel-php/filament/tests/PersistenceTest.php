@@ -1210,14 +1210,25 @@ it('reports a successful insert even when encoding the reloaded form fails', fun
     Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getPrevious() instanceof InvalidArgumentException);
 });
 
-it('reports a committed insert when a `ShouldHandleEventsAfterCommit` observer throws without an `afterSave()` hook', function (bool $validation): void {
+it('reports a committed insert when a `ShouldHandleEventsAfterCommit` observer throws without an `afterSave()` hook', function (bool $validation, bool $nested): void {
     Exceptions::fake();
     $exception = $validation ? ValidationException::withMessages(['title' => 'Too late.']) : new RuntimeException('Observer failed.');
     app()->instance(FailingPostObserver::class, new FailingPostObserver($exception));
     PersistedPost::observe(FailingPostObserver::class);
 
     try {
-        registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([TextInput::make('title')]));
+        $mapping = postMapping();
+
+        if ($nested) {
+            $mapping->saveUsing(static function (array $data): PersistedPost {
+                $post = new PersistedPost($data);
+                $post->saveOrFail();
+
+                return $post;
+            });
+        }
+
+        registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence($mapping)->schema([TextInput::make('title')]));
         $response = $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Saved']]);
         expect(PersistedPost::sole()->title)->toBe('Saved');
         $response->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
@@ -1225,7 +1236,7 @@ it('reports a committed insert when a `ShouldHandleEventsAfterCommit` observer t
     } finally {
         PersistedPost::flushEventListeners();
     }
-})->with([false, true]);
+})->with([false, true])->with(['default save' => false, '`saveOrFail()`' => true]);
 
 it('distinguishes exceptions in `afterSave()` from rolled-back `saveUsing()` writes', function (bool $validation, bool $afterCommit): void {
     Exceptions::fake();
