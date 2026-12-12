@@ -134,6 +134,8 @@ Related records resolve through the owner's relationship, not a global lookup. O
 
 Give each relationship a distinct state path within its persistence scope, even when component keys differ. If a plain repeater shares a path with a relationship repeater, the relationship supplies the rows and record identifiers in either declaration order. Use `Submitted(false)` on the plain repeater unless it also maps to an attribute on the owner.
 
+If the plain repeater is hidden and the browser sends no list, revealing the relationship repeater loads the existing rows. Use a separate state path for a visible helper that can appear before the relationship repeater. Otherwise, the browser can send the helper's empty list, which deletes the existing rows when you save.
+
 The submitted shape determines the write:
 
 - A relationship path absent from the validated submission stays unchanged. If the browser includes a relationship collection, it must send a list of distinct, valid item keys. Live updates and submissions reject malformed lists with `422` before any records change.

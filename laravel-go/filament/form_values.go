@@ -41,6 +41,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 
 	total := cmp.Or(browser, new(int))
 	filledItems := NewFormState(nil)
+	plainLists := map[string]int{}
 	var filledItemPaths []string
 
 	for pass := range resolveLimit {
@@ -51,14 +52,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 
 		if pass == 0 && browser == nil {
 			// Defaults can add items to a form that already holds some.
-			counted := map[string]bool{}
-			for _, index := range resolved.fields() {
-				entry := &resolved.entries[index]
-				if entry.itemSchema() != nil && !counted[entry.path] {
-					*total += len(itemKeys(values.Get(entry.path)))
-					counted[entry.path] = true
-				}
-			}
+			*total += resolved.itemCount()
 		}
 
 		// Each field's value is placed first, so that converting one, or
@@ -72,19 +66,43 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 		}
 
 		var placed []missing
-
+		replaced := map[string]bool{}
 		seen := map[string]bool{}
 
 		for _, index := range resolved.fields() {
 			index = resolved.collectionSource(index)
 			entry := &resolved.entries[index]
-			if _, ok := getPath(values, entry.path); ok || seen[entry.path] {
+			if seen[entry.path] || insidePaths(entry.path, replaced) {
 				continue
 			}
 
+			var value any
+			var fromItems bool
+			if _, present := getPath(values, entry.path); present {
+				_, plain := plainLists[entry.path]
+				if !plain || entry.field.relationship == nil {
+					continue
+				}
+
+				// A helper filled this path before the relationship appeared.
+				// Read the original input again for selectors or an explicit clear,
+				// and resolve children only after the mapped items are in place.
+				branch := func(path string) bool {
+					return path == entry.path || strings.HasPrefix(path, entry.path+".")
+				}
+				for path, count := range plainLists {
+					if branch(path) {
+						*total -= count
+						delete(plainLists, path)
+					}
+				}
+				replaced[entry.path] = true
+				filledItemPaths = slices.DeleteFunc(filledItemPaths, branch)
+			} else {
+				value, fromItems = getPath(filledItems, entry.path)
+			}
 			seen[entry.path] = true
 
-			value, fromItems := getPath(filledItems, entry.path)
 			ok := fromItems
 			if !ok && !slices.ContainsFunc(filledItemPaths, func(path string) bool {
 				return strings.HasPrefix(entry.path, path+".")
@@ -160,6 +178,9 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 
 			if items, isItems := value.(Items); isItems {
 				*total += len(items)
+				if f.persistence != nil && field.relationship == nil {
+					plainLists[entry.path] = len(items)
+				}
 
 				if err := f.checkItems(here, field, entry.path, key, len(items), *total, formMax, browser != nil); err != nil {
 					return nil, err
@@ -204,6 +225,19 @@ func (f *Form) checkItems(here *Context, field *formField, path, key string, cou
 	return nil
 }
 
+// Repeaters sharing a state path hold one list towards the form limit.
+func (t *tree) itemCount() int {
+	total := 0
+	for path, indexes := range t.byPath {
+		if slices.ContainsFunc(indexes, func(index int) bool { return t.entries[index].itemSchema() != nil }) {
+			value, _ := getPath(t.values, path)
+			total += len(itemKeys(value))
+		}
+	}
+
+	return total
+}
+
 // A helper sharing a collection's path cannot supply its records or decide
 // which identity metadata survives the projection back to keyed items.
 func (t *tree) collectionSource(index int) int {
@@ -217,6 +251,19 @@ func (t *tree) collectionSource(index int) int {
 	}
 
 	return index
+}
+
+// A later schema can replace a plain list with a relationship at the same path.
+func (t *tree) plainLists() map[string]bool {
+	paths := map[string]bool{}
+	for _, index := range t.fields() {
+		entry := &t.entries[t.collectionSource(index)]
+		if entry.itemSchema() != nil && entry.field.relationship == nil {
+			paths[entry.path] = true
+		}
+	}
+
+	return paths
 }
 
 // collect keeps the current fields, optionally leaving one branch out to refill.
@@ -348,19 +395,8 @@ func setItems(value any) (Items, bool) {
 	return nil, false
 }
 
-// submittedState returns the values that validation and callbacks see for a
-// request: each field's value in input, which is keyed by state path as the
-// browser holds it, or its default, and the initial value of each field
-// that's disabled, or hidden by a fixed value or a callback, since the user
-// can't change it. A field hidden by an Expression keeps the browser's value, as
-// the browser may show it. Keys that aren't the fields' are dropped. Which
-// fields there are, and which are locked, is worked out from these values,
-// so each pass works them out again from input, with the initial values of
-// the fields the last pass found locked, until the locked fields settle. A
-// field that a value from the browser locked is unlocked again once that
-// value resets.
-func (f *Form) submittedState(ctx context.Context, key string, input map[string]any, browser bool) (*FormState, error) {
-	return f.restoreState(ctx, key, browser, func(field *formField, path string) (any, bool, error) {
+func (f *Form) submittedSource(input map[string]any, browser bool) fieldSource {
+	return func(field *formField, path string) (any, bool, error) {
 		value, ok := input[path]
 		identity := field.ItemIdentity()
 		if !ok || identity == "" {
@@ -381,12 +417,16 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 		}
 
 		return items, true, nil
-	})
+	}
 }
 
+// A field that a browser value locked can become editable again once that
+// value resets. Resolve the schema from the source and each pass's protected
+// values until the locked paths and their conversions settle.
 func (f *Form) restoreState(ctx context.Context, key string, browser bool, source fieldSource) (*FormState, error) {
 	var (
-		initial *FormState
+		initial        *FormState
+		initialHelpers map[string]bool
 		// locked are the locked fields' state paths, in the order the form
 		// holds them, and their values.
 		locked []lockedValue
@@ -479,6 +519,13 @@ func (f *Form) restoreState(ctx context.Context, key string, browser bool, sourc
 				return nil, err
 			}
 			initial = copyState(initial)
+			if f.persistence != nil {
+				original, err := f.tree(ctx, key, initial)
+				if err != nil {
+					return nil, err
+				}
+				initialHelpers = original.plainLists()
+			}
 		}
 
 		projected = nextProjected
@@ -487,18 +534,6 @@ func (f *Form) restoreState(ctx context.Context, key string, browser bool, sourc
 		restoredItems := map[string]bool{}
 		missingItems := map[string]bool{}
 		missing := map[string]bool{}
-		insidePaths := func(path string, roots map[string]bool) bool {
-			for {
-				if roots[path] {
-					return true
-				}
-				index := strings.LastIndex(path, ".")
-				if index < 0 {
-					return false
-				}
-				path = path[:index]
-			}
-		}
 
 		for _, path := range now {
 			// Restored parents already contain their descendants. Restoring
@@ -510,7 +545,7 @@ func (f *Form) restoreState(ctx context.Context, key string, browser bool, sourc
 				missing[path] = true
 				continue
 			}
-			value, ok, err := f.initialValue(ctx, key, resolved, initial, restored, path)
+			value, ok, err := f.initialValue(ctx, key, resolved, initial, initialHelpers, restored, path)
 			if err != nil {
 				return nil, err
 			}
@@ -556,30 +591,53 @@ func (f *Form) restoreState(ctx context.Context, key string, browser bool, sourc
 	return nil, f.unstable(key)
 }
 
+func insidePaths(path string, roots map[string]bool) bool {
+	if len(roots) == 0 {
+		return false
+	}
+	for {
+		if roots[path] {
+			return true
+		}
+		index := strings.LastIndex(path, ".")
+		if index < 0 {
+			return false
+		}
+		path = path[:index]
+	}
+}
+
 // initialValue follows record selectors through item ancestors, so protected
 // values belong to the selected record even when browser item keys change.
-func (f *Form) initialValue(ctx context.Context, key string, resolved *tree, initial, state *FormState, path string) (any, bool, error) {
+func (f *Form) initialValue(ctx context.Context, key string, resolved *tree, initial *FormState, initialHelpers map[string]bool, state *FormState, path string) (any, bool, error) {
 	parts := strings.Split(path, ".")
 	loaded := make([]string, 0, len(parts))
 	selected := false
 	for index := 0; index < len(parts); index++ {
 		loaded = append(loaded, parts[index])
-		if index+1 == len(parts) {
-			break
-		}
 		prefix := strings.Join(parts[:index+1], ".")
 		for _, fieldIndex := range resolved.fieldsAt(prefix) {
+			fieldIndex = resolved.collectionSource(fieldIndex)
 			identity := resolved.entries[fieldIndex].field.ItemIdentity()
 			if identity == "" {
 				continue
+			}
+			loadedPath := strings.Join(loaded, ".")
+			mapped := f.persistence != nil && resolved.entries[fieldIndex].field.relationship != nil
+			if index+1 == len(parts) {
+				// The helper's initial list cannot restore a locked relationship.
+				if mapped && initialHelpers[loadedPath] {
+					return nil, false, nil
+				}
+
+				break
 			}
 			selector := state.Get(prefix + "." + parts[index+1] + "." + identity)
 			if selector == nil {
 				return nil, false, nil
 			}
-			loadedPath := strings.Join(loaded, ".")
 			value, present := getPath(initial, loadedPath)
-			if !present && f.persistence != nil && resolved.entries[fieldIndex].field.relationship != nil {
+			if mapped && (!present || initialHelpers[loadedPath]) {
 				// The initial schema didn't include this collection. Refill just
 				// that branch without trusting any of its browser values.
 				fresh := collect(resolved, state, prefix)
@@ -588,6 +646,7 @@ func (f *Form) initialValue(ctx context.Context, key string, resolved *tree, ini
 				}
 				value = fresh.Get(prefix)
 				initial.Set(loadedPath, value)
+				delete(initialHelpers, loadedPath)
 			}
 			items, _ := value.(Items)
 			matched := ""
@@ -600,7 +659,7 @@ func (f *Form) initialValue(ctx context.Context, key string, resolved *tree, ini
 			if matched == "" {
 				return nil, false, invalidArguments(path, "The record identifier is invalid.")
 			}
-			selected = f.persistence != nil && resolved.entries[fieldIndex].field.relationship != nil
+			selected = mapped
 			loaded = append(loaded, matched)
 			index++
 
@@ -659,23 +718,19 @@ func (f *Form) filled(ctx context.Context, key string) (*FormState, error) {
 	return values, nil
 }
 
-// changedState returns the values in after that the browser should set, by
-// state path: those of the form's fields that differ from what it sent in
-// input and aren't locked for after, and those it has none for, a locked
-// one's from the authorized fill, in the type the frontend sends, as filled values
-// are, and a repeater's as its item keys. The user can't change a field
-// that's disabled, or hidden by a fixed value or a callback, so neither can
-// a hook, and the browser gets no value for the hidden one.
-func (f *Form) changedState(ctx context.Context, key string, input map[string]any, after *FormState) (map[string]any, error) {
+// changedState returns the changes to send and the full browser state to
+// render. A locked field gets its authorized value only if the browser has
+// none, and a server-hidden field is omitted from both.
+func (f *Form) changedState(ctx context.Context, key string, input map[string]any, after *FormState) (map[string]any, map[string]any, error) {
 	resolved, err := f.tree(ctx, key, after)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Through JSON, so each value the browser sent compares as it holds it.
 	input, err = jsonValues(input)
 	if err != nil {
-		return nil, fmt.Errorf("filament: the values sent to a method of the form %q: %w", key, err)
+		return nil, nil, fmt.Errorf("filament: the values sent to a method of the form %q: %w", key, err)
 	}
 
 	changes := map[string]any{}
@@ -688,14 +743,14 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 
 		isLocked, err := resolved.pathLocked(ctx, entry.path, after)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		// The browser holds no value for a field hidden by a fixed value or
 		// a callback, and gets none.
 		hides, err := resolved.withholds(ctx, entry.path, after)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		if hides {
@@ -706,18 +761,18 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 		items, _ := value.(Items)
 
 		if value, err = normalize(value); err != nil {
-			return nil, fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
+			return nil, nil, fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
 		}
 
 		here := resolved.contextFor(ctx, index, after)
 
 		if value, err = field.toBrowser(here, after, value); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		// Through JSON again, so the browser's value compares as it holds it.
 		if value, err = normalize(field.flat(value)); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		held[entry.path] = value
 
@@ -728,7 +783,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 			// item. Anything else holds no items, which the browser gets.
 			if _, isList := sent.([]any); isList && field.ItemSchema() != nil {
 				if sent, err = field.toBrowser(here, after, sent); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 
 				sent = field.flat(sent)
@@ -746,7 +801,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 				path := entry.path + "." + item.Key + "." + identity
 				value, err := normalize(item.Values[identity])
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				held[path] = value
 				if sent, ok := input[path]; !ok || !reflect.DeepEqual(sent, value) {
@@ -765,7 +820,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 		}
 	}
 
-	return changes, nil
+	return changes, held, nil
 }
 
 // flat returns the form's state as the browser holds it: each field's, by

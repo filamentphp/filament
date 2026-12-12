@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -595,7 +594,8 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	}
 	ctx = bound
 
-	state, err := f.submittedState(ctx, key, request.State, true)
+	input := f.submittedSource(request.State, true)
+	state, err := f.restoreState(ctx, key, true, input)
 	if err != nil {
 		return response, true, err
 	}
@@ -642,13 +642,13 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	submitting := request.Component == key && request.Method == submit
 
 	if applied.restore {
-		applied.state, err = f.stateAfterChanges(ctx, key, state, applied.state)
+		applied.state, err = f.stateAfterChanges(ctx, key, input, resolved, applied.state)
 		if err != nil {
 			return response, true, err
 		}
 	}
 
-	changes, err := f.changedState(ctx, key, request.State, applied.state)
+	changes, held, err := f.changedState(ctx, key, request.State, applied.state)
 	if err != nil {
 		return response, true, err
 	}
@@ -671,12 +671,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	}
 
 	if applied.render.any {
-		var held map[string]any
-		if held, err = flat(ctx, resolved, state); err != nil {
-			return response, true, err
-		}
-
-		response.Schema, response.Nodes, err = f.renderAfter(ctx, key, held, changes, applied.render)
+		response.Schema, response.Nodes, err = f.renderAfter(ctx, key, held, applied.render)
 	}
 
 	return response, true, err
@@ -782,11 +777,26 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 	}, true, nil
 }
 
-func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after *FormState) (*FormState, error) {
+func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSource, before *tree, after *FormState) (*FormState, error) {
+	var helpers map[string]bool
+	if f.persistence != nil {
+		helpers = before.plainLists()
+	}
+
 	// A sibling's default may reveal a field a hook already set. Look up its
 	// value when the field appears, keeping repeater rows keyed for their children.
+	revealed := map[string]bool{}
 	source := func(field *formField, path string) (any, bool, error) {
 		value, ok := getPath(after, path)
+		// A hook can reveal a relationship without changing its helper. Read
+		// the list and its children as submitted, before the helper dropped
+		// record selectors or supplied an empty default for an absent list.
+		if field.relationship != nil && helpers[path] && reflect.DeepEqual(value, before.values.Get(path)) {
+			revealed[path] = true
+		}
+		if insidePaths(path, revealed) {
+			return input(field, path)
+		}
 		if ok && field.ItemSchema() != nil {
 			if items, keyed := setItems(value); keyed {
 				after.Set(path, items)
@@ -830,7 +840,7 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after 
 			value, has := originals[entry.path]
 			if !has {
 				value, has = getPath(after, entry.path)
-				previous, had := getPath(before, entry.path)
+				previous, had := getPath(before.values, entry.path)
 				if !has || had && reflect.DeepEqual(value, previous) {
 					continue
 				}
@@ -948,15 +958,7 @@ func (f *Form) overMaxItems(ctx context.Context, key string, state *FormState) (
 		return false, err
 	}
 
-	total := 0
-
-	for _, index := range resolved.fields() {
-		if entry := &resolved.entries[index]; entry.itemSchema() != nil {
-			total += len(itemKeys(state.Get(entry.path)))
-		}
-	}
-
-	return total > formMax, nil
+	return resolved.itemCount() > formMax, nil
 }
 
 func (f *Form) reload(ctx context.Context, key string) (*submittedForm, error) {
@@ -985,14 +987,10 @@ func (f *Form) reload(ctx context.Context, key string) (*submittedForm, error) {
 	return &submittedForm{State: reloadedHeld, Schema: schema}, nil
 }
 
-// renderAfter renders the form again once the browser set changes on top of
-// held, the values it sent: the keys render asks for, as Nodes, or the whole
-// form, as its Schema, when render asks for that or one of the keys'
-// components is gone.
-func (f *Form) renderAfter(ctx context.Context, key string, held map[string]any, changes map[string]any, render rendering) ([]wireNode, map[string]wireNode, error) {
-	maps.Copy(held, changes)
-
-	rendered, err := f.submittedState(ctx, key, held, false)
+// Render from the complete post-hook projection. A newly visible collection
+// may have unchanged item keys in neither the old schema nor the delta.
+func (f *Form) renderAfter(ctx context.Context, key string, held map[string]any, render rendering) ([]wireNode, map[string]wireNode, error) {
+	rendered, err := f.restoreState(ctx, key, false, f.submittedSource(held, false))
 	if err != nil {
 		return nil, nil, err
 	}
