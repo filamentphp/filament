@@ -744,6 +744,53 @@ func TestNestedCollectionVisibilityKeepsItsOwningSubject(t *testing.T) {
 	client.Get(editPage).AssertOK().AssertSee("Child")
 }
 
+func TestAProtectedFieldRevealedInsideAnItemRestoresTheSelectedRecord(t *testing.T) {
+	article := persistedArticle{Title: "Article", Owner: "Trusted"}
+	notes := filament.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
+		filament.NewTextInput("showBody").Live(true).Submitted(false),
+		filament.NewSection("Body").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("showBody") != "yes" {
+				return nil, nil
+			}
+
+			return []filament.Component{filament.NewTextInput("body").Default("Fallback").Disabled(true).SubmittedWhenDisabled(true)}, nil
+		}),
+	})
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Schema([]filament.Component{
+		filament.NewTextInput("show").Live(true).Submitted(false),
+		filament.NewSection("Notes").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("show") != "yes" {
+				return nil, nil
+			}
+
+			return []filament.Component{notes}, nil
+		}),
+	}))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	first, second := persistedNote{Body: "First"}, persistedNote{Body: "Second"}
+	for _, note := range []*persistedNote{&first, &second} {
+		if err := model.CreateRelated(client.Context(), &article, "notes", note); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.PostJSON(methodsURL, update("show", map[string]any{"show": "yes"})).AssertOK()
+	state := map[string]any{
+		"show": "yes", "notes": []string{"0", "1"},
+		"notes.0._record": second.ID, "notes.0.showBody": "yes",
+		"notes.1._record": first.ID, "notes.1.showBody": "yes",
+	}
+	client.PostJSON(methodsURL, update("notes.0.showBody", state)).AssertOK().
+		AssertJSONPath("state", map[string]any{"notes.0.body": "Second", "notes.1.body": "First"})
+	state["notes.0.body"] = "Changed"
+	assertSubmitted(t, submit(client, state))
+	client.AssertDatabaseHas("persisted_notes", db.Values{"id": first.ID, "body": "First"}).
+		AssertDatabaseHas("persisted_notes", db.Values{"id": second.ID, "body": "Second"})
+}
+
 func TestRevealingAnOwnedCollectionLoadsAuthorizedRowsAndOnlyWritesSubmittedCollections(t *testing.T) {
 	var selected int64
 	var writes int

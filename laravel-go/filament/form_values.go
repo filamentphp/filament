@@ -534,6 +534,7 @@ func (f *Form) restoreState(ctx context.Context, key string, browser bool, sourc
 func (f *Form) initialValue(ctx context.Context, key string, resolved *tree, initial, state *FormState, path string) (any, bool, error) {
 	parts := strings.Split(path, ".")
 	loaded := make([]string, 0, len(parts))
+	selected := false
 	for index := 0; index < len(parts); index++ {
 		loaded = append(loaded, parts[index])
 		if index+1 == len(parts) {
@@ -572,15 +573,39 @@ func (f *Form) initialValue(ctx context.Context, key string, resolved *tree, ini
 			if matched == "" {
 				return nil, false, invalidArguments(path, "The record identifier is invalid.")
 			}
+			selected = f.persistence != nil && resolved.entries[fieldIndex].field.relationship != nil
 			loaded = append(loaded, matched)
 			index++
 
 			break
 		}
 	}
-	value, ok := getPath(initial, strings.Join(loaded, "."))
+	if value, ok := getPath(initial, strings.Join(loaded, ".")); ok || !selected {
+		return value, ok, nil
+	}
 
-	return value, ok, nil
+	// A live helper can reveal an attribute absent from the initial row.
+	// Resolve its owner again with the browser's item keys: initial filling
+	// may have bound the same keys to different records in database order.
+	current, err := f.tree(ctx, key, state)
+	if err != nil {
+		return nil, false, err
+	}
+	indexes := current.fieldsAt(path)
+	if len(indexes) == 0 || current.entries[indexes[0]].itemSchema() != nil {
+		return nil, false, nil
+	}
+	entry := &current.entries[indexes[0]]
+	here := current.contextFor(ctx, indexes[0], state)
+	owner := *here
+	owner.subject = entry.owner
+	value, present, err := persistenceFieldValue(&owner, entry.field)
+	if err != nil || !present {
+		return nil, false, err
+	}
+	value, err = entry.field.fillValue(here, state, value)
+
+	return value, true, err
 }
 
 // lockedValue is the state path of a field the user can't change, and the
