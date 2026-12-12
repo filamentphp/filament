@@ -20,6 +20,51 @@ pub(super) enum Input<'a> {
 }
 
 impl Input<'_> {
+    /// A hook can reopen a mapping whose edits the browser retained but the
+    /// previous schema left out. A write by the hook itself takes precedence.
+    fn reopens(&self, tree: &Tree, index: usize, field: &dyn Field, path: &str) -> bool {
+        let Self::State {
+            state,
+            before,
+            sent,
+        } = self
+        else {
+            return false;
+        };
+        if field.base().has_relationship() {
+            // A hidden helper may have placed a default at this path.
+            return !before
+                .fields_at(path)
+                .any(|(_, field)| field.base().has_relationship())
+                && get_path(&before.values, path) == get_path(&state.snapshot(), path);
+        }
+        if !field.base().has_attribute()
+            || field.item_schema().is_some()
+            || !sent.contains_key(path)
+            || get_path(&before.values, path).is_some()
+            || get_path(&state.snapshot(), path).is_some()
+        {
+            return false;
+        }
+
+        // A hook can reuse an item key for a different record.
+        for ancestor in tree.ancestors(index) {
+            let item = &tree.entries[ancestor];
+            if item.item.is_some()
+                && let Some(parent) = item.parent
+                && let Some(identity) = tree.entries[parent].field().and_then(Field::item_identity)
+            {
+                let selector = format!("{}.{identity}", item.path.as_deref().expect("item path"));
+                if sent.get(&selector).unwrap_or(&Value::Null)
+                    != get_path(&tree.values, &selector).unwrap_or(&Value::Null)
+                {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     fn for_path(self, path: &str, reopened: &HashSet<String>) -> Self {
         if let Self::State { sent, .. } = self
             && !reopened.is_empty()
@@ -94,7 +139,7 @@ impl Form {
         values: &mut Map<String, Value>,
         convert: bool,
         browser: bool,
-        mut source: impl FnMut(&dyn Field, &str) -> Option<Value> + Send,
+        mut source: impl FnMut(&Tree, usize, &dyn Field, &str) -> Option<Value> + Send,
         protected: Option<&BTreeMap<String, Value>>,
     ) -> laravel::Result<Arc<Tree>> {
         let form_max = self.max_items.resolve(context).await?;
@@ -113,6 +158,7 @@ impl Form {
                 }
                 _ => Value::Null,
             };
+            let loaded = loaded.as_object();
 
             // Each field's value is placed first, so that converting one, or working out a
             // default, reads the earlier ones as converted or defaulted, and the later ones as
@@ -138,12 +184,8 @@ impl Form {
                     let value = if from_fill {
                         get_path(&filled, path).cloned()
                     } else {
-                        source(field, path).or_else(|| {
-                            loaded
-                                .as_object()
-                                .and_then(|values| get_path(values, path))
-                                .cloned()
-                        })
+                        source(&tree, index, field, path)
+                            .or_else(|| loaded.and_then(|values| get_path(values, path)).cloned())
                     };
                     let filling = convert || from_fill || value.is_none();
                     #[cfg(feature = "database")]
@@ -151,7 +193,8 @@ impl Form {
                         if let Some(relationship) = &field.base().relationship {
                             relationship.load_items(&tree, index, context).await?
                         } else if let Some(attribute) = &field.base().attribute
-                            && (convert
+                            && (field.item_schema().is_none()
+                                || convert
                                 || from_fill
                                 || tree.path_from_server(path, context, &state).await?)
                         {
@@ -271,7 +314,7 @@ impl Form {
                 &mut values,
                 true,
                 false,
-                |_, path| get_path(&filled, path).cloned(),
+                |_, _, _, path| get_path(&filled, path).cloned(),
                 None,
             )
             .await?;
@@ -323,7 +366,7 @@ impl Form {
                     &mut values,
                     false,
                     browser,
-                    |field, path| {
+                    |tree, index, field, path| {
                         if field.item_schema().is_none()
                             && originals.contains_key(path)
                             && let Some(value) = get_path(&projected, path)
@@ -331,17 +374,7 @@ impl Form {
                             return Some(value.clone());
                         }
 
-                        // A hidden helper may have masked the browser's retained rows.
-                        // Read the whole collection from the request when a hook reveals
-                        // its mapping, unless the hook supplied its own rows.
-                        if self.persistence.is_some()
-                            && field.base().has_relationship()
-                            && let Input::State { state, before, .. } = input
-                            && !before
-                                .fields_at(path)
-                                .any(|(_, field)| field.base().has_relationship())
-                            && get_path(&before.values, path) == get_path(&state.snapshot(), path)
-                        {
+                        if self.persistence.is_some() && input.reopens(tree, index, field, path) {
                             reopened.insert(path.to_owned());
                         }
                         locked
@@ -543,7 +576,7 @@ impl Form {
             &mut defaults,
             false,
             false,
-            |_, path| {
+            |_, _, _, path| {
                 let original = sources.get(path)?;
 
                 Some(

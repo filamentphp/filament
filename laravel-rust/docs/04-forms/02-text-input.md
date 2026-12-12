@@ -181,7 +181,7 @@ TextInput::new("site_name")
     .default("My site")
 ```
 
-The default is used when the form's [fill](overview#filling-a-form) has no value for the field, and when the field appears in a form that has already loaded, such as in a new [repeater](repeater) item.
+Filament uses the default when the form's [fill](overview#filling-a-form) has no value for the field, including in a new [repeater](repeater) item. When a field appears while you're editing an existing record with [model persistence](persistence#mapping-allowed-attributes), its stored value, including `null`, takes precedence over the default.
 
 <DynamicSetting language="rust" methods="default()" expressions="server" />
 

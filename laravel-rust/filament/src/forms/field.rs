@@ -331,6 +331,13 @@ impl FieldBase {
         self.relationship = Some(relationship.into().into_subject(true));
     }
 
+    pub(crate) fn has_attribute(&self) -> bool {
+        #[cfg(feature = "database")]
+        return self.attribute.is_some();
+        #[cfg(not(feature = "database"))]
+        false
+    }
+
     pub(crate) fn has_relationship(&self) -> bool {
         #[cfg(feature = "database")]
         return self.relationship.is_some();

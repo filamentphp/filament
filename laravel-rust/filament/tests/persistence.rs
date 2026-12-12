@@ -8,6 +8,8 @@ mod common;
 mod conditions;
 #[path = "persistence/recovery.rs"]
 mod recovery;
+#[path = "persistence/scalars.rs"]
+mod scalars;
 
 use std::io;
 use std::sync::Arc;
@@ -50,6 +52,7 @@ struct Details {
     id: u64,
     article_id: u64,
     summary: String,
+    subtitle: Option<String>,
 }
 
 #[model(table = "persisted_notes")]
