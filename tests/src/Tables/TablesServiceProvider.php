@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Tables;
 
 use Filament\Tests\Fixtures\Livewire\PostsColumnManagerTable;

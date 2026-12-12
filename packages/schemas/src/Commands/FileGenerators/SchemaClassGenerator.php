@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Schemas\Commands\FileGenerators;
 
 use Filament\Schemas\Schema;

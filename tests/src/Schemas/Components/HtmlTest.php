@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Schemas\Components\Html;
 use Filament\Tests\TestCase;
 use Illuminate\Support\HtmlString;

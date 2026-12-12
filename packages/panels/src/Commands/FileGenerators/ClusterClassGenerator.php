@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Commands\FileGenerators;
 
 use BackedEnum;

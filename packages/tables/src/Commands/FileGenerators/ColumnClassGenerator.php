@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tables\Commands\FileGenerators;
 
 use Filament\Support\Commands\FileGenerators\ClassGenerator;

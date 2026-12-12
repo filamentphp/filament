@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Forms\Commands\FileGenerators;
 
 use Filament\Forms\Components\Field;
