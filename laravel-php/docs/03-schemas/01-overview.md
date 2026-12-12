@@ -82,6 +82,8 @@ Both flags default to `false`. Each setter replaces only its own setting: `colla
 
 Persistence is opt-in. Give the section an explicit, stable `key()` and a nonempty `collapsePersistenceKey()`. The browser scopes that identity by panel ID, page URL pathname and the section's absolute component key; headings never provide identity. Changing the heading does not reset the preference. Use distinct keys for distinct sections, and change the persistence identity when you intentionally want a fresh preference. A `null` (the default) or empty persistence key means no browser storage.
 
+Inside a repeater, the absolute component key includes the item key. If item keys come from list positions, a different record may inherit the preference after you reorder and reload the list. Only persist a per-record preference when the item key stays with the record.
+
 The browser remembers the user's expansion choice in `localStorage` on a best-effort basis. Storage can be unavailable or cleared; it is not server-side or cross-device state. A remembered choice takes precedence over the initial collapsed default. Do not put secrets in persistence identities.
 
 Collapsing is presentation only, not authorization or lazy loading. The server still builds the children, including header and footer schemas, and their fields still fill, validate and submit. Protect sensitive data with server authorization rather than collapsing it.

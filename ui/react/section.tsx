@@ -1,7 +1,12 @@
-import { type ReactNode, useId } from 'react'
+import { type ReactNode, useContext, useId } from 'react'
 
 import type { SectionProps } from '../core/contract'
-import { Disclosure, DisclosurePanel, DisclosureTrigger } from './disclosure'
+import {
+    DisabledFieldsetContext,
+    Disclosure,
+    DisclosurePanel,
+    DisclosureTrigger,
+} from './disclosure'
 
 export function Section({
     heading,
@@ -25,8 +30,11 @@ export function Section({
     const descriptionId = useId()
     const hasHeading = Boolean(heading?.trim())
     const hasDescription = Boolean(description?.trim())
+    const inDisabledFieldset = useContext(DisabledFieldsetContext)
+    const canCollapse =
+        collapsible && !inDisabledFieldset && Boolean(children || footer)
     const hasHeader =
-        hasHeading || hasDescription || Boolean(header) || collapsible
+        hasHeading || hasDescription || Boolean(header) || canCollapse
     // Expressions can change props in the browser. Never use an arbitrary element name.
     const Heading = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(headingLevel)
         ? headingLevel
@@ -35,7 +43,7 @@ export function Section({
     return (
         <Disclosure
             className="fi-section"
-            collapsible={collapsible}
+            collapsible={canCollapse}
             collapsed={collapsed}
             collapsePersistenceKey={collapsePersistenceKey}
             componentKey={componentKey}
@@ -67,7 +75,7 @@ export function Section({
                             {description}
                         </p>
                     )}
-                    {collapsible && (
+                    {canCollapse && (
                         <DisclosureTrigger
                             className="fi-section-toggle"
                             aria-labelledby={hasHeading ? headingId : undefined}

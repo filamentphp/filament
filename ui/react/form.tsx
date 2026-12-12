@@ -100,7 +100,8 @@ export function Form({
     const [saves, setSaves] = useState(0)
     const [failure, setFailure] = useState<string | null>(null)
     const [schema, setSchema] = useState(initialSchema)
-    const focusesInvalidField = useRef(false)
+    const revealsInvalidFields = useRef(false)
+    const pendingFocus = useRef<{ focused: Element | null } | null>(null)
     // The form's values now, which every change sets through `setValues`.
     const latestValues = useRef(state)
     const latestSchema = useRef(initialSchema)
@@ -185,16 +186,19 @@ export function Form({
 
     // Reveal invalid fields' disclosure ancestors before trying to focus them.
     useEffect(() => {
-        if (!focusesInvalidField.current) {
+        if (!revealsInvalidFields.current) {
             return
         }
 
-        focusesInvalidField.current = false
+        revealsInvalidFields.current = false
 
-        const invalidFields =
-            element.current?.querySelectorAll<HTMLElement>(
-                '[aria-invalid="true"]',
-            ) ?? []
+        const form = element.current
+        if (!form) return
+
+        const request = pendingFocus.current
+        const invalidFields = form.querySelectorAll<HTMLElement>(
+            '[aria-invalid="true"]',
+        )
 
         const reveals: Promise<void>[] = []
 
@@ -210,12 +214,20 @@ export function Form({
         let cancelled = false
 
         void Promise.all(reveals).then(() => {
-            if (cancelled) {
+            if (
+                cancelled ||
+                !request ||
+                pendingFocus.current !== request ||
+                form.ownerDocument.activeElement !== request.focused
+            ) {
                 return
             }
 
             for (const invalid of invalidFields) {
-                if (!invalid.isConnected) {
+                if (
+                    !form.contains(invalid) ||
+                    invalid.getAttribute('aria-invalid') !== 'true'
+                ) {
                     continue
                 }
 
@@ -282,6 +294,9 @@ export function Form({
                 ref={element}
                 className="fi-fo"
                 noValidate
+                onInputCapture={() => {
+                    pendingFocus.current = null
+                }}
                 onSubmit={(event) => {
                     event.preventDefault()
 
@@ -294,6 +309,10 @@ export function Form({
                     // The server runs the pending changes' hooks, validates
                     // and saves in one request, which waits for the updates
                     // before it. When it fails, the form shows the failure.
+                    pendingFocus.current = {
+                        focused:
+                            event.currentTarget.ownerDocument.activeElement,
+                    }
                     setSaving(true)
                     void pending
                         .submit()
@@ -302,7 +321,7 @@ export function Form({
                                 setErrors(response.errors ?? {})
 
                                 if (response.errors) {
-                                    focusesInvalidField.current = true
+                                    revealsInvalidFields.current = true
                                 } else {
                                     setSaves((count) => count + 1)
                                 }

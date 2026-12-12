@@ -19,6 +19,8 @@ import {
 
 import type { DisclosureProps } from '../core/contract'
 
+// A disabled fieldset prevents the trigger from revealing read-only content.
+export const DisabledFieldsetContext = createContext(false)
 const ScopeContext = createContext<string | null>(null)
 const PanelContext = createContext<RefCallback<HTMLDivElement> | undefined>(
     undefined,
@@ -59,6 +61,8 @@ export function Disclosure({
     className?: string
 }) {
     const scope = useContext(ScopeContext)
+    const inDisabledFieldset = useContext(DisabledFieldsetContext)
+    const canCollapse = collapsible && !inDisabledFieldset
     const storageKey =
         scope && componentKey && collapsePersistenceKey?.trim()
             ? `filament:disclosure:${JSON.stringify([scope, componentKey, collapsePersistenceKey])}`
@@ -71,7 +75,7 @@ export function Disclosure({
     const [controller] = useState(createCollapsibleController)
     const reveals = useRef(new Set<() => void>()).current
     const open =
-        !collapsible ||
+        !canCollapse ||
         !(choice?.identity === identity ? choice.collapsed : collapsed)
     const fullyOpen = useRef(open)
 
@@ -137,8 +141,9 @@ export function Disclosure({
                 render={render}
                 className={className}
                 open={open}
+                disabled={!canCollapse}
                 onOpenChange={(next, details) => {
-                    if (!collapsible) {
+                    if (!canCollapse) {
                         details.cancel()
                         return
                     }

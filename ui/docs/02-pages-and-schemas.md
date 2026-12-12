@@ -69,6 +69,8 @@ With `aside`, the header appears beside the content when the section itself is a
 
 Set a nonempty `collapsePersistenceKey` and give the component a stable schema key to opt into `localStorage` persistence. Panel pages scope that identity by panel ID, page pathname and absolute component key. Query parameters and headings are not part of the identity. Preferences are browser-local, are not account preferences, and are best effort when storage is blocked or full. Use a different persistence key when query-selected contexts need separate preferences. Do not put secrets in these keys.
 
+Inside a repeater, the absolute component key includes the item key. If item keys come from list positions, a different record may inherit the preference after you reorder and reload the list. Only persist a per-record preference when the item key stays with the record. Sections in disabled repeaters stay open so users can read their values.
+
 The header, including header-slot controls, stays visible. The body and footer stay mounted while collapsed, retaining local field state and participating in validation and submission. Collapse does not authorize access, omit data or lazy-load content. Validation reveals enclosing disclosures before focusing an invalid field, without overwriting the stored preference.
 
 ### Reusing disclosure behavior

@@ -179,6 +179,96 @@ test('`Section` disclosure preserves body and footer values, separates header co
     await expect(page.getByLabel('Custom value')).toHaveValue('Custom edit')
 })
 
+test('`Section` only offers a toggle when it has content to hide', async (context) => {
+    const page = await renderDisclosure(
+        context,
+        form([
+            section('settings.empty', { heading: 'Summary' }, []),
+            input('mode', 'Mode'),
+            section('settings.dynamic', { heading: 'Details' }, [
+                { type: 'text-input', key: 'settings.hidden', hidden: true },
+                {
+                    ...input('email', 'Email'),
+                    hiddenWhen: {
+                        eq: [{ state: 'mode' }, { value: 'hidden' }],
+                    },
+                },
+            ]),
+            section('settings.footer', { heading: 'Notes' }, [
+                {
+                    type: 'slot',
+                    key: 'settings.footer.notes',
+                    props: { slot: 'footer' },
+                    schema: [input('note', 'Note')],
+                },
+            ]),
+        ]),
+    )
+    await expect(page.getByRole('heading', { name: 'Summary' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Summary' })).toHaveCount(0)
+    const details = page.getByRole('button', { name: 'Details' })
+    await details.click()
+    await page.getByLabel('Mode').fill('hidden')
+    await expect(details).toHaveCount(0)
+    await page.getByLabel('Mode').fill('open')
+    await expect(details).toHaveAttribute('aria-expanded', 'false')
+    await page.getByRole('button', { name: 'Notes' }).click()
+    await expect(page.getByLabel('Note', { exact: true })).toBeHidden()
+})
+
+test('`Section` exposes read-only repeater values without losing the collapsed choice', async (context) => {
+    const page = await renderDisclosure(
+        context,
+        form(
+            [
+                input('mode', 'Mode'),
+                {
+                    type: 'repeater',
+                    key: 'settings.members',
+                    props: {
+                        name: 'members',
+                        label: 'Members',
+                        addable: false,
+                        reorderable: false,
+                        disabled: false,
+                    },
+                    expressions: {
+                        disabled: {
+                            eq: [{ state: 'mode' }, { value: 'locked' }],
+                        },
+                    },
+                    schema: [
+                        {
+                            type: 'repeater-item',
+                            key: 'settings.members.ada',
+                            props: { item: 'ada' },
+                            schema: [
+                                section('settings.members.ada.details', {}, [
+                                    input('members.ada.email', 'Member email'),
+                                ]),
+                            ],
+                        },
+                    ],
+                },
+            ],
+            {
+                mode: 'open',
+                members: ['ada'],
+                'members.ada.email': 'ada@example.com',
+            },
+        ),
+    )
+    const email = page.getByLabel('Member email')
+    await page.getByRole('button', { name: 'Advanced' }).click()
+    await expect(email).toBeHidden()
+    await page.getByLabel('Mode').fill('locked')
+    await expect(email).toBeDisabled()
+    await expect(email).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Advanced' })).toHaveCount(0)
+    await page.getByLabel('Mode').fill('open')
+    await expect(email).toBeHidden()
+})
+
 test('`Section` expressions change initial state and collapsibility without requests or remounting fields', async (context) => {
     const dynamic = section('settings.dynamic')
     dynamic.expressions = {
@@ -228,8 +318,20 @@ test('`Section` persists explicit identities independently of headings, panels, 
         collapsePersistenceKey: 'preferences',
     })
     first.expressions = {
-        heading: { state: 'heading' },
-        collapsePersistenceKey: { state: 'identity' },
+        heading: {
+            if: [
+                { eq: [{ state: 'heading' }, { value: 'Erweitert' }] },
+                { value: 'Erweitert' },
+                { value: 'Advanced' },
+            ],
+        },
+        collapsePersistenceKey: {
+            if: [
+                { eq: [{ state: 'identity' }, { value: 'preferences' }] },
+                { value: 'preferences' },
+                { value: null },
+            ],
+        },
     }
     const page = await renderDisclosure(
         context,
@@ -256,6 +358,7 @@ test('`Section` persists explicit identities independently of headings, panels, 
     )
     const toggles = page.getByRole('button', { name: 'Advanced', exact: true })
     await toggles.nth(0).click()
+    const preferences = await page.evaluate(() => Object.entries(localStorage))
     await page.getByLabel('Section title').fill('Erweitert')
     await expect(
         page.getByRole('button', { name: 'Erweitert', exact: true }),
@@ -264,6 +367,12 @@ test('`Section` persists explicit identities independently of headings, panels, 
     await expect(
         page.getByRole('button', { name: 'Erweitert', exact: true }),
     ).toHaveAttribute('aria-expanded', 'true')
+    await page.getByRole('button', { name: 'Erweitert', exact: true }).click()
+    await page.getByRole('button', { name: 'Erweitert', exact: true }).click()
+    assert.deepEqual(
+        await page.evaluate(() => Object.entries(localStorage)),
+        preferences,
+    )
     await page.getByLabel('Preference identity').fill('preferences')
     await expect(
         page.getByRole('button', { name: 'Erweitert', exact: true }),
@@ -380,11 +489,20 @@ test('`Section` reveals nested invalid content, focuses the first invalid field,
     assert.equal(requests.length, 3)
 })
 
-for (const opening of ['validation', 'trigger']) {
-    test(`\`Section\` waits for ${opening}-initiated opening before focusing a new validation error`, async (context) => {
+for (const opening of ['validation', 'trigger', 'interrupted', 'typing']) {
+    const scenario =
+        opening === 'typing'
+            ? 'preserves focus when typing continues after Enter submission'
+            : opening === 'interrupted'
+              ? 'preserves focus when the user edits another field during opening'
+              : `waits for ${opening}-initiated opening before focusing a new validation error`
+    test(`\`Section\` ${scenario}`, async (context) => {
         const page = await renderDisclosure(
             context,
-            form([section('settings.advanced', { collapsed: true })]),
+            form([
+                input('mode', 'Mode'),
+                section('settings.advanced', { collapsed: true }),
+            ]),
         )
         await page.addStyleTag({
             content: `
@@ -428,7 +546,9 @@ for (const opening of ['validation', 'trigger']) {
             }
         }, panelId)
 
-        await save.click()
+        const mode = page.getByLabel('Mode')
+        if (opening === 'typing') await mode.press('Enter')
+        else await save.click()
         await expect(
             page.getByText(
                 `Validation response ${opening === 'validation' ? 2 : 1}`,
@@ -436,6 +556,8 @@ for (const opening of ['validation', 'trigger']) {
             ),
         ).toBeVisible()
         await expect(email).not.toBeFocused()
+        const editing = opening === 'interrupted' || opening === 'typing'
+        if (editing) await mode.fill('editing')
         await page.evaluate((panelId) => {
             for (const animation of document
                 .getElementById(panelId)
@@ -443,6 +565,12 @@ for (const opening of ['validation', 'trigger']) {
                 animation.finish()
             }
         }, panelId)
-        await expect(email).toBeFocused()
+        await page.evaluate(
+            () =>
+                new Promise((resolve) =>
+                    requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                ),
+        )
+        await expect(editing ? mode : email).toBeFocused()
     })
 }
