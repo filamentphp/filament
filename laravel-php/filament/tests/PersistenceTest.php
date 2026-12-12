@@ -630,6 +630,31 @@ it('applies partial hook writes to revealed relationship rows without replacing 
         ->and($post->comments()->orderBy('id')->pluck('position')->all())->toBe([7, 11]);
 })->with(['field', 'row', 'object', 'first reveal']);
 
+it('creates a new record when a hook replaces a whole item without `_record` on first reveal', function (): void {
+    $post = PersistedPost::create(['title' => 'Parent', 'notes' => []]);
+    $original = $post->comments()->create(['body' => 'Original', 'position' => 7]);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('show')->submitted(false),
+        TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set): void {
+            $set('show', 'yes');
+            $set('notes.0', ['body' => 'Replacement']);
+        }),
+        Section::make('Notes')->schema(static fn (Get $get): array => $get('show') === 'yes' ? [
+            Repeater::make('notes')->relationship('comments')->schema([
+                TextInput::make('body'),
+                TextInput::make('position')->default('3'),
+            ]),
+        ] : []),
+    ]));
+
+    $state = ['show' => 'no', 'trigger' => 'open'];
+    $changes = $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['trigger'], 'state' => $state])->assertOk()->json('state');
+    expect($changes)->toMatchArray(['notes.0._record' => null, 'notes.0.body' => 'Replacement', 'notes.0.position' => '3']);
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [...$state, ...$changes]])->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->comments()->sole()->id)->not->toBe($original->id);
+});
+
 it('appends only explicitly written rows when a hook reveals a relationship', function (bool $retained): void {
     $post = PersistedPost::create(['title' => 'Parent', 'notes' => [['body' => 'Helper']]]);
     $comment = $post->comments()->create(['body' => 'Stored', 'position' => 7]);

@@ -399,6 +399,11 @@ class Form extends Component
                     return [$has, $value, 'writtenItems' => $values->writtenItems($path, $items)];
                 }
 
+                // A whole item written without a selector represents a new record.
+                if ($onlyWrites && $field === null && $inRevealedList && $wasWritten) {
+                    return [true, $values->get($path)];
+                }
+
                 if ($onlyWrites && (! $inRevealedList || ! $wasWritten || ! $values->has($path))) {
                     return [false, null];
                 }
