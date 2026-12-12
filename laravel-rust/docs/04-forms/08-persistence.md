@@ -142,6 +142,8 @@ Form::new("post")
 > [!WARNING]
 > Removing an existing collection item requests its deletion when the form saves. Submitting an empty collection deletes all its existing records. These deletions use the root's write authorization, any configured child checks and the form's transaction.
 
+For a mapped collection, the browser must send a list of distinct, valid item keys. A malformed list returns HTTP `422` on live updates and submissions, leaving the stored rows unchanged.
+
 When a dynamic schema reveals a relationship repeater, Filament loads its existing records through the authorized relationship. It keeps edits to collections already in the form. If the browser submits before it receives the new repeater, Filament leaves that collection unchanged.
 
 Setting `subject()` on a surrounding layout changes its callback context. The relationship still belongs to the nearest mapped parent record or, if there is none, the form's root.

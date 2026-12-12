@@ -1114,6 +1114,64 @@ async fn revealing_an_owned_collection_loads_stored_rows_and_only_an_explicit_li
 }
 
 #[laravel::test]
+async fn malformed_collection_keys_never_turn_into_a_request_to_delete_stored_rows() {
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("settings")
+            .persistence(
+                mapping().record_using(|_| async { Article::query().first_or_fail().await }),
+            )
+            .schema([
+                Repeater::new("notes")
+                    .relationship(Article::notes)
+                    .schema([TextInput::new(Note::body)]),
+                Repeater::new("helpers")
+                    .schema([TextInput::new("name")])
+                    .submitted(false),
+            ]),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let note = article.notes().create().body("Keep").await.expect("note");
+        for keys in [
+            json!([null]),
+            Value::Null,
+            json!(""),
+            json!({}),
+            json!(["bad.key"]),
+            json!(["a", "a"]),
+            json!(["a", null]),
+        ] {
+            let state = json!({"notes":keys,"notes.a._record":note.id,"notes.a.body":"Changed"});
+            let submitted = app.post(METHODS).json(common::submit(state.clone())).await;
+            assert_eq!(article.notes().count().await.expect("notes"), 1, "{keys}");
+            submitted.assert_status(422);
+            app.post(METHODS)
+                .json(common::update("notes", &state))
+                .await
+                .assert_status(422);
+            app.post(METHODS)
+                .json(common::submit(json!({"helpers":keys})))
+                .await
+                .assert_submitted();
+        }
+        assert_eq!(
+            Note::find_or_fail(note.id)
+                .await
+                .expect("original note")
+                .body,
+            "Keep"
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
 async fn revealing_a_nested_collection_keeps_edits_and_loads_only_missing_rows_for_each_parent() {
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
         Form::new("settings")

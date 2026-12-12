@@ -667,6 +667,7 @@ impl Form {
             .submitted_state(context, key, Input::Flat(&input), true)
             .await?;
         let tree = self.tree(context, key, &state).await?;
+        self.check_collection_keys(&tree, &input)?;
 
         let submitting = component == key && name == SUBMIT;
         let write = if component == key {

@@ -537,6 +537,39 @@ impl Form {
         Ok(defaults)
     }
 
+    /// Check the raw list because filtering invalid keys or merging duplicates could
+    /// turn malformed input into a request to delete stored rows.
+    pub(super) fn check_collection_keys(
+        &self,
+        tree: &Tree,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<()> {
+        if self.persistence.is_none() {
+            return Ok(());
+        }
+
+        for (_, field, path) in tree.fields() {
+            if !field.base().has_relationship() {
+                continue;
+            }
+            let Some(sent) = input.get(path) else {
+                continue;
+            };
+            let mut seen = HashSet::new();
+            if !sent.as_array().is_some_and(|keys| {
+                keys.iter().all(|key| {
+                    key.as_str()
+                        .is_some_and(|key| valid_item_key(key) && seen.insert(key))
+                })
+            }) {
+                return Err(InvalidInput::new()
+                    .with(path, "The collection must be a list of distinct item keys.")
+                    .into());
+            }
+        }
+        Ok(())
+    }
+
     /// The values in `after` that the browser should set, by state path: those of the form's
     /// fields that differ from what it sent in `input` and don't hold the server's value for
     /// `after`, as [`Tree::path_from_server`] says, and those it has none for, with protected
@@ -552,6 +585,8 @@ impl Form {
         after: &FormState,
     ) -> laravel::Result<Map<String, Value>> {
         let tree = self.tree(context, key, after).await?;
+        // An update hook may have revealed a mapped collection.
+        self.check_collection_keys(&tree, input)?;
         let mut changes = Map::new();
         let mut held = Map::new();
         let mut replaced = Vec::new();
