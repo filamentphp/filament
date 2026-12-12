@@ -111,7 +111,6 @@ pub struct ModelPersistence<M: Model> {
     save: Option<Save<M>>,
     after_save: Option<AfterSave>,
     schema: RetainedSchema,
-    schema_ascend: usize,
     source: Option<Source>,
     plans: Vec<Plan>,
     order_column: Option<Arc<dyn Attribute<M>>>,
@@ -133,7 +132,6 @@ impl<M: Model> ModelPersistence<M> {
             save: None,
             after_save: None,
             schema: RetainedSchema::fixed(Schema::default()),
-            schema_ascend: 0,
             source: None,
             plans: Vec::new(),
             order_column: None,
@@ -572,7 +570,7 @@ impl<M: Model> ModelPersistence<M> {
                 });
                 Box::pin(async move {
                     paths?;
-                    let state = FormState::new((*tree.values).clone());
+                    let state = FormState::new(Arc::clone(&tree.values));
                     let hidden = tree.hidden_schemas(&context, &state, false).await?;
                     mapping.plans = vec![Plan::from_tree(
                         &tree,
@@ -844,10 +842,10 @@ impl<M: Model> ModelPersistence<M> {
 
         for _ in 0..RESOLVE_LIMIT {
             let before = state.snapshot();
-            let owner =
-                context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
-            let (components, schemas_hidden) =
-                self.schema.resolve(&owner, discover_hidden_schemas).await?;
+            let (components, schemas_hidden) = self
+                .schema
+                .resolve(&context, discover_hidden_schemas)
+                .await?;
             let tree = tree::resolve(
                 &components.components,
                 &[],
@@ -907,10 +905,11 @@ impl<M: Model> ModelPersistence<M> {
     ) -> laravel::Result<Plan> {
         let writing = submitted_values.is_some();
         let container = context.container_levels();
-        let owner = context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
-        let (components, schemas_hidden) =
-            self.schema.resolve(&owner, discover_hidden_schemas).await?;
-        let state = FormState::new((*values).clone());
+        let (components, schemas_hidden) = self
+            .schema
+            .resolve(context, discover_hidden_schemas)
+            .await?;
+        let state = FormState::new(values);
         let tree = tree::resolve(
             &components.components,
             &[],
@@ -1075,6 +1074,8 @@ type RelatedFactory<M> =
 
 #[derive(Clone)]
 struct RetainedSchema {
+    // Singular schema callbacks read beside their component, not at the persistence root.
+    owner: Option<Vec<String>>,
     body: Prop<Schema>,
     slots: Vec<Component>,
     hidden: Prop<bool>,
@@ -1084,6 +1085,7 @@ struct RetainedSchema {
 impl RetainedSchema {
     fn fixed(schema: Schema) -> Self {
         Self {
+            owner: None,
             body: Prop::fixed(schema),
             slots: Vec::new(),
             hidden: Prop::fixed(false),
@@ -1099,6 +1101,7 @@ impl RetainedSchema {
     ) -> Self {
         match entry.component.as_ref().map(|component| &*component.0) {
             Some(Inner::Node(node)) => Self {
+                owner: Some(entry.container.clone()),
                 body: node.schema.clone(),
                 slots: node.slots.clone(),
                 hidden: node.hidden.clone(),
@@ -1106,6 +1109,7 @@ impl RetainedSchema {
                     || entry.parent.is_some_and(|parent| hidden.contains(&parent)),
             },
             Some(Inner::Field(field)) => Self {
+                owner: None,
                 body: field
                     .item_schema()
                     .cloned()
@@ -1123,6 +1127,8 @@ impl RetainedSchema {
         context: &Context,
         discover_hidden_schemas: bool,
     ) -> laravel::Result<(Schema, bool)> {
+        let owner = self.owner.as_ref().map(|container| context.at(container));
+        let context = owner.as_ref().unwrap_or(context);
         let hidden = !discover_hidden_schemas
             && (self.inherited_hidden
                 || (!self.hidden.is_expression() && self.hidden.resolve(context).await?));
@@ -1450,11 +1456,6 @@ impl RelationshipSubject {
         let factory: RelatedFactory<M> = Arc::new(move |path, schema, plans, source| {
             let mut persistence = persistence.clone();
             persistence.schema = schema;
-            persistence.schema_ascend = if collection {
-                0
-            } else {
-                path.split('.').count()
-            };
             persistence.source = source;
             persistence.plans = plans;
             let mapping = if collection {
