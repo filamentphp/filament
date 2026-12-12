@@ -200,6 +200,36 @@ it('infers attributes and fills `submitted(false)` fields without writing their 
     expect($post->fresh()->only(['title', 'owner', 'untouched']))->toBe(['title' => 'Changed', 'owner' => 'Trusted', 'untouched' => 'kept']);
 });
 
+it('writes only the participating attribute when fields share a path', function (bool $excludedFirst): void {
+    $post = PersistedPost::create(['title' => 'Original', 'owner' => 'Unchanged']);
+    $title = TextInput::make('name')->attribute('title');
+    $owner = TextInput::make('name')->key('owner')->attribute('owner')->submitted(false);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())
+        ->schema($excludedFirst ? [$owner, $title] : [$title, $owner]));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Edited']])
+        ->assertOk()->assertJsonStructure(['submitted']);
+
+    expect($post->fresh()->only(['title', 'owner']))->toBe(['title' => 'Edited', 'owner' => 'Unchanged']);
+})->with([false, true]);
+
+it('keeps fields in their owning model when a layout shares a relationship state path', function (bool $submitSummary): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $metadata = $post->metadata()->create(['summary' => 'Original summary']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Section::make('Post')->key('post')->statePath('details')->schema([TextInput::make('title')]),
+        Section::make('Metadata')->key('metadata')->statePath('details')->relationship('metadata', condition: $submitSummary)
+            ->schema([TextInput::make('summary')->submitted($submitSummary)]),
+    ]));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'details.title' => 'Edited', 'details.summary' => 'Edited summary',
+    ]])->assertOk()->assertJsonStructure(['submitted']);
+
+    expect($post->fresh()->title)->toBe('Edited')
+        ->and($metadata->fresh()?->summary)->toBe($submitSummary ? 'Edited summary' : 'Original summary');
+})->with([false, true]);
+
 it('uses a dynamic `subject()` as the only model source across creation and editing', function (): void {
     $selected = null;
     $resolutions = 0;
@@ -437,6 +467,29 @@ it('rejects ambiguous relationship state paths independently of component keys',
         $wrapped ? Section::make('Wrapper')->key('wrapper')->schema([$second]) : $second,
     ])))->toThrow(LogicException::class, 'Relationship components must have distinct state paths within their persistence scope.');
 })->with([false, true]);
+
+it('rejects duplicate dynamic relationships before saving even when neither is submitted', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $saves = 0;
+    $mapping = postMapping()->saveUsing(static function (PersistedPost $subject) use (&$saves): PersistedPost {
+        $saves++;
+
+        return $subject;
+    });
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence($mapping)->schema([
+        Repeater::make('comments')->relationship()->schema(static fn (): array => [
+            TextInput::make('body'),
+            Repeater::make('replies')->key('first')->relationship()->submitted(false),
+            Repeater::make('replies')->key('second')->relationship()->submitted(false),
+        ]),
+    ]));
+
+    $this->withoutExceptionHandling();
+    expect(fn () => $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'comments' => ['new'], 'comments.new.body' => 'New comment', 'comments.new.replies' => [],
+    ]]))->toThrow(LogicException::class, 'Relationship components must have distinct state paths within their persistence scope.');
+    expect($saves)->toBe(0);
+});
 
 it('never lets relationship overrides bypass a denied main record write', function (bool $creating): void {
     $post = PersistedPost::create(['title' => 'Original']);

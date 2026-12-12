@@ -959,15 +959,21 @@ class Form extends Component
         }
 
         $collections = [];
-        $submittedPaths = [];
+        $submittedLocations = [];
 
         foreach ($submitted as [$entry, $value]) {
             if (array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => isset($excluded[$ancestor->location]))) {
                 continue;
             }
+
+            if ($this->persistence !== null) {
+                foreach ([...$entry->ancestors, $entry] as $owner) {
+                    $submittedLocations[$owner->location] = true;
+                }
+            }
+
             /** @var Field $field */
             $field = $entry->component;
-            $submittedPaths[$entry->path] = true;
 
             if ($field->getItemSchema() !== null) {
                 $values->set($entry->path, Items::skeleton(Items::keyed($value), $field->getItemIdentity()));
@@ -994,7 +1000,7 @@ class Form extends Component
                 $writing = $context->at($values)->writingSubjects();
 
                 if ($this->persistence !== null) {
-                    $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedPaths);
+                    $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations);
                 } else {
                     $this->evaluate($this->submitUsing, $writing, ['data' => $values->all()]);
                 }

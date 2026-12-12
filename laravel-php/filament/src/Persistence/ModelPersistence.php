@@ -6,6 +6,7 @@ use Closure;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Item;
 use Filament\Forms\State;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
@@ -270,9 +271,10 @@ class ModelPersistence
     public function save(Context $context, State $source, Tree $tree, array $submitted): void
     {
         $record = $context->getSubject($this->model);
+        $scopes = $this->submittedScopes($tree, $submitted);
         $connection = app($this->model)->getConnection();
-        $saved = $connection->transaction(function () use ($context, $record, $connection, $source, $tree, $submitted): Model {
-            $saved = $this->write($context->withSubjectScope(null), $record === null ? null : $this->checkedRecord($record), $context->state->all(), $connection, $tree, source: $context->at(clone $source), submitted: $submitted);
+        $saved = $connection->transaction(function () use ($context, $record, $connection, $source, $tree, $scopes): Model {
+            $saved = $this->write($context->withSubjectScope(null), $record === null ? null : $this->checkedRecord($record), $context->state->all(), $connection, $tree, source: $context->at(clone $source), submitted: $scopes);
 
             if ($this->afterSave !== null) {
                 $after = $this->recordContext($context->withSubjectScope(null), $saved);
@@ -329,7 +331,7 @@ class ModelPersistence
     /**
      * @param  array<array-key, mixed>  $data
      * @param  HasOne<Model, Model> | HasMany<Model, Model> | null  $owner
-     * @param  array<string, true>  $submitted
+     * @param  array<string, list<int>>  $submitted
      */
     protected function write(Context $parent, ?Model $record, array $data, Connection $connection, ?Tree $tree, HasOne | HasMany | null $owner = null, ?Context $source = null, array $submitted = [], ?int $position = null): Model
     {
@@ -582,48 +584,65 @@ class ModelPersistence
 
     /**
      * @param  array<string, true>  $submitted
+     * @return array<string, list<int>>
+     */
+    private function submittedScopes(Tree $tree, array $submitted): array
+    {
+        $scopes = [];
+        $relationships = [];
+
+        foreach ($tree->entries as $index => $entry) {
+            $relationship = $entry->component->getRelationship();
+
+            if ($relationship === null && ! $entry->component instanceof Field) {
+                continue;
+            }
+
+            // Layouts can share a state path. Only a relationship ancestor changes the owning model.
+            $scope = '';
+
+            foreach ($entry->ancestors as $ancestor) {
+                if ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null && $ancestor->component->getRelationship() === null) {
+                    continue 2;
+                }
+
+                if ($ancestor->component instanceof Item || $ancestor->component->getRelationship() !== null) {
+                    $scope = $ancestor->path;
+                }
+            }
+
+            if ($relationship !== null) {
+                if (isset($relationships[$scope][$entry->path])) {
+                    throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
+                }
+
+                $relationships[$scope][$entry->path] = true;
+            }
+
+            if (isset($submitted[$entry->location])) {
+                $scopes[$scope][] = $index;
+            }
+        }
+
+        return $scopes;
+    }
+
+    /**
+     * @param  array<string, list<int>>  $submitted
      * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, condition: Closure(): bool}>}
      */
     protected function resolvedMapping(Tree $tree, Context $source, array $submitted): array
     {
         $attributes = [];
         $relationships = [];
-        $containers = [];
-
-        foreach (array_keys($submitted) as $path) {
-            while (($separator = strrpos($path, '.')) !== false) {
-                $path = substr($path, 0, $separator);
-                $containers[$path] = true;
-            }
-        }
         $prefix = $source->getContainer() === '' ? '' : $source->getContainer() . '.';
 
-        foreach ($tree->entries as $entry) {
-            if (! str_starts_with($entry->path, $prefix)) {
-                continue;
-            }
-
-            foreach ($entry->ancestors as $ancestor) {
-                if (($ancestor->component->getRelationship() !== null && str_starts_with($ancestor->path, $prefix))
-                    || ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null && $ancestor->component->getRelationship() === null)) {
-                    continue 2;
-                }
-            }
+        foreach ($submitted[$source->getContainer()] ?? [] as $index) {
+            $entry = $tree->entries[$index];
             $component = $entry->component;
-
-            if ($component instanceof Field && ! isset($submitted[$entry->path])) {
-                continue;
-            }
             $path = substr($entry->path, strlen($prefix));
 
             if (($relationship = $component->getRelationship($this->model)) !== null) {
-                if (! $component instanceof Field && ! isset($containers[$entry->path])) {
-                    continue;
-                }
-
-                if (isset($relationships[$path])) {
-                    throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
-                }
                 $relationships[$path] = [
                     'name' => $relationship['name'],
                     'many' => $component instanceof Field && $component->getItemSchema() !== null,
