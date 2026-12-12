@@ -203,7 +203,7 @@ ImportColumn::make('price')
 
 <UtilityInjection set="importColumns" extras="State;;mixed;;$state;;The state to cast, after it has been processed by other casting methods.||Original state;;mixed;;$originalState;;The state to cast, before it was processed by other casting methods.">As well as `$state`, the `castStateUsing()` method allows you to inject various utilities into the function as parameters.</UtilityInjection>
 
-In this example, `numeric()` converts the `$state` to a float before passing it to the function, which rounds it to two decimal places. Using the built-in cast also preserves scientific notation, such as `1.5e2`, and rejects values that overflow to infinity.
+In this example, `numeric()` converts the `$state` to a float before passing it to the function, which rounds it to two decimal places. It rejects values that overflow to infinity. For scientific notation, use a number such as `1.5e2` without currency symbols or thousands separators.
 
 > [!NOTE]
 > An empty cell is passed to the function as `null`, so the function must accept `null`. Built-in casting methods such as `numeric()` and `boolean()` also leave an empty cell as `null`. If the column [handles multiple values](#handling-multiple-values-in-a-single-column), empty items are removed, so an empty cell is passed as an empty array.
@@ -226,10 +226,10 @@ ImportColumn::make('is_visible')
     ->boolean() // Casts the state to a boolean.
 ```
 
-`integer()` rounds decimal values to the nearest integer, with halfway values rounded away from zero. Plain integer strings, including those with leading zeros or thousands separators, retain their exact value within PHP's native integer range. Finite values from out-of-range plain integer strings remain floats.
+`numeric(decimalPlaces: 0)` rounds to a whole number and returns a float. Use `integer()` to return a PHP integer instead. It rounds the digits in the CSV directly, including numbers in scientific notation. Halfway values round away from zero. If the rounded value is outside PHP's integer range, the row fails before `resolveRecord()` runs.
 
 > [!WARNING]
-> `numeric()` uses floating-point numbers, which can lose precision for large values. Decimal and scientific notation also pass through a float when using `integer()`. For identifiers that must remain exact, leave the column as a string instead of using either numeric cast. Casting cannot recover digits already rounded by spreadsheet software.
+> `numeric()` can lose precision for large values. Leave identifiers as strings if you need to preserve leading zeros or values outside PHP's integer range. Neither cast can recover digits already rounded by spreadsheet software.
 
 #### Mutating the state after it has been cast
 

@@ -37,6 +37,8 @@ class ImportColumn extends Component
 
     protected bool | Closure $isNumeric = false;
 
+    protected bool $shouldCastToInteger = false;
+
     protected bool | Closure $isBoolean = false;
 
     protected bool | Closure $isBlankStateIgnored = false;
@@ -188,6 +190,7 @@ class ImportColumn extends Component
     {
         $this->isNumeric = $condition;
         $this->decimalPlaces = $decimalPlaces;
+        $this->shouldCastToInteger = false;
 
         return $this;
     }
@@ -202,6 +205,7 @@ class ImportColumn extends Component
     public function integer(bool | Closure $condition = true): static
     {
         $this->numeric($condition, decimalPlaces: 0);
+        $this->shouldCastToInteger = true;
 
         return $this;
     }
@@ -840,22 +844,14 @@ class ImportColumn extends Component
 
     protected function castNumericStateItem(mixed $state): int | float
     {
-        $decimalPlaces = $this->getDecimalPlaces();
-
         // Numbers in scientific notation, such as `1.5E+12`, would lose their exponent.
         if (! is_numeric($state)) {
             $state = preg_replace('/[^0-9.-]/', '', $state);
         }
 
-        $isIntegerString = ($decimalPlaces === 0) && is_string($state) && preg_match('/^[+-]?[0-9]+$/D', $state);
-
-        // Large integers would lose precision as a float.
-        if (
-            ($decimalPlaces === 0) &&
-            (is_int($state) || $isIntegerString) &&
-            (($integer = filter_var(preg_replace('/^([+-]?)0+(?=[0-9])/', '$1', $state), FILTER_VALIDATE_INT)) !== false)
-        ) {
-            return $integer;
+        if ($this->shouldCastToInteger) {
+            return $this->parseRoundedInteger($state)
+                ?? throw new RowImportFailedException(__('validation.integer', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
         }
 
         $state = floatval($state);
@@ -864,17 +860,55 @@ class ImportColumn extends Component
             throw new RowImportFailedException(__('validation.numeric', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
         }
 
-        if ($decimalPlaces !== null) {
-            $state = round($state, $decimalPlaces);
+        $decimalPlaces = $this->getDecimalPlaces();
+
+        return $decimalPlaces === null ? $state : round($state, $decimalPlaces);
+    }
+
+    private function parseRoundedInteger(string | int | float $state): ?int
+    {
+        if (is_int($state)) {
+            return $state;
         }
 
-        // An out-of-range integer string must not become valid through float rounding.
-        if (($decimalPlaces === 0) && (! $isIntegerString) && ($state >= PHP_INT_MIN) && ($state < (PHP_INT_MAX + 1))) {
-            return (int) $state;
+        if (is_float($state)) {
+            $rounded = round($state);
+
+            return (($rounded >= PHP_INT_MIN) && ($rounded < (PHP_INT_MAX + 1))) ? (int) $rounded : null;
         }
 
-        // Normalize negative zero, as in `NumberStateCast`.
-        return $state + 0.0;
+        // Match the same numeric prefix as `floatval()` after cleanup, without losing significant digits.
+        preg_match('/^\s*([+-]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]+))?/', $state, $parts);
+        $isNegative = $parts[1] === '-';
+        $fraction = $parts[3] ?? '';
+        $digits = ltrim($parts[2] . $fraction, '0');
+        $decimalPosition = strlen($digits) - strlen($fraction) + (int) ($parts[4] ?? 0);
+
+        if (($digits === '') || ($decimalPosition < 0)) {
+            return 0;
+        }
+
+        // Bound padding even for a very large exponent.
+        if ($decimalPosition > strlen((string) PHP_INT_MAX)) {
+            return null;
+        }
+
+        $magnitude = str_pad(substr($digits, 0, $decimalPosition), $decimalPosition, '0');
+        $integer = filter_var(($isNegative ? '-' : '') . ($magnitude ?: '0'), FILTER_VALIDATE_INT);
+
+        if ($integer === false) {
+            return null;
+        }
+
+        if (($digits[$decimalPosition] ?? '0') < '5') {
+            return $integer;
+        }
+
+        if (($integer === PHP_INT_MIN) || ($integer === PHP_INT_MAX)) {
+            return null;
+        }
+
+        return $isNegative ? $integer - 1 : $integer + 1;
     }
 
     protected function resolveDefaultClosureDependencyForEvaluationByName(string $parameterName): array
