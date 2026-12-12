@@ -1037,6 +1037,17 @@ func conformanceRegressionsPage() *filament.Page {
 				return []filament.Component{newConformanceNode("tool", "tool", methods).Disabled(mode == "disabled")}, nil
 			}),
 		}),
+		filament.NewForm("reject_rows").Schema([]filament.Component{
+			filament.NewRepeater("teams").Schema([]filament.Component{
+				filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("email")}),
+			}),
+		}).SubmitUsing(func(*filament.Context, map[string]any) error {
+			var invalid validation.Errors
+			invalid.Add("teams.0.members.1.email", "Already taken.")
+			invalid.Add("teams.4.members.0.email", "Unknown team.")
+
+			return &web.InputError{Fields: invalid}
+		}),
 		filament.NewForm("reload_failure").FillUsing(func(*filament.Context) (any, error) {
 			if saved.Load() {
 				return nil, errors.New("failed to reload")

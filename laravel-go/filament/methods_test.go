@@ -212,6 +212,50 @@ func TestASubmitErrorReachesTheResponse(t *testing.T) {
 	assertJSONEqual(t, errors["name"], "The name is taken.")
 }
 
+func TestAnExcludedRepeaterHasNoSubmittedPositionsEvenWhenAnItemHasANumericKey(t *testing.T) {
+	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewRepeater("members").Submitted(false).Schema([]filament.Component{filament.NewTextInput("email")}),
+	}).SubmitUsing(func(*filament.Context, map[string]any) error {
+		var invalid validation.Errors
+		invalid.Add("members.0.email", "No submitted member.")
+
+		return &web.InputError{Fields: invalid}
+	}))
+	submit(client, map[string]any{"members": []string{"0"}, "members.0.email": "Ada"}).AssertOK().
+		AssertExactJSON(map[string]any{"result": nil, "formErrors": []string{"No submitted member."}})
+}
+
+func TestSubmitErrorsFollowSimpleRepeaterItemsUnlessTheTransformChangedTheList(t *testing.T) {
+	for _, reorder := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reorder=%t", reorder), func(t *testing.T) {
+			client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+				filament.NewRepeater("groups").Simple(filament.NewRepeater("members").Simple(filament.NewTextInput("email").Required(true)).
+					SubmitUsing(func(_ *filament.Context, value any) (any, error) {
+						if reorder {
+							slices.Reverse(value.([]any))
+						}
+
+						return value, nil
+					})),
+			}).SubmitUsing(func(*filament.Context, map[string]any) error {
+				var invalid validation.Errors
+				invalid.Add("groups.0.1", "Already taken.")
+
+				return &web.InputError{Fields: invalid}
+			}))
+			state := map[string]any{"groups": []string{"new"}, "groups.new.members": []string{"1", "0"}, "groups.new.members.1.email": "First", "groups.new.members.0.email": "Second"}
+			response := submit(client, state).AssertOK()
+			if reorder {
+				response.AssertExactJSON(map[string]any{"result": nil, "formErrors": []string{"Already taken."}})
+			} else {
+				response.AssertExactJSON(map[string]any{"result": nil, "errors": map[string]string{"groups.new.members.0.email": "Already taken."}})
+			}
+			state["groups.new.members.1.email"] = nil
+			assertErrors(t, submit(client, state), "groups.new.members.1.email")
+		})
+	}
+}
+
 type unencodableStatus struct{}
 
 func (unencodableStatus) Node() filament.Node {

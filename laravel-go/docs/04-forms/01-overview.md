@@ -151,7 +151,9 @@ filament.NewForm("settings").
 	})
 ```
 
-For a [repeater](repeater), put rules on the fields inside each item when possible. The handler receives a list, but the form shows errors by item key. After reordering, `members.0.email` can point to a different member than the first one in the list. A message without a matching field won't appear.
+For a [repeater](repeater), use zero-based positions in the submitted list. For example, `members.0.email` targets the first submitted member's email, even after reordering. Use `teams.0.members.1.email` for a nested list or `invitations.0` for the first value of a simple repeater.
+
+Filament maps these positions back to item keys. If a position is out of range or a repeater's `SubmitUsing()` changes the list, the message appears on the form instead of a potentially unrelated item. Field rules already use item keys and need no conversion.
 
 ### Changing the submit button's label
 

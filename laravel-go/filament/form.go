@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 
 	"go.laravel.com/web"
 )
@@ -131,8 +133,8 @@ func (f *Form) FillUsing(fillUsing func(ctx *Context) (any, error)) *Form {
 //
 // An error that submitUsing returns reaches web.Fail unchanged, so a web.Errorf
 // error sets the response's status, except a *web.InputError, whose
-// messages show under the fields whose state paths it names, as validation
-// messages do.
+// messages use the submitted values' paths. Repeater indexes refer to the
+// submitted order. Messages without a reliable item match stay on the form.
 func (f *Form) SubmitUsing[T any](submitUsing func(ctx *Context, values T) error) *Form {
 	f.submitUsing = func(ctx *Context) error {
 		var values T
@@ -225,9 +227,8 @@ func (f *Form) render(ctx context.Context, key string) (wireNode, error) {
 // fields that are submitted, and of the hidden or disabled ones that opt in,
 // nested by state path, to the submit handler, each after its
 // SubmitUsing callback, and each repeater's as a list of its
-// items. It returns the validation messages by state path, or nil
-// once the handler succeeded.
-func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (map[string]string, error) {
+// items. It returns the validation messages, or nil once the handler succeeded.
+func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (*submissionErrors, error) {
 	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
 		return nil, err
@@ -236,6 +237,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	values := NewFormState(nil)
 	invalid := map[string]string{}
 	persisted := map[int]bool{}
+	paths := submittedLists{}
 
 	// validating holds the values rules see: each field's after its
 	// SubmittedState, as the submit handler would receive it, including
@@ -277,6 +279,10 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
 		field := entry.field
+		if entry.itemSchema() != nil {
+			// Even a numeric item key isn't a position in an omitted list.
+			paths[entry.path] = nil
+		}
 
 		// The fields inside a hidden or disabled repeater that isn't submitted
 		// aren't either, even when they opt in, since it doesn't submit their
@@ -417,7 +423,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	}
 
 	if len(invalid) > 0 {
-		return invalid, nil
+		return &submissionErrors{Errors: invalid}, nil
 	}
 
 	var declared []Component
@@ -459,13 +465,26 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 			}
 		}
 
-		here := resolved.contextFor(ctx, index, state)
-
-		submittedValue, err := entry.field.applySubmitUsing(newContext(here, state), list)
-		if err != nil {
-			return nil, err
+		var submittedValue any = list
+		if entry.field.submitUsing != nil {
+			// A callback can reorder the list in place.
+			here := resolved.contextFor(ctx, index, state)
+			submittedValue, err = entry.field.applySubmitUsing(newContext(here, state), cloneValue(list))
+			if err != nil {
+				return nil, err
+			}
+			if !reflect.DeepEqual(list, submittedValue) {
+				items = nil
+			}
 		}
 
+		keys := itemKeys(items)
+		if simple != "" {
+			for position := range keys {
+				keys[position] = join(keys[position], simple)
+			}
+		}
+		paths[entry.path] = keys
 		values.Set(entry.path, submittedValue)
 	}
 
@@ -483,13 +502,17 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	}
 
 	if inputError, ok := errors.AsType[*web.InputError](err); ok && len(inputError.Fields) > 0 {
+		failure := &submissionErrors{Errors: invalid}
 		for path, messages := range inputError.Fields.All() {
-			if _, seen := invalid[path]; !seen && len(messages) > 0 {
-				invalid[path] = messages[0]
+			field, mapped := paths.field(path)
+			if !mapped {
+				failure.FormErrors = append(failure.FormErrors, messages...)
+			} else if _, seen := invalid[field]; !seen && len(messages) > 0 {
+				invalid[field] = messages[0]
 			}
 		}
 
-		return invalid, nil
+		return failure, nil
 	}
 
 	if err == nil {
@@ -497,6 +520,26 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	}
 
 	return nil, err
+}
+
+// Each submitted list maps positions to item keys, including the field name
+// a simple repeater drops. Nested lists are keyed by their browser paths.
+type submittedLists map[string][]string
+
+func (s submittedLists) field(path string) (string, bool) {
+	var field string
+	for segment := range strings.SplitSeq(path, ".") {
+		if keys, list := s[field]; list {
+			position, err := strconv.Atoi(segment)
+			if err != nil || position < 0 || position >= len(keys) || strconv.Itoa(position) != segment {
+				return "", false
+			}
+			segment = keys[position]
+		}
+		field = join(field, segment)
+	}
+
+	return field, true
 }
 
 // call runs a method of the form, whose absolute key is key, or of a
@@ -587,11 +630,11 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	}
 
 	if submitting {
-		response.Errors, err = f.handleSubmit(ctx, key, applied.state)
+		response.submissionErrors, err = f.handleSubmit(ctx, key, applied.state)
 		if err != nil {
 			return response, true, err
 		}
-		if response.Errors == nil {
+		if response.submissionErrors == nil {
 			request.saved = f.submitUsing != nil || f.persistence != nil
 			response.Submitted, err = f.reload(ctx, key)
 
