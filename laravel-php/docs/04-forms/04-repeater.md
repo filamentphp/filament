@@ -137,6 +137,8 @@ The relationship name defaults to the field name. Pass `relationship('comments')
 
 The repeater preserves an item's `_record` selector through filling, reordering, validation and submission. It remains separate from the browser item key. Existing items retain selectors and new items submit `null`. Duplication is disabled, and direct duplicate requests return 403.
 
+If a hook switches an item to a different record, replace the whole item. Changing only `_record` leaves the item's other values in form state and can save them to the wrong record.
+
 Relationship configuration enables identity automatically. The form must opt into persistence to load and save the collection. Permission to persist the main record covers its configured owned relationships; an optional related `ModelPersistence` object can add checks or customize saving, but cannot bypass a denied main-record write. No Laravel relationship policy runs unless you explicitly configure it. For manual forms, `recordIdentity()` remains available to carry selectors without automatic persistence. It does not load, authorize or save relationships by itself. Treat `_record` as untrusted input and resolve it through the owning relationship.
 
 > [!WARNING]

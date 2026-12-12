@@ -252,6 +252,8 @@ Browser item keys remain separate from record IDs. Reordering does not change wh
 
 `_record` is reserved item metadata in this mode. Do not add a field for it or treat it as trusted. `relationship()` supplies the related model context to descendant callbacks after scoped lookup and any configured child read check. New items have a child model context without a record. `record_identity(true)` alone does not change [subject](subjects).
 
+If a hook switches an item to a different record, replace the whole item. Changing only `_record` leaves the item's other values in form state and can save them to the wrong record.
+
 Disabled or server-hidden fields that opt into submission reload their protected values from the filled item with the same record selector, including nested collections. An existing selector absent from that authorized fill fails with `422`; new items use field defaults. If a hook or submit reload replaces an item's record selector, the browser replaces that item's whole subtree, discarding concurrent edits intended for the previous record.
 
 Record-backed items have no duplicate button, and direct duplicate requests fail with `403`. To retain row order after saving and reloading, configure an [`order_column()` on the related persistence policy](persistence#persisting-item-order). Without an order column, persisted rows load by primary key. Related-record copying is not supported.
