@@ -3,7 +3,7 @@
 }
 
 .fi-sc-actions {
-    @apply gap-fi-action flex items-center;
+    @apply gap-fi-action flex flex-wrap items-center;
 }
 
 .fi-fo-actions-message {
