@@ -12,6 +12,8 @@ use Filament\Tests\Actions\TestCase;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\DeadlockException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
@@ -132,6 +134,40 @@ it('rolls back rows and counters on a persistence exception before retrying the 
         ->and(Post::query()->orderBy('id')->pluck('title')->all())->toBe(['First', 'Last']);
 });
 
+it('imports the other rows when the database rejects a row or a hook fails after the row is saved', function (): void {
+    $this->import->update(['importer' => HookedUserImporter::class, 'total_rows' => 4, 'processed_rows' => 0, 'successful_rows' => 0]);
+    User::factory()->create(['email' => 'taken@example.com']);
+
+    (new ImportCsv($this->import, [
+        ['name' => 'First', 'email' => 'first@example.com'],
+        ['name' => 'Duplicate', 'email' => 'taken@example.com'],
+        ['name' => 'Broken', 'email' => 'broken@example.com'],
+        ['name' => 'Last', 'email' => 'last@example.com'],
+    ], ['name' => 'name', 'email' => 'email']))->handle();
+
+    expect($this->import->refresh()->processed_rows)->toBe(4)
+        ->and($this->import->successful_rows)->toBe(2)
+        ->and($this->import->failedRows()->orderBy('id')->pluck('data')->pluck('name')->all())->toBe(['Duplicate', 'Broken'])
+        ->and(User::query()->whereIn('name', ['First', 'Duplicate', 'Broken', 'Last'])->orderBy('id')->pluck('name')->all())->toBe(['First', 'Last']);
+    Exceptions::assertReported(UniqueConstraintViolationException::class);
+    Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getMessage() === 'Failed after saving.');
+});
+
+it('rolls back all rows when a row ends in a deadlock, so that the job can be retried', function (): void {
+    $this->import->update(['importer' => HookedUserImporter::class]);
+
+    expect(fn () => (new ImportCsv($this->import, [
+        ['name' => 'First', 'email' => 'first@example.com'],
+        ['name' => 'Deadlock', 'email' => 'deadlock@example.com'],
+        ['name' => 'Last', 'email' => 'last@example.com'],
+    ], ['name' => 'name', 'email' => 'email']))->handle())->toThrow(DeadlockException::class);
+
+    expect($this->import->refresh()->processed_rows)->toBe(2)
+        ->and($this->import->successful_rows)->toBe(2)
+        ->and($this->import->failedRows()->count())->toBe(0)
+        ->and(User::query()->whereIn('name', ['First', 'Deadlock', 'Last'])->count())->toBe(0);
+});
+
 class AccountingPostImporter extends Importer
 {
     protected static ?string $model = Post::class;
@@ -157,6 +193,40 @@ class AccountingPostImporter extends Importer
 
         if ($this->data['title'] === 'Broken') {
             throw new RuntimeException('Internal failure: ' . $this->data['content']);
+        }
+    }
+
+    public static function getCompletedNotificationBody(Import $import): string
+    {
+        return '';
+    }
+}
+
+class HookedUserImporter extends Importer
+{
+    protected static ?string $model = User::class;
+
+    public static function getColumns(): array
+    {
+        return [
+            ImportColumn::make('name'),
+            ImportColumn::make('email'),
+        ];
+    }
+
+    public function resolveRecord(): ?User
+    {
+        return new User(['password' => 'password']);
+    }
+
+    protected function afterSave(): void
+    {
+        if ($this->data['name'] === 'Broken') {
+            throw new RuntimeException('Failed after saving.');
+        }
+
+        if ($this->data['name'] === 'Deadlock') {
+            throw new PDOException('SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction');
         }
     }
 
