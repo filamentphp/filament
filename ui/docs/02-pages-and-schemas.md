@@ -13,7 +13,7 @@ Every panel page renders the Inertia page `filament/Page`, which [`createPageRes
 - `panel` is the panel the page belongs to: its `id`, `path`, `brandName`, and its `navigation`, a list of `{ label, url, active }`.
 - `page` is the page itself: its `title`, its `schema`, and the `methodsUrl` its components call [methods](custom-components#calling-methods-on-the-server) through.
 
-The page and visible components may also send `schemaColumns`, the number of columns in their immediate child grid. It defaults to one and applies at viewport widths of 64rem and above. Smaller viewports use one column. Nested schemas have their own column counts. A repeater's columns arrange fields within each item, rather than the item list.
+The page and visible components may also send `schemaLayout` to [arrange their immediate children](#laying-out-a-schema).
 
 Always use the server-advertised `page.methodsUrl`, which targets the page's POST route and preserves its query context. The same path's GET route renders the page. Do not substitute `window.location` or append `/methods`. Send form values and method arguments only in the JSON body, with `Accept: application/json` and the CSRF token, as the shared method client does. Do not send `X-Inertia`: method calls return JSON rather than an Inertia page, and a JSON method request carrying that header fails with `400`.
 
@@ -53,7 +53,25 @@ Filament renders each node using its [registered component](custom-components#re
 
 Both kinds of hidden node keep their place in the schema. With `hidden: true`, the server sends empty `props` and no children. With `hiddenWhen`, the browser receives the props and children even when the expression hides them. Never use `hiddenWhen` to withhold private data.
 
-When rendering a schema directly, pass its column count as `<Schema schema={nodes} columns={columns} />`. A replacement node without `schemaColumns` resets its child layout to one column. Form root columns remain fixed while full updates, partial updates and successful submissions replace its child nodes; those responses do not create a new form or layout boundary.
+### Laying out a schema
+
+Pass the layout with the nodes when you render a schema directly:
+
+```tsx
+import { Schema, type Page } from '@filament-hq/ui/react'
+
+export function Content({ page }: { page: Page }) {
+    return <Schema schema={page.schema} layout={page.schemaLayout} />
+}
+```
+
+`SchemaLayout` accepts `columns` and `gap`. For example, `{ columns: { md: 2 }, gap: 'compact' }` stacks children below 48rem and places two in each row from 48rem. Omit `gap` for the theme's normal schema spacing, use `compact` to halve it or `none` to remove it.
+
+Each child can set `columnSpan` alongside `props`. For example, `{ default: 'full', xl: 2 }` uses the whole row below 80rem and two columns from 80rem. A span never exceeds the current grid width. Hidden children leave no empty cells. Put components in reading and keyboard order: Filament places them in that order, even when the next component needs a new row.
+
+Both settings use a `Responsive` map. Counts and numeric spans are positive integers. Start with one at `default`, then override at `sm` (40rem), `md` (48rem), `lg` (64rem), `xl` (80rem) or `2xl` (96rem). Each value applies until the next breakpoint you specify.
+
+Nested schemas, including section slots and the fields inside each repeater item, have independent grids. A replacement node without `schemaLayout` resets its child grid to one column and normal spacing. The form's own layout stays fixed when updates and submissions replace its children. Form actions stay outside the grid.
 
 ### Presenting sections
 

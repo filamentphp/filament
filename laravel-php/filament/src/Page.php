@@ -109,7 +109,7 @@ class Page
         return ['result' => $method->call($here, $request['arguments'], $entry->component)];
     }
 
-    /** @return array{title: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaColumns?: int} */
+    /** @return array{title: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string}} */
     public function getProps(Context $context, string $url): array
     {
         $schema = $this->getSchema();
@@ -118,7 +118,7 @@ class Page
             'title' => $this->getTitle(),
             'methodsUrl' => $url,
             'schema' => Schema::render($schema, $context),
-            ...($schema->getColumns() === 1 ? [] : ['schemaColumns' => $schema->getColumns()]),
+            ...$schema->getLayoutProps(),
         ];
     }
 }

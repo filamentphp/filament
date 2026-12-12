@@ -16,14 +16,15 @@ import (
 // changes the form and those of its props, by name, and the components
 // inside it.
 type wireNode struct {
-	Type          string                     `json:"type"`
-	Key           string                     `json:"key,omitempty"`
-	Hidden        bool                       `json:"hidden,omitzero"`
-	HiddenWhen    *expressionNode            `json:"hiddenWhen,omitempty"`
-	Props         any                        `json:"props"`
-	Expressions   map[string]*expressionNode `json:"expressions,omitempty"`
-	Schema        []wireNode                 `json:"schema,omitempty"`
-	SchemaColumns int                        `json:"schemaColumns,omitzero"`
+	Type         string                     `json:"type"`
+	Key          string                     `json:"key,omitempty"`
+	Hidden       bool                       `json:"hidden,omitzero"`
+	HiddenWhen   *expressionNode            `json:"hiddenWhen,omitempty"`
+	Props        any                        `json:"props"`
+	Expressions  map[string]*expressionNode `json:"expressions,omitempty"`
+	Schema       []wireNode                 `json:"schema,omitempty"`
+	SchemaLayout schemaLayout               `json:"schemaLayout,omitzero"`
+	ColumnSpan   wireColumnSpan             `json:"columnSpan,omitempty"`
 }
 
 // hiddenNode is a hidden component as the frontend receives it: in its
@@ -159,6 +160,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		if node, err = renderNode(component, at(here, here.where, copyState(state))); err != nil {
 			return wireNode{}, err
 		}
+		node.ColumnSpan = component.componentBase().columnSpan
 	default:
 		if node, err = renderNode(component, at(here, here.where, copyState(state))); err != nil {
 			return wireNode{}, err
@@ -175,7 +177,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		return node, nil
 	}
 
-	node.SchemaColumns = entry.schemaColumns
+	node.SchemaLayout = entry.schemaLayout
 
 	children, err := t.renderAll(ctx, entry.children, state)
 	if err != nil {
@@ -352,5 +354,5 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		}
 	}
 
-	return wireNode{Type: f.kind, Props: props, Expressions: exprs, HiddenWhen: hiddenWhen}, nil
+	return wireNode{Type: f.kind, Props: props, Expressions: exprs, HiddenWhen: hiddenWhen, ColumnSpan: f.columnSpan}, nil
 }

@@ -8,7 +8,8 @@
 //! [`field_builders!`](crate::field_builders), as Filament's own fields do.
 
 /// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
-/// what they set in its [`FieldBase`]: `key()`, `label()`, `helper_text()`, `required()`,
+/// what they set in its [`FieldBase`]: `key()`, `column_span()`, `column_span_full()`,
+/// `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
 /// `after_state_updated()`, `live()`, the partial renders, `max_items()`, `validated()`, `rules()`,
 /// `validation_attribute()` and `validation_messages()`. Value settings take a fixed value,
@@ -37,6 +38,27 @@ macro_rules! field_builders {
             pub fn key(mut self, key: impl Into<String>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).key = Some(key.into());
                 self
+            }
+
+            /// Replaces the field's span in its parent schema with a number for `Lg`
+            /// or an array of `(Breakpoint, Span)` pairs.
+            ///
+            /// # Panics
+            ///
+            /// Panics for a zero count or an empty array.
+            #[must_use]
+            pub fn column_span(
+                mut self,
+                span: impl Into<$crate::schema::Responsive<$crate::schema::Span>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).column_span = span.into();
+                self
+            }
+
+            /// Spans the whole row at every width.
+            #[must_use]
+            pub fn column_span_full(self) -> Self {
+                self.column_span([($crate::schema::Breakpoint::Default, $crate::schema::Span::Full)])
             }
 
             /// Sets the label shown above the field: text, a closure that works it out from the

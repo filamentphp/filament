@@ -8,10 +8,10 @@ import (
 // Page is a page of a panel, served at the panel's path followed by its slug,
 // such as /admin/settings.
 type Page struct {
-	slug          string
-	title         string
-	schema        []Component
-	schemaColumns int
+	slug         string
+	title        string
+	schema       []Component
+	schemaLayout schemaLayout
 }
 
 // NewPage returns a page with this slug, which is also its title until
@@ -31,16 +31,16 @@ func (p *Page) Title(title string) *Page {
 // Schema sets the components that make up the page's content.
 func (p *Page) Schema[V []Component | *Schema](components V) *Page {
 	schema := fixedSchema(components)
-	p.schema, p.schemaColumns = schema.components, schema.wireColumns()
+	p.schema, p.schemaLayout = schema.components, schema.layout
 
 	return p
 }
 
 type pageProps struct {
-	Title         string     `json:"title"`
-	MethodsURL    string     `json:"methodsUrl"`
-	Schema        []wireNode `json:"schema"`
-	SchemaColumns int        `json:"schemaColumns,omitzero"`
+	Title        string       `json:"title"`
+	MethodsURL   string       `json:"methodsUrl"`
+	Schema       []wireNode   `json:"schema"`
+	SchemaLayout schemaLayout `json:"schemaLayout,omitzero"`
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
@@ -53,7 +53,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 
 	schema, err := resolved.renderRoots(ctx, NewFormState(nil))
 
-	return pageProps{Title: p.title, MethodsURL: url, Schema: schema, SchemaColumns: p.schemaColumns}, err
+	return pageProps{Title: p.title, MethodsURL: url, Schema: schema, SchemaLayout: p.schemaLayout}, err
 }
 
 // methodResponse is what a component's method sends back, as

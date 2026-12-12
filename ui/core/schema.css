@@ -1,9 +1,74 @@
 .fi-sc {
-    @apply gap-fi-schema grid;
+    @apply gap-fi-schema grid min-w-0;
 
     grid-template-columns: minmax(0, 1fr);
 
-    @media (width >= 64rem) {
-        grid-template-columns: repeat(var(--fi-sc-columns, 1), minmax(0, 1fr));
+    &[data-gap='compact'] {
+        gap: calc(var(--fi-schema-gap) / 2);
+    }
+
+    &[data-gap='none'] {
+        @apply gap-0;
+    }
+
+    &[data-columns] {
+        grid-template-columns: repeat(var(--fi-sc-default), minmax(0, 1fr));
+
+        @media (width >= 40rem) {
+            grid-template-columns: repeat(var(--fi-sc-sm), minmax(0, 1fr));
+        }
+
+        @media (width >= 48rem) {
+            grid-template-columns: repeat(var(--fi-sc-md), minmax(0, 1fr));
+        }
+
+        @media (width >= 64rem) {
+            grid-template-columns: repeat(var(--fi-sc-lg), minmax(0, 1fr));
+        }
+
+        @media (width >= 80rem) {
+            grid-template-columns: repeat(var(--fi-sc-xl), minmax(0, 1fr));
+        }
+
+        @media (width >= 96rem) {
+            grid-template-columns: repeat(var(--fi-sc-2xl), minmax(0, 1fr));
+        }
+    }
+}
+
+.fi-sc-item {
+    @apply grid min-w-0 content-start;
+
+    grid-template-columns: minmax(0, 1fr);
+    gap: inherit;
+
+    /* A renderer can return only hidden inputs. Keep them in the form without reserving a cell. */
+    &:empty,
+    &:has(> *):not(:has(> :not([hidden], input[type='hidden']))) {
+        @apply contents;
+    }
+
+    &[data-span] {
+        grid-column: span var(--fi-sc-default);
+
+        @media (width >= 40rem) {
+            grid-column: span var(--fi-sc-sm);
+        }
+
+        @media (width >= 48rem) {
+            grid-column: span var(--fi-sc-md);
+        }
+
+        @media (width >= 64rem) {
+            grid-column: span var(--fi-sc-lg);
+        }
+
+        @media (width >= 80rem) {
+            grid-column: span var(--fi-sc-xl);
+        }
+
+        @media (width >= 96rem) {
+            grid-column: span var(--fi-sc-2xl);
+        }
     }
 }

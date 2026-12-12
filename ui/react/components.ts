@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react'
 
-import type { FormValue, SchemaComponent } from '../core/contract'
+import type { FormValue, SchemaComponent, SchemaLayout } from '../core/contract'
 
 /**
  * Renders a schema component of one `type` from its `props`, its rendered
  * child components as `children`, the nodes of those children as `schema`
  * (a form renders them again after a live field changes), and its absolute
- * `key`, which addresses its methods, or `''` when it has none. `columns`
+ * `key`, which addresses its methods, or `''` when it has none. `layout`
  * configures the immediate child grid when rendering the raw schema yourself.
  * Named child schemas are excluded from body `children` and `schema`, and are
  * rendered separately in `slots` by name.
@@ -16,7 +16,7 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
     children: ReactNode,
     schema: SchemaComponent[],
     key: string,
-    columns: number,
+    layout: SchemaLayout | undefined,
     slots: Record<string, ReactNode>,
 ) => ReactNode) & {
     /** Converts a surviving field's value when its effective props change, before requests read it. */

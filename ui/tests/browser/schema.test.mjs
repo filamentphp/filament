@@ -1,3 +1,4 @@
+import axe from 'axe-core'
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
@@ -17,12 +18,15 @@ function details(columns) {
         type: 'section',
         key: 'settings.details',
         props: { heading: 'Details' },
-        ...(columns && { schemaColumns: columns }),
+        ...(columns && {
+            schemaLayout: { columns: { lg: columns }, gap: 'compact' },
+            columnSpan: { lg: 2 },
+        }),
         schema: [field('first', 'First name'), field('last', 'Last name')],
     }
 }
 
-test('schema grids isolate nested defaults, render raw children and reset partial layout without resetting form state', async (context) => {
+async function schemaPage(context, schema, respond) {
     const dependencies = resolve('laravel-php/demo/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/schema.tsx'],
@@ -47,19 +51,10 @@ test('schema grids isolate nested defaults, render raw children and reset partia
     const page = await browser.newPage({
         viewport: { width: 1280, height: 900 },
     })
-    const prototypeNames = ['constructor', 'toString', '__proto__']
-    const fields = [
-        field('mode', 'Mode', { onBlur: true }),
-        details(3),
-        ...prototypeNames.map((name) => field(name, `Field ${name}`)),
-    ]
     await page.route('http://filament.test/', (route) => {
         if (route.request().method() === 'POST') {
             return route.fulfill({
-                json: {
-                    result: null,
-                    nodes: { 'settings.details': details() },
-                },
+                json: respond(route.request().postDataJSON()),
             })
         }
         return route.fulfill({
@@ -68,15 +63,49 @@ test('schema grids isolate nested defaults, render raw children and reset partia
         })
     })
     await page.goto('http://filament.test/')
-    await page.evaluate(
-        (schema) => {
-            window.exampleSchema = schema
-        },
+    await page.evaluate((schema) => {
+        window.exampleSchema = schema
+    }, schema)
+    await page.addStyleTag({
+        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
+            .text,
+    })
+    await page.addScriptTag({
+        content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
+            .text,
+    })
+
+    return page
+}
+
+async function checkAccessibility(page) {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addScriptTag({ content: axe.source })
+    for (const theme of ['light', 'dark']) {
+        await page.evaluate((theme) => {
+            document.documentElement.classList.toggle('dark', theme === 'dark')
+        }, theme)
+        const violations = await page.evaluate(
+            async () => (await window.axe.run()).violations,
+        )
+        expect(violations, theme).toEqual([])
+    }
+}
+
+test('schema grids isolate nested defaults, render raw children and reset partial layout without resetting form state', async (context) => {
+    const prototypeNames = ['constructor', 'toString', '__proto__']
+    const fields = [
+        field('mode', 'Mode', { onBlur: true }),
+        details(3),
+        ...prototypeNames.map((name) => field(name, `Field ${name}`)),
+    ]
+    const page = await schemaPage(
+        context,
         [
             {
                 type: 'form',
                 key: 'settings',
-                schemaColumns: 2,
+                schemaLayout: { columns: { lg: 2 } },
                 props: {
                     submitActionLabel: 'Save',
                     state: { mode: 'wide', first: 'Ada', last: 'Lovelace' },
@@ -95,7 +124,7 @@ test('schema grids isolate nested defaults, render raw children and reset partia
                     {
                         type: 'raw',
                         props: {},
-                        schemaColumns: 2,
+                        schemaLayout: { columns: { lg: 2 } },
                         schema: [
                             {
                                 type: 'text',
@@ -110,15 +139,8 @@ test('schema grids isolate nested defaults, render raw children and reset partia
                 ],
             },
         ],
+        () => ({ result: null, nodes: { 'settings.details': details() } }),
     )
-    await page.addStyleTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
-            .text,
-    })
-    await page.addScriptTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
-            .text,
-    })
 
     const mode = page.getByRole('textbox', { name: 'Mode', exact: true })
     const first = page.getByRole('textbox', { name: 'First name', exact: true })
@@ -132,6 +154,9 @@ test('schema grids isolate nested defaults, render raw children and reset partia
     const position = (locator) => locator.boundingBox()
 
     await expect(first).toHaveValue('Ada')
+    const section = page.getByRole('region', { name: 'Details' })
+    const form = page.locator('form')
+    expect((await position(section)).width).toBe((await position(form)).width)
     await expect
         .poll(
             async () => (await position(first)).y === (await position(last)).y,
@@ -208,6 +233,10 @@ test('schema grids isolate nested defaults, render raw children and reset partia
         .toBe(true)
     await expect(first).toHaveValue('Grace')
     await expect(last).toHaveValue('Lovelace')
+    await expect(first).toBeFocused()
+    expect((await position(section)).width).toBeLessThan(
+        (await position(form)).width / 2,
+    )
     await expect
         .poll(
             async () =>
@@ -216,31 +245,350 @@ test('schema grids isolate nested defaults, render raw children and reset partia
         .toBe(true)
 })
 
-test('named section slots preserve form state, expressions, errors and focus through partial renders', async (context) => {
-    const dependencies = resolve('laravel-php/demo/node_modules')
-    const bundle = await build({
-        entryPoints: ['ui/tests/browser/fixtures/schema.tsx'],
-        outfile: 'schema.js',
-        bundle: true,
-        write: false,
-        jsx: 'automatic',
-        nodePaths: [dependencies],
-        alias: {
-            '@filament-hq/ui/react': resolve('ui/react/index.ts'),
-            '@filament-hq/ui/theme.css': resolve(
-                dependencies,
-                '@filament-hq/ui/core/theme.css',
-            ),
-            react: resolve(dependencies, 'react'),
-            'react-dom': resolve(dependencies, 'react-dom'),
+test('responsive spans follow the immediate grid without changing contact field order', async (context) => {
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: { submitActionLabel: 'Save', state: {} },
+            columnSpan: { default: 'full' },
+            schemaLayout: { columns: { sm: 2 }, gap: 'none' },
+            schema: [
+                {
+                    type: 'raw',
+                    props: {},
+                    columnSpan: { default: 3 },
+                    schemaLayout: {
+                        columns: { md: 2, xl: 4, '2xl': 3 },
+                        gap: 'compact',
+                    },
+                    schema: [
+                        field('first', 'First name'),
+                        { type: 'text', props: {}, hidden: true },
+                        { type: 'metadata', props: {} },
+                        field('last', 'Last name'),
+                        {
+                            ...field('email', 'Email'),
+                            columnSpan: { default: 'full', xl: 2 },
+                        },
+                    ],
+                },
+                field('city', 'City'),
+                field('country', 'Country'),
+            ],
         },
-        define: { 'process.env.NODE_ENV': '"development"' },
+    ])
+
+    const [first, last, email, city, country] = [
+        'First name',
+        'Last name',
+        'Email',
+        'City',
+        'Country',
+    ].map((name) => page.getByRole('textbox', { name, exact: true }))
+    await first.fill('Grace')
+    for (const width of [390, 640, 767, 768, 1024, 1280, 1536]) {
+        await page.setViewportSize({ width, height: 900 })
+        const [firstBox, lastBox, emailBox, cityBox, countryBox] =
+            await Promise.all(
+                [first, last, email, city, country].map((control) =>
+                    control.boundingBox(),
+                ),
+            )
+        const formWidth = (await page.locator('form').boundingBox()).width
+        expect(formWidth).toBe(
+            (await page.getByRole('main').boundingBox()).width,
+        )
+        expect(cityBox.y === countryBox.y).toBe(width >= 640)
+        if (width >= 640)
+            expect(countryBox.x - cityBox.x).toBeCloseTo(cityBox.width, 1)
+        expect(firstBox.y === lastBox.y).toBe(width >= 768)
+        if (width >= 768)
+            expect(lastBox.x - firstBox.x - firstBox.width).toBeCloseTo(12, 1)
+        expect(emailBox.y === firstBox.y).toBe(width === 1280)
+        expect(emailBox.width).toBeCloseTo(
+            width < 1280 ? formWidth : 2 * firstBox.width + 12,
+            1,
+        )
+        await expect(first).toBeFocused()
+    }
+
+    await page.evaluate(() => {
+        document.documentElement.dir = 'rtl'
     })
-    const browser = await chromium.launch()
-    context.after(() => browser.close())
-    const page = await browser.newPage({
-        viewport: { width: 1280, height: 900 },
-    })
+    expect((await first.boundingBox()).x).toBeGreaterThan(
+        (await last.boundingBox()).x,
+    )
+    await expect(first).toHaveValue('Grace')
+    for (const control of [
+        last,
+        email,
+        city,
+        country,
+        page.getByRole('button', { name: 'Save' }),
+    ]) {
+        await page.keyboard.press('Tab')
+        await expect(control).toBeFocused()
+    }
+    await checkAccessibility(page)
+})
+
+test('spans recover after a narrower grid and hidden fields release their cells and tab stops', async (context) => {
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: { submitActionLabel: 'Save', state: {} },
+            columnSpan: { default: 'full' },
+            schemaLayout: {
+                columns: { sm: 4, md: 2, lg: 4, '2xl': 1 },
+                gap: 'none',
+            },
+            schema: [
+                field('country', 'Country'),
+                {
+                    ...field('province', 'Province'),
+                    columnSpan: { sm: 3, xl: 1 },
+                    hiddenWhen: { eq: [{ state: 'country' }, { value: 'UK' }] },
+                },
+                field('city', 'City'),
+            ],
+        },
+    ])
+    const country = page.getByLabel('Country')
+    const province = page.getByLabel('Province')
+    const city = page.getByLabel('City')
+    await country.fill('Canada')
+    await province.fill('Ontario')
+    await city.fill('Ottawa')
+    for (const [width, columns, span] of [
+        [767, 4, 3],
+        [768, 2, 2],
+        [1024, 4, 3],
+        [1280, 4, 1],
+        [1536, 1, 1],
+        [1024, 4, 3],
+    ]) {
+        await page.setViewportSize({ width, height: 900 })
+        const columnWidth =
+            (await page.locator('form').boundingBox()).width / columns
+        expect((await country.boundingBox()).width).toBeCloseTo(columnWidth, 1)
+        expect((await province.boundingBox()).width).toBeCloseTo(
+            span * columnWidth,
+            1,
+        )
+    }
+
+    const original = await city.boundingBox()
+    await country.fill('UK')
+    await expect(province).toHaveCount(0)
+    const start = await country.boundingBox()
+    expect((await city.boundingBox()).y).toBe(start.y)
+    expect((await city.boundingBox()).x).toBe(start.x + start.width)
+    await page.keyboard.press('Tab')
+    await expect(city).toBeFocused()
+
+    await country.fill('Canada')
+    await expect(province).toHaveValue('Ontario')
+    await expect(city).toHaveValue('Ottawa')
+    expect((await city.boundingBox()).y).toBe(original.y)
+    expect(original.y).toBeGreaterThan(start.y)
+    await page.keyboard.press('Tab')
+    await expect(province).toBeFocused()
+})
+
+test('full updates and successful submissions replace the section grid independently of the form', async (context) => {
+    const fields = (columns) => [
+        field('mode', 'Mode', { onBlur: true }),
+        field('team', 'Team'),
+        details(columns),
+    ]
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { submitActionLabel: 'Save', state: { mode: 'wide' } },
+                columnSpan: { default: 'full' },
+                schemaLayout: { columns: { md: 2 }, gap: 'none' },
+                schema: fields(2),
+            },
+        ],
+        ({ method, state }) =>
+            method === 'submit'
+                ? {
+                      result: null,
+                      submitted: {
+                          state: { ...state, first: state.first.trim() },
+                          schema: fields(3),
+                      },
+                  }
+                : { result: null, schema: fields(1) },
+    )
+    const mode = page.getByLabel('Mode')
+    const team = page.getByLabel('Team')
+    const first = page.getByLabel('First name')
+    const last = page.getByLabel('Last name')
+    await first.fill('Grace ')
+    const formWidth = (await page.locator('form').boundingBox()).width
+    const checkGrid = async (columns) => {
+        expect((await page.locator('form').boundingBox()).width).toBe(formWidth)
+        const left = await mode.boundingBox()
+        const right = await team.boundingBox()
+        expect(left.width).toBe(formWidth / 2)
+        expect(right.x).toBe(left.x + left.width)
+        expect(right.y).toBe(left.y)
+        const section = page.getByRole('region', { name: 'Details' })
+        expect((await section.boundingBox()).width).toBe(formWidth)
+        const firstBox = await first.boundingBox()
+        const lastBox = await last.boundingBox()
+        expect(firstBox.y === lastBox.y).toBe(columns > 1)
+        return firstBox.width * columns + (columns - 1) * 12
+    }
+    const contentWidth = await checkGrid(2)
+    await mode.fill('stacked')
+    await mode.press('Tab')
+    await expect
+        .poll(async () => (await last.boundingBox()).y)
+        .toBeGreaterThan((await first.boundingBox()).y)
+    await expect(team).toBeFocused()
+    await expect(first).toHaveValue('Grace ')
+    expect(await checkGrid(1)).toBeCloseTo(contentWidth, 1)
+
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(first).toHaveValue('Grace')
+    expect(await checkGrid(3)).toBeCloseTo(contentWidth, 1)
+})
+
+test('normal, compact and zero gaps scale on both axes with the theme layout density', async (context) => {
+    const gaps = [
+        [undefined, 24],
+        ['compact', 12],
+        ['none', 0],
+    ]
+    const page = await schemaPage(
+        context,
+        gaps.map(([gap]) => ({
+            type: 'section',
+            props: { heading: gap ?? 'Normal' },
+            schemaLayout: { columns: { default: 2 }, gap },
+            schema: ['First', 'Second', 'Third'].map((content) => ({
+                type: 'text',
+                props: { content },
+            })),
+        })),
+    )
+    for (const density of [1, 0.75, 1.5]) {
+        await page.evaluate((density) => {
+            document.documentElement.style.setProperty(
+                '--fi-layout-density',
+                density,
+            )
+        }, density)
+        for (const [gap, size] of gaps) {
+            const section = page.getByRole('region', { name: gap ?? 'Normal' })
+            const first = await section.getByText('First').boundingBox()
+            const second = await section.getByText('Second').boundingBox()
+            const third = await section.getByText('Third').boundingBox()
+            expect(second.x - first.x - first.width).toBe(size * density)
+            expect(third.y - first.y - first.height).toBe(size * density)
+        }
+    }
+})
+
+test('wrapped labels, a long select value and validation feedback fit a nested contact grid', async (context) => {
+    const label =
+        'Email address for the person responsible for receiving monthly billing updates'
+    const message =
+        'Enter a valid email address so that we can send the next invoice to the billing contact.'
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                columnSpan: { default: 'full' },
+                props: { submitActionLabel: 'Save', state: { office: 'hq' } },
+                schema: [
+                    {
+                        type: 'section',
+                        key: 'settings.contact',
+                        props: { heading: 'Billing contact' },
+                        schemaLayout: { columns: { md: 2 } },
+                        schema: [
+                            field('email', label),
+                            {
+                                type: 'select',
+                                key: 'settings.contact.office',
+                                props: {
+                                    name: 'office',
+                                    label: 'Office',
+                                    options: [
+                                        {
+                                            value: 'hq',
+                                            label: 'International headquarters and regional administration office',
+                                        },
+                                    ],
+                                },
+                            },
+                            {
+                                ...field('notes', 'Notes'),
+                                columnSpan: { default: 'full' },
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+        () => ({ result: null, errors: { email: message } }),
+    )
+    await page.setViewportSize({ width: 768, height: 900 })
+    const email = page.getByRole('textbox', { name: label })
+    const office = page.getByRole('combobox', { name: 'Office' })
+    const section = page.getByRole('region', { name: 'Billing contact' })
+    await expect(office).toContainText('International headquarters')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(email).toBeFocused()
+    await expect(email).toHaveAccessibleDescription(message)
+    for (const width of [768, 320]) {
+        await page.setViewportSize({ width, height: 900 })
+        const input = await email.boundingBox()
+        const select = await office.boundingBox()
+        const error = await section.getByText(message).boundingBox()
+        const notes = await section.getByText('Notes').boundingBox()
+        for (const text of [label, message]) {
+            const visibleText = section.getByText(text, { exact: true })
+            await expect(visibleText).toBeVisible()
+            expect(
+                await visibleText.evaluate(
+                    (element) =>
+                        element.scrollWidth <= element.clientWidth &&
+                        element.scrollHeight <= element.clientHeight,
+                ),
+                text,
+            ).toBe(true)
+        }
+        expect(select.width).toBeCloseTo(input.width, 1)
+        expect(error.y).toBeGreaterThanOrEqual(input.y + input.height)
+        expect(notes.y).toBeGreaterThanOrEqual(
+            Math.max(error.y + error.height, select.y + select.height),
+        )
+        if (width === 768) {
+            expect(select.x).toBeGreaterThanOrEqual(input.x + input.width)
+            expect(input.y).toBeGreaterThan(select.y)
+        } else {
+            expect(select.y).toBeGreaterThanOrEqual(error.y + error.height)
+            expect(select.x).toBe(input.x)
+        }
+        expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(width)
+    }
+    await checkAccessibility(page)
+})
+
+test('named section slots preserve form state, expressions, errors and focus through partial renders', async (context) => {
     const header = field('billing.header.note', 'Header reference', {
         onBlur: true,
     })
@@ -258,60 +606,44 @@ test('named section slots preserve form state, expressions, errors and focus thr
         ],
     }
     const requests = []
-    await page.route('http://filament.test/', (route) => {
-        if (route.request().method() !== 'POST') {
-            return route.fulfill({
-                contentType: 'text/html',
-                body: '<!doctype html><html lang="en"><title>Section slots</title><body><div id="root"></div></body></html>',
-            })
-        }
-        const request = route.request().postDataJSON()
+    const respond = (request) => {
         requests.push(request)
-        return route.fulfill({
-            json:
-                request.method === 'submit'
-                    ? {
-                          result: null,
-                          errors: {
-                              'billing.header.note':
-                                  'Enter a billing reference.',
-                          },
-                      }
-                    : {
-                          result: null,
-                          nodes: {
-                              ...(request.state['billing.header.note'] ===
-                              'empty'
-                                  ? {
-                                        'settings.billing.header': {
-                                            type: 'slot',
-                                            key: 'settings.billing.header',
-                                            props: { slot: 'header' },
-                                        },
-                                    }
-                                  : { [header.key]: header }),
-                              [footer.key]: {
-                                  ...footer,
-                                  schema: [
-                                      footer.schema[0],
-                                      {
-                                          ...footer.schema[1],
-                                          props: {
-                                              content:
-                                                  'Tax calculated at checkout.',
-                                          },
-                                      },
-                                  ],
+        return request.method === 'submit'
+            ? {
+                  result: null,
+                  errors: {
+                      'billing.header.note': 'Enter a billing reference.',
+                  },
+              }
+            : {
+                  result: null,
+                  nodes: {
+                      ...(request.state['billing.header.note'] === 'empty'
+                          ? {
+                                'settings.billing.header': {
+                                    type: 'slot',
+                                    key: 'settings.billing.header',
+                                    props: { slot: 'header' },
+                                },
+                            }
+                          : { [header.key]: header }),
+                      [footer.key]: {
+                          ...footer,
+                          schema: [
+                              footer.schema[0],
+                              {
+                                  ...footer.schema[1],
+                                  props: {
+                                      content: 'Tax calculated at checkout.',
+                                  },
                               },
-                          },
+                          ],
                       },
-        })
-    })
-    await page.goto('http://filament.test/')
-    await page.evaluate(
-        (schema) => {
-            window.exampleSchema = schema
-        },
+                  },
+              }
+    }
+    const page = await schemaPage(
+        context,
         [
             {
                 type: 'form',
@@ -350,27 +682,31 @@ test('named section slots preserve form state, expressions, errors and focus thr
                                     },
                                 ],
                             },
-                            footer,
+                            {
+                                ...footer,
+                                schemaLayout: {
+                                    columns: { md: 2 },
+                                    gap: 'compact',
+                                },
+                            },
                             field('customer', 'Customer'),
                         ],
                     },
                 ],
             },
         ],
+        respond,
     )
-    await page.addStyleTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
-            .text,
-    })
-    await page.addScriptTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
-            .text,
-    })
     const headerInput = page.getByRole('textbox', { name: 'Header reference' })
     const footerInput = page.getByRole('textbox', { name: 'Footer reference' })
     const customerInput = page.getByRole('textbox', { name: 'Customer' })
     await expect(headerInput).toHaveValue('INV-42')
     await expect(footerInput).toHaveValue('Accounts')
+    const customerWidth = (await customerInput.boundingBox()).width
+    expect((await footerInput.boundingBox()).width * 2 + 12).toBeCloseTo(
+        customerWidth,
+        1,
+    )
     await expect
         .poll(
             async () =>
@@ -390,6 +726,8 @@ test('named section slots preserve form state, expressions, errors and focus thr
     await customerInput.focus()
     await update
     await expect(page.getByText('Tax calculated at checkout.')).toBeVisible()
+    expect((await footerInput.boundingBox()).width).toBe(customerWidth)
+    expect((await customerInput.boundingBox()).width).toBe(customerWidth)
     await expect(customerInput).toBeFocused()
     await expect(customerInput).toHaveValue('Edited customer')
     await expect(footerInput).toHaveValue('Finance')

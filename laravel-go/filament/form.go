@@ -20,8 +20,10 @@ import (
 // handler.
 type Form struct {
 	key               string
+	columnSpan        wireColumnSpan
 	schema            []Component
-	schemaColumns     int
+	schemaLayout      schemaLayout
+	childLayout       schemaLayoutOverrides
 	submitActionLabel Prop[string]
 	fillUsing         func(ctx *Context) (any, error)
 	submitUsing       func(ctx *Context) error
@@ -70,10 +72,37 @@ func (f *Form) bound(ctx context.Context, key string) (*Context, error) {
 	return f.subject.context(here, key)
 }
 
+// ColumnSpan replaces the form's span in its parent schema, as
+// [ComponentBase.ColumnSpan] does for other components.
+func (f *Form) ColumnSpan[V int | ColumnSpans](span V) *Form {
+	f.columnSpan = columnSpan(span)
+
+	return f
+}
+
+// ColumnSpanFull spans every column in the parent schema at all widths.
+func (f *Form) ColumnSpanFull() *Form {
+	return f.ColumnSpan(ColumnSpans{"default": {Full: true}})
+}
+
+// Columns overrides [Schema.Columns] inside the form, even when Schema is set later.
+func (f *Form) Columns[V int | Columns](columns V) *Form {
+	f.childLayout.columns = new(columnCounts(columns))
+
+	return f
+}
+
+// Gap overrides [Schema.Gap] inside the form, independently of Columns.
+func (f *Form) Gap(gap Gap) *Form {
+	f.childLayout.gap = new(checkedGap(gap))
+
+	return f
+}
+
 // Schema sets the fields and other components inside the form.
 func (f *Form) Schema[V []Component | *Schema](components V) *Form {
 	schema := fixedSchema(components)
-	f.schema, f.schemaColumns = schema.components, schema.wireColumns()
+	f.schema, f.schemaLayout = schema.components, schema.layout
 
 	return f
 }
@@ -224,7 +253,14 @@ func (f *Form) render(ctx context.Context, key string) (wireNode, error) {
 		return wireNode{}, err
 	}
 
-	return wireNode{Type: "form", Key: key, Props: formProps{State: held, SubmitActionLabel: submitActionLabel}, Schema: children, SchemaColumns: f.schemaColumns}, nil
+	return wireNode{
+		Type:         "form",
+		Key:          key,
+		ColumnSpan:   f.columnSpan,
+		Props:        formProps{State: held, SubmitActionLabel: submitActionLabel},
+		Schema:       children,
+		SchemaLayout: f.childLayout.apply(f.schemaLayout),
+	}, nil
 }
 
 // handleSubmit validates state and passes the values of the enabled, visible

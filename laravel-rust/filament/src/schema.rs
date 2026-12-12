@@ -1,5 +1,6 @@
 //! Schemas: trees of components that make up a page's content.
 
+mod layout;
 mod section;
 mod text;
 
@@ -18,6 +19,8 @@ use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject};
 
+pub(crate) use layout::SchemaLayout;
+pub use layout::{Breakpoint, Gap, Responsive, Span};
 pub use section::{HeadingLevel, Section};
 pub use text::{Text, TextSize, TextWeight};
 
@@ -25,7 +28,7 @@ pub use text::{Text, TextSize, TextWeight};
 #[derive(Clone, Debug)]
 pub struct Schema {
     pub(crate) components: Arc<Vec<Component>>,
-    pub(crate) columns: usize,
+    pub(crate) layout: SchemaLayout,
 }
 
 impl Schema {
@@ -34,24 +37,27 @@ impl Schema {
     pub fn new(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
         Self {
             components: Arc::new(components.into_iter().map(Into::into).collect()),
-            columns: 1,
+            layout: SchemaLayout::default(),
         }
     }
 
-    /// Sets the number of columns on large screens; smaller screens keep one column.
+    /// Replaces the column counts with a number for [`Breakpoint::Lg`] or an array of
+    /// `(Breakpoint, usize)` pairs. Before the first breakpoint the schema has one column.
     ///
     /// # Panics
     ///
-    /// Panics when `count` is zero.
+    /// Panics for a zero count or an empty array.
     #[must_use]
-    pub fn columns(mut self, count: usize) -> Self {
-        assert!(count > 0, "schema columns must be positive");
-        self.columns = count;
+    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+        self.layout.columns = columns.into();
         self
     }
 
-    pub(crate) fn wire_columns(&self) -> Option<usize> {
-        (self.columns > 1).then_some(self.columns)
+    /// Sets the spacing between the immediate children, independent of the column counts.
+    #[must_use]
+    pub fn gap(mut self, gap: Gap) -> Self {
+        self.layout.gap = gap.non_default();
+        self
     }
 }
 
@@ -112,8 +118,8 @@ where
 
 /// Adds the builders that every component shares, which
 /// [`CustomComponent`](crate::schema::CustomComponent) has, to `$type`: `key()`, `state_path()`,
-/// `schema()`, `after_state_updated()`, `hidden()`, `visible()` and
-/// `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
+/// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
+/// `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
 /// its props with [`CustomComponent::props`](crate::schema::CustomComponent::props) when it
 /// converts into a [`Component`](crate::schema::Component). They're inherent methods, so apps
 /// call them without importing a trait. Filament's [`Section`](crate::schema::Section) and
@@ -188,6 +194,24 @@ macro_rules! component_builders {
                 self
             }
 
+            /// Replaces the span in the parent schema, as
+            /// [`CustomComponent::column_span`]($crate::schema::CustomComponent::column_span) does.
+            #[must_use]
+            pub fn column_span(
+                mut self,
+                span: impl Into<$crate::schema::Responsive<$crate::schema::Span>>,
+            ) -> Self {
+                self.component = self.component.column_span(span);
+                self
+            }
+
+            /// Spans the whole row at every width.
+            #[must_use]
+            pub fn column_span_full(mut self) -> Self {
+                self.component = self.component.column_span_full();
+                self
+            }
+
             /// Nests the state of the fields inside the component under `path`, as
             /// [`CustomComponent::state_path`]($crate::schema::CustomComponent::state_path) does.
             #[must_use]
@@ -205,6 +229,24 @@ macro_rules! component_builders {
                 components: impl Into<$crate::schema::ComponentSchema<Kind>>,
             ) -> Self {
                 self.component = self.component.schema(components);
+                self
+            }
+
+            /// Overrides the body schema's column counts, as
+            /// [`CustomComponent::columns`]($crate::schema::CustomComponent::columns) does.
+            #[must_use]
+            pub fn columns(
+                mut self,
+                columns: impl Into<$crate::schema::Responsive<usize>>,
+            ) -> Self {
+                self.component = self.component.columns(columns);
+                self
+            }
+
+            /// Overrides the spacing between the body schema's immediate children.
+            #[must_use]
+            pub fn gap(mut self, gap: $crate::schema::Gap) -> Self {
+                self.component = self.component.gap(gap);
                 self
             }
 
@@ -290,10 +332,13 @@ pub struct CustomComponent {
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
+    pub(crate) column_span: Responsive<Span>,
     /// The state path the components inside it nest their state under.
     pub(crate) state_path: Option<String>,
     pub(crate) props: NodeProps,
     pub(crate) schema: Prop<Schema>,
+    pub(crate) columns: Option<Responsive<usize>>,
+    pub(crate) gap: Option<Gap>,
     pub(crate) slots: Vec<Component>,
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
@@ -335,9 +380,12 @@ impl CustomComponent {
             subject: None,
             kind: kind.into(),
             key: None,
+            column_span: Responsive::default(),
             state_path: None,
             props: props.into().0,
             schema: Prop::fixed(Schema::default()),
+            columns: None,
+            gap: None,
             slots: Vec::new(),
             methods: BTreeMap::new(),
             after_state_updated: None,
@@ -425,6 +473,24 @@ impl CustomComponent {
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
         self
+    }
+
+    /// Replaces the span in the parent schema with a number for [`Breakpoint::Lg`]
+    /// or an array of `(Breakpoint, Span)` pairs.
+    ///
+    /// # Panics
+    ///
+    /// Panics for a zero count or an empty array.
+    #[must_use]
+    pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
+        self.column_span = span.into();
+        self
+    }
+
+    /// Spans the whole row at every width.
+    #[must_use]
+    pub fn column_span_full(self) -> Self {
+        self.column_span([(Breakpoint::Default, Span::Full)])
     }
 
     /// Nests the state of the fields inside the component under `path`, so a `city` field inside
@@ -528,6 +594,25 @@ impl CustomComponent {
     #[must_use]
     pub fn schema<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
         self.schema = components.into().0;
+        self
+    }
+
+    /// Overrides the body schema's column counts, even when [`Self::schema`] is called later
+    /// or returns a schema from a callback. Accepts the same values as [`Schema::columns`].
+    ///
+    /// # Panics
+    ///
+    /// Panics for a zero count or an empty array.
+    #[must_use]
+    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+        self.columns = Some(columns.into());
+        self
+    }
+
+    /// Overrides the spacing between the body schema's immediate children, not its slots.
+    #[must_use]
+    pub fn gap(mut self, gap: Gap) -> Self {
+        self.gap = Some(gap);
         self
     }
 
@@ -767,6 +852,11 @@ pub(crate) struct Node {
     pub(crate) expressions: Map<String, Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) schema: Vec<Node>,
-    #[serde(rename = "schemaColumns", skip_serializing_if = "Option::is_none")]
-    pub(crate) schema_columns: Option<usize>,
+    #[serde(
+        rename = "schemaLayout",
+        skip_serializing_if = "SchemaLayout::is_default"
+    )]
+    pub(crate) schema_layout: SchemaLayout,
+    #[serde(rename = "columnSpan", skip_serializing_if = "Responsive::is_default")]
+    pub(crate) column_span: Responsive<Span>,
 }

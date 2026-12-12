@@ -207,7 +207,7 @@ it('accepts page classes and instances and uses their overridden getters', funct
     foreach (['admin', 'app'] as $panel) {
         $this->get("/{$panel}/settings", ['X-Inertia' => 'true'])->assertOk()
             ->assertJsonPath('props.page.title', 'Site settings')
-            ->assertJsonPath('props.page.schemaColumns', 2)
+            ->assertJsonPath('props.page.schemaLayout', ['columns' => ['lg' => 2]])
             ->assertJsonCount(1, 'props.page.schema')
             ->assertJsonPath('props.page.schema.0.props.content', 'Configure your workspace.')
             ->assertJsonPath('props.panel.navigation.0.label', 'Site settings');

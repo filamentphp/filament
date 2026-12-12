@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 use crate::forms::FormState;
 use crate::panel::MethodRequest;
-use crate::schema::Node;
+use crate::schema::{Node, SchemaLayout};
 use crate::tree::{self, Mode};
 use crate::{Context, Schema};
 
@@ -70,7 +70,7 @@ impl Page {
             title: self.title.clone(),
             methods_url: url.to_owned(),
             schema: tree.render_all(&tree.roots, context, &empty).await?,
-            schema_columns: self.schema.wire_columns(),
+            schema_layout: self.schema.layout.clone(),
         })
     }
 
@@ -204,6 +204,6 @@ pub(crate) struct PageProps {
     title: String,
     methods_url: String,
     schema: Vec<Node>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    schema_columns: Option<usize>,
+    #[serde(skip_serializing_if = "SchemaLayout::is_default")]
+    schema_layout: SchemaLayout,
 }

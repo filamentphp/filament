@@ -10,6 +10,7 @@ The repeater holds a list of items that each have the same fields, which the use
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewRepeater("members").
+	Columns(2).
 	Schema([]filament.Component{
 		filament.NewTextInput("name").
 			Required(true),
@@ -20,6 +21,8 @@ filament.NewRepeater("members").
 			}),
 	})
 ```
+
+Use [`Columns()` and `Gap()`](../schemas/overview#setting-columns) to arrange fields inside each item, not the list of items.
 
 ## Choosing each item's fields
 
@@ -53,7 +56,9 @@ filament.NewRepeater("contacts").
 
 The callback reads state inside the item, including nested items. Use `../../` to read fields beside the repeater, or `/` for the form root. `ctx.ItemKey()` and `ctx.ItemIndex()` return the stable key and current zero-based position while resolving an item's schema. The key follows the item through reordering. These selectors are untrusted, not record identities or authorization checks.
 
-A newly appearing field uses its default if it has no value to fill. In a [relationship repeater](persistence#mapping-allowed-attributes), Filament checks the selected record's stored attribute first. Existing fields keep their values. Removed fields leave state, validation and submission. Adding and duplicating items resolve each resulting item's schema. Return a `*Schema` to configure columns inside each item. Each `Schema()` call replaces the previous configuration.
+A newly appearing field uses its default if it has no value to fill. In a [relationship repeater](persistence#mapping-allowed-attributes), Filament checks the selected record's stored attribute first. Existing fields keep their values. Removed fields leave state, validation and submission. Adding and duplicating items resolve each resulting item's schema.
+
+Return a `*Schema` to vary the columns or gap by item. Each `Schema()` call replaces the previous schema, but [settings on the repeater](../schemas/overview#replacing-layout-settings) override the corresponding settings on every item's schema.
 
 Callbacks do not run during startup checks, so duplicate keys and overlapping field paths fail the request instead. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
 

@@ -77,6 +77,8 @@ CustomComponent::new("card", ())
     .schema([Text::new("Inside the card.")])
 ```
 
+Use [`columns()` and `gap()`](overview#setting-columns) to arrange the children. The `component_builders!` macro also gives your own component type these methods.
+
 Fields inside it render, validate and submit as part of the form around it. Custom components also have `key()` and `state_path()`, which the [schemas documentation](overview) explains, and `after_state_updated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes.
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />

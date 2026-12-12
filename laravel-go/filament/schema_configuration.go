@@ -1,14 +1,69 @@
 package filament
 
-import "slices"
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
 
-// Schema configures a fixed component list and its presentation columns.
+// Columns sets positive column counts by minimum viewport width: default,
+// sm (40rem), md (48rem), lg (64rem), xl (80rem) and 2xl (96rem).
+// Each count applies until the next configured breakpoint, starting at one.
+type Columns map[string]int
+
+// Gap is the spacing between the immediate children of a [Schema].
+type Gap string
+
+const (
+	// GapDefault restores the normal spacing.
+	GapDefault Gap = ""
+	// GapCompact halves the normal spacing.
+	GapCompact Gap = "compact"
+	// GapNone removes the spacing.
+	GapNone Gap = "none"
+)
+
+// ColumnSpan sets either a positive Count or Full to span every available column.
+type ColumnSpan struct {
+	Count int
+	Full  bool
+}
+
+// ColumnSpans sets a component's span at the same breakpoints as [Columns].
+// Each span applies until the next configured breakpoint, starting at one.
+type ColumnSpans map[string]ColumnSpan
+
+type schemaLayout struct {
+	Columns Columns `json:"columns,omitempty"`
+	Gap     Gap     `json:"gap,omitempty"`
+}
+
+// A nil pointer inherits the schema's setting, unlike an explicit reset.
+type schemaLayoutOverrides struct {
+	columns *Columns
+	gap     *Gap
+}
+
+func (o schemaLayoutOverrides) apply(layout schemaLayout) schemaLayout {
+	if o.columns != nil {
+		layout.Columns = *o.columns
+	}
+	if o.gap != nil {
+		layout.Gap = *o.gap
+	}
+
+	return layout
+}
+
+type wireColumnSpan map[string]any
+
+// Schema configures a fixed component list and its layout.
 // It adds no key, state path, subject or persistence boundary. Assigning it
 // snapshots its configuration, but does not clone the components themselves.
 // The zero Schema is an empty, one-column schema.
 type Schema struct {
 	components []Component
-	columns    int
+	layout     schemaLayout
 }
 
 // NewSchema returns a one-column schema containing components.
@@ -23,15 +78,50 @@ func (s *Schema) Components(components []Component) *Schema {
 	return s
 }
 
-// Columns sets a positive column count, panicking for zero or negative counts.
-// Columns apply on screens at least 64rem wide; smaller screens use one.
-func (s *Schema) Columns(count int) *Schema {
-	if count < 1 {
-		panic("filament: schema columns must be a positive integer")
-	}
-	s.columns = count
+// Columns replaces the column counts. An int applies from 64rem, with one
+// restoring the default. [Columns] sets individual breakpoints instead.
+// Empty maps, unknown breakpoints and non-positive counts panic.
+func (s *Schema) Columns[V int | Columns](columns V) *Schema {
+	s.layout.Columns = columnCounts(columns)
 
 	return s
+}
+
+// Gap replaces the spacing between components, panicking for an unknown gap.
+func (s *Schema) Gap(gap Gap) *Schema {
+	s.layout.Gap = checkedGap(gap)
+
+	return s
+}
+
+func columnCounts[V int | Columns](columns V) Columns {
+	switch columns := any(columns).(type) {
+	case int:
+		checkCount(columns)
+		if columns == 1 {
+			return nil
+		}
+
+		return Columns{"lg": columns}
+	case Columns:
+		checkBreakpoints(columns)
+		for _, count := range columns {
+			checkCount(count)
+		}
+
+		return maps.Clone(columns)
+	}
+
+	panic("filament: invalid column counts")
+}
+
+func checkedGap(gap Gap) Gap {
+	switch gap {
+	case GapDefault, GapCompact, GapNone:
+		return gap
+	default:
+		panic(fmt.Sprintf("filament: unsupported schema gap %q", gap))
+	}
 }
 
 func (s *Schema) snapshot() *Schema {
@@ -39,7 +129,8 @@ func (s *Schema) snapshot() *Schema {
 		return NewSchema(nil)
 	}
 
-	return &Schema{components: slices.Clone(s.components), columns: s.columns}
+	// Setters replace the layout's private map, never mutating it in place.
+	return &Schema{components: slices.Clone(s.components), layout: s.layout}
 }
 
 func (s *Schema) children() []Component {
@@ -50,12 +141,54 @@ func (s *Schema) children() []Component {
 	return s.components
 }
 
-func (s *Schema) wireColumns() int {
-	if s == nil || s.columns <= 1 {
-		return 0
+func columnSpan[V int | ColumnSpans](span V) wireColumnSpan {
+	switch span := any(span).(type) {
+	case int:
+		checkCount(span)
+		if span == 1 {
+			return nil
+		}
+
+		return wireColumnSpan{"lg": span}
+	case ColumnSpans:
+		checkBreakpoints(span)
+		resolved := make(wireColumnSpan, len(span))
+		for breakpoint, value := range span {
+			if value.Full {
+				if value.Count != 0 {
+					panic("filament: a full column span cannot also set a count")
+				}
+				resolved[breakpoint] = "full"
+
+				continue
+			}
+			checkCount(value.Count)
+			resolved[breakpoint] = value.Count
+		}
+
+		return resolved
 	}
 
-	return s.columns
+	panic("filament: invalid column span")
+}
+
+func checkCount(count int) {
+	if count < 1 {
+		panic("filament: column counts and spans must be positive integers")
+	}
+}
+
+func checkBreakpoints[V any](values map[string]V) {
+	if len(values) == 0 {
+		panic("filament: configure at least one breakpoint")
+	}
+	for breakpoint := range values {
+		switch breakpoint {
+		case "default", "sm", "md", "lg", "xl", "2xl":
+		default:
+			panic(fmt.Sprintf("filament: unsupported breakpoint %q", breakpoint))
+		}
+	}
 }
 
 func fixedSchema[V []Component | *Schema](value V) *Schema {

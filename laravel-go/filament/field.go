@@ -205,6 +205,8 @@ type fieldSettings struct {
 	kind              string
 	name              string
 	key               string
+	columnSpan        wireColumnSpan
+	itemLayout        schemaLayoutOverrides
 	label             Prop[string]
 	helperText        Prop[string]
 	required          Prop[bool]
@@ -279,6 +281,19 @@ func (f *FieldBase[Self]) Key(key string) Self {
 	f.key = key
 
 	return f.self
+}
+
+// ColumnSpan replaces the field's span in its parent schema, as
+// [ComponentBase.ColumnSpan] does for other components.
+func (f *FieldBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
+	f.columnSpan = columnSpan(span)
+
+	return f.self
+}
+
+// ColumnSpanFull spans every column in the parent schema at all widths.
+func (f *FieldBase[Self]) ColumnSpanFull() Self {
+	return f.ColumnSpan(ColumnSpans{"default": {Full: true}})
 }
 
 // Label sets the label shown above the field: a string, a callback
