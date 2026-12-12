@@ -99,6 +99,53 @@ test('CSS entry points compile independently and share runtime Tailwind foundati
     }
 })
 
+test('scoped theme colors reach selection, focus and errors without component JavaScript', async (context) => {
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage({ reducedMotion: 'reduce' })
+    const css = readFileSync(
+        'node_modules/@filament-hq/ui/core/components.css',
+        'utf8',
+    )
+    await page.setContent(`<style>${css}</style><style>
+        :root { --primary: #123456; --danger: #990033; }
+        .fi-color-scope { --primary: #654321; --primary-dark: #eeddaa; --danger-light: #aa0022; }
+        </style>
+        <div class="fi-topbar-item fi-active"><a class="fi-topbar-item-btn">Projects</a></div>
+        <section class="fi-color-scope">
+            <button class="fi-select-input-btn" data-open>Draft</button>
+            <span class="fi-select-input-option-indicator" data-selected></span>
+            <div class="fi-fo-field" data-invalid>
+                <div class="fi-input-wrp"><input /></div>
+                <p class="fi-fo-field-wrp-error-message">Required</p>
+            </div>
+        </section>`)
+    await page.locator('input').focus()
+    for (const dark of [false, true]) {
+        const colors = await page.evaluate((dark) => {
+            document.documentElement.classList.toggle('dark', dark)
+            const style = (selector, pseudo) =>
+                getComputedStyle(document.querySelector(selector), pseudo)
+            return [
+                style('.fi-topbar-item-btn', '::after').backgroundColor,
+                style('.fi-select-input-btn').outlineColor,
+                style('.fi-select-input-option-indicator').color,
+                style('.fi-input-wrp').outlineColor,
+                style('.fi-fo-field-wrp-error-message').color,
+            ]
+        }, dark)
+        const primary = dark ? 'rgb(238, 221, 170)' : 'rgb(101, 67, 33)'
+        const danger = dark ? 'rgb(153, 0, 51)' : 'rgb(170, 0, 34)'
+        assert.deepEqual(colors, [
+            'rgb(18, 52, 86)',
+            primary,
+            primary,
+            danger,
+            danger,
+        ])
+    }
+})
+
 test('density varies control and layout roles independently without scaling typography or icons', async (context) => {
     const root = process.cwd()
     const browser = await chromium.launch()

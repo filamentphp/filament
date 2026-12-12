@@ -6,7 +6,7 @@ title: Colors
 
 Pass a color name to Text, Badge or Button. The server sends only the name. Filament reads the CSS variables in scope on the element, so you can change a color for one section or an entire theme without changing your schema.
 
-Use `gray`, `primary`, `success`, `info`, `warning` or `danger` for semantic colors. Use `gray` for the theme's neutral colors. You can also choose Tailwind palettes directly, such as `indigo` or `emerald`.
+Use `gray`, `primary`, `success`, `info`, `warning` or `danger` for semantic colors. `gray` always uses a palette. Set numbered shades instead of `--gray`, `--gray-light` or `--gray-dark`, which Filament ignores. You can also choose Tailwind palettes directly, such as `indigo` or `emerald`.
 
 For built-in and application-defined color types, see [Laravel PHP](../../laravel-php/docs/03-schemas/01-overview.md#using-custom-colors), [Laravel Rust](../../laravel-rust/docs/03-schemas/01-overview.md#using-custom-colors) or [Laravel Go](../../laravel-go/docs/03-schemas/01-overview.md#using-custom-colors).
 
@@ -102,7 +102,7 @@ Solid buttons try complete background and label combinations in order:
 
 If no conventional combination passes, a colored button tries the lowest available background in light mode or highest in dark mode. It checks palette labels against that background before allowing black or white. For example, a palette with only `10` and `990` still works. Filament does not try every possible pair of nonstandard shades.
 
-Outlined and gray buttons use `--fi-hover-fill` and keep their label stable. They skip the overlay if no derived label can pass against both backgrounds. An exact gray button also keeps its resting fill. Authored outlines report a diagnostic if they fail against either state. Colored solid buttons keep their fill and change elevation on hover. Both variants derive a separate focus ring targeting at least 3:1 against the declared surface.
+Outlined and gray buttons use `--fi-hover-fill` and keep their label stable. They skip the overlay if no derived label can pass against both backgrounds. Authored outlines report a diagnostic if they fail against either state. Colored solid buttons keep their fill and change elevation on hover. Both variants derive a separate focus ring targeting at least 3:1 against the declared surface.
 
 Button accepts `variant="solid" | "outlined"` and `size="sm" | "md" | "lg"`. The default size is `md`; the small size retains the shared minimum control target. Pass icons as children with an accessible name for icon-only controls. Native button props and UI SDK's `render`, `className` and `children` state callbacks remain available. For example, `render={<a href="/projects" />}` preserves link semantics.
 

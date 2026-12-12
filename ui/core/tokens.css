@@ -170,13 +170,6 @@
     --fi-button-edge-shadow:
         inset 0 1px 0 oklch(1 0 0 / 0.16), inset 0 0 0 1px oklch(0 0 0 / 0.12);
 
-    /*
-     * The primary button's colors. A theme that changes `primary` sets these
-     * so the text contrasts with each background, such as white text and a
-     * darker hover for Blue.
-     */
-    --fi-button-bg: var(--primary-600);
-    --fi-button-hover-bg: var(--primary-700);
     --fi-button-color: oklch(1 0 0);
 
     /* The surfaces and text that change in dark mode. */
@@ -198,25 +191,50 @@
     --fi-label-color: var(--gray-700);
     --fi-muted-color: var(--gray-500);
     --fi-placeholder-color: var(--gray-500);
-    --fi-selected-indicator-color: var(--primary-700);
-    --fi-focus-ring-color: var(--primary-600);
-    --fi-focus-halo-color: color-mix(
-        in oklab,
-        var(--primary-600) 20%,
-        transparent
-    );
-    --fi-danger-text-color: var(--danger-600);
-    --fi-danger-ring-color: var(--danger-600);
-    --fi-danger-halo-color: color-mix(
-        in oklab,
-        var(--danger-600) 20%,
-        transparent
-    );
     --fi-selected-fill: oklch(0 0 0 / 0.035);
     --fi-sc-text-color: var(--fi-text-color);
 }
 
-:where(.fi-section:not([data-aside]), .fi-section[data-aside] > .fi-section-body) {
+/* Derived roles resolve where declared. A local theme can recompute them on its container. */
+:where(:root),
+:where(.fi-color-scope) {
+    --fi-button-bg: var(--primary-light, var(--primary, var(--primary-600)));
+    --fi-button-hover-bg: var(
+        --primary-light,
+        var(--primary, var(--primary-700))
+    );
+    --fi-selected-indicator-color: var(
+        --primary-light,
+        var(--primary, var(--primary-700))
+    );
+    --fi-focus-ring-color: var(
+        --primary-light,
+        var(--primary, var(--primary-600))
+    );
+    --fi-focus-halo-color: color-mix(
+        in oklab,
+        var(--fi-focus-ring-color) 20%,
+        transparent
+    );
+    --fi-danger-text-color: var(
+        --danger-light,
+        var(--danger, var(--danger-600))
+    );
+    --fi-danger-ring-color: var(
+        --danger-light,
+        var(--danger, var(--danger-600))
+    );
+    --fi-danger-halo-color: color-mix(
+        in oklab,
+        var(--fi-danger-ring-color) 20%,
+        transparent
+    );
+}
+
+:where(
+    .fi-section:not([data-aside]),
+    .fi-section[data-aside] > .fi-section-body
+) {
     --fi-color-surface: var(--fi-surface-bg);
 }
 
@@ -232,43 +250,52 @@
 
 /* Schema text selects from the existing semantic palettes. */
 :where(.fi-sc-text.fi-color-primary) {
-    --fi-sc-text-color: var(--primary-700);
+    --fi-sc-text-color: var(
+        --primary-light,
+        var(--primary, var(--primary-700))
+    );
 }
 
 :where(.fi-sc-text.fi-color-success) {
-    --fi-sc-text-color: var(--success-700);
+    --fi-sc-text-color: var(
+        --success-light,
+        var(--success, var(--success-700))
+    );
 }
 
 :where(.fi-sc-text.fi-color-info) {
-    --fi-sc-text-color: var(--info-700);
+    --fi-sc-text-color: var(--info-light, var(--info, var(--info-700)));
 }
 
 :where(.fi-sc-text.fi-color-warning) {
-    --fi-sc-text-color: var(--warning-700);
+    --fi-sc-text-color: var(
+        --warning-light,
+        var(--warning, var(--warning-700))
+    );
 }
 
 :where(.fi-sc-text.fi-color-danger) {
-    --fi-sc-text-color: var(--danger-700);
+    --fi-sc-text-color: var(--danger-light, var(--danger, var(--danger-700)));
 }
 
 :where(.dark .fi-sc-text.fi-color-primary) {
-    --fi-sc-text-color: var(--primary-400);
+    --fi-sc-text-color: var(--primary-dark, var(--primary, var(--primary-400)));
 }
 
 :where(.dark .fi-sc-text.fi-color-success) {
-    --fi-sc-text-color: var(--success-400);
+    --fi-sc-text-color: var(--success-dark, var(--success, var(--success-400)));
 }
 
 :where(.dark .fi-sc-text.fi-color-info) {
-    --fi-sc-text-color: var(--info-400);
+    --fi-sc-text-color: var(--info-dark, var(--info, var(--info-400)));
 }
 
 :where(.dark .fi-sc-text.fi-color-warning) {
-    --fi-sc-text-color: var(--warning-400);
+    --fi-sc-text-color: var(--warning-dark, var(--warning, var(--warning-400)));
 }
 
 :where(.dark .fi-sc-text.fi-color-danger) {
-    --fi-sc-text-color: var(--danger-400);
+    --fi-sc-text-color: var(--danger-dark, var(--danger, var(--danger-400)));
 }
 
 /* Main controls retain a touch floor; embedded clear/remove actions stay independent. */
@@ -309,20 +336,6 @@
     --fi-label-color: var(--gray-300);
     --fi-muted-color: var(--gray-400);
     --fi-placeholder-color: var(--gray-400);
-    --fi-selected-indicator-color: var(--primary-400);
-    --fi-focus-ring-color: var(--primary-500);
-    --fi-focus-halo-color: color-mix(
-        in oklab,
-        var(--primary-500) 25%,
-        transparent
-    );
-    --fi-danger-text-color: var(--danger-400);
-    --fi-danger-ring-color: var(--danger-500);
-    --fi-danger-halo-color: color-mix(
-        in oklab,
-        var(--danger-500) 25%,
-        transparent
-    );
     --fi-selected-fill: oklch(1 0 0 / 0.05);
     --fi-control-shadow: inset 0 1px 0 oklch(1 0 0 / 0.04);
     --fi-surface-shadow: inset 0 1px 0 oklch(1 0 0 / 0.04);
@@ -334,6 +347,40 @@
         inset 0 1px 0 oklch(1 0 0 / 0.08), 0 16px 48px -8px oklch(0 0 0 / 0.32);
     --fi-button-edge-shadow:
         inset 0 1px 0 oklch(1 0 0 / 0.12), inset 0 0 0 1px oklch(0 0 0 / 0.24);
+}
+
+:where(.dark, .dark .fi-color-scope) {
+    --fi-button-bg: var(--primary-dark, var(--primary, var(--primary-600)));
+    --fi-button-hover-bg: var(
+        --primary-dark,
+        var(--primary, var(--primary-700))
+    );
+    --fi-selected-indicator-color: var(
+        --primary-dark,
+        var(--primary, var(--primary-400))
+    );
+    --fi-focus-ring-color: var(
+        --primary-dark,
+        var(--primary, var(--primary-500))
+    );
+    --fi-focus-halo-color: color-mix(
+        in oklab,
+        var(--fi-focus-ring-color) 25%,
+        transparent
+    );
+    --fi-danger-text-color: var(
+        --danger-dark,
+        var(--danger, var(--danger-400))
+    );
+    --fi-danger-ring-color: var(
+        --danger-dark,
+        var(--danger, var(--danger-500))
+    );
+    --fi-danger-halo-color: color-mix(
+        in oklab,
+        var(--fi-danger-ring-color) 25%,
+        transparent
+    );
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -199,6 +199,30 @@ Panel themes remain isolated by loading a new document when a visit crosses from
 
 ## Changing colors
 
+Set `--primary` to change the accent for buttons, field focus and selected indicators. Set `--danger` for validation messages, required marks and invalid fields. You can override either color for one mode:
+
+```css
+:root {
+    --primary: #6741b5;
+    --primary-dark: #c4b5fd;
+    --danger-light: #be123c;
+    --danger-dark: #fda4af;
+}
+```
+
+Filament checks the current mode's value first, then the single color, then the role's numbered shade. The same order applies to `success`, `warning` and `info` text. Keep `gray` as a numbered palette: Filament uses different neutral shades for surfaces, text and controls and ignores `--gray`, `--gray-light` and `--gray-dark`.
+
+Check the contrast of your colors in both modes. CSS uses the values directly for focus, selection and errors. Only [components that measure colors](06-colors.md#selecting-derived-roles-and-preserving-authored-roles) interpret palette aliases and custom shade lists or calculate contrasting labels.
+
+To change the accent in part of a page, add `fi-color-scope` to the container where you set the variables. This recalculates the button, focus, selection and validation defaults there. Set any overrides for those roles on that container too. Inherited mode-specific values still take precedence over a local single color, so override both modes if needed:
+
+```css
+.billing.fi-color-scope {
+    --primary-light: #0f766e;
+    --primary-dark: #5eead4;
+}
+```
+
 Use `--fi-divider-color` for section and input-affix separators, and `--fi-divider-subtle-color` for the lighter separators inside dropdowns. Set both on `:root` for light mode and `:root.dark` for dark mode when overriding the defaults.
 
 Surface and control edges use `--fi-surface-ring-color`, `--fi-control-ring-color` and `--fi-control-hover-ring-color`. Disabled fields use `--fi-control-disabled-bg` for their background. The default edges, dividers, `--fi-hover-fill`, `--fi-track-fill` and `--fi-selected-fill` use translucent neutrals so they adapt to their surface. `--fi-raised-bg` separates an active item from its track. Selected labels stay neutral; `--fi-selected-indicator-color` accents their indicator.
@@ -220,7 +244,7 @@ Filament UI's colors are CSS variables with shades from `50` to `950`:
 | `--warning-*` | `--color-amber-*`, falling back to Amber literals |
 | `--info-*` | `--color-blue-*`, falling back to Blue literals |
 
-Override every shade of a color in your theme's `:root` to change it. For example, you can explicitly define the default Blue palette without following the host's `--color-blue-*` values:
+To keep different shades for each role, override the numbered shades on `:root` instead of setting a single color or pair. For example, you can explicitly define the default Blue palette without following the host's `--color-blue-*` values:
 
 ```css
 @import '@filament-hq/ui/theme.css';

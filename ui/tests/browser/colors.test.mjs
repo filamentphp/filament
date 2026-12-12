@@ -96,7 +96,6 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
     const authored = page.getByText('Authored low contrast', { exact: true })
     const measured = page.getByText('Measured brand text', { exact: true })
     const neutral = page.getByText('Checked neutral label', { exact: true })
-    const gray = page.getByRole('button', { name: 'Exact gray' })
     for (const name of ['Conflicting background', 'Conflicting label']) {
         await expect(page.getByRole('button', { name })).toHaveAttribute(
             'data-color-diagnostic',
@@ -113,10 +112,6 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
         await expect(aliased).toHaveCSS('background-color', 'oklch(1 0 0)')
         await expect(aliased).toHaveCSS('color', 'rgb(0, 0, 0)')
     }
-    await expect(gray).toHaveCSS('color', 'rgb(0, 0, 0)')
-    await gray.hover()
-    await expect(gray).toHaveCSS('background-color', 'rgb(119, 119, 119)')
-    await expect(gray).not.toHaveAttribute('data-color-diagnostic')
     await expect(page.getByText('Rounded alpha')).toHaveCSS(
         'color',
         'rgb(0, 0, 0)',

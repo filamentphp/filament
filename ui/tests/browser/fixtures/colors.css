@@ -14,9 +14,6 @@
 .dark {
     --fi-color-surface: #18181b;
 }
-.exact-gray {
-    --gray: #777;
-}
 .aliased-fill {
     --paper: var(--fi-button-color);
 }

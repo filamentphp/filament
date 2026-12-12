@@ -158,9 +158,6 @@ function MapExamples() {
             <Button color="paper" className="aliased-fill">
                 Aliased fill
             </Button>
-            <Button color="gray" className="exact-gray">
-                Exact gray
-            </Button>
             <div className="contrast-boundary">
                 <Text {...defaults} color="brand" content="Rounded alpha" />
             </div>

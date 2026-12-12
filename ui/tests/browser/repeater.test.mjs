@@ -609,51 +609,41 @@ test("`RepeaterField` hides the changes it doesn't allow, keeps fields editable 
     )
 })
 
-test('form and repeater actions discover primary and gray colors from CSS', async (context) => {
+test('form actions and field focus follow primary overrides while repeater actions keep the gray palette', async (context) => {
     const page = await renderRepeater(context, (route) => route.abort(), {
         component: repeater(['ada', 'grace', 'linus'], { addBetween: true }),
     })
-    const add = page.getByRole('button', { name: 'Add member' })
-    await page.evaluate(() =>
-        document.documentElement.style.setProperty('--gray', 'invalid'),
-    )
-    await expect(add).toHaveAttribute(
-        'data-color-diagnostic',
-        'missing-or-unsupported-css',
-    )
+    await page.evaluate(() => {
+        const { style } = document.documentElement
+        style.setProperty('--primary', '#123456')
+        style.setProperty('--primary-dark', '#abcdee')
+        style.setProperty('--gray', '#ff0000')
+        style.setProperty('--gray-dark', '#00ff00')
+        style.setProperty('--gray-900', '#172332')
+    })
+    const save = page.getByRole('button', { name: 'Save' })
+    const field = page.getByRole('textbox').first()
+    await field.focus()
     for (const dark of [false, true]) {
         await page.evaluate(
             (dark) => document.documentElement.classList.toggle('dark', dark),
             dark,
         )
-        await expect(add).toHaveCSS(
-            'background-color',
-            await add.evaluate((element) => {
-                const sample = document.createElement('span')
-                sample.style.backgroundColor = 'var(--fi-surface-bg)'
-                element.after(sample)
-                const background = getComputedStyle(sample).backgroundColor
-                sample.remove()
-                return background
-            }),
+        const primary = dark ? 'rgb(171, 205, 238)' : 'rgb(18, 52, 86)'
+        await expect(save).toHaveCSS('background-color', primary)
+        await expect(page.locator('.fi-input-wrp').first()).toHaveCSS(
+            'outline-color',
+            primary,
         )
-    }
-    await page.evaluate(() => {
-        document.documentElement.style.setProperty('--primary', '#123456')
-        document.documentElement.style.setProperty('--gray', '#ddeeff')
-    })
-    await expect(page.getByRole('button', { name: 'Save' })).toHaveCSS(
-        'background-color',
-        'rgb(18, 52, 86)',
-    )
-    for (const name of [
-        'Add member',
-        'Insert between items 1 and 2 of members',
-    ]) {
-        await expect(page.getByRole('button', { name })).toHaveCSS(
-            'background-color',
-            'rgb(221, 238, 255)',
-        )
+        for (const name of [
+            'Add member',
+            'Insert between items 1 and 2 of members',
+        ]) {
+            await expect(page.getByRole('button', { name })).toHaveCSS(
+                'background-color',
+                dark ? 'rgb(23, 35, 50)' : 'rgb(255, 255, 255)',
+            )
+        }
     }
 })
 

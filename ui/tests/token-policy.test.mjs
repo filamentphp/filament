@@ -90,8 +90,8 @@ function checkTokenPolicy(files, guide) {
                 if (file !== 'tokens.css') {
                     report('token-owner', file, declaration, prop)
                 } else if (
-                    [':root', ':where(:root)'].includes(
-                        declaration.parent.selector,
+                    declaration.parent.selectors?.some((selector) =>
+                        [':root', ':where(:root)'].includes(selector),
                     ) &&
                     declaration.parent.parent.type === 'root'
                 ) {

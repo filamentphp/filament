@@ -223,8 +223,10 @@ export function discoverColor(
     if (typeof name !== 'string' || !/^[a-z][a-z0-9-]*$/.test(name)) return null
 
     const prefix = `--${name}`
-    const raw = read(`${prefix}-${mode}`) || read(prefix)
-    if (raw) return { raw, shades: [], values: [raw] }
+    if (name !== 'gray') {
+        const raw = read(`${prefix}-${mode}`) || read(prefix)
+        if (raw) return { raw, shades: [], values: [raw] }
+    }
 
     const alias = read(`${prefix}-palette`)
     const list = read(`${prefix}-shades`)
