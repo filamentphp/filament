@@ -287,6 +287,34 @@ func TestPersistenceRejectsDuplicateRelationshipPathsRegardlessOfSchemaOrder(t *
 	}
 }
 
+func TestPersistenceRejectsExcludedRelationshipPathCollisionsBeforeWriting(t *testing.T) {
+	for _, reconstructed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reconstructed=%t", reconstructed), func(t *testing.T) {
+			annotations := func(key string) *filament.Repeater {
+				return filament.NewRepeater("annotations").Key(key).Relationship[conditionalNote, persistedAnnotation]("Annotations").
+					Schema([]filament.Component{filament.NewTextInput("content")})
+			}
+			notes := filament.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{
+				filament.NewTextInput("body"),
+				annotations("first").Submitted(false),
+				filament.NewSection("Other").Schema([]filament.Component{annotations("second")}),
+			})
+			state := map[string]any{"title": "New", "notes": []string{"row"}, "notes.row.body": "Note", "notes.row.annotations": []string{}}
+			if reconstructed {
+				state = map[string]any{"title": "New", "notes": []string{}}
+				notes.SubmitUsing(func(*filament.Context, any) (any, error) {
+					return []any{map[string]any{"body": "Note", "annotations": []any{}}}, nil
+				})
+			}
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).Value("owner", "Owner")).
+				Schema([]filament.Component{filament.NewTextInput("title"), notes}))
+			submit(client, state).AssertInternalServerError()
+			client.AssertDatabaseCount("persisted_articles", 0).AssertDatabaseCount("persisted_notes", 0)
+		})
+	}
+}
+
 func TestRelationshipConditionsFreezeValidatedStateAndAuthorizeRecursiveDeletion(t *testing.T) {
 	var selected int64
 	checks := 0

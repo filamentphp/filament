@@ -426,6 +426,9 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 
 	var declared []Component
 	if f.persistence != nil {
+		if err := resolved.checkRelationshipPaths(0); err != nil {
+			return nil, err
+		}
 		declared, err = resolved.persistenceSchema(ctx, state, resolved.roots, persisted)
 		if err != nil {
 			return nil, err

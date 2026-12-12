@@ -423,12 +423,42 @@ func (p *ModelPersistence[T]) check() error {
 	paths := map[string]bool{}
 	for _, relation := range p.related {
 		if paths[relation.path] {
-			return errors.New("filament: relationship components must have distinct state paths within their persistence scope")
+			return errDuplicateRelationshipPath
 		}
 		paths[relation.path] = true
 		if err := relation.check(); err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+var errDuplicateRelationshipPath = errors.New("filament: relationship components must have distinct state paths within their persistence scope")
+
+// Check the complete resolved schema before projection can discard one of
+// two relationships. Each relationship starts a new scope for its children.
+func (t *tree) checkRelationshipPaths(start int) error {
+	paths := map[int]map[string]bool{-1: {}}
+	for index := start; index < len(t.entries); index++ {
+		entry := &t.entries[index]
+		if entry.field != nil {
+			if entry.field.relationship == nil {
+				continue
+			}
+		} else if settings := settingsOf(entry.component); settings == nil || settings.relationship == nil {
+			continue
+		}
+
+		owner := entry.parent
+		for paths[owner] == nil {
+			owner = t.entries[owner].parent
+		}
+		if paths[owner][entry.path] {
+			return errDuplicateRelationshipPath
+		}
+		paths[owner][entry.path] = true
+		paths[index] = map[string]bool{}
 	}
 
 	return nil
@@ -1241,6 +1271,9 @@ func (p *ModelPersistence[T]) reconstructedSchema(ctx *Context) ([]Component, er
 		}
 		if filled {
 			continue
+		}
+		if err := resolved.checkRelationshipPaths(start); err != nil {
+			return nil, err
 		}
 		submitted := map[int]bool{}
 		excluded := map[int]bool{}
