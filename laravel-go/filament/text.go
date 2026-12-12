@@ -147,7 +147,8 @@ func (t *Text) Render(ctx *Context) (Node, error) {
 // Check the public base's settings before traversal, since text renders no children.
 func (t *Text) componentBase() *componentSettings {
 	children, fixed := t.schema.Value()
-	if !fixed || len(children.children()) > 0 || len(t.slots) > 0 {
+	if !fixed || len(t.slots) > 0 || t.childLayout != (schemaLayoutOverrides{}) ||
+		(children != nil && (len(children.components) > 0 || len(children.layout.Columns) > 0 || children.layout.Gap != GapDefault)) {
 		panic("filament: text cannot contain a schema")
 	}
 

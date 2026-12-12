@@ -10,6 +10,7 @@ use Filament\Forms\Components\Form;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Columns;
+use Filament\Schema\Gap;
 use Filament\Schema\Method;
 use Filament\Schema\Slot;
 use Filament\Subject;
@@ -17,6 +18,8 @@ use LogicException;
 
 abstract class Component
 {
+    protected const bool CAN_CONTAIN_CHILDREN = true;
+
     protected ?Subject $subjectBinding = null;
 
     protected bool $hasSubject = false;
@@ -70,6 +73,11 @@ abstract class Component
 
     /** @var list<Component> | Schema | Closure(mixed ...): (list<Component> | Schema) */
     protected array | Schema | Closure $schema = [];
+
+    /** @var array<string, int> | null */
+    protected ?array $columns = null;
+
+    protected ?Gap $gap = null;
 
     /** @var array<string, Slot> */
     protected array $slots = [];
@@ -249,24 +257,54 @@ abstract class Component
     /** @param list<Component> | Schema | Closure $components */
     public function schema(array | Schema | Closure $components): static
     {
-        $this->schema = $components instanceof Closure ? $components : Schema::from($components);
+        $schema = $components instanceof Closure ? $components : Schema::from($components);
+        $this->assertCanContainChildren($schema);
+        $this->schema = $schema;
 
         return $this;
     }
 
-    public function getSchema(?Context $context = null): Schema
+    /** @param array<string, int> | int $columns */
+    public function columns(array | int $columns): static
     {
-        if ($this->schema instanceof Closure) {
-            return $context === null ? Schema::make() : Schema::from($this->evaluate($this->schema, $context));
+        $this->assertCanContainChildren();
+        $this->columns = Columns::normalize($columns);
+
+        return $this;
+    }
+
+    public function gap(Gap $gap): static
+    {
+        $this->assertCanContainChildren();
+        $this->gap = $gap;
+
+        return $this;
+    }
+
+    protected function assertCanContainChildren(Schema | Closure | null $schema = null): void
+    {
+        if (static::CAN_CONTAIN_CHILDREN || ($schema instanceof Schema && $schema->getComponents() === [] && $schema->getLayoutProps() === [])) {
+            return;
         }
 
-        return Schema::from($this->schema);
+        throw new LogicException(class_basename($this) . ' cannot contain child components. Put them in a section.');
+    }
+
+    public function getSchema(?Context $context = null): Schema
+    {
+        $schema = $this->schema;
+
+        if ($schema instanceof Closure) {
+            $schema = $context === null ? [] : $this->evaluate($schema, $context);
+        }
+
+        return Schema::from($schema, $this->columns, $this->gap);
     }
 
     /** @param list<Component> | Schema | Closure $components */
     public function slot(string $name, array | Schema | Closure $components): static
     {
-        if ($this instanceof Field || $this instanceof Form || $this instanceof Text) {
+        if ($this instanceof Field || $this instanceof Form || ! static::CAN_CONTAIN_CHILDREN) {
             throw new LogicException('Named slots are supported on layout and custom components.');
         }
 

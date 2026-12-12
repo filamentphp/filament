@@ -206,6 +206,7 @@ type fieldSettings struct {
 	name              string
 	key               string
 	columnSpan        wireColumnSpan
+	itemLayout        schemaLayoutOverrides
 	label             Prop[string]
 	helperText        Prop[string]
 	required          Prop[bool]

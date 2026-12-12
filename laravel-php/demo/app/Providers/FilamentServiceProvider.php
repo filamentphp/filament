@@ -14,7 +14,6 @@ use Filament\Forms\SelectOption;
 use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
-use Filament\Schema;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
 use Filament\Schema\HeadingLevel;
@@ -113,7 +112,8 @@ class FilamentServiceProvider extends ServiceProvider
 
                                         $request->session()->put('site-settings', $data);
                                     })
-                                    ->schema(Schema::make()->columns(2)->components([
+                                    ->columns(2)
+                                    ->schema([
                                         TextInput::make('site_name')
                                             ->required()
                                             ->maxLength(80)
@@ -146,7 +146,7 @@ class FilamentServiceProvider extends ServiceProvider
                                             ->label('Support phone')
                                             ->required()
                                             ->visible(Expression::state('support_email')->isBlank()),
-                                    ])),
+                                    ]),
                             ]),
                     ]),
                 Page::make('contact')
@@ -162,11 +162,12 @@ class FilamentServiceProvider extends ServiceProvider
                             ->schema([
                                 Section::make('Contact details')
                                     ->description('Who should receive updates about this workspace?')
-                                    ->schema(Schema::make()->columns(['md' => 2])->components([
+                                    ->columns(['md' => 2])
+                                    ->schema([
                                         TextInput::make('first_name')->required(),
                                         TextInput::make('last_name')->required(),
                                         TextInput::make('email')->email()->required()->columnSpanFull(),
-                                    ])),
+                                    ]),
                             ])
                             ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('contact', $data)),
                     ]),
@@ -275,10 +276,11 @@ class FilamentServiceProvider extends ServiceProvider
                                                 Repeater::make('members')
                                                     ->addActionLabel('Add member')
                                                     ->maxItems(20)
-                                                    ->schema(Schema::make()->columns(2)->components([
+                                                    ->columns(2)
+                                                    ->schema([
                                                         TextInput::make('name')->label('Member name')->required()->maxLength(80),
                                                         Select::make('role')->required()->default('member')->options(['member' => 'Member', 'lead' => 'Team lead']),
-                                                    ])),
+                                                    ]),
                                             ]),
                                     ]),
                             ]),

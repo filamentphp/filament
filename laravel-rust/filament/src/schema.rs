@@ -56,7 +56,7 @@ impl Schema {
     /// Sets the spacing between the immediate children, independent of the column counts.
     #[must_use]
     pub fn gap(mut self, gap: Gap) -> Self {
-        self.layout.gap = (gap != Gap::Default).then_some(gap);
+        self.layout.gap = gap.non_default();
         self
     }
 }
@@ -118,8 +118,8 @@ where
 
 /// Adds the builders that every component shares, which
 /// [`CustomComponent`](crate::schema::CustomComponent) has, to `$type`: `key()`, `state_path()`,
-/// `column_span()`, `column_span_full()`, `schema()`, `after_state_updated()`, `hidden()`, `visible()` and
-/// `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
+/// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
+/// `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
 /// its props with [`CustomComponent::props`](crate::schema::CustomComponent::props) when it
 /// converts into a [`Component`](crate::schema::Component). They're inherent methods, so apps
 /// call them without importing a trait. Filament's [`Section`](crate::schema::Section) and
@@ -232,6 +232,24 @@ macro_rules! component_builders {
                 self
             }
 
+            /// Overrides the body schema's column counts, as
+            /// [`CustomComponent::columns`]($crate::schema::CustomComponent::columns) does.
+            #[must_use]
+            pub fn columns(
+                mut self,
+                columns: impl Into<$crate::schema::Responsive<usize>>,
+            ) -> Self {
+                self.component = self.component.columns(columns);
+                self
+            }
+
+            /// Overrides the spacing between the body schema's immediate children.
+            #[must_use]
+            pub fn gap(mut self, gap: $crate::schema::Gap) -> Self {
+                self.component = self.component.gap(gap);
+                self
+            }
+
             /// Replaces a named child schema. The renderer receives it separately from the body.
             #[must_use]
             pub fn slot<Kind>(
@@ -319,6 +337,8 @@ pub struct CustomComponent {
     pub(crate) state_path: Option<String>,
     pub(crate) props: NodeProps,
     pub(crate) schema: Prop<Schema>,
+    pub(crate) columns: Option<Responsive<usize>>,
+    pub(crate) gap: Option<Gap>,
     pub(crate) slots: Vec<Component>,
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
@@ -364,6 +384,8 @@ impl CustomComponent {
             state_path: None,
             props: props.into().0,
             schema: Prop::fixed(Schema::default()),
+            columns: None,
+            gap: None,
             slots: Vec::new(),
             methods: BTreeMap::new(),
             after_state_updated: None,
@@ -572,6 +594,25 @@ impl CustomComponent {
     #[must_use]
     pub fn schema<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
         self.schema = components.into().0;
+        self
+    }
+
+    /// Overrides the body schema's column counts, even when [`Self::schema`] is called later
+    /// or returns a schema from a callback. Accepts the same values as [`Schema::columns`].
+    ///
+    /// # Panics
+    ///
+    /// Panics for a zero count or an empty array.
+    #[must_use]
+    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+        self.columns = Some(columns.into());
+        self
+    }
+
+    /// Overrides the spacing between the body schema's immediate children, not its slots.
+    #[must_use]
+    pub fn gap(mut self, gap: Gap) -> Self {
+        self.gap = Some(gap);
         self
     }
 

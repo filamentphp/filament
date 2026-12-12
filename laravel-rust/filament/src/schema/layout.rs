@@ -37,6 +37,12 @@ pub enum Gap {
     None,
 }
 
+impl Gap {
+    pub(super) fn non_default(self) -> Option<Self> {
+        (self != Self::Default).then_some(self)
+    }
+}
+
 /// How many columns a component occupies in its parent schema at a breakpoint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -124,6 +130,17 @@ pub(crate) struct SchemaLayout {
 }
 
 impl SchemaLayout {
+    pub(crate) fn with_overrides(
+        &self,
+        columns: Option<&Responsive<usize>>,
+        gap: Option<Gap>,
+    ) -> Self {
+        Self {
+            columns: columns.unwrap_or(&self.columns).clone(),
+            gap: gap.map_or(self.gap, Gap::non_default),
+        }
+    }
+
     pub(crate) fn is_default(&self) -> bool {
         self.columns.is_default() && self.gap.is_none()
     }

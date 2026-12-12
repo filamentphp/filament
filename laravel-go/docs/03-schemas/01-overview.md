@@ -47,20 +47,33 @@ filament.NewSection("General").
 
 ## Setting columns
 
-Pass a `*Schema` to any `Schema()` method to arrange its components. A component slice alone gives you one column. `Columns(2)` places these fields side by side at viewport widths of 64rem and above, and stacks them on narrower screens:
+By default, components stack in one column. Call `Columns()` directly on a section, form, repeater or custom container that embeds `ComponentBase`. `Columns(2)` places these fields side by side at viewport widths of 64rem and above, and stacks them on narrower screens:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewSection("Contact").
-	Schema(filament.NewSchema([]filament.Component{
+	Columns(2).
+	Schema([]filament.Component{
 		filament.NewTextInput("first_name"),
 		filament.NewTextInput("last_name"),
+	})
+```
+
+Columns and gaps apply only to immediate children. Nested schemas and named slots have their own layout. On a repeater, the schema arranges the fields inside each item, not the list of items. `Text` has no children and rejects `Columns()` and `Gap()`. Layout does not change component keys, state paths or subjects. Each form still owns its state and persistence independently.
+
+You can also pass a `*Schema` with its own layout to `Schema()`. Use this approach for a page, which has no `Columns()` or `Gap()` methods:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPage("dashboard").
+	Schema(filament.NewSchema([]filament.Component{
+		filament.NewSection("Orders"),
+		filament.NewSection("Customers"),
 	}).
 		Columns(2))
 ```
-
-Columns and gaps apply only to immediate children. Nested schemas have their own layout. On a repeater, the schema arranges the fields inside each item, not the list of items. Layout does not change component keys, state paths or subjects. Each form still owns its state and persistence independently.
 
 ### Spanning columns at different widths
 
@@ -71,7 +84,9 @@ import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewForm("contact").
 	ColumnSpanFull().
-	Schema(filament.NewSchema([]filament.Component{
+	Columns(filament.Columns{"md": 2, "xl": 4}).
+	Gap(filament.GapCompact).
+	Schema([]filament.Component{
 		filament.NewTextInput("first_name"),
 		filament.NewTextInput("last_name"),
 		filament.NewTextInput("email").
@@ -80,9 +95,7 @@ filament.NewForm("contact").
 				"md": {Full: true},
 				"xl": {Count: 2},
 			}),
-	}).
-		Columns(filament.Columns{"md": 2, "xl": 4}).
-		Gap(filament.GapCompact))
+	})
 ```
 
 Both maps use minimum viewport widths: `default` (all widths), `sm` (40rem), `md` (48rem), `lg` (64rem), `xl` (80rem) and `2xl` (96rem). Counts and spans start at one and carry forward until the next breakpoint you set. Set an explicit `1` to return to one at a breakpoint. A span never exceeds the available columns.
@@ -95,7 +108,9 @@ Both maps use minimum viewport widths: `default` (all widths), `sm` (40rem), `md
 
 ### Replacing layout settings
 
-Each call replaces just that setting, including all its breakpoints. `Columns(1)` resets the column count and `ColumnSpan(1)` clears any span, including `ColumnSpanFull()`. Empty maps, unknown breakpoints or gaps, and non-positive counts panic. For each `filament.ColumnSpans` entry, set either a positive `Count` or `Full: true`, never both.
+Setting `Columns()` or `Gap()` directly on a container overrides just that setting on its schema, whether you call it before or after `Schema()`. This also applies to schemas returned by callbacks. For example, `Columns(1)` on a section forces one column but keeps the gap its callback returns.
+
+Calling the same method again replaces its previous value, including all breakpoints. `ColumnSpan(1)` clears any span, including `ColumnSpanFull()`. Empty maps, unknown breakpoints or gaps, and non-positive counts panic. For each `filament.ColumnSpans` entry, set either a positive `Count` or `Full: true`, never both.
 
 Layout settings take fixed values, not callbacks or expressions. To vary the layout by request, [return a schema from a callback](#working-out-components-from-the-forms-state). Filament copies breakpoint maps when you set them and keeps the layout and component list a schema had when assigned or returned by a callback. Components themselves remain shared: configure them before serving requests, and do not mutate them from request callbacks.
 
@@ -328,7 +343,7 @@ Make the fields it reads [`Live()`](../forms/live-updates) to show the change at
 
 Return a `*Schema` instead of a slice to set columns or spacing along with its components, such as `return filament.NewSchema(fields).Columns(2), nil`. Section and custom-component schemas accept slices, `*Schema` values, or callbacks returning either, never expressions.
 
-Each `Schema()` call replaces the previous configuration. Page and form schemas accept only fixed component slices or `*Schema` values; put a section inside them for request-dependent content.
+Each `Schema()` call replaces the previous schema, not the [layout settings on the container](#replacing-layout-settings). Page and form schemas accept only fixed component slices or `*Schema` values; put a section inside them for request-dependent content.
 
 <DynamicSetting language="go" methods="Schema()" expressions="none" />
 

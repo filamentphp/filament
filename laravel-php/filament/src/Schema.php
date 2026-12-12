@@ -84,10 +84,19 @@ class Schema
         return $layout === [] ? [] : ['schemaLayout' => $layout];
     }
 
-    /** @param list<Component> | self $schema */
-    public static function from(array | self $schema): self
+    /**
+     * @internal
+     *
+     * @param  list<Component> | self  $schema
+     * @param  array<string, int> | null  $columns  Normalized column overrides.
+     */
+    public static function from(array | self $schema, ?array $columns = null, ?Gap $gap = null): self
     {
-        return $schema instanceof self ? clone $schema : static::make()->components($schema);
+        $schema = $schema instanceof self ? clone $schema : static::make()->components($schema);
+        $schema->columns = $columns ?? $schema->columns;
+        $schema->gap = $gap ?? $schema->gap;
+
+        return $schema;
     }
 
     /**

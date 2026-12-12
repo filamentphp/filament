@@ -1,5 +1,5 @@
 {
-    "description": "Item schemas resolve directly inside stable keyed items, including custom nested collections. Branch changes and hooks prune old fields, initialize new defaults, preserve edits, and keep runtime diagnostics. Reorder changes positions without changing identities; add and duplicate resolve the resulting items.",
+    "description": "Item schemas resolve inside stable keyed items, including custom nested collections. The repeater overrides the gap but preserves each item's column count. Branch changes and hooks prune old fields, initialize new defaults, preserve edits, and keep runtime diagnostics. Reorder changes positions without changing identities; add and duplicate resolve the resulting items.",
     "steps": [
         {
             "request": {
@@ -34,13 +34,17 @@
                     "schema": [
                         "$any",
                         {
-                            "$etc": true,
+                            "type": "repeater",
                             "key": "items.rows",
+                            "props": "$any",
                             "schema": [
                                 {
                                     "$etc": true,
                                     "key": "items.rows.a",
-                                    "schemaLayout": { "columns": { "lg": 2 } },
+                                    "schemaLayout": {
+                                        "columns": { "lg": 2 },
+                                        "gap": "compact"
+                                    },
                                     "schema": [
                                         "$any",
                                         {
@@ -87,6 +91,7 @@
                                 {
                                     "$etc": true,
                                     "key": "items.rows.b",
+                                    "schemaLayout": { "gap": "compact" },
                                     "schema": [
                                         "$any",
                                         {
@@ -192,6 +197,7 @@
                                 {
                                     "$etc": true,
                                     "key": "items.rows.b",
+                                    "schemaLayout": { "gap": "compact" },
                                     "schema": [
                                         "$any",
                                         {
@@ -214,7 +220,10 @@
                                 {
                                     "$etc": true,
                                     "key": "items.rows.a",
-                                    "schemaLayout": { "columns": { "lg": 2 } },
+                                    "schemaLayout": {
+                                        "columns": { "lg": 2 },
+                                        "gap": "compact"
+                                    },
                                     "schema": [
                                         "$any",
                                         {
@@ -273,6 +282,7 @@
                                 {
                                     "$etc": true,
                                     "type": "repeater-item",
+                                    "schemaLayout": { "gap": "compact" },
                                     "schema": [
                                         { "$etc": true, "type": "text-input" },
                                         { "$etc": true, "type": "text" },
@@ -346,7 +356,10 @@
                                 {
                                     "$etc": true,
                                     "type": "repeater-item",
-                                    "schemaLayout": { "columns": { "lg": 2 } },
+                                    "schemaLayout": {
+                                        "columns": { "lg": 2 },
+                                        "gap": "compact"
+                                    },
                                     "schema": [
                                         "$any",
                                         "$any",

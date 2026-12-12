@@ -23,6 +23,7 @@ type Form struct {
 	columnSpan        wireColumnSpan
 	schema            []Component
 	schemaLayout      schemaLayout
+	childLayout       schemaLayoutOverrides
 	submitActionLabel Prop[string]
 	fillUsing         func(ctx *Context) (any, error)
 	submitUsing       func(ctx *Context) error
@@ -82,6 +83,20 @@ func (f *Form) ColumnSpan[V int | ColumnSpans](span V) *Form {
 // ColumnSpanFull spans every column in the parent schema at all widths.
 func (f *Form) ColumnSpanFull() *Form {
 	return f.ColumnSpan(ColumnSpans{"default": {Full: true}})
+}
+
+// Columns overrides [Schema.Columns] inside the form, even when Schema is set later.
+func (f *Form) Columns[V int | Columns](columns V) *Form {
+	f.childLayout.columns = new(columnCounts(columns))
+
+	return f
+}
+
+// Gap overrides [Schema.Gap] inside the form, independently of Columns.
+func (f *Form) Gap(gap Gap) *Form {
+	f.childLayout.gap = new(checkedGap(gap))
+
+	return f
 }
 
 // Schema sets the fields and other components inside the form.
@@ -244,7 +259,7 @@ func (f *Form) render(ctx context.Context, key string) (wireNode, error) {
 		ColumnSpan:   f.columnSpan,
 		Props:        formProps{State: held, SubmitActionLabel: submitActionLabel},
 		Schema:       children,
-		SchemaLayout: f.schemaLayout,
+		SchemaLayout: f.childLayout.apply(f.schemaLayout),
 	}, nil
 }
 

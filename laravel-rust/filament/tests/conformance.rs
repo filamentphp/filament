@@ -643,11 +643,7 @@ fn fixture() -> Panel {
 fn schema_layout() -> Page {
     Page::new("schema-layout").title("schema-layout").schema(
         Schema::new([
-            Component::from(
-                Section::new("Empty")
-                    .key("empty")
-                    .schema(Schema::default().columns(4)),
-            ),
+            Component::from(Section::new("Empty").key("empty").columns(4)),
             Section::new("Hidden")
                 .key("hidden")
                 .column_span_full()
@@ -657,46 +653,42 @@ fn schema_layout() -> Page {
             Form::new("layout")
                 .column_span_full()
                 .fill_using(|_| async { Ok(json!({ "contacts": { "i1": {} } })) })
-                .schema(
-                    Schema::new([
-                        Component::from(
-                            TextInput::new("mode")
-                                .default("wide")
-                                .live(true)
-                                .renders_only(["details"]),
-                        ),
-                        Section::new("Details")
-                            .key("details")
-                            .column_span([
-                                (Breakpoint::Md, Span::Count(2)),
-                                (Breakpoint::Xl, Span::Full),
-                            ])
-                            .schema(|context: Context| async move {
-                                let schema = Schema::new([
-                                    TextInput::new("first").default("Ada").column_span(2),
-                                    TextInput::new("last").default("Lovelace"),
-                                ]);
+                .columns([(Breakpoint::Md, 2)])
+                .gap(Gap::None)
+                .schema([
+                    Component::from(
+                        TextInput::new("mode")
+                            .default("wide")
+                            .live(true)
+                            .renders_only(["details"]),
+                    ),
+                    Section::new("Details")
+                        .key("details")
+                        .column_span([
+                            (Breakpoint::Md, Span::Count(2)),
+                            (Breakpoint::Xl, Span::Full),
+                        ])
+                        .schema(|context: Context| async move {
+                            let schema = Schema::new([
+                                TextInput::new("first").default("Ada").column_span(2),
+                                TextInput::new("last").default("Lovelace"),
+                            ]);
 
-                                Ok(if context.get_string("mode").as_deref() == Some("wide") {
-                                    schema.columns(3).gap(Gap::Compact)
-                                } else {
-                                    schema
-                                })
+                            Ok(if context.get_string("mode").as_deref() == Some("wide") {
+                                schema.columns(3).gap(Gap::Compact)
+                            } else {
+                                schema
                             })
-                            .into(),
-                        Repeater::new("contacts")
-                            .schema(
-                                Schema::new([
-                                    TextInput::new("city").default("York"),
-                                    TextInput::new("country").default("GB"),
-                                ])
-                                .columns(2),
-                            )
-                            .into(),
-                    ])
-                    .columns([(Breakpoint::Md, 2)])
-                    .gap(Gap::None),
-                )
+                        })
+                        .into(),
+                    Repeater::new("contacts")
+                        .columns(2)
+                        .schema([
+                            TextInput::new("city").default("York"),
+                            TextInput::new("country").default("GB"),
+                        ])
+                        .into(),
+                ])
                 .into(),
             Form::new("other")
                 .schema([TextInput::new("first").default("Separate")])
@@ -2046,6 +2038,7 @@ fn dynamic_items() -> Page {
             TextInput::new("prefix").default("root").into(),
             Repeater::new("rows")
                 .add_between(true)
+                .gap(Gap::Compact)
                 .schema(|context: Context| async move {
                     let kind = context.get_string("kind").unwrap_or_default();
                     if kind == "duplicate-key" {
@@ -2117,7 +2110,8 @@ fn dynamic_items() -> Page {
                         },
                         parts.into(),
                     ])
-                    .columns(if kind == "company" { 2 } else { 1 }))
+                    .columns(if kind == "company" { 2 } else { 1 })
+                    .gap(Gap::None))
                 })
                 .into(),
         ],

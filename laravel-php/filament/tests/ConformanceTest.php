@@ -1396,7 +1396,7 @@ class ConformanceFixture
     {
         return Page::make('dynamic-items')->schema([static::recordingForm('items', [
             TextInput::make('prefix')->default('root'),
-            Repeater::make('rows')->addBetween()->schema(static function (Context $context): Schema {
+            Repeater::make('rows')->addBetween()->gap(Gap::Compact)->schema(static function (Context $context): Schema {
                 $kind = $context->getString('kind');
 
                 if ($kind === 'duplicate-key') {
@@ -1407,7 +1407,7 @@ class ConformanceFixture
                     return Schema::from([TextInput::make('value'), TextInput::make('value.child')]);
                 }
 
-                return Schema::make()->columns($kind === 'company' ? 2 : 1)->components([
+                return Schema::make()->columns($kind === 'company' ? 2 : 1)->gap(Gap::None)->components([
                     TextInput::make('kind')->default('person')->live()->afterStateUpdated(static function (Context $context): void {
                         if ($context->getString('kind') === 'hook') {
                             $context->set('kind', 'company');
@@ -1429,10 +1429,10 @@ class ConformanceFixture
     protected static function schemaLayoutPage(): Page
     {
         return Page::make('schema-layout')->schema(Schema::make()->columns(['md' => 2, 'xl' => 3])->gap(Gap::Compact)->components([
-            Section::make('Empty')->key('empty')->schema(Schema::make()->columns(4)),
+            Section::make('Empty')->key('empty')->columns(4),
             Section::make('Hidden')->key('hidden')->hidden()->columnSpanFull()->schema(Schema::make()->columns(4)->components([Text::make('Never sent')])),
             Form::make('layout')->columnSpanFull()->fillUsing(static fn (): array => ['contacts' => ['i1' => []]])
-                ->schema(Schema::make()->columns(['md' => 2])->gap(Gap::None)->components([
+                ->columns(['md' => 2])->gap(Gap::None)->schema([
                     TextInput::make('mode')->default('wide')->live()->rendersOnly(['details']),
                     Section::make('Details')->key('details')->columnSpan(['md' => 2, 'xl' => 'full'])
                         ->schema(static function (Context $context): Schema {
@@ -1443,10 +1443,10 @@ class ConformanceFixture
 
                             return $context->getString('mode') === 'wide' ? $schema->columns(3)->gap(Gap::Compact) : $schema;
                         }),
-                    Repeater::make('contacts')->schema(Schema::make()->columns(2)->components([
+                    Repeater::make('contacts')->schema([
                         TextInput::make('city')->default('York'), TextInput::make('country')->default('GB'),
-                    ])),
-                ])),
+                    ])->columns(2),
+                ]),
             Form::make('other')->schema([TextInput::make('first')->default('Separate')]),
         ]));
     }

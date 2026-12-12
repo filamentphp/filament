@@ -1832,7 +1832,7 @@ func (*conformanceStars) ValidateState(_ *filament.Context, value any, field fil
 func dynamicItemsConformancePage() *filament.Page {
 	return filament.NewPage("dynamic-items").Schema([]filament.Component{recordingConformanceForm("items",
 		filament.NewTextInput("prefix").Default("root"),
-		filament.NewRepeater("rows").AddBetween(true).Schema(func(ctx *filament.Context) (*filament.Schema, error) {
+		filament.NewRepeater("rows").AddBetween(true).Gap(filament.GapCompact).Schema(func(ctx *filament.Context) (*filament.Schema, error) {
 			kind := ctx.String("kind")
 			if kind == "duplicate-key" {
 				return filament.NewSchema([]filament.Component{filament.NewTextInput("same"), filament.NewTextInput("same")}), nil
@@ -1865,7 +1865,7 @@ func dynamicItemsConformancePage() *filament.Page {
 				filament.NewText(fmt.Sprintf("%s:%d:%s", ctx.ItemKey(), ctx.ItemIndex(), ctx.String("../../prefix"))).Key("position"),
 				branch,
 				parts,
-			}).Columns(columns), nil
+			}).Columns(columns).Gap(filament.GapNone), nil
 		}),
 	)})
 }

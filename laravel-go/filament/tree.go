@@ -446,7 +446,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 					parent:       index,
 					subject:      itemSubject,
 					dynamic:      !fixed,
-					schemaLayout: schema.layout,
+					schemaLayout: here.field.itemLayout.apply(schema.layout),
 				})
 
 				if err := t.walk(schema.children(), itemKeys, itemState, itemIndex, itemMode); err != nil {
@@ -514,7 +514,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			}
 
 			children = children.snapshot()
-			t.entries[index].schemaLayout = children.layout
+			t.entries[index].schemaLayout = settings.childLayout.apply(children.layout)
 			components := children.children()
 			if len(settings.slots) > 0 {
 				namedChildren := make([]Component, 0, len(settings.slots)+len(components))

@@ -75,6 +75,21 @@ func NewRepeater(name string) *Repeater {
 	return repeater
 }
 
+// Columns overrides [Schema.Columns] inside each item, even when Schema is
+// set later or returns a schema from a callback.
+func (r *Repeater) Columns[V int | Columns](columns V) *Repeater {
+	r.itemLayout.columns = new(columnCounts(columns))
+
+	return r
+}
+
+// Gap overrides [Schema.Gap] inside each item, independently of Columns.
+func (r *Repeater) Gap(gap Gap) *Repeater {
+	r.itemLayout.gap = new(checkedGap(gap))
+
+	return r
+}
+
 // Schema sets each item's components, fixed or resolved inside that item from
 // its current state. Callbacks never run during startup checks. It replaces
 // [Repeater.Simple].

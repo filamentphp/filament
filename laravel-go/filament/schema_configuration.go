@@ -38,6 +38,23 @@ type schemaLayout struct {
 	Gap     Gap     `json:"gap,omitempty"`
 }
 
+// A nil pointer inherits the schema's setting, unlike an explicit reset.
+type schemaLayoutOverrides struct {
+	columns *Columns
+	gap     *Gap
+}
+
+func (o schemaLayoutOverrides) apply(layout schemaLayout) schemaLayout {
+	if o.columns != nil {
+		layout.Columns = *o.columns
+	}
+	if o.gap != nil {
+		layout.Gap = *o.gap
+	}
+
+	return layout
+}
+
 type wireColumnSpan map[string]any
 
 // Schema configures a fixed component list and its layout.
@@ -65,34 +82,46 @@ func (s *Schema) Components(components []Component) *Schema {
 // restoring the default. [Columns] sets individual breakpoints instead.
 // Empty maps, unknown breakpoints and non-positive counts panic.
 func (s *Schema) Columns[V int | Columns](columns V) *Schema {
-	switch columns := any(columns).(type) {
-	case int:
-		checkCount(columns)
-		s.layout.Columns = nil
-		if columns > 1 {
-			s.layout.Columns = Columns{"lg": columns}
-		}
-	case Columns:
-		checkBreakpoints(columns)
-		for _, count := range columns {
-			checkCount(count)
-		}
-		s.layout.Columns = maps.Clone(columns)
-	}
+	s.layout.Columns = columnCounts(columns)
 
 	return s
 }
 
 // Gap replaces the spacing between components, panicking for an unknown gap.
 func (s *Schema) Gap(gap Gap) *Schema {
+	s.layout.Gap = checkedGap(gap)
+
+	return s
+}
+
+func columnCounts[V int | Columns](columns V) Columns {
+	switch columns := any(columns).(type) {
+	case int:
+		checkCount(columns)
+		if columns == 1 {
+			return nil
+		}
+
+		return Columns{"lg": columns}
+	case Columns:
+		checkBreakpoints(columns)
+		for _, count := range columns {
+			checkCount(count)
+		}
+
+		return maps.Clone(columns)
+	}
+
+	panic("filament: invalid column counts")
+}
+
+func checkedGap(gap Gap) Gap {
 	switch gap {
 	case GapDefault, GapCompact, GapNone:
-		s.layout.Gap = gap
+		return gap
 	default:
 		panic(fmt.Sprintf("filament: unsupported schema gap %q", gap))
 	}
-
-	return s
 }
 
 func (s *Schema) snapshot() *Schema {

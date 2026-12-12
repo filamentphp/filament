@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
-use filament::schema::{Breakpoint, Component, CustomComponent, Section, Span, Text};
+use filament::schema::{Breakpoint, Component, CustomComponent, Gap, Section, Span, Text};
 use filament::{Context, Page, Panel, Schema};
 use serde::de::IgnoredAny;
 use serde_json::json;
@@ -189,6 +189,24 @@ fn text_rejects_named_slots() {
 fn text_rejects_nonempty_child_schemas() {
     let _ =
         Component::from(Text::new("Summary").schema([TextInput::new("invisible").required(true)]));
+}
+
+#[test]
+#[should_panic(expected = "text does not support child schemas")]
+fn text_rejects_a_layout_on_an_empty_schema() {
+    let _ = Component::from(Text::new("Summary").schema(Schema::default().columns(2)));
+}
+
+#[test]
+#[should_panic(expected = "text does not support child schemas")]
+fn text_rejects_child_columns_even_at_the_default() {
+    let _ = Component::from(Text::new("Summary").columns(1));
+}
+
+#[test]
+#[should_panic(expected = "text does not support child schemas")]
+fn text_rejects_a_child_gap_even_at_the_default() {
+    let _ = Component::from(Text::new("Summary").gap(Gap::Default));
 }
 
 #[test]

@@ -215,34 +215,34 @@ The `badge()` setting defaults to `false`. Pass `false` to return to ordinary te
 
 ## Configuring the layout
 
-Pass a `Schema` instead of an array to arrange components in columns. This contact form stacks the fields on small screens. From `48rem` wide, the names sit side by side and the email address takes the full row:
+Call `columns()` and `gap()` directly on a section, form, repeater or custom layout component. This section stacks the fields on small screens. From `48rem` wide, the names sit side by side and the email address takes the full row:
 
 ```php
-use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
-use Filament\Schema;
+use Filament\Schema\Components\Section;
 use Filament\Schema\Gap;
 
-Form::make('contact')
-    ->schema(
-        Schema::make()
-            ->columns(['md' => 2])
-            ->gap(Gap::Compact)
-            ->components([
-                TextInput::make('first_name'),
-                TextInput::make('last_name'),
-                TextInput::make('email')
-                    ->email()
-                    ->columnSpanFull(),
-            ]),
-    );
+Section::make('Contact')
+    ->columns(['md' => 2])
+    ->gap(Gap::Compact)
+    ->schema([
+        TextInput::make('first_name'),
+        TextInput::make('last_name'),
+        TextInput::make('email')
+            ->email()
+            ->columnSpanFull(),
+    ]);
 ```
 
-Each schema arranges only its immediate children. A page can lay out sections and forms, while each section, form, named slot or custom component can have its own layout. On a repeater, the layout applies inside each item, not to the list of items. An array of components uses one column and normal spacing.
+Each layout arranges only its immediate children. On a repeater, the layout applies inside each item, not to the list of items. The default is one column and normal spacing. `Text`, `TextInput` and `Select` have no children, so they reject child layouts. Use `columnSpan()` to set their width instead.
+
+You can also pass a `Filament\Schema` instead of an array, for example `Schema::make()->columns(2)->components([...])`. Use this for a page or a named slot, which has its own layout independent of the section body.
+
+A setting on the component overrides just that setting on the schema, even if a callback returns the schema. For example, `->gap(Gap::None)` keeps the schema's columns whether you call it before or after `schema()`.
 
 ### Setting responsive columns and spans
 
-Use `columns()` on the schema for the number of columns and `columnSpan()` on a component for how many it occupies. Both start at one. Each breakpoint applies from its minimum viewport width until the next breakpoint you set: `default` (all widths), `sm` (`40rem`), `md` (`48rem`), `lg` (`64rem`), `xl` (`80rem`) and `2xl` (`96rem`). For example, `columns(['md' => 2, 'xl' => 3])` uses two columns from `48rem` and three from `80rem`.
+Use `columns()` for the number of columns inside a component and `columnSpan()` for how many it occupies in its parent. Both start at one. Each breakpoint applies from its minimum viewport width until the next breakpoint you set: `default` (all widths), `sm` (`40rem`), `md` (`48rem`), `lg` (`64rem`), `xl` (`80rem`) and `2xl` (`96rem`). For example, `columns(['md' => 2, 'xl' => 3])` uses two columns from `48rem` and three from `80rem`.
 
 Use `columnSpan(['md' => 2, 'xl' => 'full'])` to span two columns from `md` and the entire row from `xl`. A span never exceeds the available columns. `columnSpanFull()` is shorthand for `columnSpan(['default' => 'full'])`. Set a form's span on the form itself, independently of the columns inside it. Keep components in reading and keyboard order; spans do not reorder them.
 

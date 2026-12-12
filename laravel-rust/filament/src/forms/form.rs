@@ -22,7 +22,7 @@ use crate::panel::MethodRequest;
 use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::Prop;
-use crate::schema::{Breakpoint, Component, Inner, Method, Node, Responsive, Span};
+use crate::schema::{Breakpoint, Component, Gap, Inner, Method, Node, Responsive, Span};
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
@@ -55,6 +55,8 @@ const SUBMIT: &str = "submit";
 pub struct Form {
     pub(crate) key: String,
     pub(crate) schema: Schema,
+    columns: Option<Responsive<usize>>,
+    gap: Option<Gap>,
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
     pub(crate) max_items: Limit,
@@ -72,6 +74,8 @@ impl Form {
         Self {
             key: key.into(),
             schema: Schema::default(),
+            columns: None,
+            gap: None,
             column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
             max_items: Limit::from(DEFAULT_FORM_MAX_ITEMS),
@@ -130,6 +134,25 @@ impl Form {
     #[must_use]
     pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
         self.schema = schema.into();
+        self
+    }
+
+    /// Overrides the form schema's column counts, even when [`Self::schema`] is called later.
+    /// Accepts the same values as [`Schema::columns`].
+    ///
+    /// # Panics
+    ///
+    /// Panics for a zero count or an empty array.
+    #[must_use]
+    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+        self.columns = Some(columns.into());
+        self
+    }
+
+    /// Overrides the spacing between the form schema's immediate children.
+    #[must_use]
+    pub fn gap(mut self, gap: Gap) -> Self {
+        self.gap = Some(gap);
         self
     }
 
@@ -292,7 +315,10 @@ impl Form {
                 ),
             ]),
             schema: tree.render_all(&tree.roots, context, &state).await?,
-            schema_layout: self.schema.layout.clone(),
+            schema_layout: self
+                .schema
+                .layout
+                .with_overrides(self.columns.as_ref(), self.gap),
             column_span: self.column_span.clone(),
         })
     }
@@ -1144,6 +1170,8 @@ impl fmt::Debug for Form {
             .debug_struct("Form")
             .field("key", &self.key)
             .field("schema", &self.schema)
+            .field("columns", &self.columns)
+            .field("gap", &self.gap)
             .field("column_span", &self.column_span)
             .field("submit_action_label", &self.submit_action_label)
             .finish_non_exhaustive()

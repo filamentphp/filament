@@ -350,6 +350,51 @@ async fn layout_builders_replace_each_setting_independently_and_preserve_explici
 }
 
 #[laravel::test]
+async fn direct_layout_settings_override_only_their_own_schema_setting_in_either_order() {
+    let layout = Schema::default().columns(4).gap(Gap::Compact);
+    let app = app(vec![
+        Section::new("Contact")
+            .columns(3)
+            .columns([(Breakpoint::Md, 2)])
+            .schema(layout.clone())
+            .into(),
+        CustomComponent::new("card", ())
+            .schema(layout.clone())
+            .gap(Gap::None)
+            .into(),
+        Callout::new()
+            .columns(2)
+            .gap(Gap::None)
+            .columns(1)
+            .schema(layout.clone())
+            .gap(Gap::Default)
+            .into(),
+        Form::new("settings")
+            .gap(Gap::None)
+            .schema(layout)
+            .columns(1)
+            .into(),
+    ]);
+
+    app.get("/admin/home")
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schemaLayout",
+            json!({ "columns": { "md": 2 }, "gap": "compact" }),
+        )
+        .equals(
+            "page.schema.1.schemaLayout",
+            json!({ "columns": { "lg": 4 }, "gap": "none" }),
+        )
+        .equals(
+            "page.schema.2",
+            json!({ "type": "callout", "props": { "tone": "info" } }),
+        )
+        .equals("page.schema.3.schemaLayout", json!({ "gap": "none" }));
+}
+
+#[laravel::test]
 async fn a_custom_components_builders_nest_keys_and_state_paths_and_hide_or_disable_it() {
     let app = common::form_app(
         Submitted::default().form().schema([
@@ -663,9 +708,12 @@ async fn a_schema_callback_changes_the_fields_with_the_forms_state() {
 async fn rendering_reuses_the_schema_resolved_for_the_request() {
     let calls = Arc::new(AtomicUsize::new(0));
     let resolved = Arc::clone(&calls);
-    let schema = Schema::new([Text::new("Inside")]).columns(2);
+    let schema = Schema::new([Text::new("Inside")])
+        .columns(2)
+        .gap(Gap::Compact);
     let app = app(vec![
         Section::new("Details")
+            .columns(3)
             .schema(move |_: Context| {
                 resolved.fetch_add(1, Ordering::SeqCst);
                 let schema = schema.clone();
@@ -674,7 +722,14 @@ async fn rendering_reuses_the_schema_resolved_for_the_request() {
             .into(),
     ]);
 
-    app.get("/admin/home").await.assert_ok();
+    app.get("/admin/home")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schemaLayout",
+            json!({ "columns": { "lg": 3 }, "gap": "compact" }),
+        );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     app.get("/admin/home").await.assert_ok();
     assert_eq!(calls.load(Ordering::SeqCst), 2);

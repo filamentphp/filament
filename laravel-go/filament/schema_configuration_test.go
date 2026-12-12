@@ -17,6 +17,9 @@ func TestSchemaLayoutRejectsInvalidSettings(t *testing.T) {
 		{"unknown breakpoint", func() { filament.NewSchema(nil).Columns(filament.Columns{"xs": 1}) }},
 		{"zero at breakpoint", func() { filament.NewSchema(nil).Columns(filament.Columns{"sm": 2, "lg": 0}) }},
 		{"unknown gap", func() { filament.NewSchema(nil).Gap("wide") }},
+		{"zero section columns", func() { filament.NewSection("Billing").Columns(0) }},
+		{"unknown form gap", func() { filament.NewForm("edit").Gap("wide") }},
+		{"empty item columns", func() { filament.NewRepeater("rows").Columns(filament.Columns{}) }},
 		{"zero span", func() { filament.NewForm("edit").ColumnSpan(0) }},
 		{"negative span", func() { newRating("score").ColumnSpan(-1) }},
 		{"empty spans", func() { newCard().ColumnSpan(filament.ColumnSpans{}) }},
@@ -71,6 +74,8 @@ func TestTextRejectsChildrenAndSchemaCallbacksWithoutRunningThem(t *testing.T) {
 		{"schema", func(text *filament.Text) {
 			text.Schema(filament.NewSchema([]filament.Component{filament.NewTextInput("unseen").Required(true)}))
 		}},
+		{"empty schema with columns", func(text *filament.Text) { text.Schema(filament.NewSchema(nil).Columns(2)) }},
+		{"empty schema with gap", func(text *filament.Text) { text.Schema(filament.NewSchema(nil).Gap(filament.GapNone)) }},
 		{"components callback", func(text *filament.Text) {
 			text.Schema(func(*filament.Context) ([]filament.Component, error) {
 				t.Error("a text schema callback ran")
@@ -97,6 +102,8 @@ func TestTextRejectsChildrenAndSchemaCallbacksWithoutRunningThem(t *testing.T) {
 		{"slot", func(text *filament.Text) {
 			text.Slot("header", []filament.Component{filament.NewTextInput("unseen")})
 		}},
+		{"columns", func(text *filament.Text) { text.Columns(1) }},
+		{"gap", func(text *filament.Text) { text.Gap(filament.GapDefault) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			defer func() {
@@ -191,13 +198,32 @@ func TestLayoutSettersReplaceOnlyTheirOwnSetting(t *testing.T) {
 		AssertPropMissing("page.schema.2.schemaLayout")
 }
 
+func TestDirectLayoutOverridesOnlyTheCorrespondingSchemaSettingsInEitherOrder(t *testing.T) {
+	schema := filament.NewSchema([]filament.Component{filament.NewText("Shared")}).Columns(3).Gap(filament.GapCompact)
+	columns := filament.Columns{"md": 2}
+	card := newCard().Columns(4).Columns(columns).Schema(schema)
+	clear(columns)
+	client := newPage(t,
+		card,
+		filament.NewSection("Details").Schema(schema).Gap(filament.GapNone),
+		filament.NewForm("edit").Gap(filament.GapNone).Gap(filament.GapDefault).Schema(schema).Columns(2).Columns(1),
+		filament.NewSection("Original").Schema(schema),
+	)
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schemaLayout", map[string]any{"columns": map[string]int{"md": 2}, "gap": "compact"}).
+		AssertProp("page.schema.1.schemaLayout", map[string]any{"columns": map[string]int{"lg": 3}, "gap": "none"}).
+		AssertPropMissing("page.schema.2.schemaLayout").
+		AssertProp("page.schema.3.schemaLayout", map[string]any{"columns": map[string]int{"lg": 3}, "gap": "compact"})
+}
+
 func TestSchemaCallbacksAreDeferredAndLastAssignmentWins(t *testing.T) {
 	calls := 0
 	callback := func(*filament.Context) (*filament.Schema, error) {
 		calls++
-		return filament.NewSchema([]filament.Component{filament.NewText("Dynamic")}).Columns(3), nil
+		return filament.NewSchema([]filament.Component{filament.NewText("Dynamic")}).Columns(3).Gap(filament.GapCompact), nil
 	}
-	section := filament.NewSection("Dynamic").Schema([]filament.Component{filament.NewText("Old")}).Schema(callback)
+	section := filament.NewSection("Dynamic").Schema([]filament.Component{filament.NewText("Old")}).
+		Gap(filament.GapNone).Schema(callback).Gap(filament.GapDefault)
 	replaced := filament.NewSection("Fixed").Schema(callback).Schema([]filament.Component{filament.NewText("Fixed")})
 	panel := filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{section, replaced}))
 	client := newClient(t, panel)

@@ -870,7 +870,9 @@ impl Tree {
                     expressions: props.expressions,
                     props: props.values,
                     schema: self.render_all(&entry.children, context, state).await?,
-                    schema_layout: entry.schema_layout.clone(),
+                    schema_layout: entry
+                        .schema_layout
+                        .with_overrides(field.base().item_columns.as_ref(), field.base().item_gap),
                     column_span: Responsive::default(),
                 });
             };
@@ -913,7 +915,9 @@ impl Tree {
                         props,
                         expressions,
                         schema: self.render_all(&entry.children, context, state).await?,
-                        schema_layout: entry.schema_layout.clone(),
+                        schema_layout: entry
+                            .schema_layout
+                            .with_overrides(node.columns.as_ref(), node.gap),
                         column_span: node.column_span.clone(),
                     })
                 }

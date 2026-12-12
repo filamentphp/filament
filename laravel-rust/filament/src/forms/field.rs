@@ -11,7 +11,7 @@ use super::{
     item_keys, non_empty, skeleton,
 };
 use crate::props::{Prop, Props};
-use crate::schema::{Component, Inner, Method, Node, Responsive, Schema, SchemaLayout, Span};
+use crate::schema::{Component, Gap, Inner, Method, Node, Responsive, Schema, SchemaLayout, Span};
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Context, Subject};
 
@@ -237,6 +237,10 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub column_span: Responsive<Span>,
     #[doc(hidden)]
+    pub item_columns: Option<Responsive<usize>>,
+    #[doc(hidden)]
+    pub item_gap: Option<Gap>,
+    #[doc(hidden)]
     pub label: Prop<String>,
     #[doc(hidden)]
     pub helper_text: Prop<String>,
@@ -294,6 +298,8 @@ impl FieldBase {
             label: Prop::fixed(default_label(&name.name)),
             key: None,
             column_span: Responsive::default(),
+            item_columns: None,
+            item_gap: None,
             name: name.name,
             helper_text: Prop::fixed(String::new()),
             required: Prop::fixed(false),

@@ -3,6 +3,8 @@
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
@@ -219,8 +221,35 @@ it('replaces columns, gaps and spans independently and preserves explicit breakp
         ->assertJsonMissingPath('props.page.schema.2.schemaLayout');
 });
 
+it('overrides only the configured child layout settings regardless of `schema()` order', function (): void {
+    $shared = Schema::make()->columns(3)->gap(Gap::Compact)->components([Text::make('Shared')]);
+
+    Panel::make('admin')->pages([Page::make('layout')->schema([
+        Section::make('Contact')->columns(4)->columns(['md' => 2])->schema($shared),
+        app(StatusCard::class)->schema(static fn (): Schema => $shared)->gap(Gap::None),
+        Form::make('reset')->gap(Gap::None)->gap(Gap::Default)->schema($shared)->columns(2)->columns(1),
+        Section::make('Original')->schema(static fn (): Schema => $shared),
+    ])])->register();
+
+    $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schemaLayout', ['columns' => ['md' => 2], 'gap' => 'compact'])
+        ->assertJsonPath('props.page.schema.1.schemaLayout', ['columns' => ['lg' => 3], 'gap' => 'none'])
+        ->assertJsonMissingPath('props.page.schema.2.schemaLayout')
+        ->assertJsonPath('props.page.schema.3.schemaLayout', ['columns' => ['lg' => 3], 'gap' => 'compact']);
+});
+
+it('rejects child layout settings on components without children', function (): void {
+    foreach ([Text::make('Title'), TextInput::make('name'), Select::make('country')] as $component) {
+        expect(fn () => $component->columns(2))->toThrow(LogicException::class);
+        expect(fn () => $component->gap(Gap::Compact))->toThrow(LogicException::class);
+        expect(fn () => $component->schema(Schema::make()->columns(2)))->toThrow(LogicException::class);
+        expect(fn () => $component->schema(Schema::make()->gap(Gap::None)))->toThrow(LogicException::class);
+    }
+});
+
 it('rejects invalid column counts and spans at configuration time', function (array | int $value): void {
     expect(fn () => Schema::make()->columns($value))->toThrow(LogicException::class);
+    expect(fn () => Section::make()->columns($value))->toThrow(LogicException::class);
     expect(fn () => Section::make()->columnSpan($value))->toThrow(LogicException::class);
 })->with([
     0, -1, [[]], [[2]], [['xs' => 2]], [['md' => 2, 'xl' => 0]], [['lg' => -1]],
