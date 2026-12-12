@@ -1866,7 +1866,7 @@ async fn reopening_a_nested_collection_keeps_drafts_only_for_the_same_parent_rec
 }
 
 #[laravel::test]
-async fn writing_a_nested_leaf_after_switching_records_keeps_the_new_owners_rows() {
+async fn writing_a_nested_leaf_after_replacing_a_row_keeps_the_selected_records_children() {
     let editor = Section::new("Editor").schema(|context: Context| async move {
         if context.get_string("mode").as_deref() != Some("show") {
             return Ok(Vec::new());
@@ -1925,6 +1925,14 @@ async fn writing_a_nested_leaf_after_switching_records_keeps_the_new_owners_rows
         assert_eq!(held["notes.mine.annotations.1._record"], beta.id);
         assert_eq!(held["notes.mine.annotations.0.content"], "Hook");
         assert_eq!(held["notes.mine.annotations.1.content"], "Beta");
+
+        let mut visible = held;
+        visible["notes.mine.annotations.0.content"] = json!("Alpha");
+        visible["notes.mine.annotations.1.content"] = json!("Unsaved edit");
+        let response = app.post(METHODS).json(common::update("target", &visible)).await.assert_ok().json();
+        let updated = common::holding(visible, response["state"].clone());
+        assert_eq!(updated["notes.mine.annotations.0.content"], "Hook");
+        assert_eq!(updated["notes.mine.annotations.1.content"], "Unsaved edit");
 
         state["mode"] = json!("replace");
         let replacement = app.post(METHODS).json(common::update("target", &state)).await.assert_ok().json();

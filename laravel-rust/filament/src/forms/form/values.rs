@@ -63,9 +63,10 @@ impl Input<'_> {
         if field.base().has_relationship() {
             // A hidden helper may have placed a default at this path. A partial
             // write also creates a list, but doesn't replace the browser's rows.
-            if before
-                .fields_at(path)
-                .any(|(_, field)| field.base().has_relationship())
+            if !matches!(self.last_write(path), Some(StateWrite::Implicit(_)))
+                && before
+                    .fields_at(path)
+                    .any(|(_, field)| field.base().has_relationship())
             {
                 return false;
             }
