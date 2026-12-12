@@ -34,7 +34,32 @@ class HookState extends State
         parent::set($path, $items);
     }
 
-    /** @param array<string, true> $revealed */
+    /**
+     * @param  array<array-key, array<array-key, mixed>>  $items
+     * @return array<array-key, array{}>
+     */
+    public function writtenItems(string $path, array $items): array
+    {
+        $written = [];
+        $prefix = $path . '.';
+
+        // The state itself may also contain rows from a helper sharing this path.
+        foreach ($this->writes as $write => $_) {
+            if (! str_starts_with($write, $prefix)) {
+                continue;
+            }
+
+            $key = explode('.', substr($write, strlen($prefix)), 2)[0];
+
+            if (isset($items[$key])) {
+                $written[$key] = [];
+            }
+        }
+
+        return $written;
+    }
+
+    /** @param array<string, array<array-key, mixed>> $revealed */
     public function wasWritten(string $path, array $revealed): bool
     {
         // A nearer retained list may supply the children of a partially written row.
@@ -58,8 +83,11 @@ class HookState extends State
             && (! $wasWritten || ! $this->has($path));
     }
 
-    /** @return array{bool, mixed} */
-    public function retainedValue(string $path, State $state): array
+    /**
+     * @param  array<string, array<array-key, mixed>>  $revealed
+     * @return array{bool, mixed}
+     */
+    public function retainedValue(string $path, State $state, array $revealed): array
     {
         if (! array_key_exists($path, $this->browser)) {
             return [false, null];
@@ -69,7 +97,13 @@ class HookState extends State
         $parent = $path;
 
         while (($separator = strrpos($parent, '.')) !== false) {
+            $key = substr($parent, $separator + 1);
             $parent = substr($parent, 0, $separator);
+
+            if (isset($revealed[$parent]) && ! isset($revealed[$parent][$key])) {
+                return [false, null];
+            }
+
             $selector = $parent . '._record';
 
             if ($selector !== $path && $state->get($selector) !== ($this->browser[$selector] ?? null)) {

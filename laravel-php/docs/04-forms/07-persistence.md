@@ -108,6 +108,8 @@ Repeater::make('comments')
 >
 > Give a visible helper Repeater a separate state path if it can appear before the relationship Repeater. Even with `submitted(false)`, the browser sends the helper's current list. An empty list at the shared path clears the relationship.
 
+When a hook reveals the Repeater, set an item or one of its fields to keep the other items and their order. For example, `$set('comments.draft.body', 'New comment')` updates the `draft` item or appends it if the key is new. Setting `comments` replaces the whole list, and `$set('comments', [])` clears it.
+
 Declare relationships as public, non-static model methods with no required parameters and a single `HasOne` or `HasMany` return type, or a subclass of either. Untyped methods, union return types, inherited Eloquent operations and magic methods are not supported.
 
 Place this component inside a form with root persistence and authorization. Descendant callbacks receive the related `$subject`, or `null` for a new item, and its immediate `$parentSubject`. Existing records always resolve through the owning relationship. Optional related read checks run before callbacks receive the record. You cannot combine `relationship()` and `subject()` on the same component.

@@ -168,7 +168,7 @@ class Form extends Component
     }
 
     /**
-     * @param  array<array-key, mixed> | Closure(string, ?Field=, bool=): array{bool, mixed}  $source
+     * @param  array<array-key, mixed> | Closure(string, ?Field=, bool=): array{bool, mixed, writtenItems?: array<array-key, array{}>}  $source
      * @param  array<string, mixed>  $defaults
      * @param  array<string, true>  $restore
      */
@@ -207,12 +207,15 @@ class Form extends Component
                 }
 
                 // Place source values first, so defaults can read later filled fields.
+                $provided = [];
+
                 if ($filling && isset($replaced[$entry->path])) {
                     $has = false;
                     $value = null;
                 } elseif ($fromFill) {
                     // A hook can write one field before the browser has ever seen its row.
-                    [$has, $value] = $isBrowserInput && $source instanceof Closure ? $source($entry->path, $field, true) : [false, null];
+                    $provided = $isBrowserInput && $source instanceof Closure ? $source($entry->path, $field, true) : [false, null];
+                    [$has, $value] = $provided;
 
                     if ($has) {
                         $filling = false;
@@ -221,7 +224,8 @@ class Form extends Component
                         $value = $itemSources->get($entry->path);
                     }
                 } elseif ($source instanceof Closure) {
-                    [$has, $value] = $source($entry->path, $field);
+                    $provided = $source($entry->path, $field);
+                    [$has, $value] = $provided;
                 } else {
                     $has = Arr::has($source, $entry->path);
                     $value = Arr::get($source, $entry->path);
@@ -250,7 +254,7 @@ class Form extends Component
                     $state->set($entry->path, $value);
                 }
 
-                $missing[] = [$entry, $has, $value, $filling];
+                $missing[] = [$entry, $has, $value, $filling, $provided['writtenItems'] ?? []];
             }
 
             if ($missing === []) {
@@ -261,7 +265,7 @@ class Form extends Component
                 return;
             }
 
-            foreach ($missing as [$entry, $has, $value, $filling]) {
+            foreach ($missing as [$entry, $has, $value, $filling, $writtenItems]) {
                 /** @var Field $field */
                 $field = $entry->component;
                 $here = $entry->context($context, $state);
@@ -274,7 +278,7 @@ class Form extends Component
                 } elseif ($field->getItemSchema() === null && $convertProtected !== null) {
                     $value = $convertProtected($entry->path, $field, $here, $value);
                 } elseif ($field->getItemSchema() !== null) {
-                    $value = Items::browser($value);
+                    $value = Items::browser($value) + $writtenItems;
 
                     if (($identity = $field->getItemIdentity()) !== null && $source instanceof Closure) {
                         foreach (array_keys($value) as $itemKey) {
@@ -295,7 +299,7 @@ class Form extends Component
                     if (! $has) {
                         $defaultCollections[$entry->path] = $entry->path;
                     }
-                    $items = Items::keyed($value);
+                    $items = Items::keyed($value) + $writtenItems;
 
                     if ($isBrowserInput && $source instanceof Closure && $field->getRelationship() !== null && ($identity = $field->getItemIdentity()) !== null) {
                         foreach ($items as $itemKey => $item) {
@@ -386,22 +390,21 @@ class Form extends Component
                 $inRevealedList = $revealed !== [] && $this->hasAncestorPath($revealed, $path);
                 $wasWritten = $values instanceof HookState && $values->wasWritten($path, $revealed);
 
+                $items = $values instanceof State && $field?->getItemSchema() !== null ? Items::normalize($values, $path) : null;
+
+                if ($values instanceof HookState && $items !== null && $field->getRelationship() !== null && $values->isRevealedRelationship($path, $wasWritten)) {
+                    [$has, $value] = $onlyWrites ? [false, null] : $values->retainedValue($path, $state, $revealed);
+                    $revealed[$path] = Items::browser($value);
+
+                    return [$has, $value, 'writtenItems' => $values->writtenItems($path, $items)];
+                }
+
                 if ($onlyWrites && (! $inRevealedList || ! $wasWritten || ! $values->has($path))) {
                     return [false, null];
                 }
 
-                $items = $values instanceof State && $field?->getItemSchema() !== null ? Items::normalize($values, $path) : null;
-
-                if ($values instanceof HookState) {
-                    if ($inRevealedList && ! $wasWritten) {
-                        return $values->retainedValue($path, $state);
-                    }
-
-                    if ($items !== null && $field->getRelationship() !== null && $values->isRevealedRelationship($path, $wasWritten)) {
-                        $revealed[$path] = true;
-
-                        return $values->retainedValue($path, $state);
-                    }
+                if ($values instanceof HookState && $inRevealedList && ! $wasWritten) {
+                    return $values->retainedValue($path, $state, $revealed);
                 }
 
                 // Later siblings start from the last projection, while conversion keeps its original source.
@@ -415,7 +418,7 @@ class Form extends Component
 
                 if (! $values->has($path)) {
                     if ($values instanceof HookState && $field !== null && $field->getItemSchema() === null) {
-                        return $values->retainedValue($path, $state);
+                        return $values->retainedValue($path, $state, $revealed);
                     }
 
                     return [false, null];

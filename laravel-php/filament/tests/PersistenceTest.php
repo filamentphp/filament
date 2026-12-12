@@ -630,6 +630,58 @@ it('applies partial hook writes to revealed relationship rows without replacing 
         ->and($post->comments()->orderBy('id')->pluck('position')->all())->toBe([7, 11]);
 })->with(['field', 'row', 'object', 'first reveal']);
 
+it('appends only explicitly written rows when a hook reveals a relationship', function (bool $retained): void {
+    $post = PersistedPost::create(['title' => 'Parent', 'notes' => [['body' => 'Helper']]]);
+    $comment = $post->comments()->create(['body' => 'Stored', 'position' => 7]);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('show')->submitted(false),
+        TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set): void {
+            $set('show', 'yes');
+            $set('notes.new.body', 'Added');
+            $set('notes.2', ['body' => 'Another']);
+            $set('notes.new.body', 'Updated');
+        }),
+        Repeater::make('notes')->key('helper')->hidden()->submitted(false)->schema([TextInput::make('body')]),
+        Section::make('Notes')->schema(static fn (Get $get): array => $get('show') === 'yes' ? [
+            Repeater::make('notes')->key('mapped')->relationship('comments')->maxItems(3)->schema([
+                TextInput::make('body'),
+                TextInput::make('position')->default('3'),
+            ]),
+        ] : []),
+    ]));
+
+    $state = ['show' => 'no', 'trigger' => 'open'];
+
+    if ($retained) {
+        $state += [
+            'notes' => ['kept'], 'notes.kept._record' => $comment->id, 'notes.kept.body' => 'Draft', 'notes.kept.position' => '7',
+            'notes.new._record' => $comment->id, 'notes.new.position' => '99',
+        ];
+    }
+
+    $request = ['component' => 'form', 'updated' => ['trigger'], 'state' => $state];
+    $changes = $this->postJson('/admin/persistence', [...$request, 'method' => 'afterStateUpdated'])->assertOk()->json('state');
+    $key = $retained ? 'kept' : '0';
+    expect([...$state, ...$changes])->toMatchArray([
+        'notes' => [$key, 'new', '2'],
+        "notes.{$key}._record" => $comment->id, "notes.{$key}.body" => $retained ? 'Draft' : 'Stored',
+        'notes.new._record' => null, 'notes.new.body' => 'Updated', 'notes.new.position' => '3',
+        'notes.2._record' => null, 'notes.2.body' => 'Another', 'notes.2.position' => '3',
+    ]);
+    $this->postJson('/admin/persistence', [...$request, 'method' => 'submit', 'state' => [...$state, 'notes' => ['kept', 'extra']]])
+        ->assertUnprocessable()->assertJsonValidationErrors(['notes']);
+
+    $this->postJson('/admin/persistence', [...$request, 'method' => 'submit'])->assertOk()->assertJsonStructure(['submitted']);
+
+    if (! $retained) {
+        expect($post->comments()->pluck('body')->all())->toBe(['Stored']);
+        $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [...$state, ...$changes]])
+            ->assertOk()->assertJsonStructure(['submitted']);
+    }
+
+    expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe([$retained ? 'Draft' : 'Stored', 'Updated', 'Another']);
+})->with(['first reveal' => false, 'retained list' => true]);
+
 it('loads a newly revealed nested relationship for the selected parent without replacing its edits', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $comment = $post->comments()->create(['body' => 'First']);
