@@ -23,6 +23,7 @@ use Illuminate\Validation\ValidationException;
 use LogicException;
 use ReflectionMethod;
 use ReflectionNamedType;
+use Throwable;
 
 class ModelPersistence
 {
@@ -280,7 +281,19 @@ class ModelPersistence
 
             if ($this->afterSave !== null) {
                 $after = $this->recordContext($context->withSubjectScope(null), $saved);
-                $connection->afterCommit(fn () => $after->evaluate($this->afterSave));
+                $deferred = $connection->transactionLevel() > 1;
+                $connection->afterCommit(function () use ($after, $deferred): void {
+                    try {
+                        $after->evaluate($this->afterSave);
+                    } catch (Throwable $exception) {
+                        // An enclosing transaction commits after the form has already returned to its caller.
+                        if ($deferred) {
+                            throw $exception;
+                        }
+
+                        throw new AfterSaveException('The record was committed but `afterSave()` failed.', previous: $exception);
+                    }
+                });
             }
 
             return $saved;

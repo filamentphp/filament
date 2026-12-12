@@ -219,7 +219,7 @@ To keep editing a newly created record, open an edit URL that identifies it. On 
 > [!WARNING]
 > A failed reload doesn't undo a committed write. For example, a user might be allowed to create a record but not read it. Filament reports the reload exception to Laravel and tells the browser the save succeeded without returning the record. Don't retry the insert.
 
-An exception from `afterSave()` cannot undo committed data and follows native Laravel after-commit handling. Put work that must roll back with the mapped writes inside the transaction instead.
+If `afterSave()` throws during submission, Filament reports the exception to Laravel and tells the browser the save succeeded without reloading the form. Even a `ValidationException` at this point cannot undo the write. If your application wraps the submission in a transaction, the hook runs when you commit that transaction and exceptions propagate to your code. Put work that must roll back with the mapped writes inside the transaction instead.
 
 ## Replacing the native write
 

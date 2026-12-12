@@ -8,6 +8,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Schema\Components\Section;
@@ -20,6 +21,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class PersistedPost extends Model
@@ -1138,6 +1140,41 @@ it('reports a successful insert even when encoding the reloaded form fails', fun
         ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
     expect(PersistedPost::sole()->title)->toBe('Émile');
     Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getPrevious() instanceof InvalidArgumentException);
+});
+
+it('distinguishes exceptions in `afterSave()` from rolled-back `saveUsing()` writes', function (bool $validation, bool $afterCommit): void {
+    Exceptions::fake();
+    $exception = $validation ? ValidationException::withMessages(['title' => 'Taken.']) : new RuntimeException('Private details');
+    $mapping = postMapping()->saveUsing(static function (array $data) use ($exception, $afterCommit): PersistedPost {
+        $post = PersistedPost::create($data);
+
+        return $afterCommit ? $post : throw $exception;
+    })->afterSave(static fn (): never => throw $exception);
+    registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence($mapping)->schema([TextInput::make('title')]));
+
+    $response = $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Saved']]);
+
+    if ($afterCommit) {
+        expect(PersistedPost::sole()->title)->toBe('Saved');
+        $response->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+        Exceptions::assertReported(static fn (AfterSaveException $reported): bool => $reported->getPrevious() === $exception);
+    } else {
+        expect(PersistedPost::count())->toBe(0);
+        $validation ? $response->assertOk()->assertExactJson(['result' => null, 'errors' => ['title' => 'Taken.']]) : $response->assertServerError();
+    }
+})->with([false, true])->with([false, true]);
+
+it('preserves the original `afterSave()` failure when the application commits its own transaction', function (): void {
+    $exception = ValidationException::withMessages(['title' => 'Late failure.']);
+    registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)
+        ->persistence(postMapping()->afterSave(static fn (): never => throw $exception))
+        ->schema([TextInput::make('title')]));
+
+    DB::beginTransaction();
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Saved']])
+        ->assertOk()->assertJsonStructure(['submitted']);
+    expect(static fn () => DB::commit())->toThrow($exception);
+    expect(PersistedPost::sole()->title)->toBe('Saved');
 });
 
 it('defers `afterSave()` until the outermost native commit and discards rolled-back hooks', function (): void {

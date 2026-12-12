@@ -5,6 +5,7 @@ namespace Filament\Http;
 use Closure;
 use Filament\Context;
 use Filament\Panel;
+use Filament\Persistence\AfterSaveException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -65,15 +66,15 @@ class MethodController
         /** @var Panel $panel */
         $panel = app('filament.panels.' . $filamentPanel);
 
-        // Rendering and JSON encoding can both fail after a successful write. Never imply the caller should retry it.
+        // A hook, rendering or JSON encoding can fail after a successful write. Never imply the caller should retry it.
         try {
             return response()->json($panel->getPage($filamentPage)->call(app(Context::class, ['request' => $request]), $decoded));
         } catch (Throwable $exception) {
-            if ($decoded['method'] !== 'submit' || $request->attributes->get('filament.savedForm') !== $decoded['component']) {
+            if ($decoded['method'] !== 'submit' || (! $exception instanceof AfterSaveException && $request->attributes->get('filament.savedForm') !== $decoded['component'])) {
                 throw $exception;
             }
 
-            report(new RuntimeException("Form [{$decoded['component']}] was saved but could not reload.", previous: $exception));
+            report($exception instanceof AfterSaveException ? $exception : new RuntimeException("Form [{$decoded['component']}] was saved but could not reload.", previous: $exception));
 
             return response()->json(['result' => null, 'savedWithoutReload' => true]);
         } finally {
