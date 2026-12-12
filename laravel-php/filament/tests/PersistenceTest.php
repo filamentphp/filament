@@ -493,12 +493,12 @@ it('retains the mapped rows when a helper repeater shares a revealed relationshi
         ->and($post->fresh()->notes)->toBe($submitHelper ? [['_record' => $comment->id, 'body' => 'Edited', 'caption' => 'Caption']] : []);
 })->with(['helper first' => true, 'relationship first' => false])->with(['both submitted' => true, 'relationship only' => false]);
 
-it('keeps relationship edits across reveals with or without a hidden helper', function (?bool $helperFirst, bool $viaHook): void {
+it('keeps relationship edits across reveals with or without a hidden helper', function (?bool $helperFirst, bool $viaHook, bool $viaDefault): void {
     $post = PersistedPost::create(['title' => 'Parent', 'notes' => []]);
     $comment = $post->comments()->create(['body' => 'Stored', 'position' => 7]);
     $helper = Repeater::make('notes')->key('helper')->hidden()->submitted(false)->schema([TextInput::make('body')]);
-    $section = Section::make('Notes')->schema(static fn (Get $get): array => $get('show') === 'yes' ? [
-        Repeater::make('notes')->key('mapped')->relationship('comments')->schema([
+    $section = Section::make('Notes')->schema(static fn (Get $get): array => $get($viaDefault ? 'ready' : 'show') === 'yes' ? [
+        Repeater::make('notes')->key('mapped')->relationship('comments')->maxItems(1)->schema([
             TextInput::make('body'),
             TextInput::make('position')->disabled()->submittedWhenDisabled(),
         ]),
@@ -519,6 +519,9 @@ it('keeps relationship edits across reveals with or without a hidden helper', fu
             false => [$section, $helper],
             null => [$section],
         },
+        Section::make('Options')->schema(static fn (Get $get): array => $viaDefault && $get('show') === 'yes' ? [
+            TextInput::make('ready')->default('yes')->submitted(false),
+        ] : []),
     ]));
 
     $initial = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
@@ -551,10 +554,21 @@ it('keeps relationship edits across reveals with or without a hidden helper', fu
         ->assertOk()->assertJsonPath('state.notes', []);
 
     $clear = ['show' => 'no', 'trigger' => 'again', 'notes' => []];
+    $this->postJson('/admin/persistence', [...$submit, 'updated' => ['trigger'], 'state' => [...$clear, 'notes' => ['a', 'b']]])
+        ->assertUnprocessable()->assertJsonValidationErrors(['notes']);
     $changes = $this->postJson('/admin/persistence', [...$update, 'updated' => ['trigger'], 'state' => $clear])->assertOk()->json('state');
-    $this->postJson('/admin/persistence', [...$submit, 'state' => [...$clear, ...$changes]])->assertOk()->assertJsonStructure(['submitted']);
+    expect([...$clear, ...$changes])->toMatchArray(['notes' => []]);
+
+    $submission = $viaDefault
+        ? ['updated' => ['trigger'], 'state' => $clear]
+        : ['state' => [...$clear, ...$changes]];
+    $this->postJson('/admin/persistence', [...$submit, ...$submission])->assertOk()->assertJsonStructure(['submitted']);
     expect($post->comments()->count())->toBe(0);
-})->with(['helper first' => true, 'relationship first' => false, 'no helper' => null])->with(['direct' => false, 'hook' => true]);
+})->with(['helper first' => true, 'relationship first' => false, 'no helper' => null])->with([
+    'direct' => [false, false],
+    'hook' => [true, false],
+    'hook via sibling default' => [true, true],
+]);
 
 it('loads a newly revealed nested relationship for the selected parent without replacing its edits', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
@@ -575,6 +589,45 @@ it('loads a newly revealed nested relationship for the selected parent without r
     expect($changes)->toBe(['comments.row.replies' => ['0'], 'comments.row.replies.0._record' => $reply->id, 'comments.row.replies.0.body' => 'Nested']);
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertOk()->assertJsonStructure(['submitted']);
     expect($comment->fresh()->body)->toBe('Edited')->and($reply->fresh()->body)->toBe('Nested');
+});
+
+it('keeps nested edits and clears only for the same parent record when a hook reopens a relationship', function (): void {
+    $post = PersistedPost::create(['title' => 'Parent']);
+    $first = $post->comments()->create(['body' => 'First']);
+    $second = $post->comments()->create(['body' => 'Second']);
+    $third = $post->comments()->create(['body' => 'Third']);
+    $firstReply = $first->replies()->create(['body' => 'First reply']);
+    $secondReply = $second->replies()->create(['body' => 'Second reply']);
+    $thirdReply = $third->replies()->create(['body' => 'Third reply']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('show')->submitted(false),
+        TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set) use ($first, $second): void {
+            $set('show', 'yes');
+            $set('comments.a._record', $second->id);
+            $set('comments.b._record', $first->id);
+        }),
+        Repeater::make('comments')->relationship()->schema(static fn (Get $get): array => $get('/show') === 'yes' ? [
+            Repeater::make('replies')->relationship()->schema([TextInput::make('body')]),
+        ] : []),
+    ]));
+
+    $request = ['component' => 'form', 'updated' => ['trigger'], 'state' => [
+        'show' => 'no', 'trigger' => 'swap', 'comments' => ['a', 'b', 'c'],
+        'comments.a._record' => $first->id, 'comments.a.replies' => ['draft'], 'comments.a.replies.draft.body' => 'New reply',
+        'comments.b._record' => $second->id, 'comments.b.replies' => [],
+        'comments.c._record' => $third->id, 'comments.c.replies' => ['edited'],
+        'comments.c.replies.edited._record' => $thirdReply->id, 'comments.c.replies.edited.body' => 'Edited',
+    ]];
+    $changes = $this->postJson('/admin/persistence', [...$request, 'method' => 'afterStateUpdated'])->assertOk()->json('state');
+    expect([...$request['state'], ...$changes])->toMatchArray([
+        'comments.a.replies' => ['0'], 'comments.a.replies.0._record' => $secondReply->id, 'comments.a.replies.0.body' => 'Second reply',
+        'comments.b.replies' => ['0'], 'comments.b.replies.0._record' => $firstReply->id, 'comments.b.replies.0.body' => 'First reply',
+        'comments.c.replies' => ['edited'], 'comments.c.replies.edited.body' => 'Edited',
+    ]);
+    $this->postJson('/admin/persistence', [...$request, 'method' => 'submit'])->assertOk()->assertJsonStructure(['submitted']);
+    expect(PersistedReply::orderBy('id')->pluck('body', 'id')->all())->toBe([
+        $firstReply->id => 'First reply', $secondReply->id => 'Second reply', $thirdReply->id => 'Edited',
+    ]);
 });
 
 it('checks `deletable()` against the owned record rather than its parent or browser edits', function (): void {

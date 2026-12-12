@@ -2,7 +2,7 @@
 
 namespace Filament\Forms;
 
-use Illuminate\Support\Arr;
+use Filament\Schema\ResolvedComponent;
 
 /** @internal */
 class HookState extends State
@@ -10,16 +10,13 @@ class HookState extends State
     /** @var array<string, true> */
     private array $writes = [];
 
-    /** @var array<string, true> */
-    private array $retained = [];
-
     /**
-     * @param  array<array-key, mixed>  $values
+     * @param  array<string, list<ResolvedComponent>>  $fields
      * @param  array<string, mixed>  $browser
      */
-    public function __construct(array $values, private array $browser)
+    public function __construct(private readonly State $before, private array $fields, private array $browser)
     {
-        parent::__construct($values);
+        parent::__construct($before->all());
     }
 
     public function set(string $path, mixed $value): void
@@ -29,21 +26,16 @@ class HookState extends State
         parent::set($path, $value);
     }
 
-    public function revealRelationship(string $path): void
+    public function isRevealedRelationship(string $path): bool
     {
-        if (isset($this->writes[$path])) {
-            return;
-        }
-
-        Arr::forget($this->values, $path);
-
-        if (array_key_exists($path, $this->browser)) {
-            $this->retained[$path] = true;
-        }
+        // A plain helper at the same path didn't own the relationship's rows.
+        return ! isset($this->writes[$path])
+            && array_all($this->fields[$path] ?? [], static fn (ResolvedComponent $entry): bool => $entry->isAttributeCollection())
+            && $this->before->get($path) === $this->get($path);
     }
 
     /** @return array{bool, mixed} */
-    public function retainedScalar(string $path): array
+    public function retainedValue(string $path): array
     {
         if (! array_key_exists($path, $this->browser)) {
             return [false, null];
@@ -64,9 +56,9 @@ class HookState extends State
         return [true, $this->browser[$path]];
     }
 
-    /** @return array{array<string, true>, array<string, mixed>} */
-    public function getRetainedInput(): array
+    /** @return array<string, mixed> */
+    public function getBrowserInput(): array
     {
-        return [$this->retained, $this->browser];
+        return $this->browser;
     }
 }

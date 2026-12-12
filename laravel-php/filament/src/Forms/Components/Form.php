@@ -201,7 +201,7 @@ class Form extends Component
                 // A later schema pass can reveal a relationship where a plain repeater already supplied a value.
                 if (isset($attributeCollections[$entry->path]) && $field->getRelationship() !== null) {
                     $replaced[$entry->path] = true;
-                    unset($attributeCollections[$entry->path], $defaults[$entry->path], $defaultCollections[$entry->path]);
+                    unset($filledItems[$entry->path], $attributeCollections[$entry->path], $defaults[$entry->path], $defaultCollections[$entry->path]);
                 } elseif ($filling ? isset($filled[$entry->path]) : $state->has($entry->path)) {
                     continue;
                 }
@@ -350,8 +350,7 @@ class Form extends Component
     /** @param array<string, mixed> | State $input */
     protected function browserState(Context $context, string $key, array | State $input, ?State &$initial): State
     {
-        [$retained, $browser] = $input instanceof HookState ? $input->getRetainedInput() : [[], []];
-        $isBrowserInput = is_array($input) || $retained !== [];
+        $isBrowserInput = is_array($input) || $input instanceof HookState;
         $locked = [];
         $restored = new State;
         $projected = new State;
@@ -359,13 +358,25 @@ class Form extends Component
         $previousPaths = [];
 
         for ($pass = 0; $pass < 32; $pass++) {
+            $retained = [];
+
             // Read a field only when the schema declares it. A sibling's default may reveal a field a hook already set.
-            $source = function (string $path, ?Field $field = null) use ($input, $locked, $restored, $projected, $loadedRoots, $retained, $browser): array {
+            $source = function (string $path, ?Field $field = null) use ($input, $locked, $restored, $projected, $loadedRoots, &$retained): array {
                 $isLocked = isset($locked[$path]) || $this->hasAncestorPath($locked, $path);
                 $values = $isLocked ? $restored : $input;
 
-                if (! $isLocked && $retained !== [] && (isset($retained[$path]) || $this->hasAncestorPath($retained, $path))) {
-                    $values = $browser;
+                if ($values instanceof HookState) {
+                    if ($retained !== [] && $this->hasAncestorPath($retained, $path)) {
+                        $values = $values->getBrowserInput();
+                    } elseif ($field?->getItemSchema() !== null && $field->getRelationship() !== null && $values->isRevealedRelationship($path)) {
+                        [$has, $value] = $values->retainedValue($path);
+
+                        if ($has) {
+                            $retained[$path] = true;
+                        }
+
+                        return [$has, $value];
+                    }
                 }
 
                 // Later siblings start from the last projection, while conversion keeps its original source.
@@ -379,7 +390,7 @@ class Form extends Component
 
                 if (! $values->has($path)) {
                     if ($values instanceof HookState && $field !== null && $field->getItemSchema() === null) {
-                        return $values->retainedScalar($path);
+                        return $values->retainedValue($path);
                     }
 
                     return [false, null];
@@ -389,7 +400,11 @@ class Form extends Component
 
                 if ($field?->getItemSchema() !== null) {
                     $items = Items::fromState($value);
-                    $values->set($path, $items);
+
+                    if ($items !== $value) {
+                        $values->set($path, $items);
+                    }
+
                     $value = array_map(strval(...), array_keys($items));
                 }
 
@@ -640,7 +655,7 @@ class Form extends Component
         }
 
         if ($this->persistence !== null && ($hooked > 0 || $method !== null)) {
-            $state = new HookState($state->all(), $request['state']);
+            $state = new HookState($before, $fields, $request['state']);
         }
 
         foreach ($hooked > 0 ? $updated : [] as $path) {
@@ -696,24 +711,6 @@ class Form extends Component
         }
 
         $this->bubble($context, $state, $key, $updated, $methodChangedState ? $request['component'] : null, $memo);
-
-        // The browser keeps rows while a relationship is absent, even if a hidden helper fills its path.
-        if ($state instanceof HookState && ($subjectsChanged || $before->all() !== $state->all())) {
-            [, $afterHooks] = $this->resolved($context, $state, $key, $memo);
-
-            foreach ($afterHooks->fieldsForFill() as $field) {
-                $path = $field->path;
-                $component = $field->component;
-
-                if (! $component instanceof Field || $component->getRelationship() === null || $component->getItemSchema() === null) {
-                    continue;
-                }
-
-                if ($before->get($path) === $state->get($path) && array_all($fields[$path] ?? [], static fn (ResolvedComponent $entry): bool => $entry->isAttributeCollection())) {
-                    $state->revealRelationship($path);
-                }
-            }
-        }
 
         // Keep writes separate from defaults: conversion can reveal fields or protect values that defaults read.
         $written = $state;
