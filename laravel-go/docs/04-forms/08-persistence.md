@@ -132,7 +132,7 @@ If a dynamic schema adds the comments repeater after the form loads, Filament fi
 
 Related records resolve through the owner's relationship, not a global lookup. Overriding or clearing `Subject()` on a surrounding layout changes its callbacks' context without changing which record supplies mapped attributes or owns the relationship. Related callbacks receive the related-model subject, with a `nil` record for new items. Custom fields embedding `FieldBase` and layouts embedding `ComponentBase` have the same APIs.
 
-Give each relationship a distinct state path within its persistence scope, even when component keys differ. If a repeater with `Submitted(false)` shares a path with a relationship repeater, the relationship supplies the rows and record identifiers in either declaration order.
+Give each relationship a distinct state path within its persistence scope, even when component keys differ. If a plain repeater shares a path with a relationship repeater, the relationship supplies the rows and record identifiers in either declaration order. Use `Submitted(false)` on the plain repeater unless it also maps to an attribute on the owner.
 
 The submitted shape determines the write:
 

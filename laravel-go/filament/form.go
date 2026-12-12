@@ -259,6 +259,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, i
 	var checks []ruled
 
 	var leftOut, unvalidated, skipped, repeaters, pending []int
+	repeaterPositions := map[string]int{}
 	transforms := map[string][]int{}
 	submitField := func(index int, here *Context) error {
 		entry := &resolved.entries[index]
@@ -406,11 +407,13 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, i
 		}
 
 		if entry.itemSchema() != nil {
-			// Shared owners contribute fields to one keyed list. Replacing its
-			// skeleton would also discard nested lists from earlier owners.
-			if _, present := getPath(values, entry.path); !present {
-				values.Set(entry.path, field.itemSkeleton(value))
+			// Keep the parent's position before its nested lists, but let a
+			// submitting relationship supply the shared list's record selectors.
+			if position, shared := repeaterPositions[entry.path]; !shared {
+				repeaterPositions[entry.path] = len(repeaters)
 				repeaters = append(repeaters, index)
+			} else if field.relationship != nil {
+				repeaters[position] = index
 			}
 			if field.submitUsing != nil {
 				transforms[entry.path] = append(transforms[entry.path], index)
@@ -455,6 +458,11 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, i
 		if err != nil {
 			return nil, err
 		}
+	}
+	for _, index := range repeaters {
+		entry := &resolved.entries[index]
+		value, _ := getPath(state, entry.path)
+		values.Set(entry.path, entry.field.itemSkeleton(value))
 	}
 	for _, index := range pending {
 		here, err := resolved.contextAround(ctx, index, state)

@@ -833,21 +833,36 @@ func TestAProtectedFieldRevealedInsideAnItemRestoresTheSelectedRecord(t *testing
 		AssertDatabaseHas("persisted_notes", db.Values{"id": second.ID, "body": "Second"})
 }
 
-func TestAHelperSharingACollectionPathPreservesTheMappedRowsInEitherOrder(t *testing.T) {
-	for _, mappedFirst := range []bool{true, false} {
-		t.Run(fmt.Sprintf("mappedFirst=%t", mappedFirst), func(t *testing.T) {
+func TestRepeatersSharingACollectionPathPreserveMappedRowsInEitherOrder(t *testing.T) {
+	for _, test := range []struct{ mappedFirst, submitBoth bool }{
+		{true, false}, {false, false}, {true, true}, {false, true},
+	} {
+		t.Run(fmt.Sprintf("mappedFirst=%t/submitBoth=%t", test.mappedFirst, test.submitBoth), func(t *testing.T) {
 			article := persistedArticle{Title: "Article", Owner: "Trusted"}
 			mapped := filament.NewRepeater("notes").Key("mapped").Relationship[persistedArticle, persistedNote]("Notes").
 				Schema([]filament.Component{filament.NewTextInput("body")})
-			helper := filament.NewRepeater("notes").Key("helper").Submitted(false).
+			plain := filament.NewRepeater("notes").Key("plain").Submitted(test.submitBoth).
 				Schema([]filament.Component{filament.NewTextInput("body")})
-			fields := []filament.Component{mapped, helper}
-			if !mappedFirst {
+			fields := []filament.Component{mapped, plain}
+			if !test.mappedFirst {
 				slices.Reverse(fields)
 			}
-			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+			policy := filament.NewModelPersistence[persistedArticle]().
 				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
-				RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Schema([]filament.Component{
+				RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })
+			if test.submitBoth {
+				// The plain repeater also supplies a root attribute through a custom write.
+				plain.Attribute("title")
+				type formInput struct {
+					Notes []struct {
+						Body string `json:"body"`
+					} `json:"notes"`
+				}
+				policy.SaveUsing(func(ctx *filament.Context, input formInput) (*persistedArticle, error) {
+					return &article, model.Update(ctx, &article, db.Values{"title": input.Notes[0].Body})
+				})
+			}
+			client := newPage(t, filament.NewForm("form").Persistence(policy).Schema([]filament.Component{
 				filament.NewTextInput("show").Live(true).Submitted(false),
 				filament.NewSection("Notes").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 					if ctx.String("show") != "yes" {
@@ -872,6 +887,9 @@ func TestAHelperSharingACollectionPathPreservesTheMappedRowsInEitherOrder(t *tes
 			state["notes.0.body"] = "Edited"
 			assertSubmitted(t, submit(client, state))
 			client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Edited"})
+			if test.submitBoth {
+				client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Edited"})
+			}
 			state["notes"] = []string{"bad.key"}
 			submit(client, state).AssertUnprocessable().AssertInvalid("notes")
 		})
