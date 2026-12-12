@@ -68,7 +68,11 @@
                 }
 
                 & > .fi-ta-group-selection-cell {
-                    @apply order-last flex! w-auto items-center px-4 sm:table-cell! sm:w-1 sm:px-3;
+                    @apply order-last col-start-2 row-start-1 flex! w-auto items-center px-4 sm:table-cell! sm:w-1 sm:px-3;
+                }
+
+                & > .fi-ta-group-header-summary-cell {
+                    @apply col-span-full;
                 }
             }
 

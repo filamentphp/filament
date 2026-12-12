@@ -7,6 +7,7 @@ use Filament\Support\Components\ViewComponent;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
 use Filament\Tables\Columns\Column;
+use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Enums\RecordCheckboxPosition;
 use Illuminate\Contracts\Pagination\CursorPaginator;
@@ -409,23 +410,121 @@ trait CanSummarizeRecords
                 }
 
                 $html .= $this->generateMorphMarkerHtml(isEnd: true);
-                $html .= $this->generateMorphMarkerHtml();
-
-                if ($isStackedOnMobile) {
-                    $html .= '<div class="fi-ta-cell-label">' . e($column->getLabel()) . '</div>';
-                }
-
-                $html .= $this->generateMorphMarkerHtml(isEnd: true);
-
-                foreach ($this->iterateRenderLoop($columnState['summarizers']) as $summarizer) {
-                    $html .= e($summarizer->query($query)->selectedState($selectedState));
-                }
+                $html .= $this->generateSummaryCellContentHtml($column, $columnState['summarizers'], $query, $selectedState);
             }
 
             $html .= '</' . $summaryCellTag . '>';
         }
 
         return $html . $this->generateSummaryPlaceholderCellsHtml($placeholderColumns, $actions, $actionsPosition, $selectionEnabled, $recordCheckboxPosition, isBefore: false) . '</tr>';
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     *
+     * @param  array<Summarizer>  $summarizers
+     * @param  array<string, mixed>  $selectedState
+     */
+    protected function generateSummaryCellContentHtml(Column $column, array $summarizers, ?Builder $query, array $selectedState): string
+    {
+        $html = $this->generateMorphMarkerHtml();
+
+        if ($this->isStackedOnMobile()) {
+            $html .= '<div class="fi-ta-cell-label">' . e($column->getLabel()) . '</div>';
+        }
+
+        $html .= $this->generateMorphMarkerHtml(isEnd: true);
+
+        foreach ($this->iterateRenderLoop($summarizers) as $summarizer) {
+            $html .= e($summarizer->query($query)->selectedState($selectedState));
+        }
+
+        return $html;
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    protected function isRenderGroupSummariesInHeader(): bool
+    {
+        return $this->hasRenderSummary()
+            && (! $this->isReordering())
+            && (! $this->isRenderGroupsOnly())
+            && (bool) $this->getGrouping()?->hasSummariesInHeader();
+    }
+
+    /**
+     * Columns before the first summarized column share the group title cell, except responsive ones, which keep their own cells so the summaries stay aligned at every breakpoint.
+     *
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     *
+     * @return array{0: int, 1: array<array{column: Column, summarizers: array<Summarizer>}>}
+     */
+    protected function resolveGroupHeaderSummaryLayout(?Builder $query): array
+    {
+        $titleColumnSpan = 0;
+        $cells = [];
+        $isBeforeFirstSummary = true;
+
+        foreach (array_values($this->getVisibleColumns()) as $index => $column) {
+            $summarizers = $column->getVisibleSummarizers($query);
+
+            if ($isBeforeFirstSummary && $index && filled($summarizers)) {
+                $isBeforeFirstSummary = false;
+            }
+
+            if ($isBeforeFirstSummary && blank($column->getHiddenFrom()) && blank($column->getVisibleFrom())) {
+                $titleColumnSpan++;
+
+                continue;
+            }
+
+            $cells[] = ['column' => $column, 'summarizers' => $isBeforeFirstSummary ? [] : $summarizers];
+        }
+
+        if (! $titleColumnSpan) {
+            $titleColumnSpan = 1;
+            array_shift($cells);
+        }
+
+        return [$titleColumnSpan, $cells];
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     *
+     * @param  array<array{column: Column, summarizers: array<Summarizer>}>  $cells
+     * @param  array<string, mixed>  $selectedState
+     */
+    protected function generateGroupHeaderSummaryCellsHtml(array $cells, ?Builder $query, array $selectedState): string
+    {
+        $html = '';
+
+        foreach ($this->iterateRenderLoop($cells) as ['column' => $column, 'summarizers' => $summarizers]) {
+            $alignment = $column->getAlignment() ?? Alignment::Start;
+
+            if (! $alignment instanceof Alignment) {
+                $alignment = filled($alignment) ? (Alignment::tryFrom($alignment) ?? $alignment) : null;
+            }
+
+            $columnHiddenFrom = $column->getHiddenFrom();
+            $columnVisibleFrom = $column->getVisibleFrom();
+
+            $html .= '<td class="' . e(Arr::toCssClasses([
+                'fi-ta-cell fi-ta-group-header-summary-cell',
+                ($alignment instanceof Alignment) ? "fi-align-{$alignment->value}" : (is_string($alignment) ? $alignment : ''),
+                filled($columnHiddenFrom) ? "{$columnHiddenFrom}:fi-hidden" : '',
+                filled($columnVisibleFrom) ? "{$columnVisibleFrom}:fi-visible" : '',
+            ])) . '">';
+
+            if (filled($summarizers)) {
+                $html .= $this->generateSummaryCellContentHtml($column, $summarizers, $query, $selectedState);
+            }
+
+            $html .= '</td>';
+        }
+
+        return $html;
     }
 
     /**
