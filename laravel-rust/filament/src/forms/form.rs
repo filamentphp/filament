@@ -237,12 +237,6 @@ impl Form {
             .await?,
         );
 
-        if let Some(repeated) = tree.duplicate_keys().first() {
-            return Err(laravel::Error::msg(format!(
-                "more than one component of the form `{key}` has the key `{repeated}`"
-            )));
-        }
-
         context.memo().keep_tree(key, Arc::clone(&tree));
 
         Ok(tree)

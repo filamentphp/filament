@@ -647,3 +647,25 @@ async fn two_components_a_schema_callback_returns_with_one_key_fail_the_request(
         .await
         .assert_server_error();
 }
+
+#[laravel::test]
+async fn two_forms_with_the_same_dynamic_key_cannot_share_a_tree_or_submit_handler() {
+    let submitted = Submitted::default();
+    let app = app(vec![
+        submitted.form().schema([TextInput::new("title")]).into(),
+        Section::new("Details")
+            .schema(|_| async {
+                Ok(vec![Component::from(
+                    Form::new("settings").schema([TextInput::new("name")]),
+                )])
+            })
+            .into(),
+    ]);
+
+    app.get("/admin/home").await.assert_server_error();
+    app.post("/admin/home")
+        .json(common::submit(json!({ "title": "Draft" })))
+        .await
+        .assert_server_error();
+    assert!(submitted.get().is_none());
+}

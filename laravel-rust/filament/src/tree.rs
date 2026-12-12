@@ -253,7 +253,7 @@ pub(crate) struct Tree {
     /// it held them, so a sweep over every field compares the state once. Keeping the state keeps
     /// another from taking its address, which its version includes.
     checked: Mutex<Option<(FormState, u64, bool)>>,
-    /// The first component with each absolute key.
+    /// The component with each absolute key.
     by_key: HashMap<String, usize>,
     /// The fields at each state path, in definition order.
     by_path: HashMap<String, Vec<usize>>,
@@ -901,8 +901,14 @@ pub(crate) async fn resolve(
     let mut items = BTreeSet::new();
 
     for (index, entry) in entries.iter().enumerate() {
-        if let Some(key) = &entry.key {
-            by_key.entry(key.clone()).or_insert(index);
+        // Static checks collect every duplicate. A live page or form cannot route ambiguous keys.
+        if let Some(key) = &entry.key
+            && by_key.insert(key.clone(), index).is_some()
+            && matches!(mode, Mode::Live { .. })
+        {
+            return Err(laravel::Error::msg(format!(
+                "more than one component has the key `{key}`"
+            )));
         }
 
         if entry.field().is_some()
