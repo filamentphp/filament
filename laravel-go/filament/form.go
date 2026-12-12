@@ -820,6 +820,12 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 			return field.flat(value), true, nil
 		}
 
+		// The old owner's browser rows cannot be replayed. A leaf write
+		// still needs the new owner's list unless the hook supplied it.
+		if explicit, touched := written[path]; !canReplay && field.relationship != nil && touched && !explicit {
+			return partialItems(after.itemEdits(path, identity, written)), false, nil
+		}
+
 		items := field.itemSkeleton(value)
 		if canReplay && field.relationship != nil && len(items) > 0 {
 			previous, present := getPath(before.values, path)
@@ -834,14 +840,7 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 				}
 				rows, _ = retained.(Items)
 				if !insidePaths(path, written) {
-					edits, _ = after.Get(path).(Items)
-					for _, edit := range edits {
-						// Replacing a whole item without a selector creates a
-						// new record. Only a field edit inherits the old selector.
-						if _, supplied := edit.Values[identity]; !supplied && written[path+"."+edit.Key] {
-							edit.Values[identity] = nil
-						}
-					}
+					edits = after.itemEdits(path, identity, written)
 					if !sent {
 						// No browser membership yet. Apply edits after the
 						// authorized collection has filled, not in place of it.

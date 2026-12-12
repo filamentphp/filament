@@ -1141,28 +1141,15 @@ func TestOnlyWritingTheWholeReopenedCollectionCanRemoveItsOtherRows(t *testing.T
 	}
 }
 
-func TestAHookRevealingRowsRetainsNestedDraftsOnlyUnderTheSameRecord(t *testing.T) {
+func newNestedNotesPage(t *testing.T, first, second *conditionalNote, trigger filament.Component) *laraveltest.Client {
+	t.Helper()
+
 	article := conditionalCollectionArticle{Title: "Article", Owner: "Editor"}
-	first, second := conditionalNote{Body: "First"}, conditionalNote{Body: "Second"}
 	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 		RecordUsing(func(*filament.Context) (*conditionalCollectionArticle, error) { return &article, nil })).Schema([]filament.Component{
 		filament.NewTextInput("show").Submitted(false),
-		filament.NewTextInput("trigger").Live(true).Submitted(false).AfterStateUpdated(func(ctx *filament.Context) error {
-			ctx.Set("show", "yes")
-			row := map[string]any{"_record": first.ID}
-			switch ctx.String("trigger") {
-			case "replace":
-				row["_record"] = second.ID
-			case "new":
-				row["_record"] = nil
-			case "write":
-				row["body"] = "Written"
-			}
-			ctx.Set("notes", map[string]any{"mine": row})
-
-			return nil
-		}),
+		trigger,
 		filament.NewSection("Notes").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			if ctx.String("show") != "yes" {
 				return nil, nil
@@ -1177,11 +1164,33 @@ func TestAHookRevealingRowsRetainsNestedDraftsOnlyUnderTheSameRecord(t *testing.
 	if err := model.Create(client.Context(), &article); err != nil {
 		t.Fatal(err)
 	}
-	for _, note := range []*conditionalNote{&first, &second} {
+	for _, note := range []*conditionalNote{first, second} {
 		if err := model.CreateRelated(client.Context(), &article, "notes", note); err != nil {
 			t.Fatal(err)
 		}
 	}
+
+	return client
+}
+
+func TestAHookRevealingRowsRetainsNestedDraftsOnlyUnderTheSameRecord(t *testing.T) {
+	first, second := conditionalNote{Body: "First"}, conditionalNote{Body: "Second"}
+	trigger := filament.NewTextInput("trigger").Live(true).Submitted(false).AfterStateUpdated(func(ctx *filament.Context) error {
+		ctx.Set("show", "yes")
+		row := map[string]any{"_record": first.ID}
+		switch ctx.String("trigger") {
+		case "replace":
+			row["_record"] = second.ID
+		case "new":
+			row["_record"] = nil
+		case "write":
+			row["body"] = "Written"
+		}
+		ctx.Set("notes", map[string]any{"mine": row})
+
+		return nil
+	})
+	client := newNestedNotesPage(t, &first, &second, trigger)
 	annotation := persistedAnnotation{Content: "Second's own annotation"}
 	if err := model.CreateRelated(client.Context(), &second, "annotations", &annotation); err != nil {
 		t.Fatal(err)
@@ -1204,6 +1213,50 @@ func TestAHookRevealingRowsRetainsNestedDraftsOnlyUnderTheSameRecord(t *testing.
 	assertSubmitted(t, submitWith(client, state, "trigger"))
 	client.AssertDatabaseHas("persisted_notes", db.Values{"id": first.ID, "body": "Written"}).
 		AssertDatabaseHas("persisted_annotations", db.Values{"note_id": first.ID, "content": "First's draft"})
+}
+
+func TestAHookEditingANestedFieldAfterChangingOwnersKeepsTheNewOwnersRows(t *testing.T) {
+	first, second := conditionalNote{Body: "First"}, conditionalNote{Body: "Second"}
+	trigger := filament.NewTextInput("trigger").Live(true).Submitted(false).AfterStateUpdated(func(ctx *filament.Context) error {
+		ctx.Set("show", "yes")
+		ctx.Set("notes.mine", map[string]any{"_record": second.ID})
+		ctx.Set("notes.mine.annotations.0.content", "Hook")
+		replacement := map[string]any{"0": map[string]any{"content": "Hook"}}
+		switch ctx.String("trigger") {
+		case "replace list":
+			ctx.Set("notes.mine.annotations", replacement)
+		case "replace parent":
+			ctx.Set("notes.mine", map[string]any{"_record": second.ID, "annotations": replacement})
+		}
+
+		return nil
+	})
+	client := newNestedNotesPage(t, &first, &second, trigger)
+	alpha, beta := persistedAnnotation{Content: "Alpha"}, persistedAnnotation{Content: "Beta"}
+	for _, annotation := range []*persistedAnnotation{&alpha, &beta} {
+		if err := model.CreateRelated(client.Context(), &second, "annotations", annotation); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := map[string]any{
+		"show": "no", "trigger": "edit", "notes": []string{"mine"}, "notes.mine._record": first.ID, "notes.mine.body": "Old body",
+		"notes.mine.annotations": []string{"1"}, "notes.mine.annotations.1._record": nil, "notes.mine.annotations.1.content": "Old draft",
+	}
+	client.PostJSON(methodsURL, update("trigger", state)).AssertOK().AssertJSONPath("state", map[string]any{
+		"show": "yes", "notes.mine._record": second.ID, "notes.mine.body": "Second", "notes.mine.annotations": []string{"0", "1"},
+		"notes.mine.annotations.0._record": alpha.ID, "notes.mine.annotations.0.content": "Hook",
+		"notes.mine.annotations.1._record": beta.ID, "notes.mine.annotations.1.content": "Beta",
+	})
+	for _, action := range []string{"replace list", "replace parent"} {
+		client.PostJSON(methodsURL, update("trigger", holding(state, map[string]any{"trigger": action}))).AssertOK().AssertJSONPath("state", map[string]any{
+			"show": "yes", "notes.mine._record": second.ID, "notes.mine.body": "Second", "notes.mine.annotations": []string{"0"},
+			"notes.mine.annotations.0._record": nil, "notes.mine.annotations.0.content": "Hook",
+		})
+	}
+	assertSubmitted(t, submitWith(client, state, "trigger"))
+	client.AssertDatabaseCount("persisted_annotations", 2).
+		AssertDatabaseHas("persisted_annotations", db.Values{"id": alpha.ID, "note_id": second.ID, "content": "Hook"}).
+		AssertDatabaseHas("persisted_annotations", db.Values{"id": beta.ID, "note_id": second.ID, "content": "Beta"})
 }
 
 func TestAddingToACollectionCountsItsSharedPathOnceTowardsTheFormLimit(t *testing.T) {

@@ -22,8 +22,8 @@ type FormState struct {
 	// Every stored container is immutable. Forking a callback copies only
 	// this handle; writes replace the containers along their path.
 	root map[string]any
-	// Only the handle running hooks and writing methods records explicit
-	// writes. Setting one item can otherwise look like replacing its list.
+	// During hooks and writing methods, true marks explicit writes and
+	// false marks containers created only to reach a descendant.
 	written map[string]bool
 }
 
@@ -89,6 +89,19 @@ func (s *FormState) String(path string) string {
 // reads see it.
 func (s *FormState) Set(path string, value any) {
 	if s.written != nil {
+		if previous, exists := getPath(s, path); exists {
+			switch previous.(type) {
+			case Items, map[string]any:
+				maps.DeleteFunc(s.written, func(key string, _ bool) bool { return strings.HasPrefix(key, path+".") })
+			}
+		}
+		for parent := path; strings.Contains(parent, "."); {
+			parent = parent[:strings.LastIndex(parent, ".")]
+			if _, exists := getPath(s, parent); exists {
+				break
+			}
+			s.written[parent] = false
+		}
 		s.written[path] = true
 	}
 	s.set(path, value)

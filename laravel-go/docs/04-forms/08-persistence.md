@@ -138,6 +138,8 @@ If an `AfterStateUpdated()` hook reveals the repeater, setting a single field or
 
 When replacing a whole item with `ctx.Set("comments.1", ...)`, include its `_record` to update the existing comment. Omitting `_record` creates a new comment in its place on save. For an existing row with the same item key and `_record`, Filament keeps browser edits and nested drafts for fields the hook leaves out. Reusing a key for a different record does not transfer those drafts.
 
+If a hook switches an item to a different record and then edits a field in a nested repeater, the edit applies to the new record's loaded rows. Setting the nested repeater itself replaces those rows.
+
 Related records resolve through the owner's relationship, not a global lookup. Overriding or clearing `Subject()` on a surrounding layout changes its callbacks' context without changing which record supplies mapped attributes or owns the relationship. Related callbacks receive the related-model subject, with a `nil` record for new items. Custom fields embedding `FieldBase` and layouts embedding `ComponentBase` have the same APIs.
 
 Give each relationship a distinct state path within its persistence scope, even when component keys differ. If a plain repeater shares a path with a relationship repeater, the relationship supplies the rows and record identifiers in either declaration order. Use `Submitted(false)` on the plain repeater unless it also maps to an attribute on the owner.

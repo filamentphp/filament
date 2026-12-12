@@ -431,6 +431,19 @@ func keyedItems(value any, simple string) Items {
 	return Items{}
 }
 
+func (s *FormState) itemEdits(path, identity string, written map[string]bool) Items {
+	edits, _ := s.Get(path).(Items)
+	for _, edit := range edits {
+		// Replacing a whole item without a selector creates a new record.
+		// Only a field edit inherits the old selector.
+		if _, supplied := edit.Values[identity]; !supplied && written[path+"."+edit.Key] {
+			edit.Values[identity] = nil
+		}
+	}
+
+	return edits
+}
+
 // A write below a collection keeps its order and selectors. New keys append,
 // and an explicit change of record leaves the old record's fields behind.
 func (i Items) withEdits(edits Items, identity string) Items {
