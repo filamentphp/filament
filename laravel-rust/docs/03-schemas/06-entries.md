@@ -92,9 +92,12 @@ TextEntry::new("account_manager")
 
 An explicit `value()` overrides the schema's source, even when it returns `Value::Null`. Filament only evaluates `default()` when needed. It preserves spaces around nonblank text and displays `0`, `"0"` and `false` without using the default. The placeholder never becomes the value.
 
-<DynamicSetting language="rust" methods="value() default()" expressions="server" />
+<DynamicSetting language="rust" methods="value() default()" expressions="browser" />
 
-These callbacks return a `serde_json::Value`. The server evaluates their [expressions](expressions) when the entry renders.
+These callbacks return a `serde_json::Value`. A `default()` callback keeps the whole value calculation on the server, even if `value()` uses an [expression](expressions). If a fixed value, shared data or a `value()` callback supplies a blank value, the browser can still follow a `default()` expression.
+
+> [!WARNING]
+> Every branch of a browser expression must return a scalar or `null`. The browser receives **all branches and any fixed default**, even when the current value makes them unnecessary. Never put private information in them.
 
 <DynamicSetting language="rust" methods="placeholder()" expressions="browser" />
 
@@ -159,16 +162,20 @@ The resolver sees the inherited customer. The nested entry sees the contact and 
 
 ## Showing a form summary
 
-Use `from_state(true)` on a schema to preview fields as the user edits them. Here the entry shows `address.city` or “Unknown” without a server request:
+Use `from_state(true)` on a schema to preview fields as the user edits them. You can also use `value()` and `default()` expressions without enabling `from_state()`. Both entries below update without a server request. The first shows `address.city` or “Unknown”. The second shows “Local” for York. For other cities its value is blank, so the default picks “Courier” for Bath or “Standard” elsewhere:
 
 ```rust
 use filament::Schema;
+use filament::expression::{state, when};
 use filament::forms::{Form, TextInput};
 use filament::schema::{Component, Section, TextEntry};
 
 let preview = Schema::new([
     TextEntry::new("city")
         .default("Unknown"),
+    TextEntry::new("delivery")
+        .value(when(state("address.city").is("York"), "Local", ""))
+        .default(when(state("address.city").is("Bath"), "Courier", "Standard")),
 ])
     .from_state(true)
     .data_path("address");
@@ -182,13 +189,11 @@ Form::new("edit")
     ])
 ```
 
-Filament reads the entry name after any `data_path()` prefix, relative to the current state container. Inside a repeater item, that means the current item. Only declared fields sent to the browser can supply a value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to shared data or a subject.
+Filament reads the entry name after any `data_path()` prefix, relative to the current state container. Inside a repeater item, that means the current item. The prefix doesn't apply to `state()` in expressions. Only declared fields sent to the browser can supply a direct preview value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to shared data or a subject.
 
 While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `resolve_value()` treats a direct `from_state(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `context.get("city")`.
 
-The browser follows a direct field read with no default or a fixed scalar default. **The fixed default reaches the browser even when the field already has a value.** Don't put private information in it.
-
-If you set `value()` or pass a callback or expression to `default()`, the browser receives only the result. It won't update that value until the server renders the entry again. Presentation callbacks also run on the server and see the value, including any default, at render time. Make the fields they depend on [live](../forms/live-updates) to recalculate as the user edits them.
+The browser follows a direct field read or a `value()` expression with no default, a fixed default or a `default()` expression. Callbacks only run on the server. Presentation callbacks see the value, including any default, at render time. Make the fields your callbacks depend on [live](../forms/live-updates) to recalculate as the user edits them.
 
 For example, calculate a summary with `context.get_string()`. The browser follows the label expression without waiting for the server:
 

@@ -6,7 +6,7 @@ use std::panic::catch_unwind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::expression::{state, when};
+use filament::expression::{case, state, switch, when};
 use filament::forms::{Alignment, Form, Repeater, TextInput};
 use filament::props::{Prop, Props};
 use filament::schema::{Component, CustomComponent, Entry, Section, Text, TextEntry};
@@ -176,9 +176,14 @@ async fn custom_entries_reuse_one_value_across_settings_and_keep_component_metho
         .equals("page.schema.0.schema.1.props.maximum", 5)
         .equals(
             "page.schema.0.schema.1.expressions",
-            json!({"maximum": {"if": [
-                {"eq": [{"state": "scale"}, {"value": "large"}]}, {"value": 10}, {"value": 5}
-            ]}}),
+            json!({
+                "value": {"entryValue": [{"value": null}, {"if": [
+                    {"eq": [{"state": "scale"}, {"value": "large"}]}, {"value": 8}, {"value": 4}
+                ]}]},
+                "maximum": {"if": [
+                    {"eq": [{"state": "scale"}, {"value": "large"}]}, {"value": 10}, {"value": 5}
+                ]}
+            }),
         )
         .equals("page.schema.0.schema.1.schema.0.props.slot", "afterContent")
         .equals("page.schema.0.schema.1.schema.1.props.content", "Details");
@@ -225,7 +230,7 @@ async fn large_integers_remain_numbers_in_callbacks_and_reach_the_browser_withou
 }
 
 #[laravel::test]
-async fn value_expressions_stay_on_the_server_while_presentation_follows_the_form() {
+async fn value_and_presentation_expressions_follow_the_form() {
     let app = common::form_app(
         Form::new("settings").schema([
             Component::from(TextInput::new("mode").default("compact")),
@@ -252,9 +257,103 @@ async fn value_expressions_stay_on_the_server_while_presentation_follows_the_for
             "label": "Display name", "value": "No customer", "alignment": "end", "hiddenLabel": false,
             "inlineLabel": false, "placeholder": null, "tooltip": null, "url": null, "openUrlInNewTab": false,
         }))
-        .equals("page.schema.0.schema.1.expressions", json!({"alignment": {"if": [
-            {"eq": [{"state": "mode"}, {"value": "compact"}]}, {"value": "end"}, {"value": "center"}
-        ]}}));
+        .equals("page.schema.0.schema.1.expressions", json!({
+            "value": {"entryValue": [{"if": [
+                {"eq": [{"state": "mode"}, {"value": "compact"}]}, {"value": null}, {"value": "Customer"}
+            ]}, {"value": "No customer"}]},
+            "alignment": {"if": [
+                {"eq": [{"state": "mode"}, {"value": "compact"}]}, {"value": "end"}, {"value": "center"}
+            ]}
+        }));
+}
+
+#[laravel::test]
+async fn scoped_entry_expressions_normalize_only_result_literals_and_keep_callbacks_typed() {
+    let preview = Section::new("Preview").state_path("profile").schema([
+        Component::from(TextInput::new("code").default("A")),
+        TextEntry::new("identifier")
+            .value(when(
+                state("code").is(" "),
+                json!(u64::MAX),
+                json!("\u{2003}"),
+            ))
+            .default(switch(
+                state("code"),
+                json!(""),
+                [
+                    case("A", json!(i64::MIN)),
+                    case(" ", json!(false)),
+                    case(u64::MAX, json!(0)),
+                ],
+            ))
+            .tooltip(|context: Context| async move {
+                Ok(context.entry_value().as_i64().expect("integer").to_string())
+            })
+            .into(),
+    ]);
+    let app = common::form_app(Form::new("settings").schema([preview]));
+
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.1.props.value", i64::MIN.to_string())
+        .equals("page.schema.0.schema.0.schema.1.props.tooltip", i64::MIN.to_string())
+        .equals(
+            "page.schema.0.schema.0.schema.1.expressions.value",
+            json!({"entryValue": [
+                {"if": [
+                    {"eq": [{"state": "profile.code"}, {"value": " "}]},
+                    {"value": u64::MAX.to_string()}, {"value": null}
+                ]},
+                {
+                    "switch": {"state": "profile.code"},
+                    "cases": [["A", {"value": i64::MIN.to_string()}], [" ", {"value": false}], [u64::MAX, {"value": 0}]],
+                    "otherwise": {"value": null}
+                }
+            ]}),
+        );
+}
+
+#[laravel::test]
+async fn only_blank_static_sources_send_a_default_expression() {
+    let fallback = when(state("city").is("Bath"), "West", "Other");
+    let schema = Schema::new([
+        Component::from(TextInput::new("city").default("Bath")),
+        TextEntry::new("region").default(fallback.clone()).into(),
+        TextEntry::new("region")
+            .value("\t")
+            .default(fallback.clone())
+            .into(),
+        TextEntry::new("office").default(fallback.clone()).into(),
+        TextEntry::new("region")
+            .value(false)
+            .default(fallback.clone())
+            .into(),
+        TextEntry::new("region")
+            .value(|_| async { Ok(json!(0)) })
+            .default(fallback)
+            .into(),
+    ])
+    .data(json!({"region": "  ", "office": "London", "secret": "Private"}));
+    let app = common::form_app(Form::new("settings").schema(schema));
+    let expression = json!({"entryValue": [{"value": null}, {"if": [
+        {"eq": [{"state": "city"}, {"value": "Bath"}]}, {"value": "West"}, {"value": "Other"}
+    ]}]});
+
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.schema.1.props.value", "West")
+        .equals("page.schema.0.schema.1.expressions.value", &expression)
+        .equals("page.schema.0.schema.2.expressions.value", &expression)
+        .equals("page.schema.0.schema.3.props.value", "London")
+        .missing("page.schema.0.schema.3.expressions")
+        .equals("page.schema.0.schema.4.props.value", false)
+        .missing("page.schema.0.schema.4.expressions")
+        .equals("page.schema.0.schema.5.props.value", 0)
+        .missing("page.schema.0.schema.5.expressions");
 }
 
 #[laravel::test]
@@ -385,7 +484,7 @@ async fn switching_sources_replaces_the_inherited_prefix_but_keeps_local_paths_a
         .equals("page.schema.0.schema.1.schema.0.props.inlineLabel", true)
         .equals(
             "page.schema.0.schema.1.schema.0.expressions.value",
-            json!({"entryState": "address.city", "fallback": null}),
+            json!({"entryValue": [{"state": "address.city"}, {"value": null}]}),
         )
         .equals(
             "page.schema.0.schema.1.schema.1.schema.0.props.value",
@@ -451,9 +550,9 @@ async fn state_entries_inherit_prefixes_inside_each_item_and_use_the_slots_own_c
         )
         .equals(
             "page.schema.0.schema.0.schema.0.schema.0.schema.0.schema.1.expressions.value",
-            json!({
-                "entryState": "contacts.lead.profile.header.address.city", "fallback": null
-            }),
+            json!({"entryValue": [
+                {"state": "contacts.lead.profile.header.address.city"}, {"value": null}
+            ]}),
         )
         .equals(
             "page.schema.0.schema.0.schema.0.schema.0.schema.2.props.tooltip",
@@ -461,9 +560,9 @@ async fn state_entries_inherit_prefixes_inside_each_item_and_use_the_slots_own_c
         )
         .equals(
             "page.schema.0.schema.0.schema.0.schema.0.schema.2.expressions.value",
-            json!({
-                "entryState": "contacts.lead.profile.address.office.city", "fallback": "Unknown"
-            }),
+            json!({"entryValue": [
+                {"state": "contacts.lead.profile.address.office.city"}, {"value": "Unknown"}
+            ]}),
         );
 }
 
@@ -504,12 +603,86 @@ async fn state_entries_treat_withheld_undeclared_and_non_scalar_fields_as_absent
         .equals("page.schema.0.schema.2.props.tooltip", u64::MAX.to_string())
         .equals(
             "page.schema.0.schema.2.expressions.value",
-            json!({"entryState": "secret", "fallback": u64::MAX.to_string()}),
+            json!({"entryValue": [{"state": "secret"}, {"value": u64::MAX.to_string()}]}),
         )
         .equals("page.schema.0.schema.3.props.value", false)
         .missing("page.schema.0.schema.3.expressions")
         .equals("page.schema.0.schema.4.props.value", Value::Null)
         .missing("page.schema.0.schema.4.expressions");
+}
+
+#[laravel::test]
+async fn expressions_read_rendered_item_selectors_but_direct_previews_only_read_fields() {
+    let schema = Schema::new([
+        Component::from(Repeater::new("notes").record_identity(true).schema([
+            TextEntry::new("_record").default("Missing"),
+            TextEntry::new("status").value(when(state("_record").is(7), "Existing", "New")),
+            TextEntry::new("private").value(state("private").is_filled()),
+        ])),
+        Repeater::new("private")
+            .record_identity(true)
+            .hidden(true)
+            .into(),
+        TextEntry::new("withheld")
+            .value(state("private.0._record").is_filled())
+            .into(),
+        TextEntry::new("container")
+            .value(state("notes.lead").is_filled())
+            .into(),
+        Repeater::new("private").key("plain").into(),
+        TextInput::new("trigger").live(true).into(),
+    ])
+    .from_state(true);
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async {
+                Ok(json!({
+                    "notes": {"lead": {"_record": 7, "private": "secret"}, "new": {}},
+                    "private": [{"_record": 9}]
+                }))
+            })
+            .schema(schema),
+    );
+    let mut values = json!({
+        "notes": ["lead", "new"], "notes.lead._record": 7, "notes.new._record": null,
+        "private": ["0"], "trigger": ""
+    });
+
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.props.state", &values)
+        .equals(
+            "page.schema.0.schema.0.schema.0.schema.0.props.value",
+            "Missing",
+        )
+        .missing("page.schema.0.schema.0.schema.0.schema.0.expressions")
+        .equals(
+            "page.schema.0.schema.0.schema.0.schema.1.props.value",
+            "Existing",
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.0.schema.1.expressions.value.entryValue.0.if.0.eq.0.state",
+            "notes.lead._record",
+        )
+        .equals("page.schema.0.schema.0.schema.0.schema.2.props.value", false)
+        .equals(
+            "page.schema.0.schema.0.schema.1.schema.1.props.value",
+            "New",
+        )
+        .equals("page.schema.0.schema.2.props.value", false)
+        .equals("page.schema.0.schema.3.props.value", false);
+
+    values["trigger"] = json!("edit");
+    let response = app
+        .post(METHODS)
+        .json(common::update("trigger", &values))
+        .await
+        .assert_ok()
+        .json();
+    assert!(response.get("state").is_none(), "{response}");
+    assert_eq!(response["schema"][2]["props"]["value"], false);
 }
 
 #[laravel::test]
@@ -553,7 +726,7 @@ async fn previews_do_not_read_raw_state_during_schema_or_visibility_resolution()
 }
 
 #[laravel::test]
-async fn explicit_values_and_dynamic_defaults_keep_state_entries_on_the_server() {
+async fn state_entries_send_expression_defaults_but_keep_callback_defaults_lazy_and_server_only() {
     let schema = Schema::new([
         Component::from(TextInput::new("city").default("Bath")),
         TextInput::new("region").default("\u{2003}").into(),
@@ -570,6 +743,10 @@ async fn explicit_values_and_dynamic_defaults_keep_state_entries_on_the_server()
         TextEntry::new("region")
             .default(|_| async { Ok(json!("South")) })
             .into(),
+        TextEntry::new("region")
+            .value(when(state("city").is("Bath"), "West", ""))
+            .default(|_| async { Err(laravel::Error::msg("unused default evaluated")) })
+            .into(),
     ])
     .from_state(true);
     let app = common::form_app(Form::new("settings").schema(schema));
@@ -583,9 +760,16 @@ async fn explicit_values_and_dynamic_defaults_keep_state_entries_on_the_server()
         .equals("page.schema.0.schema.3.props.value", "Bath")
         .missing("page.schema.0.schema.3.expressions")
         .equals("page.schema.0.schema.4.props.value", "West")
-        .missing("page.schema.0.schema.4.expressions")
+        .equals(
+            "page.schema.0.schema.4.expressions.value",
+            json!({"entryValue": [{"state": "region"}, {"if": [
+                {"eq": [{"state": "city"}, {"value": "Bath"}]}, {"value": "West"}, {"value": "Other"}
+            ]}]}),
+        )
         .equals("page.schema.0.schema.5.props.value", "South")
-        .missing("page.schema.0.schema.5.expressions");
+        .missing("page.schema.0.schema.5.expressions")
+        .equals("page.schema.0.schema.6.props.value", "West")
+        .missing("page.schema.0.schema.6.expressions");
 }
 
 #[laravel::test]
@@ -835,6 +1019,18 @@ async fn entries_reject_containers_and_custom_props_that_replace_the_displayed_v
     for schema in [
         Schema::new([TextEntry::new("customer")]).data(json!({"customer": {"secret": "private"}})),
         Schema::new([TextEntry::new("customer").default(json!(["private"]))]),
+        Schema::new([TextEntry::new("customer").value(when(
+            state("show").is_true(),
+            json!({"secret": "private"}),
+            json!("Guest"),
+        ))]),
+        Schema::new([TextEntry::new("customer")
+            .value(state("show").is_true())
+            .default(switch(
+                state("mode"),
+                json!("Guest"),
+                [case("all", json!(["private"]))],
+            ))]),
         Schema::new([Entry::custom(
             "customer",
             CustomComponent::new("card", json!({"value": 1})),

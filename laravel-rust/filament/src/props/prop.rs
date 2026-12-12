@@ -71,8 +71,13 @@ impl<T: Clone + Send + 'static> Prop<T> {
     /// The setting's [`Expression`] as the browser receives it, with state paths absolute for a
     /// component in the container with the state path levels `container`, or `None`.
     pub(crate) fn expression_at(&self, container: &[String]) -> Option<Value> {
+        self.expression_node_at(container)
+            .map(|node| node.to_json())
+    }
+
+    pub(crate) fn expression_node_at(&self, container: &[String]) -> Option<Node> {
         match &self.0 {
-            Inner::Expression(node, _) => Some(node.absolute(container).to_json()),
+            Inner::Expression(node, _) => Some(node.absolute(container)),
             _ => None,
         }
     }

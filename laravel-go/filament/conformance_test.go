@@ -835,6 +835,7 @@ func conformanceFixture() *filament.Panel {
 						return ctx.Request().Header.Get("X-Record-Parts-Protected") == "true", nil
 					}).
 					SubmittedWhenDisabled(true).Schema([]filament.Component{filament.NewTextInput("body").Disabled(protectedItems).SubmittedWhenDisabled(true)}),
+				filament.NewTextEntry("status").Value(filament.When(filament.State("_record").IsFilled(), "Existing", "New")),
 			}),
 		).FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"notes": []any{

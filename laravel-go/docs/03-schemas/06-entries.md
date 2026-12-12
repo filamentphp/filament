@@ -90,9 +90,11 @@ filament.NewTextEntry("plan").
 
 `ctx.EntryValue()` preserves the Go type of the resolved scalar, including a named type such as `type CustomerID uint64` returned by an expression. The `value` prop uses the underlying scalar, not its custom string or JSON representation.
 
-To avoid rounding in the browser, Filament sends integers outside the range `-9007199254740991` to `9007199254740991` as decimal strings in the `value` prop and in fixed defaults for form state previews. This also applies to integer `json.Number` values. When decoding JSON, use `Decoder.UseNumber()` to preserve large identifiers before passing them to `Data()`.
+To avoid rounding in the browser, Filament sends integers outside the range `-9007199254740991` to `9007199254740991` as decimal strings in the `value` prop, fixed defaults and expression results. This also applies to integer `json.Number` values. When decoding JSON, use `Decoder.UseNumber()` to preserve large identifiers before passing them to `Data()`.
 
-<DynamicSetting language="go" methods="Value() Default()" expressions="server" />
+<DynamicSetting language="go" methods="Value() Default()" expressions="browser" />
+
+In a [form summary](#showing-a-form-summary), the browser can follow both the value and its default. **Every branch of a browser expression and any fixed default in the rule are visible to the user, even when unused.** Use only strings, numbers, booleans or `nil` as results. Passing a callback to `Default()` keeps the entire value calculation on the server. The callback runs only when the value is blank.
 
 <DynamicSetting language="go" methods="Placeholder() Tooltip()" expressions="browser" />
 
@@ -160,7 +162,7 @@ You can read related data in the same callback or bind a related `Subject()` on 
 
 ## Showing a form summary
 
-Use `FromState(true)` to preview a field as the user types, without making the field live:
+Use `FromState(true)` to preview a field as the user types. To calculate a different value from form state, pass [expressions](expressions) to `Value()` and `Default()`. Neither approach requires a live field:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -172,19 +174,26 @@ filament.NewForm("edit").
 			Schema(filament.NewSchema([]filament.Component{
 				filament.NewTextEntry("city").
 					Default("Unknown"),
+				filament.NewTextEntry("delivery").
+					Value(filament.When(filament.State("address.city").Is("York"), "Local", "")).
+					Default(filament.When(filament.State("address.city").Is("Bath"), "Courier", "Standard")),
 			}).
 				FromState(true).
 				DataPath("address")),
 	})
 ```
 
-Filament reads `address.city` relative to the current container. In a repeater, each item reads its own fields. `DataPath()` only prefixes the entry lookup, not the fields' state paths. Only declared fields sent to the browser can supply a value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to schema data or a subject.
+The delivery entry shows `Local` for York. For other cities the value is blank, so the browser applies the default: `Courier` for Bath and `Standard` elsewhere. `Value()` expressions work without `FromState(true)` too.
+
+Filament reads `address.city` relative to the current container. In a repeater, each item reads its own fields. `DataPath()` only prefixes the entry lookup, not the state paths in expressions.
+
+`FromState(true)` reads only declared fields sent to the browser. Undeclared paths, withheld fields, lists and objects count as missing. Filament never falls back to schema data or a subject. Record selectors carried as repeater metadata aren't fields either, but an [explicit expression](expressions#building-expressions) can read them.
 
 While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `ResolveValue()` treats a direct `FromState(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `ctx.Get("city")`.
 
-The server resolves the initial value and any needed default. With no default or a fixed scalar default, the browser follows the field directly. **The browser receives the fixed default even when the field already has a value.** Only use a default the user is allowed to see.
+The server resolves the initial value and any needed default. If a fixed value, schema data or a `Value()` callback supplies a blank value, the browser can still follow a `Default()` expression. If the value is filled, Filament omits that expression.
 
-An explicit `Value()` or a callback or expression passed to `Default()` keeps the value calculation on the server. A dynamic default runs only when needed. Presentation callbacks also run on the server. Make the fields they depend on [live](../forms/live-updates) to recalculate as the user edits them. Here the server calculates the summary while the browser updates its label immediately:
+Value and presentation callbacks run only on the server. Make the fields they depend on [live](../forms/live-updates) to recalculate as the user edits them. Here the server calculates the summary while the browser updates its label immediately:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"

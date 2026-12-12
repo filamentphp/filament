@@ -213,6 +213,7 @@ func TestACustomFieldsProblemsStopTheApp(t *testing.T) {
 // title and a done flag.
 type tasks struct {
 	filament.FieldBase[*tasks]
+	identity string
 }
 
 var _ filament.Field = (*tasks)(nil)
@@ -224,6 +225,10 @@ func (t *tasks) Props(*filament.Context, filament.ResolvedField) (any, error) {
 func (t *tasks) ItemSchema() *filament.Prop[*filament.Schema] {
 	schema := filament.NewProp[*filament.Schema](filament.NewSchema([]filament.Component{filament.NewTextInput("title"), filament.NewTextInput("done")}))
 	return &schema
+}
+
+func (t *tasks) ItemIdentity() string {
+	return t.identity
 }
 
 func (t *tasks) ItemProps(ctx *filament.Context) (map[string]any, error) {
@@ -246,6 +251,20 @@ func TestACustomFieldWithItemsSendsPropsForEachItemReadInsideIt(t *testing.T) {
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.schema.0.schema.0.props", map[string]any{"item": "0", "done": true}).
 		AssertProp("page.schema.0.schema.0.schema.1.props", map[string]any{"item": "1", "done": false})
+}
+
+func TestACustomIdentityIsALiteralItemKeyInEntryExpressions(t *testing.T) {
+	field := &tasks{identity: "@odata.id"}
+	field.FieldBase = filament.NewFieldBase(field, "tasks", "tasks")
+	client := newPage(t, filament.NewForm("form").
+		FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"tasks": []any{map[string]any{"@odata.id": "Tasks(7)"}}}, nil
+		}).
+		Schema([]filament.Component{
+			field,
+			filament.NewTextEntry("saved").Value(filament.State("tasks.0.@odata.id").Is("Tasks(7)")),
+		}))
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.props.value", true)
 }
 
 // tags is a custom field whose value is a flat list of tags, each item

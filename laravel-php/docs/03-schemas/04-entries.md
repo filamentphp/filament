@@ -85,7 +85,7 @@ TextEntry::make('account_manager')
 
 Even `value(null)` skips the schema lookup. Zero, `'0'` and `false` keep their values and do not trigger the default or placeholder. Nonblank text keeps its surrounding spaces. Filament evaluates a default callback only when needed. Presentation callbacks such as `tooltip()` receive the resolved `$value`, including a default but never a placeholder.
 
-<DynamicSetting language="php" methods="value() default()" expressions="server" />
+<DynamicSetting language="php" methods="value() default()" expressions="browser" />
 
 <DynamicSetting language="php" methods="placeholder() tooltip()" expressions="browser" />
 
@@ -204,13 +204,32 @@ Form::make('edit')
     ]);
 ```
 
-Filament reads the entry name after any `dataPath()` prefix, relative to the current state container. In a repeater, that means the current item. Only declared fields sent to the browser can supply a value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to shared data or a subject.
+Filament reads the entry name after any `dataPath()` prefix, relative to the current state container. In a repeater, that means the current item. The prefix doesn't apply to `Expression::state()`. Only declared fields sent to the browser can supply a direct preview value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to shared data or a subject.
 
 While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `getValue($context)` treats a direct `fromState()` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `$context->get('city')`.
 
-The browser follows direct reads with no default or a fixed scalar default. **The fixed default reaches the browser even when the field already has a value.** Don't put private information in it.
+Use expressions in `value()` and `default()` to calculate a preview without `live()` or `fromState()`. Here the browser shows “Local” for York, “Courier” for Bath and “Standard” for other cities:
 
-If you set `value()` or pass a callback or expression to `default()`, the value updates only when the server renders the entry again. Presentation callbacks also run on the server. Here the label follows an expression in the browser, while the summary updates when the [live field](../04-forms/05-live-updates.md) triggers a server render:
+```php
+use Filament\Expression;
+use Filament\Schema\Components\TextEntry;
+
+TextEntry::make('delivery')
+    ->value(Expression::when(
+        Expression::state('city')->is('York'),
+        then: 'Local',
+        otherwise: null,
+    ))
+    ->default(Expression::when(
+        Expression::state('city')->is('Bath'),
+        then: 'Courier',
+        otherwise: 'Standard',
+    ));
+```
+
+The browser also follows a default expression when a direct state read is blank or the server supplies a blank value. **Every branch of a browser expression and any fixed default it uses reach the browser**, even when the field already has a value. Keep private calculations in callbacks.
+
+A `default()` callback keeps the entire value server-side so Filament calls it only when needed. A `value()` callback also runs only on the server. Here the label follows an expression in the browser, while the summary updates when the [live field](../04-forms/05-live-updates.md) triggers a server render:
 
 ```php
 use Filament\Context;
@@ -290,3 +309,5 @@ Score::make('rating')
 ```
 
 Register the matching [React renderer for `score`](../../../ui/docs/07-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](01-overview.md#adding-server-methods) as other schema components.
+
+If you override `getValue()`, Filament uses your result for rendering and presentation callbacks. The browser can't run your PHP code, so the value only updates on a server render.

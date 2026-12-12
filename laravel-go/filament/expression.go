@@ -28,12 +28,15 @@ import (
 type Expression[T any] struct{ node *expressionNode }
 
 type anyExpression interface {
-	resolveExpression(ctx *Context) (any, error)
+	entrySetting() entrySetting
 }
 
-// Convert the JSON result to T before a setting accepting any sees it.
-func (e Expression[T]) resolveExpression(ctx *Context) (any, error) {
-	return Prop[T]{expr: e.node}.Resolve(ctx)
+// Entries need the same conversion to `T` for both the server result and
+// every result branch the browser can select.
+func (e Expression[T]) entrySetting() entrySetting {
+	return entrySetting{Prop: Prop[any]{expr: e.node}, decode: func(value any) (any, error) {
+		return result[T](value)
+	}}
 }
 
 // Operand is a value that an expression compares: the value at a state path,
@@ -212,8 +215,6 @@ func (n *expressionNode) MarshalJSON() ([]byte, error) {
 	switch n.op {
 	case "state":
 		return json.Marshal(map[string]any{"state": n.path})
-	case "entryState":
-		return json.Marshal(map[string]any{"entryState": n.path, "fallback": n.value})
 	case "value":
 		return json.Marshal(map[string]any{"value": n.value})
 	case "filled", "not":
@@ -236,7 +237,7 @@ func (n *expressionNode) MarshalJSON() ([]byte, error) {
 func (n *expressionNode) absolute(container []string) *expressionNode {
 	copied := *n
 
-	if n.op == "state" || n.op == "entryState" {
+	if n.op == "state" {
 		copied.path = relative(container, nil, n.path)
 
 		return &copied
@@ -260,12 +261,18 @@ func (n *expressionNode) evaluate(ctx *Context) any {
 		// still read the value.
 		path := relative(ctx.where.container, nil, n.path)
 		if tree := ctx.where.tree; tree != nil {
-			if len(tree.fieldsAt(path)) == 0 {
+			// A hidden callback that fails here fails the request later in `own()`.
+			shown, err := tree.browserPaths(ctx, ctx.State)
+			if err != nil {
 				return nil
 			}
-			// A hidden callback that fails here fails the request later,
-			// in `own()`, so the real value read meanwhile never shows.
-			if withheld, err := tree.withholds(ctx, path, ctx.State); err == nil && withheld {
+			if selector, ok := shown.selectors[path]; ok {
+				item, _ := getPath(ctx.State, selector.itemPath)
+				values, _ := item.(map[string]any)
+
+				return jsonValue(values[selector.identity])
+			}
+			if !shown.fields[path] {
 				return nil
 			}
 		}

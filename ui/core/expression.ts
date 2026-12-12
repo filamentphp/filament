@@ -13,12 +13,16 @@ export function evaluate(
         return ownValue(values, expression.state) ?? null
     }
 
-    if ('entryState' in expression) {
-        const value = ownValue(values, expression.entryState) ?? null
+    if ('entryValue' in expression) {
+        for (const candidate of expression.entryValue) {
+            const value = evaluate(candidate, values)
 
-        return typeof value === 'object' || blank(value)
-            ? expression.fallback
-            : value
+            if (typeof value !== 'object' && !blank(value)) {
+                return value
+            }
+        }
+
+        return null
     }
 
     if ('value' in expression) {

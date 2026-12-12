@@ -751,8 +751,8 @@ impl Form {
             let from_server = tree.path_from_server(path, context, after).await?;
 
             let items = field.to_browser(&here, after, after.get(path)).await?;
-            flatten(field, path, items.clone(), &mut held);
             let value = field.flat(items.clone());
+            held.insert(path.to_owned(), value.clone());
 
             if sent.as_ref() != Some(&value) && (sent.is_none() || !from_server) {
                 changes.insert(path.to_owned(), value);
@@ -762,7 +762,11 @@ impl Form {
                 for (key, item) in items {
                     let prefix = format!("{path}.{key}.");
                     let path = format!("{prefix}{identity}");
+                    if !tree.paths.selectors.contains_key(&path) {
+                        continue;
+                    }
                     let value = item.get(identity).cloned().unwrap_or(Value::Null);
+                    held.insert(path.clone(), value.clone());
                     if input.get(&path) != Some(&value) {
                         changes.insert(path, value);
                         replaced.push(prefix);
@@ -802,8 +806,13 @@ impl Form {
 
         for (_, field, path) in tree.fields() {
             if !tree.path_withheld(path, context, state).await? {
-                flatten(field, path, state.get(path), &mut flat);
+                flat.insert(path.to_owned(), field.flat(state.get(path)));
             }
+        }
+
+        // A visible field may share rows with a hidden field that owns their selectors.
+        for (path, selector) in &tree.paths.selectors {
+            flat.insert(path.clone(), selector.read(state));
         }
 
         Ok(flat)

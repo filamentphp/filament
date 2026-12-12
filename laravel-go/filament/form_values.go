@@ -802,6 +802,11 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 	held := map[string]any{}
 	var replaced []string
 
+	shown, err := resolved.browserPaths(ctx, after)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
 		field := entry.field
@@ -813,12 +818,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 
 		// The browser holds no value for a field hidden by a fixed value or
 		// a callback, and gets none.
-		hides, err := resolved.withholds(ctx, entry.path, after)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		if hides {
+		if !shown.fields[entry.path] {
 			continue
 		}
 
@@ -864,6 +864,9 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 		if identity := field.ItemIdentity(); identity != "" {
 			for _, item := range items {
 				path := entry.path + "." + item.Key + "." + identity
+				if _, ok := shown.selectors[path]; !ok {
+					continue
+				}
 				value, err := normalize(item.Values[identity])
 				if err != nil {
 					return nil, nil, err
@@ -893,22 +896,26 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 // of fields hidden by a fixed value or a callback, which the browser never
 // shows, and which the server resets to their initial values anyway.
 func flat(ctx context.Context, resolved *tree, state *FormState) (map[string]any, error) {
+	shown, err := resolved.browserPaths(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+
 	values := map[string]any{}
 
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
-
-		hides, err := resolved.withholds(ctx, entry.path, state)
-		if err != nil {
-			return nil, err
+		if !shown.fields[entry.path] {
+			continue
 		}
 
-		if !hides {
-			values[entry.path] = entry.field.flat(state.Get(entry.path))
-			if identity := entry.field.ItemIdentity(); identity != "" {
-				items, _ := state.Get(entry.path).(Items)
-				for _, item := range items {
-					values[entry.path+"."+item.Key+"."+identity] = cloneValue(item.Values[identity])
+		values[entry.path] = entry.field.flat(state.Get(entry.path))
+		if identity := entry.field.ItemIdentity(); identity != "" {
+			items, _ := state.Get(entry.path).(Items)
+			for _, item := range items {
+				path := entry.path + "." + item.Key + "." + identity
+				if _, ok := shown.selectors[path]; ok {
+					values[path] = cloneValue(item.Values[identity])
 				}
 			}
 		}

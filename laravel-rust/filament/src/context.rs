@@ -1,10 +1,10 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use laravel::http::Request;
 use serde_json::{Map, Value};
 
-use crate::forms::{FormState, item_keys, relative};
+use crate::forms::{FormState, get_path, item_keys, relative};
 use crate::schema::EntryScope;
 use crate::subject::{Replacement, Scope};
 use crate::tree::Memo;
@@ -13,6 +13,29 @@ use crate::tree::Memo;
 pub(crate) struct ItemScope {
     pub(crate) subject: Option<Arc<Scope>>,
     pub(crate) defaults: EntryScope,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct BrowserPaths {
+    pub(crate) fields: BTreeSet<String>,
+    pub(crate) withheld: BTreeSet<String>,
+    pub(crate) selectors: BTreeMap<String, ItemSelector>,
+}
+
+#[derive(Debug)]
+pub(crate) struct ItemSelector {
+    pub(crate) item_path: String,
+    pub(crate) identity: String,
+}
+
+impl ItemSelector {
+    pub(crate) fn read(&self, state: &FormState) -> Value {
+        // A custom identity such as `@odata.id` is a literal item key.
+        get_path(&state.snapshot(), &self.item_path)
+            .and_then(|item| item.get(&self.identity))
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
 }
 
 /// What a callback runs with, such as a select's options closure: the request, and the values
@@ -63,10 +86,7 @@ pub struct Context {
     /// The state paths of the form's fields with items, which expressions read as their
     /// item keys.
     items: Arc<BTreeSet<String>>,
-    /// The state paths whose values the browser doesn't get, which expressions read as `null`.
-    withheld: Arc<BTreeSet<String>>,
-    /// The declared field paths in a resolved form. Other paths read as `null` in expressions.
-    field_paths: Option<Arc<BTreeSet<String>>>,
+    paths: Option<Arc<BrowserPaths>>,
 }
 
 impl Context {
@@ -86,8 +106,7 @@ impl Context {
             memo: Arc::default(),
             disabled: false,
             items: Arc::default(),
-            withheld: Arc::default(),
-            field_paths: None,
+            paths: None,
         }
     }
 
@@ -128,8 +147,7 @@ impl Context {
             memo: Arc::clone(&self.memo),
             disabled: self.disabled,
             items: Arc::clone(&self.items),
-            withheld: Arc::clone(&self.withheld),
-            field_paths: self.field_paths.clone(),
+            paths: self.paths.clone(),
         }
     }
 
@@ -188,19 +206,16 @@ impl Context {
         }
     }
 
-    /// The same request and state, in a form whose fields with items are at `items`, and
-    /// whose values at `withheld` the browser doesn't get. When present, `field_paths` limits
-    /// expression reads to declared fields, matching the browser's flat state.
+    /// The same request and state, in a form whose fields with items are at `items`. Once
+    /// resolved, `paths` limits expressions to the browser's fields and rendered item selectors.
     pub(crate) fn with_paths(
         &self,
         items: Arc<BTreeSet<String>>,
-        withheld: Arc<BTreeSet<String>>,
-        field_paths: Option<Arc<BTreeSet<String>>>,
+        paths: Option<Arc<BrowserPaths>>,
     ) -> Self {
         Self {
             items,
-            withheld,
-            field_paths,
+            paths,
             ..self.clone()
         }
     }
@@ -209,16 +224,14 @@ impl Context {
     // must not fall through to raw state or subscribe to an item's identity metadata.
     pub(crate) fn entry_state(&self, path: &str) -> (Value, Option<String>) {
         let path = relative(&self.container, &[], path);
-        if !self
-            .field_paths
-            .as_ref()
-            .is_some_and(|paths| paths.contains(&path))
-            || self.items.contains(&path)
-        {
+        let Some(paths) = &self.paths else {
+            return (Value::Null, None);
+        };
+        if !paths.fields.contains(&path) || self.items.contains(&path) {
             return (Value::Null, None);
         }
 
-        let value = if self.withheld.contains(&path) {
+        let value = if paths.withheld.contains(&path) {
             Value::Null
         } else {
             match self.state.get(&path) {
@@ -235,13 +248,13 @@ impl Context {
     pub(crate) fn browser_value(&self, path: &str) -> Value {
         let path = relative(&self.container, &[], path);
 
-        if self.withheld.contains(&path)
-            || self
-                .field_paths
-                .as_ref()
-                .is_some_and(|paths| !paths.contains(&path))
-        {
-            return Value::Null;
+        if let Some(paths) = &self.paths {
+            if let Some(selector) = paths.selectors.get(&path) {
+                return selector.read(&self.state);
+            }
+            if paths.withheld.contains(&path) || !paths.fields.contains(&path) {
+                return Value::Null;
+            }
         }
 
         let value = self.state.get(&path);

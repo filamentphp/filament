@@ -23,6 +23,9 @@ class Tree
     /** @var array<string, list<ResolvedComponent>> */
     protected array $byPath = [];
 
+    /** @var array<string, list<array{ResolvedComponent, string, string}>> */
+    private array $identityOwners = [];
+
     /** @var array<string, list<ResolvedComponent>> */
     private array $children = [];
 
@@ -155,8 +158,13 @@ class Tree
                 }
 
                 $children = [];
+                $identity = $component->getItemIdentity();
 
                 foreach (array_keys($items) as $itemIndex => $item) {
+                    if ($identity !== null) {
+                        $this->identityOwners["{$path}.{$item}.{$identity}"][] = [$entry, "{$path}.{$item}", $identity];
+                    }
+
                     $child = new Item((string) $item, $component, $itemIndex);
 
                     if (($relationship = $component->getRelationship($bound->getSubjectType())) !== null) {
@@ -235,6 +243,14 @@ class Tree
                 $field = $entry->component;
 
                 return $field->getItemSchema() === null ? $state->get($path) : array_map(strval(...), array_keys(Items::keyed($state->get($path))));
+            }
+        }
+
+        foreach ($this->identityOwners[$path] ?? [] as [$owner, $itemPath, $identity]) {
+            if (! $owner->isServerHidden($context, $state)) {
+                $item = $state->get($itemPath);
+
+                return is_array($item) ? ($item[$identity] ?? null) : null;
             }
         }
 

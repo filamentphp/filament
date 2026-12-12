@@ -51,7 +51,9 @@ Use an expression when the setting depends only on the form's values. Use a call
 
 You may read a value from the form's state with `filament.State()`, passing a state path relative to the component's container. It reads the path as `ctx.Get()` does. Each leading `../` leaves one level, such as a [repeater](../forms/repeater) item, and a leading `/` starts from the form. A repeater's value reads as the list of its item keys.
 
-Read fields' values with `filament.State()`. Only declared field paths are readable: container paths and undeclared paths within field values read as `null` on both server and browser. A server-hidden field also reads as `null` unless a non-server-hidden field shares its path.
+`filament.State()` reads declared fields and the record selectors sent to the browser for rendered items. For example, inside a repeater with `RecordIdentity(true)`, `filament.State("_record").IsFilled()` tells you whether the item carries a selector. Never use this untrusted value to authorize access to a record.
+
+Container paths and undeclared paths within field values read as `null` on both server and browser. A server-hidden field also reads as `null` unless a non-server-hidden field shares its path. Hiding a repeater on the server also withholds its selectors.
 
 An expression reads only the form's state and the values written into it. You may write in a value the server worked out with `filament.Value()`, such as one that a [`Schema()`](overview#working-out-components-from-the-forms-state) callback read from the request. The value must encode to JSON.
 
@@ -96,7 +98,7 @@ filament.NewTextInput("contact").
 
 The browser follows an expression only when the component sends the rule with its props, using `filament.Prop`, as the [custom component guide](custom-components#following-expressions) explains. A server callback sends its resolved result, not executable Go. Fields read by a callback need [live updates](../forms/live-updates) when their changes should trigger a new server result.
 
-Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the expression's declared-field state view: server-hidden fields read as `nil`. Use a callback when you need protected values or server services.
+Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A field default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the same state paths: server-hidden fields read as `nil`. Use a callback when you need protected values or server services.
 
 The note beside each method states where expressions run. Where supported, fixed values, callbacks and expressions share a setter; the last call replaces the previous setting.
 

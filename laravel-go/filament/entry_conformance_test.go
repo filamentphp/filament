@@ -39,6 +39,9 @@ func entriesConformancePage() *filament.Page {
 				filament.NewTextEntry("city").Default("Unknown"),
 				filament.NewTextEntry("city").Value("Original"),
 				filament.NewTextEntry("summary").Placeholder("Missing"),
+				filament.NewTextEntry("delivery").
+					Value(filament.When(filament.State("city").Is("York"), "Local", "")).
+					Default(filament.When(filament.State("city").Is("Bath"), "Courier", "Standard")),
 			}).FromState(true)),
 		),
 		filament.NewSection("Account").Key("account").Schema(filament.NewSchema([]filament.Component{

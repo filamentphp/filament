@@ -201,6 +201,7 @@ test('entries keep all eight slots in reading order and an accessible placeholde
 })
 
 test('entries preview the current field without a request or a second submitted value', async (context) => {
+    const rating = { state: 'review.rating' }
     const page = await renderEntries(context, [
         {
             type: 'form',
@@ -224,14 +225,37 @@ test('entries preview the current field without a request or a second submitted 
                 {
                     ...entry('Preview', '3'),
                     expressions: {
-                        value: { entryState: 'review.rating', fallback: null },
+                        value: { entryValue: [rating, { value: null }] },
                     },
                 },
                 {
                     ...entry('Score', '3', { maximum: 5 }),
                     type: 'score',
                     expressions: {
-                        value: { entryState: 'review.rating', fallback: 0 },
+                        value: { entryValue: [rating, { value: 0 }] },
+                    },
+                },
+                {
+                    ...entry('Verdict', 'Review'),
+                    expressions: {
+                        value: {
+                            entryValue: [
+                                {
+                                    if: [
+                                        { gt: [rating, { value: 3 }] },
+                                        { value: 'Approved' },
+                                        { value: null },
+                                    ],
+                                },
+                                {
+                                    if: [
+                                        { filled: rating },
+                                        { value: 'Review' },
+                                        { value: null },
+                                    ],
+                                },
+                            ],
+                        },
                     },
                 },
             ],
@@ -242,12 +266,18 @@ test('entries preview the current field without a request or a second submitted 
     const input = page.getByRole('textbox', { name: 'Rating' })
     const preview = page.getByRole('group', { name: 'Preview' })
     const score = page.getByRole('group', { name: 'Score' })
+    const verdict = page.getByRole('group', { name: 'Verdict' })
+    await expect(verdict).toContainText('Review')
     await input.fill('   ')
     await expect(preview).toContainText('Unknown')
     await expect(score).toContainText('0 / 5')
+    await expect(verdict).toContainText('Unknown')
+    await input.fill('2')
+    await expect(verdict).toContainText('Review')
     await input.fill('4')
     await expect(preview).toContainText('4')
     await expect(score).toContainText('4 / 5')
+    await expect(verdict).toContainText('Approved')
     await expect(page.getByRole('group', { name: 'Original' })).toContainText(
         '3',
     )

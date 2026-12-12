@@ -35,9 +35,8 @@ type tree struct {
 	// each one a callback hides is hidden.
 	flags       map[int]ownFlags
 	hiddenUsing map[int]bool
-	// withheld are the state paths whose values the browser doesn't get,
-	// for values, once worked out.
-	withheld map[string]bool
+	// shown holds the field and selector paths sent to the browser for values.
+	shown *browserPaths
 	// byKey is the first component with each absolute key, and byPath the
 	// fields at each state path, in definition order. Lookups run once per
 	// field in a request, so they don't scan the entries each time.
@@ -677,21 +676,26 @@ func (t *tree) hiddenByCallback(ctx context.Context, index int, state *FormState
 	return value, err
 }
 
-// withheldPaths returns the state paths whose values the browser doesn't
-// get, for state: those where every field is hidden by a fixed value or a
-// callback, by itself or with a component around it, such as the fields of
-// a hidden repeater's items, and its item keys. An Expression reads each as nil,
-// as the browser does. Only fixed values and callbacks withhold a path, so
-// working these out evaluates no Expression; one a hidden callback evaluates
-// reads every value.
-func (t *tree) withheldPaths(ctx context.Context, state *FormState) (map[string]bool, error) {
+type browserPaths struct {
+	fields    map[string]bool
+	selectors map[string]itemSelector
+}
+
+type itemSelector struct {
+	itemPath string
+	identity string
+}
+
+// Only fixed settings and callbacks withhold values from the browser.
+// Expressions can reveal a component again without a server render.
+func (t *tree) browserPaths(ctx context.Context, state *FormState) (*browserPaths, error) {
 	remembered := t.holds(state)
-	if t.withheld != nil && remembered {
-		return t.withheld, nil
+	if t.shown != nil && remembered {
+		return t.shown, nil
 	}
 
 	hidden := map[int]bool{}
-	shown := map[string]bool{}
+	shown := &browserPaths{fields: map[string]bool{}, selectors: map[string]itemSelector{}}
 
 	for _, index := range t.fieldIndexes {
 		withheld := false
@@ -712,32 +716,27 @@ func (t *tree) withheldPaths(ctx context.Context, state *FormState) (map[string]
 			}
 		}
 
-		if !withheld {
-			shown[t.entries[index].path] = true
+		if withheld {
+			continue
 		}
-	}
 
-	withheld := map[string]bool{}
-
-	for path := range t.byPath {
-		if !shown[path] {
-			withheld[path] = true
+		entry := &t.entries[index]
+		shown.fields[entry.path] = true
+		// A plain collection can share the path of a hidden collection
+		// without exposing the hidden collection's selectors.
+		if identity := entry.field.ItemIdentity(); identity != "" {
+			for _, item := range entry.itemIndexes {
+				path := t.entries[item].path
+				shown.selectors[path+"."+identity] = itemSelector{itemPath: path, identity: identity}
+			}
 		}
 	}
 
 	if remembered {
-		t.withheld = withheld
+		t.shown = shown
 	}
 
-	return withheld, nil
-}
-
-// withholds reports whether the browser gets no value at the state path
-// path for state, as [tree.withheldPaths] works out.
-func (t *tree) withholds(ctx context.Context, path string, state *FormState) (bool, error) {
-	withheld, err := t.withheldPaths(ctx, state)
-
-	return withheld[path], err
+	return shown, nil
 }
 
 // own returns whether the entry index is hidden, and whether it's disabled,

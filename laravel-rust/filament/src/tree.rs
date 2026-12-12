@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
 
-use crate::context::ItemScope;
+use crate::context::{BrowserPaths, ItemScope, ItemSelector};
 #[cfg(feature = "database")]
 use crate::forms::get_path;
 use crate::forms::{
@@ -288,13 +288,10 @@ pub(crate) struct Tree {
     by_key: HashMap<String, usize>,
     /// The fields at each state path, in definition order.
     by_path: HashMap<String, Vec<usize>>,
-    field_paths: Arc<BTreeSet<String>>,
+    pub(crate) paths: Arc<BrowserPaths>,
     /// The state paths of the fields with items, which expressions read as the browser holds
     /// them: their item keys in order.
     items: Arc<BTreeSet<String>>,
-    /// The state paths whose values the browser doesn't get for `values`, as
-    /// [`Tree::path_withheld`] says, which expressions read as `null`.
-    withheld: Arc<BTreeSet<String>>,
     /// What each `hidden()` closure returned for `values`, by entry, so working out the
     /// withheld paths doesn't run them again.
     hidden_by_closure: HashMap<usize, bool>,
@@ -318,11 +315,7 @@ impl Tree {
     /// The context for the form's own settings, which reads the values of fields with items,
     /// and those the browser doesn't get, as expressions do.
     pub(crate) fn root(&self, context: &Context) -> Context {
-        context.with_paths(
-            Arc::clone(&self.items),
-            Arc::clone(&self.withheld),
-            Some(Arc::clone(&self.field_paths)),
-        )
+        context.with_paths(Arc::clone(&self.items), Some(Arc::clone(&self.paths)))
     }
 
     /// Freezes write decisions before projection or submission transforms can lose helpers
@@ -575,10 +568,10 @@ impl Tree {
         let flags = OwnFlags {
             hidden: match self.hidden_by_closure.get(&index) {
                 Some(hidden) if remembered => *hidden,
-                // A closure runs without the withheld paths, as [`withheld`] runs it, since
+                // A closure runs without the withheld paths, as `browser_paths()` runs it, since
                 // they depend on it. An expression reads them as the browser does.
                 _ if !hidden.is_expression() => {
-                    let without = context.with_paths(Arc::clone(&self.items), Arc::default(), None);
+                    let without = context.with_paths(Arc::clone(&self.items), None);
                     hidden.resolve_in(&without, state).await?
                 }
                 _ => hidden.resolve_in(&context, state).await?,
@@ -624,12 +617,10 @@ impl Tree {
             } else if let Some(hidden) = self.hidden_by_closure.get(&index) {
                 *hidden
             } else {
-                let here = self.at(context, index).with_paths(
-                    Arc::clone(&self.items),
-                    Arc::default(),
-                    None,
-                );
-                prop.resolve_in(&here, state).await?
+                let without = self
+                    .at(context, index)
+                    .with_paths(Arc::clone(&self.items), None);
+                prop.resolve_in(&without, state).await?
             };
             if own {
                 hidden.insert(index);
@@ -1049,9 +1040,9 @@ pub(crate) async fn resolve<'a>(
         }
     }
 
-    let (withheld, hidden_by_closure) = match mode {
+    let (paths, hidden_by_closure) = match mode {
         Mode::Live { context, state, .. } => {
-            withheld(&entries, &by_path, &items, context, state).await?
+            browser_paths(&entries, &by_path, &items, context, state).await?
         }
         Mode::Static => Default::default(),
     };
@@ -1066,25 +1057,22 @@ pub(crate) async fn resolve<'a>(
         root_keys: keys.to_vec(),
         roots,
         by_key,
-        field_paths: Arc::new(by_path.keys().cloned().collect()),
         by_path,
+        paths: Arc::new(paths),
         items: Arc::new(items),
-        withheld: Arc::new(withheld),
         hidden_by_closure,
     })
 }
 
-/// The state paths of `entries` whose values the browser doesn't get for `state`: those where
-/// every field is hidden by a fixed value or a closure, by itself or with a component around
-/// it, and what each `hidden()` closure returned, by entry. A closure reads the state without
-/// expressions, so this needs none of the withheld paths.
-async fn withheld(
+/// The form's field paths, those withheld from the browser, the selectors of rendered items
+/// and what each `hidden()` closure returned, by entry.
+async fn browser_paths(
     entries: &[Entry],
     by_path: &HashMap<String, Vec<usize>>,
     items: &BTreeSet<String>,
     context: &Context,
     state: &FormState,
-) -> laravel::Result<(BTreeSet<String>, HashMap<usize, bool>)> {
+) -> laravel::Result<(BrowserPaths, HashMap<usize, bool>)> {
     // A tree without fields, such as a page's, withholds nothing, so its components'
     // `hidden()` closures don't run for it.
     if by_path.is_empty() {
@@ -1094,6 +1082,7 @@ async fn withheld(
     let items = Arc::new(items.clone());
     let mut hidden = vec![false; entries.len()];
     let mut by_closure = HashMap::new();
+    let mut selectors = BTreeMap::new();
 
     // Each entry comes after the components around it.
     for (index, entry) in entries.iter().enumerate() {
@@ -1108,10 +1097,7 @@ async fn withheld(
                 if let Some(fixed) = prop.value() {
                     *fixed
                 } else {
-                    let at =
-                        entry
-                            .context(context)
-                            .with_paths(Arc::clone(&items), Arc::default(), None);
+                    let at = entry.context(context).with_paths(Arc::clone(&items), None);
                     let resolved = prop.resolve_in(&at, state).await?;
                     by_closure.insert(index, resolved);
                     resolved
@@ -1121,6 +1107,23 @@ async fn withheld(
         };
 
         hidden[index] = own || entry.parent.is_some_and(|parent| hidden[parent]);
+
+        if !hidden[index]
+            && entry.item.is_some()
+            && let Some(path) = &entry.path
+            && let Some(identity) = entry
+                .parent
+                .and_then(|parent| entries[parent].field())
+                .and_then(Field::item_identity)
+        {
+            selectors.insert(
+                format!("{path}.{identity}"),
+                ItemSelector {
+                    item_path: path.clone(),
+                    identity: identity.to_owned(),
+                },
+            );
+        }
     }
 
     let withheld = by_path
@@ -1129,7 +1132,13 @@ async fn withheld(
         .map(|(path, _)| path.clone())
         .collect();
 
-    Ok((withheld, by_closure))
+    let paths = BrowserPaths {
+        fields: by_path.keys().cloned().collect(),
+        withheld,
+        selectors,
+    };
+
+    Ok((paths, by_closure))
 }
 
 /// Walks the components into `entries` and returns the values they were walked for. A walk

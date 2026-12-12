@@ -149,7 +149,8 @@ export interface HiddenSchemaComponent {
  *
  * - `state`: the value of the field at this state path, absolute in the form,
  *   or `null`.
- * - `entryState`: a nonblank scalar at this absolute state path, or `fallback`.
+ * - `entryValue`: the first nonblank scalar from the source and default,
+ *   or `null` if neither supplies one.
  * - `value`: a fixed value.
  * - `eq`: whether two values are the same JSON, without converting types,
  *   comparing numbers by value.
@@ -168,7 +169,7 @@ export interface HiddenSchemaComponent {
  */
 export type Expression =
     | { state: string }
-    | { entryState: string; fallback: EntryProps['value'] }
+    | { entryValue: [Expression, Expression] }
     | { value: FormValue }
     | { eq: [Expression, Expression] }
     | { in: [Expression, Expression] }

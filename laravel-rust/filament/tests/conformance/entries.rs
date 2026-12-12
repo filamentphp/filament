@@ -9,13 +9,6 @@ use filament::{Context, Page, Schema};
 use serde_json::{Value, json};
 
 pub(super) fn page() -> Page {
-    let preview = Schema::new([
-        TextEntry::new("city"),
-        TextEntry::new("city").default("Unknown"),
-        TextEntry::new("city").value("Original"),
-        TextEntry::new("summary").placeholder("Missing"),
-    ])
-    .from_state(true);
     let received = Arc::default();
     let form = super::recording_into(
         "edit",
@@ -28,7 +21,7 @@ pub(super) fn page() -> Page {
                 })
                 .label(when(state("city").is("York"), "Office", "Location"))
                 .into(),
-            Section::new("Preview").schema(preview).into(),
+            preview().into(),
         ],
         Arc::clone(&received),
     )
@@ -111,6 +104,21 @@ pub(super) fn page() -> Page {
     }));
 
     Page::new("entries").schema(schema)
+}
+
+fn preview() -> Section {
+    let entries = Schema::new([
+        TextEntry::new("city"),
+        TextEntry::new("city").default("Unknown"),
+        TextEntry::new("city").value("Original"),
+        TextEntry::new("summary").placeholder("Missing"),
+        TextEntry::new("delivery")
+            .value(when(state("city").is("York"), "Local", ""))
+            .default(when(state("city").is("Bath"), "Courier", "Standard")),
+    ])
+    .from_state(true);
+
+    Section::new("Preview").schema(entries)
 }
 
 fn account() -> Section {

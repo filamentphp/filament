@@ -2,6 +2,7 @@
 
 namespace Filament;
 
+use Closure;
 use Filament\Expression\Operand;
 use InvalidArgumentException;
 
@@ -121,7 +122,18 @@ class Expression extends Operand
      */
     public function orIfNull(string $fallback): self
     {
-        $result = static fn (Operand $operand): Operand => $operand->operation === 'value' && $operand->literal === null ? self::value($fallback) : $operand;
+        return $this->mapResults(static fn (mixed $value): mixed => $value ?? $fallback);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  Closure(mixed): mixed  $map
+     * @return self<mixed>
+     */
+    public function mapResults(Closure $map): self
+    {
+        $result = static fn (Operand $operand): Operand => $operand->operation === 'value' ? self::value($map($operand->literal)) : $operand;
 
         return match ($this->operation) {
             'if' => new self('if', arguments: [$this->arguments[0], $result($this->arguments[1]), $result($this->arguments[2])]),

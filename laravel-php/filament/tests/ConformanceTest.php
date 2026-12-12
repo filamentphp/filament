@@ -364,6 +364,7 @@ class ConformanceFixture
                             ->submittedWhenDisabled()->schema([
                                 TextInput::make('body')->disabled(static fn (Context $context): bool => $context->request->header('X-Record-Items-Protected') === 'true')->submittedWhenDisabled(),
                             ]),
+                        TextEntry::make('status')->value(Expression::when(Expression::state('_record')->isFilled(), then: 'Existing', otherwise: 'New')),
                     ]),
             ])->fillUsing(static fn (): array => ['notes' => [
                 ['_record' => 7, 'body' => 'First', 'parts' => [['_record' => 21, 'body' => 'Nested']]],
@@ -459,6 +460,9 @@ class ConformanceFixture
                     TextEntry::make('city')->default('Unknown'),
                     TextEntry::make('city')->value('Original'),
                     TextEntry::make('summary')->placeholder('Missing'),
+                    TextEntry::make('delivery')
+                        ->value(Expression::when(Expression::state('city')->is('York'), then: 'Local', otherwise: ''))
+                        ->default(Expression::when(Expression::state('city')->is('Bath'), then: 'Courier', otherwise: 'Standard')),
                 ])),
             ], initial: ['city' => 'Bath']),
             Section::make('Account')->key('account')->schema(Schema::make()->dataPath('account')->inlineLabel()->components([

@@ -31,8 +31,8 @@ use filament::forms::{
 };
 use filament::props::{Prop, Props};
 use filament::schema::{
-    Breakpoint, Component, CustomComponent, Gap, HeadingLevel, Section, Span, Text, TextSize,
-    TextWeight,
+    Breakpoint, Component, CustomComponent, Gap, HeadingLevel, Section, Span, Text, TextEntry,
+    TextSize, TextWeight,
 };
 use filament::{Color, Context, Page, Panel, Schema};
 use laravel::testing::TestResponse;
@@ -1557,6 +1557,9 @@ fn record_items() -> Page {
                         .schema([TextInput::new("body")
                             .disabled(protected_items)
                             .submitted_when_disabled(true)])
+                        .into(),
+                    TextEntry::new("status")
+                        .value(when(state("_record").is_filled(), "Existing", "New"))
                         .into(),
                 ])
                 .into(),

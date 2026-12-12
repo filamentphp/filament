@@ -106,11 +106,11 @@ it('reads public properties on an `ArrayAccess` subject only when the offset is 
         ->and($nodes[1]['props']->value)->toBe('Offset');
 });
 
-it('keeps value and default expressions on the server while sending scoped presentation expressions', function (): void {
+it('scopes value, default and presentation expressions to the same state container', function (): void {
     $context = new Context(Request::create('/'), new State(['address' => ['city' => 'York']]), 'address');
     $inYork = Expression::state('city')->is('York');
     $entry = TextEntry::make('local_plan')
-        ->value(Expression::when($inYork, then: null, otherwise: 'Private'))
+        ->value(Expression::when($inYork, then: null, otherwise: 9007199254740993))
         ->default(Expression::when($inYork, then: 'Standard', otherwise: 'Other'))
         ->label(Expression::when($inYork, then: '', otherwise: 'Plan'))
         ->placeholder(Expression::when($inYork, then: '', otherwise: 'None'))
@@ -123,9 +123,61 @@ it('keeps value and default expressions on the server while sending scoped prese
         'label' => 'Local plan', 'value' => 'Standard', 'placeholder' => null, 'hiddenLabel' => true,
         'inlineLabel' => false, 'alignment' => 'end', 'tooltip' => 'Local', 'url' => '/plans', 'openUrlInNewTab' => true,
     ])->and($context->getExpressions())->toHaveKeys(['label', 'placeholder', 'hiddenLabel', 'inlineLabel', 'alignment', 'tooltip', 'url', 'openUrlInNewTab'])
-        ->toHaveCount(8)
+        ->toHaveCount(9)
+        ->and($context->getExpressions()['value'])->toBe(['entryValue' => [
+            ['if' => [$inYork->toArray('address'), ['value' => null], ['value' => '9007199254740993']]],
+            ['if' => [$inYork->toArray('address'), ['value' => 'Standard'], ['value' => 'Other']]],
+        ]])
         ->and($context->getExpressions()['hiddenLabel'])->toBe(['eq' => [['state' => 'address.city'], ['value' => 'York']]]);
 });
+
+it('only sends an expression default for a blank server value and never evaluates the source twice', function (): void {
+    $calls = 0;
+    $context = new Context(Request::create('/'));
+    $fallback = Expression::switch(Expression::state('city'), otherwise: false, cases: [['', 9007199254740993], ['York', '  ']]);
+    $entry = TextEntry::make('plan')->value(static function () use (&$calls): ?string {
+        return ++$calls === 1 ? null : 'Original';
+    })->default($fallback);
+
+    expect($entry->getProps($context)['value'])->toBeFalse()
+        ->and($context->getExpressions()['value'])->toBe(['entryValue' => [
+            ['value' => null],
+            ['switch' => ['state' => 'city'], 'cases' => [['', ['value' => '9007199254740993']], ['York', ['value' => null]]], 'otherwise' => ['value' => false]],
+        ]])
+        ->and($entry->getProps($context)['value'])->toBe('Original')
+        ->and($context->getExpressions())->toBe([])
+        ->and($calls)->toBe(2);
+});
+
+it('keeps a value expression on the server when its default needs a callback', function (): void {
+    $context = new Context(Request::create('/'));
+    $entry = TextEntry::make('plan')->value(Expression::when(Expression::all(), then: 0, otherwise: null))
+        ->default(static fn (): never => throw new RuntimeException('Unused default'));
+
+    expect($entry->getProps($context)['value'])->toBe(0)
+        ->and($context->getExpressions())->toBe([]);
+});
+
+it('respects an overridden `getValue()` in the renderer and presentation callbacks', function (): void {
+    $context = new Context(Request::create('/'));
+    $entry = new class('contact') extends TextEntry
+    {
+        public function getValue(Context $context): string
+        {
+            return 'Redacted';
+        }
+    };
+    $entry->value(Expression::when(Expression::all(), then: 'Private', otherwise: null))
+        ->tooltip(static fn (string $value): string => $value);
+
+    expect($entry->getProps($context))->toMatchArray(['value' => 'Redacted', 'tooltip' => 'Redacted'])
+        ->and($context->getExpressions())->toBe([]);
+});
+
+it('rejects a non-scalar result before sending an unselected expression branch', function (): void {
+    TextEntry::make('plan')->value(Expression::when(Expression::all(), then: 'Basic', otherwise: ['private']))
+        ->getProps(new Context(Request::create('/')));
+})->throws(LogicException::class, 'An entry value must be a string, finite number, boolean or null.');
 
 it('inherits a layout subject and keeps named children and methods on the entry', function (): void {
     Panel::make('admin')->pages([Page::make('account')->schema([
@@ -231,7 +283,7 @@ it('switches between the subject, schema data and shown state without changing f
     $preview = $node['schema'][1]['schema'];
     expect((array) $node['props']['state'])->toBe(['profile.name' => 'Draft'])
         ->and($preview[0]['props']->value)->toBe('Draft')
-        ->and($preview[0]['expressions']->value)->toBe(['entryState' => 'profile.name', 'fallback' => null])
+        ->and($preview[0]['expressions']->value)->toBe(['entryValue' => [['state' => 'profile.name'], ['value' => null]]])
         ->and($preview[1]['props']->value)->toBe('Withheld')
         ->and($preview[2]['props']->value)->toBe('Draft')
         ->and($preview[2])->not->toHaveKey('expressions')
@@ -240,6 +292,38 @@ it('switches between the subject, schema data and shown state without changing f
         ->and($node['schema'][2]['schema'][0]['props']->value)->toBe('Fixed')
         ->and($node['schema'][3]['schema'][0]['props']->value)->toBe('Original')
         ->and($node['schema'][3]['schema'][0]['props']->inlineLabel)->toBeTrue();
+});
+
+it('excludes withheld item selectors and undeclared item data from entry expressions', function (): void {
+    $form = Form::make('edit')->fillUsing(static fn (): array => [
+        'notes' => [['_record' => 7, 'owner' => 'Private']],
+        'hidden' => [['_record' => 8]],
+    ])->schema([
+        Repeater::make('notes')->recordIdentity()->schema([TextInput::make('body')]),
+        Repeater::make('hidden')->recordIdentity()->hidden()->schema([TextInput::make('body')]),
+        TextEntry::make('owner')->value(Expression::state('notes.0.owner')->isFilled()),
+        TextEntry::make('selector')->value(Expression::state('hidden.0._record')->isFilled()),
+    ]);
+
+    $nodes = Schema::render([$form], new Context(Request::create('/')))[0]['schema'];
+    expect($nodes[2]['props']->value)->toBeFalse()
+        ->and($nodes[3]['props']->value)->toBeFalse();
+});
+
+it('reads custom item identities as literal keys in browser state and entry expressions', function (): void {
+    $tasks = new class('tasks') extends Repeater
+    {
+        public function getItemIdentity(): string
+        {
+            return '@odata.id';
+        }
+    };
+    $form = Form::make('edit')->fillUsing(static fn (): array => ['tasks' => [['@odata.id' => 'Tasks(7)']]])
+        ->schema([$tasks->schema([TextEntry::make('saved')->value(Expression::state('@odata.id')->is('Tasks(7)'))])]);
+
+    $node = Schema::render([$form], new Context(Request::create('/')))[0];
+    expect($node['props']['state']->{'tasks.0.@odata.id'})->toBe('Tasks(7)')
+        ->and($node['schema'][0]['schema'][0]['schema'][0]['props']->value)->toBeTrue();
 });
 
 it('does not read raw or partially resolved fields while building schemas or deciding visibility', function (): void {
@@ -304,7 +388,7 @@ it('starts independent form scopes and keeps item paths separate from state, met
         ->assertOk()->assertJsonMissingPath('schema');
     expect($response->json('nodes')['edit.rows.b.summary']['props']['value'])->toBe('Grace')
         ->and($response->json('nodes')['edit.rows.b.preview']['props']['value'])->toBe('Draft')
-        ->and($response->json('nodes')['edit.rows.b.preview']['expressions']['value'])->toBe(['entryState' => 'rows.b.name', 'fallback' => null]);
+        ->and($response->json('nodes')['edit.rows.b.preview']['expressions']['value'])->toBe(['entryValue' => [['state' => 'rows.b.name'], ['value' => null]]]);
 });
 
 it('uses each item schema for `deletable()` and `duplicable()` when rendering and checking methods', function (): void {

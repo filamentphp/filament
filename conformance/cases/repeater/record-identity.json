@@ -295,7 +295,26 @@
                                                         "item": "0",
                                                         "duplicable": false
                                                     },
-                                                    "schema": "$any"
+                                                    "schema": [
+                                                        "$any",
+                                                        "$any",
+                                                        {
+                                                            "type": "text-entry",
+                                                            "props": { "$etc": true, "value": "Existing" },
+                                                            "expressions": {
+                                                                "value": {
+                                                                    "entryValue": [
+                                                                        { "if": [
+                                                                            { "filled": { "state": "notes.0._record" } },
+                                                                            { "value": "Existing" },
+                                                                            { "value": "New" }
+                                                                        ] },
+                                                                        { "value": null }
+                                                                    ]
+                                                                }
+                                                            }
+                                                        }
+                                                    ]
                                                 },
                                                 "$any"
                                             ],
@@ -311,6 +330,41 @@
                         "$etc": true
                     },
                     "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "json": {
+                    "component": "form",
+                    "method": "afterStateUpdated",
+                    "updated": ["notes"],
+                    "state": {
+                        "notes": ["new", "saved"],
+                        "notes.new.body": "Draft",
+                        "notes.new.parts": [],
+                        "notes.saved._record": 7,
+                        "notes.saved.body": "First",
+                        "notes.saved.parts": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "schema": [
+                                { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "value": "New" } }] },
+                                { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "value": "Existing" } }] }
+                            ]
+                        },
+                        "$any"
+                    ]
                 }
             }
         },

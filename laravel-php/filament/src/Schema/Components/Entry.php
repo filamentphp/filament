@@ -11,6 +11,7 @@ use Filament\Schema;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
+use ReflectionMethod;
 
 abstract class Entry extends Component
 {
@@ -159,13 +160,21 @@ abstract class Entry extends Component
 
     public function getValue(Context $context): string | int | float | bool | null
     {
+        return $this->resolveValue($context)[0];
+    }
+
+    /** @return array{string | int | float | bool | null, bool, ?string} */
+    protected function resolveValue(Context $context): array
+    {
         $scope = $context->getEntryScope();
+        $statePath = null;
 
         if ($this->hasValue) {
             $value = $this->evaluate($this->value, $context->inside(''));
         } elseif ($scope['fromState'] ?? false) {
             $path = $this->getDataPath($context);
-            $value = $context->hasEntryField($path) ? $context->getExpressionValue($path) : null;
+            $statePath = $context->hasEntryField($path) ? $path : null;
+            $value = $statePath === null ? null : $context->getExpressionValue($statePath);
             $value = is_scalar($value) ? $value : null;
         } else {
             $value = $scope['data'] ?? $context->getSubject();
@@ -178,7 +187,13 @@ abstract class Entry extends Component
             }
         }
 
-        return static::normalizeValue($value) ?? static::normalizeValue($this->evaluate($this->default, $context->inside('')));
+        $value = static::normalizeValue($value);
+
+        return [
+            $value ?? static::normalizeValue($this->evaluate($this->default, $context->inside(''))),
+            $value === null,
+            $statePath,
+        ];
     }
 
     protected static function normalizeValue(mixed $value): string | int | float | bool | null
@@ -200,16 +215,39 @@ abstract class Entry extends Component
         return ! preg_match('/[^\p{Z}\x{0009}-\x{000D}\x{0085}]/u', $value);
     }
 
+    /** @return array<string, mixed> | null */
+    protected function getValueExpression(Context $context, bool $usesDefault, ?string $statePath): ?array
+    {
+        if ($this->default instanceof Closure) {
+            return null;
+        }
+
+        $scalar = static fn (mixed $value): string | int | float | bool | null => static::browserValue(static::normalizeValue($value));
+        $source = match (true) {
+            $this->value instanceof Expression => $this->value->mapResults($scalar),
+            $statePath !== null => Expression::state($statePath),
+            $usesDefault && $this->default instanceof Expression => Expression::value(null),
+            default => null,
+        };
+
+        if ($source === null) {
+            return null;
+        }
+
+        $fallback = $this->default instanceof Expression ? $this->default->mapResults($scalar) : Expression::value($scalar($this->default));
+
+        return ['entryValue' => [$source->toArray($context->getContainer()), $fallback->toArray($context->getContainer())]];
+    }
+
     public function getProps(Context $context): array
     {
-        $value = $this->getValue($context);
-
-        if (! $this->hasValue && ($context->getEntryScope()['fromState'] ?? false)
-            && ! ($this->default instanceof Closure || $this->default instanceof Expression)
-            && $context->hasEntryField($path = $this->getDataPath($context))) {
-            $context->setEntryStateExpression($path, static::browserValue(static::normalizeValue($this->default)));
+        // A browser rule can't reproduce a custom `getValue()` projection.
+        if ((new ReflectionMethod($this, 'getValue'))->getDeclaringClass()->name === self::class) {
+            [$value, $usesDefault, $statePath] = $this->resolveValue($context);
+            $context->setEntryValueExpression($this->getValueExpression($context, $usesDefault, $statePath));
         } else {
-            $context->setEntryStateExpression(null);
+            $value = $this->getValue($context);
+            $context->setEntryValueExpression(null);
         }
 
         $parameters = ['value' => $value];

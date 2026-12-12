@@ -386,16 +386,19 @@ class Context
         return $this->entryFields?->hasEntryField(State::relative($this->container, $path)) ?? false;
     }
 
-    /** @internal */
-    public function setEntryStateExpression(?string $path, string | int | float | bool | null $fallback = null): void
+    /**
+     * @internal
+     * @param  array<string, mixed> | null  $expression
+     */
+    public function setEntryValueExpression(?array $expression): void
     {
-        if ($path === null) {
+        if ($expression === null) {
             unset($this->expressions['value']);
 
             return;
         }
 
-        $this->expressions['value'] = ['entryState' => State::relative($this->container, $path), 'fallback' => $fallback];
+        $this->expressions['value'] = $expression;
     }
 
     public function getExpressionValue(string $path): mixed
