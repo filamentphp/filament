@@ -490,7 +490,9 @@ test('`RepeaterField` does not delete the member who inherited a queued deleteâ€
     )
     await page.getByRole('button', { name: 'Save' }).click()
     await expect.poll(() => requests.length).toBe(1)
-    const remove = page.getByRole('button', { name: 'Delete item 1 of members' })
+    const remove = page.getByRole('button', {
+        name: 'Delete item 1 of members',
+    })
     await remove.click()
     await expect(remove).toBeDisabled()
     saving.resolve()

@@ -238,7 +238,7 @@ func TestRepeatersSharingAPathSubmitOneListAndMapErrorsOnce(t *testing.T) {
 		return &web.InputError{Fields: invalid}
 	}))
 	submit(client, map[string]any{
-		"members": []string{"1", "0"},
+		"members":        []string{"1", "0"},
 		"members.1.name": "Ada", "members.1.email": "ada@example.com",
 		"members.0.name": "Bob", "members.0.email": "bob@example.com",
 	}).AssertOK().AssertExactJSON(map[string]any{"result": nil, "errors": map[string]string{"members.1.email": "Already taken."}})

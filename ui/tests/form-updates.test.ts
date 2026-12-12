@@ -847,7 +847,11 @@ test('`FormUpdates.write()` cancels queued item changes when a partial update re
                         type: 'row',
                         props: { item: 'a' },
                         schema: [
-                            { key: 'links', type: 'list', props: { name: 'members.a.links' } },
+                            {
+                                key: 'links',
+                                type: 'list',
+                                props: { name: 'members.a.links' },
+                            },
                         ],
                     },
                 ],

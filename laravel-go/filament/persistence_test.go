@@ -455,12 +455,12 @@ func TestOnlyPostCommitFailuresReturnASuccessfulSubmission(t *testing.T) {
 
 					return "server", nil
 				}).AfterSave(func(*filament.Context) error {
-					if stage == "after panic" {
-						panic(failure)
-					}
+				if stage == "after panic" {
+					panic(failure)
+				}
 
-					return failure
-				})).Schema([]filament.Component{filament.NewTextInput("title")}))
+				return failure
+			})).Schema([]filament.Component{filament.NewTextInput("title")}))
 			response := submit(client, map[string]any{"title": "Article"})
 			if stage == "before" {
 				response.AssertStatus(http.StatusInternalServerError)

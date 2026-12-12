@@ -77,7 +77,9 @@ const neutralColors: ColorMap = {
         combination(['white'], 'descending'),
     ],
     dark: [
-        ...[900, 950, 800].map((shade) => combination([shade], 'ascending', true)),
+        ...[900, 950, 800].map((shade) =>
+            combination([shade], 'ascending', true),
+        ),
         combination('descending', 'ascending', true),
         combination('descending', 'ascending'),
     ],

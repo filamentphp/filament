@@ -325,13 +325,22 @@ test('buttons and badges preserve authored colors, prefer complete palette treat
                 element.style.setProperty('--gray-900', '#777')
                 element.style.setProperty('--gray-950', '#777')
             })
-            await expect(neutral).toHaveCSS('background-color', 'rgb(34, 34, 34)')
+            await expect(neutral).toHaveCSS(
+                'background-color',
+                'rgb(34, 34, 34)',
+            )
             await expect(neutral).toHaveCSS('color', 'rgb(238, 238, 238)')
         }
 
         const invitations = page.getByRole('button', { name: 'Invitations 12' })
-        await expect(invitations).toHaveCSS('background-color', 'rgb(255, 255, 255)')
-        await expect(invitations.getByText('12')).toHaveCSS('color', 'rgb(0, 0, 0)')
+        await expect(invitations).toHaveCSS(
+            'background-color',
+            'rgb(255, 255, 255)',
+        )
+        await expect(invitations.getByText('12')).toHaveCSS(
+            'color',
+            'rgb(0, 0, 0)',
+        )
     }
     await navy.getByRole('button').first().click()
     await expect(page.getByRole('status').first()).toHaveText(

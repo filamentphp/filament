@@ -5,7 +5,11 @@
             "request": {
                 "method": "POST",
                 "path": "/admin/persistence",
-                "json": { "component": "edit", "method": "afterStateUpdated", "state": {} }
+                "json": {
+                    "component": "edit",
+                    "method": "afterStateUpdated",
+                    "state": {}
+                }
             },
             "response": {
                 "status": 200,
@@ -20,14 +24,24 @@
             },
             "response": {
                 "status": 200,
-                "json": { "submitted": { "state": { "headline": "Original" }, "$etc": true }, "$etc": true }
+                "json": {
+                    "submitted": {
+                        "state": { "headline": "Original" },
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
             }
         },
         {
             "request": {
                 "method": "POST",
                 "path": "/admin/persistence",
-                "json": { "component": "edit", "method": "submit", "state": { "headline": null } }
+                "json": {
+                    "component": "edit",
+                    "method": "submit",
+                    "state": { "headline": null }
+                }
             },
             "response": {
                 "status": 200,
@@ -38,7 +52,11 @@
             "request": {
                 "method": "POST",
                 "path": "/admin/persistence",
-                "json": { "component": "create", "method": "submit", "state": {} }
+                "json": {
+                    "component": "create",
+                    "method": "submit",
+                    "state": {}
+                }
             },
             "response": {
                 "status": 200,
