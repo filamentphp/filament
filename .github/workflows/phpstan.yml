@@ -69,6 +69,9 @@ jobs:
           composer config --json --merge policy.advisories.ignore '{
             "laravel/framework": {"constraint": "10.* || 11.*", "on-audit": false}
           }'
+      - name: Remove Pint on PHP 8.2
+        if: matrix.php == '8.2'
+        run: composer remove laravel/pint --dev --no-interaction --no-update
       - name: Install dependencies
         # Paratest releases compatible with Pest 4 currently cap PHP at 8.5.
         run: |
