@@ -420,6 +420,45 @@ test('`TextInputField` keeps partial numbers while typing, steps, clamps and sna
     })
 })
 
+test('copying a corrected number keeps the edit until a live field blurs, even when copying fails', async (context) => {
+    const requests = []
+    const amount = numberField('amount', 'Amount', 'numeric', null, null, 1)
+    amount.props.copyable = true
+    amount.props.live = { debounce: 0, onBlur: true }
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'order',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: { amount: 'invalid' },
+                },
+                schema: [amount],
+            },
+        ],
+        (request) => {
+            requests.push(request)
+
+            return { result: null }
+        },
+    )
+    const input = page.getByLabel('Amount', { exact: true })
+    await input.fill('0012')
+    await page.getByRole('button', { name: 'Copy Amount' }).click()
+    await expect(page.getByRole('status')).toContainText(['copy it manually'])
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue('0012')
+    assert.equal(requests.length, 0)
+
+    await input.press('Tab')
+    await expect(input).toHaveValue('12')
+    await expect
+        .poll(() => requests.map((request) => request.state))
+        .toEqual([{ amount: 12 }])
+})
+
 test('`TextInputField` preserves and submits values when its type changes between text and numbers', async (context) => {
     const submissions = []
     const amount = numberField('amount', 'Amount', 'text', null, null, 0.01)

@@ -34,6 +34,28 @@ When a text input changes between text and a numeric type, the form converts its
 
 Dynamic input types must settle after their values are converted. Avoid choosing numeric for the string `'12'` and text for the number `12`, for example: each conversion would reverse the input type. Filament rejects cyclic or excessively interdependent conversions without publishing the intermediate values. If a server response introduces this configuration, reload the page before sending further changes.
 
+## Copying displayed input values
+
+Set `copyable` on a `text-input` node or the exported React `TextInput` to show a copy button. `copyMessage` defaults to `Copied!`, and `copyMessageDuration` defaults to 2000 milliseconds. The browser uses the defaults for blank messages and durations outside the timer range of 1 to 2,147,483,647 milliseconds.
+
+```tsx
+import { TextInput } from '@filament-hq/ui/react'
+
+;<TextInput
+    name="reference"
+    label="Reference"
+    copyable
+    copyMessage="Reference copied"
+    copyMessageDuration={1500}
+/>
+```
+
+The control copies the input's current displayed text, including unsaved edits and number formatting, without its prefix or suffix. Read-only inputs remain copyable; disabled inputs disable copying. Password inputs show the copy button only while explicitly revealed. Copying does not fetch a server value or submit the form. Values sent to the browser are already exposed to the browser; this control adds no protection for secrets.
+
+Clipboard writes require a supported secure context, normally HTTPS, and a user gesture. A visible polite live region announces success without moving focus. Unsupported or denied clipboard access shows persistent manual-copy guidance until the next attempt or until copying becomes unavailable. Filament does not use a legacy clipboard fallback.
+
+Custom renderers can reuse `useClipboard({ disabled, copyMessage, copyMessageDuration })` from `@filament-hq/ui/react`. Call its `copy(text)` directly from the user's activation handler, render `feedback` in an initially mounted `role="status"` region with `aria-atomic="true"`, and prevent new attempts while `pending` is true. The hook ignores completions after unmount or after `disabled` changes and clears its feedback timer. Choose the browser-visible text explicitly; do not retrieve hidden server values to copy them.
+
 ## Customizing select text
 
 Select text has three roles: placeholders inside empty controls, messages in the open options panel, and accessible labels for controls. The `select` node's props use the same names across all backends; the exported React `Select` component also accepts these text props.

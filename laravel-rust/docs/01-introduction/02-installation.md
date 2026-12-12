@@ -33,7 +33,7 @@ npm install --save-dev @tailwindcss/node@^4.1.0 tailwindcss@^4.1.0
 npm install @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
 ```
 
-Filament also needs React 19 and `@inertiajs/react` 3.8 or later within Inertia 3. Check your application's installed versions before continuing.
+Filament also needs React 19, `react-dom` 19 and `@inertiajs/react` 3.8 or later within Inertia 3. Check your application's installed versions before continuing.
 
 Then copy the components on every `npm install`, by adding the plugin's `filament-ui` command to the `postinstall` script in `package.json`:
 

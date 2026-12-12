@@ -16,7 +16,7 @@ Filament for Laravel PHP needs:
 - PHP 8.4 or later
 - Laravel 13
 - Inertia Laravel 3, with `@inertiajs/react` 3.8 or later within Inertia 3
-- React 19
+- React 19 and `react-dom` 19
 - Node.js 22 or later
 
 Keep your application's Inertia middleware in Laravel's `web` middleware group, and retain its root view and application bootstrap.

@@ -367,6 +367,27 @@ class ConformanceFixture
             ]])]),
             static::regressionsPage(), static::validationPage(),
             Page::make('text-inputs')->schema([
+                Form::make('clipboard')->schema([
+                    TextInput::make('mode')->live(),
+                    TextInput::make('defaults'),
+                    TextInput::make('fixed')->copyable(true, copyMessage: 'Reference copied', copyMessageDuration: 3500.5),
+                    TextInput::make('callback')->copyable(
+                        static fn (Get $get): bool => $get('mode') === 'enabled',
+                        copyMessage: static fn (Get $get): string => $get('mode') === 'enabled' ? 'Ready' : 'Waiting',
+                        copyMessageDuration: static fn (Get $get): int => $get('mode') === 'enabled' ? 3000 : 1000,
+                    ),
+                    TextInput::make('expression')->copyable(
+                        Expression::state('mode')->is('enabled'),
+                        copyMessage: Expression::when(Expression::state('mode')->is('enabled'), then: 'Ready', otherwise: 'Waiting'),
+                        copyMessageDuration: Expression::when(Expression::state('mode')->is('enabled'), then: 3000, otherwise: 1000),
+                    ),
+                    TextInput::make('reset')->copyable(
+                        static fn (): never => throw new LogicException('Replaced clipboard callback ran.'),
+                        copyMessage: static fn (): never => throw new LogicException('Replaced message callback ran.'),
+                        copyMessageDuration: static fn (): never => throw new LogicException('Replaced duration callback ran.'),
+                    )->copyable(),
+                    TextInput::make('disabled')->copyable()->copyable(false, copyMessage: 'Kept', copyMessageDuration: 4000)->disabled(),
+                ]),
                 static::recordingForm('suggestions', [
                     TextInput::make('manufacturer')->datalist(['BMW', 'Ford', 'Toyota'])->live(),
                     $models(),
