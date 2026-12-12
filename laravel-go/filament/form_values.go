@@ -76,6 +76,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 		seen := map[string]bool{}
 
 		for _, index := range resolved.fields() {
+			index = resolved.collectionSource(index)
 			entry := &resolved.entries[index]
 			if _, ok := getPath(values, entry.path); ok || seen[entry.path] {
 				continue
@@ -97,11 +98,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 				// A dynamic schema can introduce a collection after the initial
 				// fill. Load it under its current owner before assigning item keys.
 				if !ok && f.persistence != nil && (convert || entry.field.relationship != nil) {
-					here := resolved.contextFor(ctx, index, values)
-					if entry.field.relationship != nil {
-						here.subject = entry.owner
-					}
-					value, ok, err = persistenceFieldValue(here, entry.field)
+					value, ok, err = persistenceFieldValue(resolved.contextFor(ctx, index, values), entry)
 					if err != nil {
 						return nil, err
 					}
@@ -207,12 +204,27 @@ func (f *Form) checkItems(here *Context, field *formField, path, key string, cou
 	return nil
 }
 
+// A helper sharing a collection's path cannot supply its records or decide
+// which identity metadata survives the projection back to keyed items.
+func (t *tree) collectionSource(index int) int {
+	entry := &t.entries[index]
+	if entry.owner != nil && entry.itemSchema() != nil && entry.field.relationship == nil {
+		for _, other := range t.fieldsAt(entry.path) {
+			if t.entries[other].field.relationship != nil {
+				return other
+			}
+		}
+	}
+
+	return index
+}
+
 // collect keeps the current fields, optionally leaving one branch out to refill.
 func collect(resolved *tree, from *FormState, except string) *FormState {
 	values := NewFormState(nil)
 
 	for _, index := range resolved.fields() {
-		entry := &resolved.entries[index]
+		entry := &resolved.entries[resolved.collectionSource(index)]
 		if except != "" && (entry.path == except || strings.HasPrefix(entry.path, except+".")) {
 			continue
 		}
@@ -612,9 +624,7 @@ func (f *Form) initialValue(ctx context.Context, key string, resolved *tree, ini
 	}
 	entry := &current.entries[indexes[0]]
 	here := current.contextFor(ctx, indexes[0], state)
-	owner := *here
-	owner.subject = entry.owner
-	value, present, err := persistenceFieldValue(&owner, entry.field)
+	value, present, err := persistenceFieldValue(here, entry)
 	if err != nil || !present {
 		return nil, false, err
 	}

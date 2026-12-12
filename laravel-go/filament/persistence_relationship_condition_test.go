@@ -96,6 +96,48 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 	}
 }
 
+func TestLayoutSubjectsAffectCallbacksWithoutSupplyingPersistedAttributes(t *testing.T) {
+	article := persistedArticle{Title: "Original", Owner: "Trusted"}
+	other := filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
+		return &persistedArticle{Title: "Other"}, nil
+	})
+	otherDetails := filament.NewSubject[persistedDetails]().ResolveUsing(func(*filament.Context) (*persistedDetails, error) {
+		return &persistedDetails{Summary: "Other summary"}, nil
+	})
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Schema([]filament.Component{
+		filament.NewSection("Root").Subject(other).Schema([]filament.Component{
+			filament.NewTextInput("title").Disabled(true).SubmittedWhenDisabled(true),
+			filament.NewTextInput("helper").Submitted(func(ctx *filament.Context) (bool, error) {
+				subject, err := ctx.Subject[persistedArticle]()
+				if err != nil || subject == nil || subject.Title != "Other" {
+					return false, errors.New("the helper lost its callback subject")
+				}
+
+				return false, nil
+			}),
+		}),
+		filament.NewSection("Details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").Schema([]filament.Component{
+			filament.NewSection("Inner").Subject(otherDetails).Schema([]filament.Component{
+				filament.NewTextInput("summary").Disabled(true).SubmittedWhenDisabled(true),
+			}),
+		}),
+	}))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.CreateRelated(client.Context(), &article, "details", &persistedDetails{Summary: "Saved"}); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
+		"title": "Original", "helper": "", "details.summary": "Saved",
+	})
+	assertSubmitted(t, submit(client, map[string]any{"title": "Edited", "details.summary": "Edited"}))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Original"}).
+		AssertDatabaseHas("persisted_details", db.Values{"article_id": article.ID, "summary": "Saved"})
+}
+
 func TestALayoutSubjectCannotRedirectOwnedRelationshipLookups(t *testing.T) {
 	var article persistedArticle
 	var note persistedNote
@@ -789,6 +831,51 @@ func TestAProtectedFieldRevealedInsideAnItemRestoresTheSelectedRecord(t *testing
 	assertSubmitted(t, submit(client, state))
 	client.AssertDatabaseHas("persisted_notes", db.Values{"id": first.ID, "body": "First"}).
 		AssertDatabaseHas("persisted_notes", db.Values{"id": second.ID, "body": "Second"})
+}
+
+func TestAHelperSharingACollectionPathPreservesTheMappedRowsInEitherOrder(t *testing.T) {
+	for _, mappedFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("mappedFirst=%t", mappedFirst), func(t *testing.T) {
+			article := persistedArticle{Title: "Article", Owner: "Trusted"}
+			mapped := filament.NewRepeater("notes").Key("mapped").Relationship[persistedArticle, persistedNote]("Notes").
+				Schema([]filament.Component{filament.NewTextInput("body")})
+			helper := filament.NewRepeater("notes").Key("helper").Submitted(false).
+				Schema([]filament.Component{filament.NewTextInput("body")})
+			fields := []filament.Component{mapped, helper}
+			if !mappedFirst {
+				slices.Reverse(fields)
+			}
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+				RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Schema([]filament.Component{
+				filament.NewTextInput("show").Live(true).Submitted(false),
+				filament.NewSection("Notes").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+					if ctx.String("show") != "yes" {
+						return nil, nil
+					}
+
+					return fields, nil
+				}),
+			}))
+			if err := model.Create(client.Context(), &article); err != nil {
+				t.Fatal(err)
+			}
+			note := persistedNote{Body: "Saved"}
+			if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+				t.Fatal(err)
+			}
+			state := map[string]any{"show": "yes"}
+			response := client.PostJSON(methodsURL, update("show", state)).AssertOK().AssertJSONPath("state", map[string]any{
+				"notes": []string{"0"}, "notes.0._record": note.ID, "notes.0.body": "Saved",
+			})
+			state = holding(state, response.JSON[map[string]any]()["state"].(map[string]any))
+			state["notes.0.body"] = "Edited"
+			assertSubmitted(t, submit(client, state))
+			client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Edited"})
+			state["notes"] = []string{"bad.key"}
+			submit(client, state).AssertUnprocessable().AssertInvalid("notes")
+		})
+	}
 }
 
 func TestRevealingAnOwnedCollectionLoadsAuthorizedRowsAndOnlyWritesSubmittedCollections(t *testing.T) {

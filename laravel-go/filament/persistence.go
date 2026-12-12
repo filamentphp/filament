@@ -856,7 +856,8 @@ func persistenceContainer(path string) []string {
 	return strings.Split(path, ".")
 }
 
-func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
+func persistenceFieldValue(ctx *Context, entry *entry) (any, bool, error) {
+	field := entry.field
 	if field.relationship != nil {
 		var children []Component
 		if setting := field.ItemSchema(); setting != nil {
@@ -866,7 +867,9 @@ func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
 				children = []Component{&persistenceGroup{componentSettings: componentSettings{schema: *setting}}}
 			}
 		}
-		value, present, err := field.relationship.load(ctx, children)
+		owner := *ctx
+		owner.subject = entry.owner
+		value, present, err := field.relationship.load(&owner, children)
 		if err != nil || !present {
 			return nil, present, err
 		}
@@ -874,18 +877,15 @@ func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
 
 		return value, true, err
 	}
-	if ctx.subject == nil {
-		return nil, false, nil
-	}
-	record := ctx.subject.instance
-	if replacement, ok := ctx.replacements[ctx.subject]; ok {
+	record := entry.owner.instance
+	if replacement, ok := ctx.replacements[entry.owner]; ok {
 		record = replacement
 	}
 	if record == nil {
 		return nil, false, nil
 	}
 	column := cmp.Or(field.attribute, field.name)
-	for _, attribute := range db.Fields(ctx.SubjectType()) {
+	for _, attribute := range db.Fields(entry.owner.subjectType) {
 		if attribute.Column == column {
 			value, err := normalize(attribute.Value(reflect.ValueOf(record).Elem()).Interface())
 			return value, true, err
@@ -896,7 +896,7 @@ func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
 		return nil, false, err
 	}
 
-	return nil, false, fmt.Errorf("filament: %s has no column %q", ctx.SubjectType(), column)
+	return nil, false, fmt.Errorf("filament: %s has no column %q", entry.owner.subjectType, column)
 }
 
 // Configuration is derived on a request-local copy. In particular, resolving a
