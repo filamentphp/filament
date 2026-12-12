@@ -80,7 +80,7 @@ export function RepeaterField({
     const addButton = useRef<HTMLButtonElement>(null)
     const fieldset = useRef<HTMLFieldSetElement>(null)
     const elements = useRef(new Map<string, HTMLElement>()).current
-    const focusAfter = useRef<FocusAfter | null>(null)
+    const focusAfter = useRef<(FocusAfter & { from: Element }) | null>(null)
     const items = Array.isArray(field.value)
         ? field.value.filter((item) => typeof item === 'string')
         : []
@@ -90,6 +90,17 @@ export function RepeaterField({
         const target = focusAfter.current
 
         if (!target) {
+            return
+        }
+
+        // Leave focus alone if the user moved on while the write was in flight.
+        // Removing the focused action itself returns focus to the body.
+        const { activeElement, body } = target.from.ownerDocument
+        if (
+            activeElement !== target.from &&
+            (target.from.isConnected || activeElement !== body)
+        ) {
+            focusAfter.current = null
             return
         }
 
@@ -120,7 +131,13 @@ export function RepeaterField({
         }
 
         focusAfter.current = null
-        elements.get(added)?.querySelector<HTMLElement>(focusable)?.focus()
+        const fields = elements
+            .get(added)
+            ?.querySelectorAll<HTMLElement>(focusable)
+        for (const field of fields ?? []) {
+            field.focus()
+            if (field.ownerDocument.activeElement === field) break
+        }
     }, [itemKeys])
 
     const run = (
@@ -133,9 +150,10 @@ export function RepeaterField({
         }
 
         setRunning(true)
-        focusAfter.current = focus ?? null
+        const from = fieldset.current?.ownerDocument.activeElement
+        const target = focus && from ? { ...focus, from } : null
+        focusAfter.current = target
         // The form shows a failure, and focus stays where it is.
-        const target = focus ?? null
         void write(method, methodArguments)
             .then((response) => {
                 // A write that changed no items, such as adding at the limit,

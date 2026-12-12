@@ -292,6 +292,16 @@ test('`RepeaterField` adds and duplicates items with their current values and fo
             const component = repeater(members)
             for (const item of component.schema) {
                 item.schema[0].props.helperText = 'Use a full name.'
+                item.schema.unshift({
+                    type: 'text-input',
+                    key: `${item.key}.code`,
+                    props: {
+                        name: `members.${item.props.item}.code`,
+                        label: 'Member code',
+                        type: 'text',
+                        disabled: true,
+                    },
+                })
             }
 
             return route.fulfill({
@@ -358,6 +368,38 @@ test('`RepeaterField` adds and duplicates items with their current values and fo
     )
     assert.equal(requests[2].arguments.item, 'added')
     assert.equal(requests[2].state['members.added.name'], 'Edited member')
+})
+
+test('`RepeaterField` keeps typing in the current field when a pending Add finishes', async (context) => {
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            await release.promise
+            const members = ['ada', 'added']
+
+            return route.fulfill({
+                json: {
+                    result: null,
+                    state: { members, 'members.added.name': '' },
+                    nodes: { 'settings.members': repeater(members) },
+                },
+            })
+        },
+        { state: { members: ['ada'], 'members.ada.name': 'Ada' } },
+    )
+    const add = page.getByRole('button', { name: 'Add member' })
+    const names = page.getByRole('textbox', { name: 'Member name' })
+    await add.click()
+    await expect(add).toBeDisabled()
+    await names.first().fill('Ada L')
+    release.resolve()
+    await expect(names).toHaveCount(2)
+    await expect(add).toBeEnabled()
+    await page.keyboard.type('ovelace')
+    await expect(names.first()).toHaveValue('Ada Lovelace')
+    await expect(names.last()).toHaveValue('')
 })
 
 test('`RepeaterItem` retains focus and edited values when moved to either boundary', async (context) => {
