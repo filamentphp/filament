@@ -275,11 +275,7 @@ impl Field for Repeater {
     }
 
     fn item_identity(&self) -> Option<&str> {
-        #[cfg(feature = "database")]
-        if self.field.relationship.is_some() {
-            return Some("_record");
-        }
-        self.record_identity.then_some("_record")
+        (self.record_identity || self.field.has_relationship()).then_some("_record")
     }
 }
 

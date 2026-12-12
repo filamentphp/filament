@@ -63,8 +63,8 @@ impl<M: Model, N: Model> Relationship<M, N> {
         self
     }
 
-    pub(crate) fn into_subject(self, collection: bool) -> RelationshipSubject {
-        (self.bind)(self.persistence, collection)
+    pub(crate) fn into_subject(self, collection: bool) -> Arc<RelationshipSubject> {
+        Arc::new((self.bind)(self.persistence, collection))
     }
 }
 
@@ -1258,7 +1258,7 @@ impl Plan {
                     condition: conditions.get(index).copied().unwrap_or(true),
                     attribute: None,
                     relationship: Some((
-                        relationship.clone(),
+                        Arc::clone(relationship),
                         RetainedSchema::from_entry(entry, *index, hidden, inherited_hidden),
                         children,
                     )),
@@ -1345,7 +1345,7 @@ struct Planned {
     path: String,
     condition: bool,
     attribute: Option<ColumnBinding>,
-    relationship: Option<(RelationshipSubject, RetainedSchema, Vec<Plan>)>,
+    relationship: Option<(Arc<RelationshipSubject>, RetainedSchema, Vec<Plan>)>,
 }
 
 type ReadColumn = Arc<dyn Fn(&Context) -> laravel::Result<Option<Value>> + Send + Sync>;
@@ -1389,9 +1389,12 @@ impl fmt::Debug for ColumnBinding {
     }
 }
 
-#[derive(Clone)]
+type LoadItems =
+    dyn Fn(Context, String, RetainedSchema) -> CallbackFuture<Option<Value>> + Send + Sync;
+
 pub(crate) struct RelationshipSubject {
-    factory: Arc<dyn Any + Send + Sync>,
+    factory: Box<dyn Any + Send + Sync>,
+    load_items: Box<LoadItems>,
     pub(crate) subject: Subject,
 }
 
@@ -1469,10 +1472,42 @@ impl RelationshipSubject {
                 .next()
                 .expect("one relationship")
         });
+        let load = Arc::clone(&factory);
         Self {
-            factory: Arc::new(factory),
+            factory: Box::new(factory),
+            load_items: Box::new(move |context, path, schema| {
+                let related = load(path, schema, Vec::new(), None);
+                Box::pin(async move {
+                    let Some(parent) = context.subject::<M>()? else {
+                        return Ok(None);
+                    };
+                    if related.connection != M::META.connection {
+                        return Err(laravel::Error::msg(
+                            "a persistence tree must use one database connection",
+                        ));
+                    }
+                    (related.check)()?;
+                    (related.load)(context, (*parent).clone()).await.map(Some)
+                })
+            }),
             subject,
         }
+    }
+
+    /// Loads just the missing collection from the owner already resolved for this item.
+    pub(crate) async fn load_items(
+        &self,
+        tree: &Tree,
+        index: usize,
+        context: &Context,
+    ) -> laravel::Result<Option<Value>> {
+        let entry = &tree.entries[index];
+        let field = entry.field().expect("collection field");
+        let state = FormState::new(Arc::clone(&tree.values));
+        let hidden = tree.hidden_schemas(context, &state, false).await?;
+        let schema = RetainedSchema::from_entry(entry, index, &hidden, false);
+        let owner = tree.at(context, index).with_state(state.snapshot());
+        (self.load_items)(owner, field.name().to_owned(), schema).await
     }
 }
 

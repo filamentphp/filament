@@ -284,7 +284,7 @@ pub(crate) enum Inner {
 #[derive(Clone, Debug)]
 pub struct CustomComponent {
     #[cfg(feature = "database")]
-    pub(crate) relationship: Option<crate::persistence::model::RelationshipSubject>,
+    pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
     #[cfg(feature = "database")]
     pub(crate) relationship_condition: Option<Arc<Prop<bool>>>,
     pub(crate) subject: Option<Subject>,

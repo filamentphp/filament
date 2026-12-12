@@ -90,9 +90,8 @@ impl Form {
         let mut filled_items = Vec::<String>::new();
 
         for _ in 0..RESOLVE_LIMIT {
-            let tree = self
-                .tree(context, key, &FormState::new(values.clone()))
-                .await?;
+            let state = FormState::new(values.clone());
+            let tree = self.tree(context, key, &state).await?;
             let mut changed = false;
             let loaded = match (convert, &self.persistence) {
                 (true, Some(persistence)) => {
@@ -121,11 +120,19 @@ impl Form {
                                 .cloned()
                         })
                     };
+                    let filling = convert || from_fill || value.is_none();
                     #[cfg(feature = "database")]
-                    let value = if convert && value.is_none() && self.persistence.is_some() {
-                        match &field.base().attribute {
-                            Some(attribute) => attribute.read(&tree.at(context, index))?,
-                            None => value,
+                    let value = if value.is_none() && self.persistence.is_some() {
+                        if let Some(relationship) = &field.base().relationship {
+                            relationship.load_items(&tree, index, context).await?
+                        } else if let Some(attribute) = &field.base().attribute
+                            && (convert
+                                || from_fill
+                                || tree.path_from_server(path, context, &state).await?)
+                        {
+                            attribute.read(&tree.at(context, index))?
+                        } else {
+                            None
                         }
                     } else {
                         value
@@ -135,13 +142,7 @@ impl Form {
                         set_path(values, path, value.clone());
                     }
 
-                    missing.push((
-                        index,
-                        field,
-                        path,
-                        convert || from_fill || value.is_none(),
-                        value,
-                    ));
+                    missing.push((index, field, path, filling, value));
                 }
             }
 
@@ -860,6 +861,15 @@ fn initial_value<'a>(
                 return Ok(None);
             };
             let items = get_path(initial, &loaded.join(".")).and_then(Value::as_object);
+            // A dynamic relationship may not exist in the initial schema. Its scoped
+            // resolver already checked this selector, so restore from that record instead.
+            if items.is_none()
+                && tree
+                    .fields_at(&prefix)
+                    .any(|(_, field)| field.base().has_relationship())
+            {
+                return Ok(None);
+            }
             let matched = items.into_iter().flat_map(Map::iter).find(|(_, item)| {
                 item.get(identity).is_some_and(|value| {
                     value

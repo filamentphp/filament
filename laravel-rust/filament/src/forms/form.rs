@@ -287,6 +287,7 @@ impl Form {
         context: &Context,
         key: &str,
         state: &FormState,
+        input: &Map<String, Value>,
     ) -> laravel::Result<Option<SubmissionErrors>> {
         let tree = self.tree(context, key, state).await?;
         let mut invalid = SubmissionErrors::default();
@@ -307,6 +308,16 @@ impl Form {
             // either, even when they opt in, since it doesn't submit their items.
             let ancestors = tree.ancestors(index);
             if skipped.iter().any(|outer| ancestors.contains(outer)) {
+                continue;
+            }
+
+            // Filling a newly revealed collection is not permission to replace its rows.
+            // Only a submitted list (including an explicit empty list) requests a write.
+            if self.persistence.is_some()
+                && field.base().has_relationship()
+                && !input.get(path).is_some_and(Value::is_array)
+            {
+                skipped.push(index);
                 continue;
             }
 
@@ -698,7 +709,7 @@ impl Form {
 
         if submitting
             && self
-                .submit_into(&mut response, context, key, &after)
+                .submit_into(&mut response, context, key, &after, &input)
                 .await?
         {
             return Ok(Some(response));
@@ -914,8 +925,9 @@ impl Form {
         context: &Context,
         key: &str,
         after: &FormState,
+        input: &Map<String, Value>,
     ) -> laravel::Result<bool> {
-        if let Some(errors) = self.handle_submit(context, key, after).await? {
+        if let Some(errors) = self.handle_submit(context, key, after, input).await? {
             if !errors.fields.is_empty() {
                 response["errors"] = Value::Object(errors.fields);
             }
