@@ -253,6 +253,7 @@ pub(crate) fn from_server(inherited: &Inherited, own: &OwnFlags) -> bool {
 /// Components resolved for one request, in definition order, each before those inside it.
 pub(crate) struct Tree {
     pub(crate) entries: Vec<Entry>,
+    persistent: bool,
     /// The values the components were resolved for.
     pub(crate) values: Arc<Map<String, Value>>,
     /// Whether each field is hidden, and whether it's disabled, by its own settings, for
@@ -400,8 +401,8 @@ impl Tree {
             .filter_map(|(index, entry)| Some((index, entry.field()?, entry.path.as_deref()?)))
     }
 
-    /// Place each path once, before its children. A mapped collection supplies the
-    /// rows and their record selectors even if a plain repeater appears first.
+    /// Place each path once, before its children. Prefer the mapped collection
+    /// and its attributes over a helper's rows and defaults.
     pub(crate) fn state_fields(&self) -> impl Iterator<Item = (usize, &dyn Field, &str)> {
         self.fields().filter_map(|(index, field, path)| {
             let indexes = &self.by_path[path];
@@ -409,9 +410,12 @@ impl Tree {
                 return None;
             }
             if indexes.len() > 1
-                && let Some((index, field)) = self
-                    .fields_at(path)
-                    .find(|(_, field)| field.base().has_relationship())
+                && let Some((index, field)) = self.fields_at(path).find(|(_, field)| {
+                    field.base().has_relationship()
+                        || (self.persistent
+                            && field.item_schema().is_none()
+                            && field.base().has_attribute())
+                })
             {
                 return Some((index, field, path));
             }
@@ -1012,6 +1016,7 @@ pub(crate) async fn resolve(
 
     Ok(Tree {
         entries,
+        persistent: matches!(mode, Mode::Live { context, .. } if context.persistent),
         values,
         flags: Mutex::default(),
         inherited: Mutex::default(),

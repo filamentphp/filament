@@ -20,8 +20,8 @@ pub(super) enum Input<'a> {
 }
 
 impl Input<'_> {
-    /// A hook can reopen a mapping whose edits the browser retained but the
-    /// previous schema left out. A write by the hook itself takes precedence.
+    /// A hook can reveal a mapping or rebuild a row with only its selector.
+    /// Keep browser edits unless the hook supplied its own value.
     fn reopens(&self, tree: &Tree, index: usize, field: &dyn Field, path: &str) -> bool {
         let Self::State {
             state,
@@ -43,7 +43,6 @@ impl Input<'_> {
         } else if !field.base().has_attribute()
             || field.item_schema().is_some()
             || !sent.contains_key(path)
-            || get_path(&before.values, path).is_some()
             || get_path(&state.snapshot(), path).is_some()
         {
             return false;

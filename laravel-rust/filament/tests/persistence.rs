@@ -1200,7 +1200,7 @@ fn hook_reveal_app(placement: HiddenHelper) -> Application {
         .key("helper")
         .hidden(true)
         .submitted(false)
-        .schema([TextInput::new("body")]);
+        .schema([TextInput::new("body").default("Helper default")]);
     let mut fields = vec![
         Component::from(
             TextInput::new("mode")
@@ -1217,6 +1217,16 @@ fn hook_reveal_app(placement: HiddenHelper) -> Application {
                 context.set("mode", "show");
                 if context.get_string("trigger").as_deref() == Some("replace") {
                     context.set("notes", json!([{"body":"From hook"}]));
+                } else if let Some(action @ ("rebuild" | "clear" | "write")) =
+                    context.get_string("trigger").as_deref()
+                {
+                    let mut row = json!({"_record":context.get("notes.mine._record")});
+                    if action == "clear" {
+                        row["body"] = Value::Null;
+                    } else if action == "write" {
+                        row["body"] = json!("Written");
+                    }
+                    context.set("notes", json!({"mine":row}));
                 }
                 Ok(())
             })
@@ -1259,6 +1269,15 @@ async fn revealing_a_relationship_replaces_an_earlier_hidden_helpers_default_but
             );
 
             let state = json!({"mode":"show","trigger":"wait"});
+            let selected = common::holding(
+                state.clone(),
+                json!({"notes":["mine"], "notes.mine._record":note.id}),
+            );
+            app.post(METHODS)
+                .json(common::update("mode", &selected))
+                .await
+                .assert_ok()
+                .assert_json_path("state", json!({"notes.mine.body":"Saved"}));
             let changes = app
                 .post(METHODS)
                 .json(common::update("mode", &state))
@@ -1298,6 +1317,40 @@ async fn revealing_a_relationship_replaces_an_earlier_hidden_helpers_default_but
         })
         .await;
     }
+}
+
+#[laravel::test]
+async fn a_hook_rebuilding_the_same_row_keeps_omitted_edits_and_honors_explicit_writes() {
+    let app = hook_reveal_app(HiddenHelper::Absent);
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let note = article.notes().create().body("Saved").await.expect("note");
+        for (action, expected) in [
+            ("write", json!("Written")),
+            ("clear", Value::Null),
+            ("rebuild", json!("Edited")),
+        ] {
+            let state = json!({
+                "mode":"show", "trigger":action, "notes":["mine"],
+                "notes.mine._record":note.id, "notes.mine.body":"Edited"
+            });
+            let response = app
+                .post(METHODS)
+                .json(common::update("trigger", &state))
+                .await
+                .assert_ok()
+                .json();
+            let body = response["state"]
+                .get("notes.mine.body")
+                .unwrap_or(&state["notes.mine.body"]);
+            assert_eq!(body, &expected, "{action}");
+        }
+    })
+    .await;
 }
 
 #[laravel::test]
