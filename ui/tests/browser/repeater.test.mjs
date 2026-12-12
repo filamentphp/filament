@@ -402,6 +402,61 @@ test('`RepeaterField` keeps typing in the current field when a pending Add finis
     await expect(names.last()).toHaveValue('')
 })
 
+test('`RepeaterField` focuses the added member when a preceding submit replaces the item keys', async (context) => {
+    const saving = Promise.withResolvers()
+    const adding = Promise.withResolvers()
+    context.after(() => {
+        saving.resolve()
+        adding.resolve()
+    })
+    const requests = []
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            if (request.method === 'submit') {
+                await saving.promise
+                return route.fulfill({
+                    json: {
+                        result: null,
+                        submitted: {
+                            state: { members: ['0'], 'members.0.name': 'Ada' },
+                            schema: [repeater(['0'])],
+                        },
+                    },
+                })
+            }
+
+            await adding.promise
+            const members = ['0', 'added']
+            return route.fulfill({
+                json: {
+                    result: null,
+                    state: { members, 'members.added.name': '' },
+                    nodes: { 'settings.members': repeater(members) },
+                },
+            })
+        },
+        { state: { members: ['random'], 'members.random.name': 'Ada' } },
+    )
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect.poll(() => requests.length).toBe(1)
+    const add = page.getByRole('button', { name: 'Add member' })
+    await add.click()
+    await expect(add).toBeDisabled()
+    saving.resolve()
+    await expect.poll(() => requests.length).toBe(2)
+    assert.deepEqual(requests[1].state.members, ['0'])
+    await expect(add).toBeFocused()
+    adding.resolve()
+    await expect(add).toBeEnabled()
+    await page.keyboard.type('Bob')
+    const names = page.getByRole('textbox', { name: 'Member name' })
+    await expect(names.first()).toHaveValue('Ada')
+    await expect(names.last()).toHaveValue('Bob')
+})
+
 test('`RepeaterItem` retains focus and edited values when moved to either boundary', async (context) => {
     const requests = []
     const page = await renderRepeater(
