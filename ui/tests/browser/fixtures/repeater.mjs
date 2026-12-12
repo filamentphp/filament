@@ -251,7 +251,6 @@ export function modalButton(key, { label = 'Edit' } = {}) {
 
 export function surfaceContent(state = {}, schema = []) {
     return {
-        schemaColumns: 1,
         schema: [
             {
                 type: 'form',

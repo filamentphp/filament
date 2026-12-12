@@ -148,7 +148,7 @@ abstract class Surface
 
     /**
      * @param  array<string, mixed>  $arguments
-     * @return array{Context, Tree, int}
+     * @return array{Context, Tree, Schema}
      */
     protected function mount(Context $context, array $arguments, Component $owner): array
     {
@@ -167,7 +167,7 @@ abstract class Surface
             throw new LogicException('applyUsing() must address a form in the surface schema.');
         }
 
-        return [$context, $tree, $schema->getColumns()];
+        return [$context, $tree, $schema];
     }
 
     /**
@@ -177,7 +177,7 @@ abstract class Surface
     public function prepare(Context $context, array $arguments, Component $owner): array
     {
         $container = $context->getContainer();
-        [$context, $tree, $columns] = $this->mount($context, $arguments, $owner);
+        [$context, $tree, $schema] = $this->mount($context, $arguments, $owner);
         $fill = [];
 
         foreach ($this->fill as $key => $values) {
@@ -194,7 +194,7 @@ abstract class Surface
 
         return [
             'schema' => $tree->render($context, $context->state, formFill: array_map(array_keys(...), $this->fill)),
-            'schemaColumns' => $columns,
+            ...$schema->getLayoutProps(),
             ...($fill === [] ? [] : ['fill' => (object) $fill]),
         ];
     }

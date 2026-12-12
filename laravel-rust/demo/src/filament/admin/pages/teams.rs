@@ -1,38 +1,14 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::schema::{Action, Component, Method, Modal, Section, Text};
-use filament::{Color, Context, Page, Schema};
+use filament::{Color, Context, Page};
+use serde::Deserialize;
 use serde::de::IgnoredAny;
-use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 const SESSION_KEY: &str = "workspace-teams";
 
-#[derive(Deserialize, Serialize)]
-struct Workspace {
-    teams: Vec<Team>,
-}
-
-impl Default for Workspace {
-    fn default() -> Self {
-        Self {
-            teams: vec![Team {
-                name: "Engineering".to_owned(),
-                members: vec![Member {
-                    name: "Ada Lovelace".to_owned(),
-                    role: "lead".to_owned(),
-                }],
-            }],
-        }
-    }
-}
-
-#[derive(Deserialize, Serialize)]
-struct Team {
-    name: String,
-    members: Vec<Member>,
-}
-
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 struct Member {
     name: String,
     role: String,
@@ -47,13 +23,17 @@ pub fn page() -> Page {
     let form = Form::new("teams")
         .submit_action_label("Save teams")
         .fill_using(|context| async move {
-            Ok(context
-                .request()
-                .session()?
-                .get::<Workspace>(SESSION_KEY)
-                .unwrap_or_default())
+            let workspace = context.request().session()?.get::<Value>(SESSION_KEY);
+            Ok(workspace.unwrap_or_else(|| {
+                json!({
+                    "teams": [{
+                        "name": "Engineering",
+                        "members": [{"name": "Ada Lovelace", "role": "lead"}],
+                    }],
+                })
+            }))
         })
-        .submit_using(|context, workspace: Workspace| async move {
+        .submit_using(|context, workspace: Value| async move {
             context.request().session()?.put(SESSION_KEY, workspace);
             Ok(())
         })
@@ -70,28 +50,24 @@ pub fn page() -> Page {
                 members().into(),
             ])]);
 
-    let buttons = Section::new("Schema buttons").schema(
-        Schema::new([
-            Action::new("reset-teams")
-                .label("Reset demo")
-                .modal_heading("Reset the demo?")
-                .modal_description(
-                    "Discard saved demo teams and reload this page to see the defaults.",
-                )
-                .action(Method::write(
-                    |context: Context, _: IgnoredAny| async move {
-                        context.request().session()?.forget(SESSION_KEY);
-                        Ok(())
-                    },
-                )),
-            Action::new("view-settings").link().url("/admin/settings"),
-            Action::new("open-dashboard")
-                .icon_button()
-                .icon("arrow-right")
-                .url("/admin/dashboard"),
-        ])
-        .columns(3),
-    );
+    let buttons = Section::new("Schema buttons").columns(3).schema([
+        Action::new("reset-teams")
+            .label("Reset demo")
+            .requires_confirmation(true)
+            .modal_heading("Reset the demo?")
+            .modal_description("Discard saved demo teams and reload this page to see the defaults.")
+            .action(Method::write(
+                |context: Context, _: IgnoredAny| async move {
+                    context.request().session()?.forget(SESSION_KEY);
+                    Ok(())
+                },
+            )),
+        Action::new("view-projects").link().url("/admin/projects"),
+        Action::new("open-dashboard")
+            .icon_button()
+            .icon("arrow-right")
+            .url("/admin/dashboard"),
+    ]);
 
     let help = Action::new("team-drafts-help").label("How team drafts work")
         .modal(Modal::new().lazy(false))
@@ -160,32 +136,28 @@ fn members() -> Repeater {
         .add_between(true)
         .max_items(20)
         .add_action_using(|_, action| async move {
-            Ok(action
-                .icon("plus")
-                .modal(Modal::new().heading("Add a member?")))
+            Ok(action.icon("plus").modal_heading("Add a member?"))
         })
         .add_between_action_using(|_, action| async move {
             Ok(action
                 .label("Insert member")
                 .icon("plus")
-                .modal(Modal::new().heading("Insert a member here?")))
+                .modal_heading("Insert a member here?"))
         })
         .move_up_action_using(|_, action| async move {
             Ok(action
                 .icon_button()
                 .icon("arrow-up")
-                .modal(Modal::new().heading("Move this member up?")))
+                .modal_heading("Move this member up?"))
         })
         .move_down_action_using(|_, action| async move {
             Ok(action
                 .icon_button()
                 .icon("arrow-down")
-                .modal(Modal::new().heading("Move this member down?")))
+                .modal_heading("Move this member down?"))
         })
         .duplicate_action_using(|_, action| async move {
-            Ok(action
-                .icon("copy")
-                .modal(Modal::new().heading("Duplicate this member?")))
+            Ok(action.icon("copy").modal_heading("Duplicate this member?"))
         })
         .delete_action_using(|_, action| async move {
             Ok(action
@@ -193,7 +165,8 @@ fn members() -> Repeater {
                 .color(Color::Danger)
                 .modal(removal_confirmation()))
         })
-        .schema(Schema::new([Component::from(name), role.into(), editor.into()]).columns(2))
+        .columns(2)
+        .schema([Component::from(name), role.into(), editor.into()])
 }
 
 fn removal_confirmation() -> Modal {

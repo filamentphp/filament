@@ -327,6 +327,7 @@ func (a *Action) configuredSurfaces() (surfaceSet, error) {
 			modal.heading = label
 		}
 		if a.handler.writes {
+			modal.schema = Prop[*Schema]{}
 			modal.actionForm = a
 			modal.applyForm = "form"
 			modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {

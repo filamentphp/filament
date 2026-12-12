@@ -50,10 +50,131 @@
             "additionalProperties": false,
             "description": "A link in the panel's navigation."
         },
-        "SchemaColumns": {
+        "ColumnCount": {
             "type": "integer",
-            "description": "The number of columns from the large breakpoint, with one below it.",
+            "description": "A column count or numeric span.",
             "minimum": 1
+        },
+        "SchemaLayout": {
+            "type": "object",
+            "properties": {
+                "columns": {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                "gap": {
+                    "type": "string",
+                    "enum": [
+                        "compact",
+                        "none"
+                    ]
+                }
+            },
+            "additionalProperties": false,
+            "description": "The grid for a schema's immediate children.",
+            "minProperties": 1
+        },
+        "Responsive<ColumnCount>": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "sm": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "md": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "lg": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "2xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                }
+            },
+            "additionalProperties": false,
+            "description": "Each value applies from its viewport breakpoint until the next supplied value.",
+            "minProperties": 1
+        },
+        "ColumnSpan": {
+            "$ref": "#/definitions/Responsive%3C(ColumnCount%7C%22full%22)%3E"
+        },
+        "Responsive<(ColumnCount|\"full\")>": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "sm": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "md": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "lg": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "2xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                }
+            },
+            "additionalProperties": false,
+            "description": "Each value applies from its viewport breakpoint until the next supplied value.",
+            "minProperties": 1
         },
         "Page": {
             "type": "object",
@@ -71,9 +192,8 @@
                         "$ref": "#/definitions/SchemaComponent"
                     }
                 },
-                "schemaColumns": {
-                    "$ref": "#/definitions/SchemaColumns",
-                    "description": "The immediate schema's columns; omitted means one."
+                "schemaLayout": {
+                    "$ref": "#/definitions/SchemaLayout"
                 }
             },
             "required": [
@@ -135,14 +255,17 @@
                                 "$ref": "#/definitions/SchemaComponent"
                             }
                         },
-                        "schemaColumns": {
-                            "$ref": "#/definitions/SchemaColumns"
-                        },
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
                                 "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
                         }
                     },
                     "required": [
@@ -197,14 +320,17 @@
                                 "$ref": "#/definitions/SchemaComponent"
                             }
                         },
-                        "schemaColumns": {
-                            "$ref": "#/definitions/SchemaColumns"
-                        },
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
                                 "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
                         }
                     },
                     "required": [
@@ -248,14 +374,17 @@
                                 "$ref": "#/definitions/SchemaComponent"
                             }
                         },
-                        "schemaColumns": {
-                            "$ref": "#/definitions/SchemaColumns"
-                        },
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
                                 "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
                         }
                     },
                     "required": [
@@ -299,14 +428,17 @@
                                 "$ref": "#/definitions/SchemaComponent"
                             }
                         },
-                        "schemaColumns": {
-                            "$ref": "#/definitions/SchemaColumns"
-                        },
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
                                 "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
                         }
                     },
                     "required": [
@@ -350,14 +482,17 @@
                                 "$ref": "#/definitions/SchemaComponent"
                             }
                         },
-                        "schemaColumns": {
-                            "$ref": "#/definitions/SchemaColumns"
-                        },
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
                                 "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
                         }
                     },
                     "required": [
@@ -401,14 +536,17 @@
                                 "$ref": "#/definitions/SchemaComponent"
                             }
                         },
-                        "schemaColumns": {
-                            "$ref": "#/definitions/SchemaColumns"
-                        },
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
                                 "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
                         }
                     },
                     "required": [
@@ -452,14 +590,17 @@
                                 "$ref": "#/definitions/SchemaComponent"
                             }
                         },
-                        "schemaColumns": {
-                            "$ref": "#/definitions/SchemaColumns"
-                        },
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
                                 "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
                         }
                     },
                     "required": [
@@ -503,14 +644,17 @@
                                 "$ref": "#/definitions/SchemaComponent"
                             }
                         },
-                        "schemaColumns": {
-                            "$ref": "#/definitions/SchemaColumns"
-                        },
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
                                 "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
                         }
                     },
                     "required": [
@@ -554,14 +698,17 @@
                                 "$ref": "#/definitions/SchemaComponent"
                             }
                         },
-                        "schemaColumns": {
-                            "$ref": "#/definitions/SchemaColumns"
-                        },
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
                                 "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
                         }
                     },
                     "required": [
@@ -944,8 +1091,8 @@
                         "$ref": "#/definitions/SchemaComponent"
                     }
                 },
-                "schemaColumns": {
-                    "$ref": "#/definitions/SchemaColumns"
+                "schemaLayout": {
+                    "$ref": "#/definitions/SchemaLayout"
                 },
                 "fill": {
                     "type": "object",
@@ -1826,14 +1973,17 @@
                         "$ref": "#/definitions/SchemaComponent"
                     }
                 },
-                "schemaColumns": {
-                    "$ref": "#/definitions/SchemaColumns"
-                },
                 "surfaces": {
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/ModalSurfaceDefinition"
                     }
+                },
+                "schemaLayout": {
+                    "$ref": "#/definitions/SchemaLayout"
+                },
+                "columnSpan": {
+                    "$ref": "#/definitions/ColumnSpan"
                 }
             },
             "required": [

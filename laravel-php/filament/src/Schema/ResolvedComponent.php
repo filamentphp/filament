@@ -16,7 +16,8 @@ class ResolvedComponent
 
     public ?SubjectScope $persistenceOwner = null;
 
-    public int $schemaColumns = 1;
+    /** @var array{schemaLayout?: array{columns?: array<string, int>, gap?: string}} */
+    public array $schemaLayoutProps = [];
 
     /** @var array<string, SubjectScope | null> */
     public array $itemSubjects = [];

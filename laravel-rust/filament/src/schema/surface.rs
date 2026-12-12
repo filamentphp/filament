@@ -5,7 +5,7 @@ use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::{CustomComponent, Method, MethodMode, Modal, Schema};
+use super::{CustomComponent, Method, MethodMode, Modal, Schema, SchemaLayout};
 use crate::expression::Operand;
 use crate::panel::MethodRequest;
 use crate::props::Prop;
@@ -194,7 +194,7 @@ impl Surface {
         owner: &Context,
         mounted: &mut Context,
         footer: Schema,
-    ) -> laravel::Result<(Tree, usize)> {
+    ) -> laravel::Result<(Tree, SchemaLayout)> {
         let schema = Self::content(self.schema.resolve(owner).await?, footer);
         let tree = tree::resolve(
             &schema.components,
@@ -239,16 +239,19 @@ impl Surface {
             Arc::make_mut(&mut mounted.fill_paths)
                 .insert(key.clone(), fields.keys().cloned().collect());
         }
-        Ok((tree, schema.columns))
+        Ok((tree, schema.layout))
     }
 
     pub(super) async fn prepare(&self, owner: &Context, footer: Schema) -> laravel::Result<Value> {
         let mut mounted = owner.mounted();
-        let (tree, columns) = self.resolve(owner, &mut mounted, footer).await?;
+        let (tree, layout) = self.resolve(owner, &mut mounted, footer).await?;
         let schema = tree
             .render_all(&tree.roots, &mounted, mounted.state())
             .await?;
-        let mut content = json!({"schema":schema, "schemaColumns":columns});
+        let mut content = json!({"schema":schema});
+        if !layout.is_default() {
+            content["schemaLayout"] = json!(layout);
+        }
         if !self.fill.is_empty() {
             let mut fill = Map::new();
             for (key, fields) in &self.fill {

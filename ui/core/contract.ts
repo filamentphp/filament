@@ -16,11 +16,30 @@ export interface NavigationItem {
 }
 
 /**
- * The number of columns from the large breakpoint, with one below it.
+ * A column count or numeric span.
  * @minimum 1
  * @asType integer
  */
-export type SchemaColumns = number
+export type ColumnCount = number
+
+/**
+ * Each value applies from its viewport breakpoint until the next supplied value.
+ * @minProperties 1
+ */
+export type Responsive<Value> = Partial<
+    Record<'default' | 'sm' | 'md' | 'lg' | 'xl' | '2xl', Value>
+>
+
+/**
+ * The grid for a schema's immediate children.
+ * @minProperties 1
+ */
+export interface SchemaLayout {
+    columns?: Responsive<ColumnCount>
+    gap?: 'compact' | 'none'
+}
+
+export type ColumnSpan = Responsive<ColumnCount | 'full'>
 
 /** The panel page being shown, sent as the `page` prop. */
 export interface Page {
@@ -39,8 +58,7 @@ export interface Page {
      */
     methodsUrl: string
     schema: SchemaComponent[]
-    /** The immediate schema's columns; omitted means one. */
-    schemaColumns?: SchemaColumns
+    schemaLayout?: SchemaLayout
 }
 
 /**
@@ -91,8 +109,9 @@ export type BuiltInSchemaComponent = {
          */
         expressions?: Record<string, Expression>
         schema?: SchemaComponent[]
-        schemaColumns?: SchemaColumns
         surfaces?: Record<string, ModalSurfaceDefinition>
+        schemaLayout?: SchemaLayout
+        columnSpan?: ColumnSpan
     }
 }[keyof SchemaComponentProps]
 
@@ -109,8 +128,9 @@ export interface CustomSchemaComponent {
     props: Record<string, unknown>
     expressions?: Record<string, Expression>
     schema?: SchemaComponent[]
-    schemaColumns?: SchemaColumns
     surfaces?: Record<string, ModalSurfaceDefinition>
+    schemaLayout?: SchemaLayout
+    columnSpan?: ColumnSpan
 }
 
 /**
@@ -252,7 +272,7 @@ export interface ModalProps {
 /** Separately mounted content. Explicit forms own any editable state. */
 export interface SurfaceContent {
     schema: SchemaComponent[]
-    schemaColumns?: SchemaColumns
+    schemaLayout?: SchemaLayout
     /** Opening-time browser-value overlays, by exact local form key and field state path. */
     fill?: Record<string, Record<string, Expression>>
 }

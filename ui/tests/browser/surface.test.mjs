@@ -365,6 +365,7 @@ test('a custom footer submits the primary action form and exposes general reject
         ],
     )
     content.schema[1].schema[0].props.submit = true
+    content.schema[1].schemaLayout = { columns: { default: 2 }, gap: 'none' }
     component.surfaces.modal.content = content
     const requests = []
     const page = await renderRepeater(
@@ -402,6 +403,12 @@ test('a custom footer submits the primary action form and exposes general reject
     const dialog = page.getByRole('dialog')
     const apply = dialog.getByRole('button', { name: 'Apply' })
     await expect(apply).not.toBeInViewport()
+    const cancel = dialog.getByRole('button', { name: 'Cancel' })
+    const submitBox = await apply.boundingBox()
+    const cancelBox = await cancel.boundingBox()
+    const fieldBox = await dialog.getByRole('textbox').first().boundingBox()
+    assert.equal(submitBox.x, fieldBox.x)
+    assert.equal(cancelBox.x, fieldBox.x + fieldBox.width / 2)
     await apply.click()
     const summary = dialog
         .getByRole('alert')
@@ -494,7 +501,6 @@ test('a serialized read-only surface has no closed DOM, opens without a request 
     const component = modalButton('preview', { label: 'Preview' })
     component.surfaces.modal.applyForm = null
     component.surfaces.modal.content = {
-        schemaColumns: 1,
         schema: [
             { type: 'text', props: { content: 'Serialized preview body' } },
             {
@@ -1091,7 +1097,6 @@ for (const formFree of [false, true]) {
                                             ],
                                         },
                                     ],
-                                    schemaColumns: 1,
                                 }
                               : surfaceContent(
                                     { name: 'Inner', note: 'Note' },
@@ -1558,8 +1563,13 @@ for (const confirm of [false, true]) {
         } else await expect(title).toBeFocused()
         await expect(title).toHaveValue('Kept draft')
         assert.equal(requests.length, 2)
+        if (confirm) await title.press('Enter')
         await apply.click()
-        if (confirm) await proceed.click()
+        if (confirm) {
+            await expect(proceed).toBeVisible()
+            assert.equal(requests.length, 2)
+            await proceed.click()
+        }
         await expect(title).toHaveAccessibleDescription('Title unavailable.')
         assert.equal(requests[2].method, 'applySurface')
         assert.equal(requests[2].arguments.request.state.title, 'Kept draft')
@@ -2063,7 +2073,6 @@ test('prepared surfaces show recoverable errors and ignore cancelled preparation
                 .fulfill({
                     json: {
                         result: {
-                            schemaColumns: 1,
                             schema: [
                                 {
                                     type: 'text',

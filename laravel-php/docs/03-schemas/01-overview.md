@@ -215,28 +215,44 @@ The `badge()` setting defaults to `false`. Pass `false` to return to ordinary te
 
 ## Configuring the layout
 
-Pass a `Schema` instead of an array to configure its components and columns together:
+Call `columns()` and `gap()` directly on a section, form, repeater or custom layout component. This section stacks the fields on small screens. From `48rem` wide, the names sit side by side and the email address takes the full row:
 
 ```php
-use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
-use Filament\Schema;
+use Filament\Schema\Components\Section;
+use Filament\Schema\Gap;
 
-Form::make('settings')
-    ->schema(
-        Schema::make()
-            ->columns(2)
-            ->components([
-                TextInput::make('site_name'),
-                TextInput::make('support_email')
-                    ->email(),
-            ]),
-    );
+Section::make('Contact')
+    ->columns(['md' => 2])
+    ->gap(Gap::Compact)
+    ->schema([
+        TextInput::make('first_name'),
+        TextInput::make('last_name'),
+        TextInput::make('email')
+            ->email()
+            ->columnSpanFull(),
+    ]);
 ```
 
-`columns()` takes a positive integer. The schema uses that many columns at viewport widths of 64rem and above, and one column below. The default is one column at every width. Columns arrange only immediate children: a page's columns arrange its sections or forms, a section's columns arrange its content, and a repeater's columns arrange the fields inside each item. Inner schemas have their own layout and do not inherit the outer column count.
+Each layout arranges only its immediate children. On a repeater, the layout applies inside each item, not to the list of items. The default is one column and normal spacing. `Text`, `TextInput`, `Select` and `Action` have no inline children, so they reject child layouts. Use `columnSpan()` to set their width instead. To lay out an action's modal content, pass a `Schema` with its own columns and gap to `Action::schema()`.
 
-Use `Schema` with page, form, repeater, section and custom-component `schema()` setters. Arrays use the default one-column layout. A schema does not change component keys, state paths or subjects, or create a separate form or persistence scope. Configure it before passing it to a component: later changes to its columns or component list do not update that component.
+You can also pass a `Filament\Schema` instead of an array, for example `Schema::make()->columns(2)->components([...])`. Use this for a page or a named slot, which has its own layout independent of the section body.
+
+A setting on the component overrides just that setting on the schema, even if a callback returns the schema. For example, `->gap(Gap::None)` keeps the schema's columns whether you call it before or after `schema()`.
+
+### Setting responsive columns and spans
+
+Use `columns()` for the number of columns inside a component and `columnSpan()` for how many it occupies in its parent. Both start at one. Each breakpoint applies from its minimum viewport width until the next breakpoint you set: `default` (all widths), `sm` (`40rem`), `md` (`48rem`), `lg` (`64rem`), `xl` (`80rem`) and `2xl` (`96rem`). For example, `columns(['md' => 2, 'xl' => 3])` uses two columns from `48rem` and three from `80rem`.
+
+Use `columnSpan(['md' => 2, 'xl' => 'full'])` to span two columns from `md` and the entire row from `xl`. A span never exceeds the available columns. `columnSpanFull()` is shorthand for `columnSpan(['default' => 'full'])`. Set a form's span on the form itself, independently of the columns inside it. Keep components in reading and keyboard order; spans do not reorder them.
+
+Use positive integers for counts, or `'full'` for a span at a breakpoint. Breakpoint arrays cannot be empty. A single integer starts at `lg`: `columns(2)` and `columnSpan(2)` are shorthand for passing `['lg' => 2]`. Each call replaces the entire setting. Pass `1` to reset it, or specify `1` at a breakpoint to return to one column from that width.
+
+### Adjusting the gap
+
+Use `gap(Gap::Compact)` to halve the space between rows and columns, `gap(Gap::None)` to remove it, or `gap(Gap::Default)` to restore normal spacing. This does not change the column count.
+
+Columns, spans and gaps take fixed values. To vary the layout with form state, return a `Schema` from a [child schema callback](#resolving-child-schemas). Configure the schema before passing it to a component: later changes to its columns, gap or component list do not update that component. Layout does not change keys, state paths, subjects, form boundaries or persistence.
 
 ## Resolving settings from the request
 
@@ -361,7 +377,7 @@ app(StatusCard::class)
 
 This uses the `StatusCard` class above. Its React renderer opens the content with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/03-custom-components.md#opening-owned-surfaces). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Calling `surface()` again with the same name replaces its configuration; passing `null` removes it. A surface is not an ordinary child or named slot: it has a separately mounted instance and, if it contains explicit forms, isolated form drafts.
 
-For a modal editor, use `Action::make('edit')->form([...])`. Filament creates an isolated form and passes its validated data to the action. Use `modal()` to customize the dialog.
+For a modal editor, call `schema()` on a [writing action](03-actions.md#collecting-input-before-running-an-action). Filament creates an isolated form and passes its validated data to the action. Use `fillForm()` to set opening values. Without an operation, the action displays the schema as read-only content.
 
 For more control, a surface accepts an array, a `Schema` or a read-only callback in the owner's context with captured mount `$arguments`. Place fields inside a form, load values with its fill callback and use `applyUsing()` to pass validated data to the immediate owner. See [editing an isolated draft](03-actions.md#editing-an-isolated-draft-in-a-modal) for callback scopes, footer actions, discard guards and persistence boundaries.
 

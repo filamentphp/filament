@@ -12,7 +12,7 @@ use super::{
     BoxFuture, CallbackFuture, DEFAULT_MAX_ITEMS, Field, FieldBase, Limit, ResolvedField, join,
 };
 use crate::props::{Prop, Props};
-use crate::schema::{Action, Component, ComponentSchema, CustomComponent, Method};
+use crate::schema::{Action, Component, ComponentSchema, CustomComponent, Gap, Method, Responsive};
 use crate::{Context, Schema};
 
 /// Where a [`Repeater`]'s add button sits under its items.
@@ -171,6 +171,25 @@ impl Repeater {
     pub fn schema<Kind>(mut self, schema: impl Into<ComponentSchema<Kind>>) -> Self {
         self.schema = schema.into().0;
         self.simple_item = None;
+        self
+    }
+
+    /// Overrides the column counts inside each item, even when [`Self::schema`] is called later
+    /// or returns a schema from a callback. Accepts the same values as [`Schema::columns`].
+    ///
+    /// # Panics
+    ///
+    /// Panics for a zero count or an empty array.
+    #[must_use]
+    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+        self.field.item_columns = Some(columns.into());
+        self
+    }
+
+    /// Overrides the spacing between components inside each item, not between items.
+    #[must_use]
+    pub fn gap(mut self, gap: Gap) -> Self {
+        self.field.item_gap = Some(gap);
         self
     }
 

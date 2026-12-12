@@ -8,7 +8,9 @@ type componentSettings struct {
 	surfaces              surfaceSet
 	key                   string
 	statePath             string
+	columnSpan            wireColumnSpan
 	schema                Prop[*Schema]
+	childLayout           schemaLayoutOverrides
 	slots                 []*slot
 	afterUpdated          func(ctx *Context) error
 	hidden                Prop[bool]
@@ -85,6 +87,35 @@ func (c *ComponentBase[Self]) Key(key string) Self {
 // each form, which holds its fields' state.
 func (c *ComponentBase[Self]) StatePath(path string) Self {
 	c.statePath = path
+
+	return c.self
+}
+
+// ColumnSpan replaces the component's span in its parent schema. An int
+// applies from 64rem, with one restoring the default. [ColumnSpans] sets
+// individual breakpoints. Invalid spans and empty maps panic.
+func (c *ComponentBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
+	c.columnSpan = columnSpan(span)
+
+	return c.self
+}
+
+// ColumnSpanFull spans every column in the parent schema at all widths.
+func (c *ComponentBase[Self]) ColumnSpanFull() Self {
+	return c.ColumnSpan(ColumnSpans{"default": {Full: true}})
+}
+
+// Columns overrides [Schema.Columns] for the immediate children, even when
+// Schema is set later or returns a schema from a callback. Slots are independent.
+func (c *ComponentBase[Self]) Columns[V int | Columns](columns V) Self {
+	c.childLayout.columns = new(columnCounts(columns))
+
+	return c.self
+}
+
+// Gap overrides [Schema.Gap] for the immediate children, independently of Columns.
+func (c *ComponentBase[Self]) Gap(gap Gap) Self {
+	c.childLayout.gap = new(checkedGap(gap))
 
 	return c.self
 }

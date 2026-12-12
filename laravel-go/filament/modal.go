@@ -144,7 +144,7 @@ func (m *Modal) CancelActionLabel[V string | func(*Context) (string, error) | Ex
 }
 
 func (m *Modal) hasBody() bool {
-	return m.actionForm != nil || m.schema.dynamic() || m.schema.value != nil
+	return m.actionForm != nil || m.schema.dynamic() || len(m.schema.value.children()) > 0
 }
 
 type modalDefinition struct {

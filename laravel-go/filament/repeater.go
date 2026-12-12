@@ -117,6 +117,21 @@ func (r *Repeater) DeleteActionUsing[V actionCustomizer](configure V) *Repeater 
 	return configureButton(r, repeaterDelete, configure)
 }
 
+// Columns overrides [Schema.Columns] inside each item, even when Schema is
+// set later or returns a schema from a callback.
+func (r *Repeater) Columns[V int | Columns](columns V) *Repeater {
+	r.itemLayout.columns = new(columnCounts(columns))
+
+	return r
+}
+
+// Gap overrides [Schema.Gap] inside each item, independently of Columns.
+func (r *Repeater) Gap(gap Gap) *Repeater {
+	r.itemLayout.gap = new(checkedGap(gap))
+
+	return r
+}
+
 // Schema sets each item's components, fixed or resolved inside that item from
 // its current state. Callbacks never run during startup checks. It replaces
 // [Repeater.Simple].
@@ -304,7 +319,8 @@ func (r *Repeater) Methods() map[string]Method {
 		repeaterDelete: NewWriteMethod(func(ctx *Context, arguments struct {
 			Item     string          `json:"item"`
 			Identity json.RawMessage `json:"identity,omitempty"`
-		}) (any, error) {
+		},
+		) (any, error) {
 			items := itemsAt(ctx, path(ctx))
 
 			index := itemIndex(items, arguments.Item)

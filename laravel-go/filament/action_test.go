@@ -104,6 +104,7 @@ func TestAnActionFillsItsFormFromTheOpeningOwnerThroughFieldConversions(t *testi
 		FillForm(func(ctx *filament.Context) (map[string]any, error) {
 			calls++
 			suffix, _ := ctx.MountArguments()["suffix"].(string)
+
 			return map[string]any{"name": ctx.String("title") + suffix}, nil
 		}).
 		Schema([]filament.Component{filament.NewTextInput("name").FillUsing(func(_ *filament.Context, value any) (any, error) {
@@ -310,14 +311,14 @@ func TestModalAndParentActionKeysCannotBeEmpty(t *testing.T) {
 }
 
 func TestConfirmationIsIndependentOfModalSettingsAndCannotBypassRequiredInput(t *testing.T) {
-	modal := filament.NewModal().Heading("Custom")
+	modal := filament.NewModal().Heading("Custom").Schema(filament.NewSchema(nil).Columns(2)).Lazy(false)
 	unused := func(*filament.Context) (bool, error) { panic("unused confirmation ran") }
 	client := newPage(t, filament.NewSection("Tools").Key("tools").Schema([]filament.Component{
 		filament.NewAction("open").URL("/admin").Modal(modal).ModalHeading("Open?").RequiresConfirmation(false).
 			CancelParentActions(true).CancelParentActions(false).CancelParentActionsOnClose("editor").CancelParentActionsOnClose(false),
 		filament.NewAction("leave").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })).RequiresConfirmation(true).ModalHeading("Old").Modal(modal).
 			CancelParentActions(true).CancelParentActionsOnClose("editor"),
-		filament.NewAction("edit").Schema([]filament.Component{}).Modal(modal).RequiresConfirmation(unused).
+		filament.NewAction("edit").Schema(filament.NewSchema([]filament.Component{filament.NewTextInput("title")}).Columns(3)).Modal(modal).RequiresConfirmation(unused).
 			Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })),
 		filament.NewAction("help").RequiresConfirmation(unused).Modal(filament.NewModal().Lazy(false)).Schema([]filament.Component{filament.NewText("Details")}),
 		filament.NewAction("next").URL("/next").RequiresConfirmation(unused).Modal(filament.NewModal().Schema([]filament.Component{filament.NewText("Details")})),
@@ -330,6 +331,7 @@ func TestConfirmationIsIndependentOfModalSettingsAndCannotBypassRequiredInput(t 
 		AssertProp(root+"1.surfaces.modal.props.heading", "Custom").AssertProp(root+"1.props.actionName", "leave").AssertProp(root+"1.props.requiresConfirmation", true).
 		AssertProp(root+"1.props.cancelParentActions", true).AssertProp(root+"1.props.cancelParentActionsOnClose", "editor").
 		AssertProp(root+"2.props.actionName", "edit").AssertProp(root+"2.surfaces.modal.applyForm", "form").AssertPropMissing(root+"2.props.requiresConfirmation").
+		AssertPropMissing(root+"2.surfaces.modal.content.schemaLayout").AssertProp(root+"2.surfaces.modal.content.schema.0.schemaLayout.columns.lg", 3).
 		AssertProp(root+"3.surfaces.modal.content.schema.0.type", "text").AssertProp(root+"3.surfaces.modal.applyForm", nil).AssertPropMissing(root + "3.props.requiresConfirmation").
 		AssertPropMissing(root + "4.props.requiresConfirmation").AssertPropMissing(root + "5.props.surface").AssertPropMissing(root + "5.props.actionName")
 }

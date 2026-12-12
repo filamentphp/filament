@@ -1,8 +1,15 @@
 import { createPageResolver } from '@filament-hq/ui/pages';
 import { createInertiaApp, type ResolvedComponent } from '@inertiajs/react';
 
+import { RatingField, type RatingFieldProps } from './filament/rating';
+
 const pages = import.meta.glob<{ default: ResolvedComponent }>('./pages/**/*.tsx');
 
 void createInertiaApp({
-    resolve: createPageResolver(async (name) => (await pages[`./pages/${name}.tsx`]()).default),
+    resolve: createPageResolver(async (name) => (await pages[`./pages/${name}.tsx`]()).default, {
+        components: { rating: (props: RatingFieldProps) => <RatingField {...props} /> },
+    }),
+    progress: {
+        color: 'var(--primary, var(--primary-500))',
+    },
 });

@@ -15,6 +15,8 @@ use LogicException;
 
 class Action extends Component
 {
+    protected const bool CAN_CONTAIN_CHILDREN = false;
+
     /** @var Schema | Closure(mixed ...): (list<Component> | Schema) | null */
     protected Schema | Closure | null $actionSchema = null;
 
@@ -241,11 +243,6 @@ class Action extends Component
     public function getType(): string
     {
         return 'button';
-    }
-
-    public function slot(string $name, array | Schema | Closure $components): static
-    {
-        throw new LogicException('A button cannot contain named slots.');
     }
 
     public function action(Closure | Method | null $action): static

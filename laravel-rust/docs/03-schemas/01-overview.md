@@ -174,26 +174,63 @@ Section::new("General")
 
 ## Setting columns
 
-Pass a `Schema` to any `schema()` method to configure its presentation. `Schema::new()` takes a collection of components, and `columns()` takes a positive integer, defaulting to one:
+Call `columns()` and `gap()` on a section, form, repeater or custom component to arrange its immediate children. For example, `columns(2)` puts these fields side by side at viewport widths of 64rem and above. On narrower screens they stack in one column:
 
 ```rust
-use filament::Schema;
 use filament::forms::TextInput;
-use filament::schema::Section;
+use filament::schema::{Gap, Section};
 
 Section::new("Address")
-    .schema(
-        Schema::new([
-            TextInput::new("city"),
-            TextInput::new("country"),
-        ])
-        .columns(2),
-    )
+    .columns(2)
+    .gap(Gap::Compact)
+    .schema([
+        TextInput::new("city"),
+        TextInput::new("country"),
+    ])
 ```
 
-Columns apply at viewport widths of 64rem and above; narrower screens use one column. Arrays and vectors remain shorthand for a one-column schema. Columns arrange immediate children; nested schemas configure their layout independently. On a repeater, columns arrange the fields inside each item, not the list of items.
+Each schema starts with one column and the usual spacing. Nested schemas and named slots have independent layouts. On a repeater, these methods arrange the fields inside each item, not the list of items. `Text` doesn't accept a child layout.
 
-A `Schema` is reusable: clone it to use the same components in several places. It does not add a key, state path or subject. Each form still owns its state and persistence independently.
+You can also set `columns()` and `gap()` on a `Schema` and pass it to `schema()`. Use this approach for a page's layout or to reuse a layout by cloning the `Schema`. It does not add a key, state path or subject. Each form still owns its state and persistence independently.
+
+Each setting on the component overrides only the matching setting on the `Schema`, even if you call `schema()` later or return the `Schema` from a callback. For example, calling `columns(1)` on a section forces one column but keeps the schema's gap. The last call to each method wins, including `gap(Gap::Default)` to restore the usual spacing.
+
+### Spanning columns at different widths
+
+Use `column_span()` on a component to set how many columns it occupies in its parent schema. You can set both counts and spans at specific breakpoints. This contact form has one column by default, two from 48rem and four from 80rem:
+
+```rust
+use filament::forms::{Form, TextInput};
+use filament::schema::{Breakpoint, Gap, Span};
+
+Form::new("contact")
+    .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 4)])
+    .gap(Gap::Compact)
+    .schema([
+        TextInput::new("first_name"),
+        TextInput::new("last_name"),
+        TextInput::new("email")
+            .email()
+            .column_span([
+                (Breakpoint::Md, Span::Full),
+                (Breakpoint::Xl, Span::Count(2)),
+            ]),
+        TextInput::new("street_address")
+            .column_span_full(),
+    ])
+```
+
+At `Md` the email field fills its own row. At `Xl` it shares a row with both names. `column_span_full()` gives the street address a full row at every width. You can also call these methods on the form itself to set its width in the surrounding schema.
+
+Each setting starts at one and applies from the specified viewport width until you override it at a larger breakpoint. Use `Breakpoint::Default` for all widths, `Sm` for 40rem, `Md` for 48rem, `Lg` for 64rem, `Xl` for 80rem or `TwoXl` for 96rem. A single number, such as `column_span(2)`, applies from `Lg`. A component never spans more columns than its parent has.
+
+Each call replaces the previous setting, including all its breakpoints. Use `columns(1)` or `column_span(1)` to reset it, or specify one at a breakpoint to switch back to a single column from that width. Both methods panic for zero counts or empty breakpoint arrays.
+
+### Adjusting the gap
+
+Use `gap(Gap::Compact)` to halve the usual spacing between rows and columns, `gap(Gap::None)` to remove it, or `gap(Gap::Default)` to restore it. The gap applies even in a single column.
+
+Columns, spans and gaps take fixed values. To change the layout with form state, return a `Schema` from a [schema callback](#working-out-components-from-the-forms-state).
 
 ## Setting component keys
 
@@ -346,7 +383,7 @@ Section::new("Billing")
 
 Make the fields it reads [`live()`](../forms/live-updates) to show the change at once.
 
-Return a `Schema` instead of the vector to set columns along with its components, such as `Ok(Schema::new(fields).columns(2))` after importing `filament::Schema`.
+To vary the [layout](#setting-columns) with the form's state, return a `Schema` instead of the vector. Leave the setting you want to vary off the section itself.
 
 The last `schema()` call replaces the previous configuration. Page and form schemas accept fixed arrays, vectors or `Schema` values only; use a section inside them for request-dependent children.
 

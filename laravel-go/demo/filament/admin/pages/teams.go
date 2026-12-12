@@ -9,49 +9,36 @@ type teamMember struct {
 	Role string `json:"role"`
 }
 
-type team struct {
-	Name    string       `json:"name"`
-	Members []teamMember `json:"members"`
-}
-
-type workspace struct {
-	Teams []team `json:"teams"`
-}
-
 func Teams() *filament.Page {
 	form := filament.NewForm("teams").
-		FillUsing(func(ctx *filament.Context) (any, error) {
-			if saved, ok := ctx.Request().Session().Value[workspace](teamsKey); ok {
-				return saved, nil
-			}
-
-			return workspace{Teams: []team{{Name: "Engineering", Members: []teamMember{{Name: "Ada Lovelace", Role: "lead"}}}}}, nil
-		}).
+		SubmitActionLabel("Save teams").
+		FillUsing(fillFromSession(teamsKey, map[string]any{
+			"teams": []map[string]any{{
+				"name":    "Engineering",
+				"members": []map[string]any{{"name": "Ada Lovelace", "role": "lead"}},
+			}},
+		})).
+		SubmitUsing(saveToSession(teamsKey)).
 		Schema([]filament.Component{
 			filament.NewRepeater("teams").AddActionLabel("Add team").MaxItems(10).Schema([]filament.Component{
 				filament.NewTextInput("name").Label("Team name").Required(true).MaxLength(80),
 				teamMembers(),
 			}),
-		}).
-		SubmitActionLabel("Save teams").
-		SubmitUsing(func(ctx *filament.Context, data workspace) error {
-			ctx.Request().Session().Put(teamsKey, data)
-			return nil
 		})
 
 	return filament.NewPage("teams").Title("Teams").Schema([]filament.Component{
 		filament.NewSection("Workspace teams").Description("Organize your teams and the people in each one.").Schema([]filament.Component{
 			form,
-			filament.NewSection("Schema buttons").Schema(filament.NewSchema([]filament.Component{
-				filament.NewAction("reset-teams").Label("Reset demo").
+			filament.NewSection("Schema buttons").Columns(3).Schema([]filament.Component{
+				filament.NewAction("reset-teams").Label("Reset demo").RequiresConfirmation(true).
 					ModalHeading("Reset the demo?").ModalDescription("Discard saved demo teams and reload this page to see the defaults.").
 					Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 						ctx.Request().Session().Forget(teamsKey)
 						return nil, nil
 					})),
-				filament.NewAction("view-settings").Link().URL("/admin/settings"),
+				filament.NewAction("view-projects").Link().URL("/admin/projects"),
 				filament.NewAction("open-dashboard").IconButton().Icon("arrow-right").URL("/admin/dashboard"),
-			}).Columns(3)),
+			}),
 			filament.NewAction("team-drafts-help").Label("How team drafts work").
 				Modal(filament.NewModal().Lazy(false)).ModalHeading("Working with team drafts").Schema([]filament.Component{
 				filament.NewText("Member editors update only your unsaved team draft. The nested name editor updates only the member editor."),
@@ -106,8 +93,10 @@ func teamMembers() *filament.Repeater {
 		DeleteActionUsing(func(action *filament.Action) *filament.Action {
 			return action.Label("Remove").Color(filament.ColorDanger).Modal(filament.NewModal().Heading("Remove this member?").Lazy(false).
 				Description(filament.When(filament.State("role").Is("lead"), "This removes a team lead. Save the form to apply the change.", "Save the form to apply the change.")).
-				Schema([]filament.Component{filament.NewText("Only this member is removed. The rest of your unsaved team draft is kept.")}).
-				Footer([]filament.Component{filament.NewAction("keep-member").Link().Close(), filament.NewAction("remove-member").Color(filament.ColorDanger).Submit()}))
+				Schema([]filament.Component{filament.NewText("Only this member is removed. The rest of your unsaved team draft is kept.")})).
+				ModalCancelActionLabel("Keep member").
+				ModalCancelActionUsing(func(action *filament.Action) *filament.Action { return action.Link() }).
+				ModalSubmitActionLabel("Remove member")
 		}).
-		Schema(filament.NewSchema([]filament.Component{name, role, editor}).Columns(2))
+		Columns(2).Schema([]filament.Component{name, role, editor})
 }

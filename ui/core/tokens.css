@@ -343,7 +343,8 @@
     --fi-muted-color: var(--gray-400);
     --fi-placeholder-color: var(--gray-400);
     --fi-selected-fill: oklch(1 0 0 / 0.05);
-    --fi-control-shadow: inset 0 1px 0 oklch(1 0 0 / 0.04);
+    /* Controls already have a ring; an inset highlight inside it doubles their top edge. */
+    --fi-control-shadow: 0 0 0 0 transparent;
     --fi-surface-shadow: inset 0 1px 0 oklch(1 0 0 / 0.04);
     --fi-raised-shadow:
         inset 0 1px 0 oklch(1 0 0 / 0.08), 0 1px 2px oklch(0 0 0 / 0.16);

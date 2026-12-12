@@ -40,7 +40,7 @@
         min-height: var(--fi-control-min-height);
     }
 
-    & > .fi-sc > * > .fi-fo-field-label {
+    & > .fi-sc > .fi-sc-item > * > .fi-fo-field-label {
         @apply sr-only;
     }
 }
@@ -51,7 +51,7 @@
     & > .fi-sc {
         @apply block;
 
-        & > .fi-sc {
+        & > .fi-sc-item > .fi-sc {
             @apply block;
         }
     }

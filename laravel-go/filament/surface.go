@@ -64,9 +64,9 @@ func (s surfaceSet) render(ctx *Context) (map[string]modalDefinition, error) {
 }
 
 type surfaceContent struct {
-	Schema        []wireNode                            `json:"schema"`
-	SchemaColumns int                                   `json:"schemaColumns"`
-	Fill          map[string]map[string]*expressionNode `json:"fill,omitempty"`
+	Schema       []wireNode                            `json:"schema"`
+	SchemaLayout schemaLayout                          `json:"schemaLayout,omitzero"`
+	Fill         map[string]map[string]*expressionNode `json:"fill,omitempty"`
 }
 
 func (m *Modal) components(schema *Schema, owner *Context) []Component {
@@ -88,36 +88,40 @@ func (m *Modal) components(schema *Schema, owner *Context) []Component {
 	return append(slices.Clip(schema.children()), footer)
 }
 
-func (m *Modal) mount(ctx *Context, mount map[string]any) (*Context, *tree, int, error) {
+func (m *Modal) mount(ctx *Context, mount map[string]any) (*Context, *tree, schemaLayout, error) {
 	owner := *ctx
 	owner.mount = mount
 	schema, err := m.schema.Resolve(&owner)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, schemaLayout{}, err
 	}
 	local := newContext(withMemo(ctx.Context), nil)
 	memoOf(local).request = ctx.Request()
 	local.mount = mount
 	resolved, err := resolveTree(m.components(schema, &owner), nil, resolveMode{live: true, ctx: local, state: local.State})
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, schemaLayout{}, err
 	}
 	if len(resolved.fields()) != 0 {
-		return nil, nil, 0, errors.New("filament: surface fields must belong to an explicit form")
+		return nil, nil, schemaLayout{}, errors.New("filament: surface fields must belong to an explicit form")
 	}
 	if index := resolved.indexOf(m.applyForm); m.apply != nil && (index < 0 || resolved.entries[index].form() == nil) {
-		return nil, nil, 0, errors.New("filament: ApplyUsing must address a local form")
+		return nil, nil, schemaLayout{}, errors.New("filament: ApplyUsing must address a local form")
+	}
+	var layout schemaLayout
+	if schema != nil {
+		layout = schema.layout
 	}
 
-	return local, resolved, max(1, schema.wireColumns()), nil
+	return local, resolved, layout, nil
 }
 
 func (m *Modal) prepare(ctx *Context, mount map[string]any) (*surfaceContent, error) {
-	local, resolved, columns, err := m.mount(ctx, mount)
+	local, resolved, layout, err := m.mount(ctx, mount)
 	if err != nil {
 		return nil, err
 	}
-	content := &surfaceContent{SchemaColumns: columns, Fill: map[string]map[string]*expressionNode{}}
+	content := &surfaceContent{SchemaLayout: layout, Fill: map[string]map[string]*expressionNode{}}
 	for _, key := range slices.Sorted(maps.Keys(m.fill)) {
 		index := resolved.indexOf(key)
 		if index < 0 || resolved.entries[index].form() == nil {

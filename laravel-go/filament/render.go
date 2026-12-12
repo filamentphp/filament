@@ -17,15 +17,16 @@ import (
 // changes the form and those of its props, by name, and the components
 // inside it.
 type wireNode struct {
-	Surfaces      map[string]modalDefinition `json:"surfaces,omitempty"`
-	Type          string                     `json:"type"`
-	Key           string                     `json:"key,omitempty"`
-	Hidden        bool                       `json:"hidden,omitzero"`
-	HiddenWhen    *expressionNode            `json:"hiddenWhen,omitempty"`
-	Props         any                        `json:"props"`
-	Expressions   map[string]*expressionNode `json:"expressions,omitempty"`
-	Schema        []wireNode                 `json:"schema,omitempty"`
-	SchemaColumns int                        `json:"schemaColumns,omitzero"`
+	Surfaces     map[string]modalDefinition `json:"surfaces,omitempty"`
+	Type         string                     `json:"type"`
+	Key          string                     `json:"key,omitempty"`
+	Hidden       bool                       `json:"hidden,omitzero"`
+	HiddenWhen   *expressionNode            `json:"hiddenWhen,omitempty"`
+	Props        any                        `json:"props"`
+	Expressions  map[string]*expressionNode `json:"expressions,omitempty"`
+	Schema       []wireNode                 `json:"schema,omitempty"`
+	SchemaLayout schemaLayout               `json:"schemaLayout,omitzero"`
+	ColumnSpan   wireColumnSpan             `json:"columnSpan,omitempty"`
 }
 
 // hiddenNode is a hidden component as the frontend receives it: in its
@@ -161,6 +162,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		if node, err = renderNode(component, at(here, here.where, copyState(state))); err != nil {
 			return wireNode{}, err
 		}
+		node.ColumnSpan = component.componentBase().columnSpan
 		if props, ok := node.Props.(map[string]any); ok {
 			if _, hasDisabled := props["disabled"]; hasDisabled {
 				// A custom Node can return the same props on every request.
@@ -189,7 +191,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		return node, nil
 	}
 
-	node.SchemaColumns = entry.schemaColumns
+	node.SchemaLayout = entry.schemaLayout
 
 	if node.Surfaces, err = entry.surfaces.render(here); err != nil {
 		return wireNode{}, err
@@ -362,7 +364,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		exprs = disabledExpressions(exprs, where.disabledWhen, f.disabled.exprAt(where.container))
 	}
 
-	return wireNode{Type: f.kind, Props: props, Expressions: exprs, HiddenWhen: hiddenWhen}, nil
+	return wireNode{Type: f.kind, Props: props, Expressions: exprs, HiddenWhen: hiddenWhen, ColumnSpan: f.columnSpan}, nil
 }
 
 func disabledExpressions(exprs map[string]*expressionNode, ancestors []*expressionNode, own *expressionNode) map[string]*expressionNode {

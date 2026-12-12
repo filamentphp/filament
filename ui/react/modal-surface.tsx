@@ -61,7 +61,7 @@ export function ModalSurface({
                         >
                             <Schema
                                 schema={body}
-                                columns={content.schemaColumns}
+                                layout={content.schemaLayout}
                             />
                         </fieldset>
                     )}

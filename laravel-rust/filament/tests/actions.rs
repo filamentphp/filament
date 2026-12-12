@@ -4,8 +4,8 @@ mod common;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, RepeaterAction, TextInput};
-use filament::schema::{Action, Component, CustomComponent, Method, Modal, Section, Text};
-use filament::{Color, Context, Page, Panel, Subject};
+use filament::schema::{Action, Component, CustomComponent, Gap, Method, Modal, Section, Text};
+use filament::{Color, Context, Page, Panel, Schema, Subject};
 use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
@@ -137,7 +137,13 @@ async fn mandatory_modals_never_evaluate_or_advertise_a_confirmation_condition()
     let app = common::form_app(
         Form::new("settings").schema([
             Action::new("info")
-                .schema([Text::new("Details")])
+                .column_span(2)
+                .column_span_full()
+                .schema(
+                    Schema::new([Text::new("Details")])
+                        .columns(2)
+                        .gap(Gap::Compact),
+                )
                 .modal(Modal::new().lazy(false))
                 .requires_confirmation(unused),
             Action::new("visit")
@@ -172,23 +178,26 @@ async fn mandatory_modals_never_evaluate_or_advertise_a_confirmation_condition()
         assert_eq!(action["props"]["surface"], "modal");
     }
     let info = &actions[0]["surfaces"]["modal"];
+    assert_eq!(actions[0]["columnSpan"], json!({"default":"full"}));
+    assert_eq!(
+        info["content"]["schemaLayout"],
+        json!({"columns":{"lg":2}, "gap":"compact"})
+    );
     assert_eq!(info["action"], false);
     assert!(info["applyForm"].is_null());
     assert_eq!(info["content"]["schema"][0]["props"]["content"], "Details");
 }
 
 #[laravel::test]
-async fn an_action_form_loads_from_the_opening_owner_before_field_transforms_and_browser_bindings()
-{
+async fn an_action_form_loads_from_the_opening_owner_before_field_transforms() {
     let action = Action::new("rename")
-        .fill_form_using::<(), _, _>(|_| async { panic!("replaced loader") })
+        .fill_form([("other", state("title"))])
         .fill_form_using(|context| async move {
             assert_eq!(context.arguments()["suffix"], "copy");
             let title = context.get_string("title").unwrap();
             context.set("title", "Private");
             Ok(json!({"title":format!("{title} copy")}))
         })
-        .fill_form([("other", state("title"))])
         .schema([
             TextInput::new("title").fill_using(|_, value| async move {
                 Ok(json!(value.as_str().unwrap().to_uppercase()))
@@ -196,14 +205,26 @@ async fn an_action_form_loads_from_the_opening_owner_before_field_transforms_and
             TextInput::new("other"),
         ])
         .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }));
-    let app = common::form_app(
-        Form::new("settings").schema([Component::from(TextInput::new("title")), action.into()]),
-    );
+    let browser = Action::new("copy")
+        .schema([TextInput::new("title")])
+        .fill_form_using::<(), _, _>(|_| async { panic!("replaced loader") })
+        .fill_form([("title", state("title"))])
+        .modal(Modal::new().lazy(false))
+        .action(Method::write(|_, _: Rename| async { Ok(()) }));
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(TextInput::new("title")),
+        action.into(),
+        browser.into(),
+    ]));
     let response = app.get(PAGE).await;
     let page = response.assert_inertia();
     assert!(
         page.prop("page.schema.0.schema.1.surfaces.modal.content")
             .is_none()
+    );
+    page.equals(
+        "page.schema.0.schema.2.surfaces.modal.content.fill.form.title",
+        json!({"state":"title"}),
     );
     let response = app
         .post(METHODS)
@@ -219,10 +240,7 @@ async fn an_action_form_loads_from_the_opening_owner_before_field_transforms_and
         body["result"]["schema"][0]["props"]["state"]["title"],
         "DRAFT COPY"
     );
-    assert_eq!(
-        body["result"]["fill"]["form"]["other"],
-        json!({"state":"title"})
-    );
+    assert!(body["result"].get("fill").is_none());
     assert!(body.get("state").is_none());
 }
 

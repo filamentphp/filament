@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::json;
 
-use super::{Component, CustomComponent, Method, Modal, NodeProps, Schema};
+use super::{Component, CustomComponent, Method, Modal, NodeProps, Responsive, Schema, Span};
 use crate::expression::Operand;
 use crate::forms::{Form, default_label, non_empty};
 use crate::props::{Prop, Props};
@@ -48,6 +48,12 @@ enum Operation {
     Close,
 }
 
+#[derive(Clone, Debug)]
+enum Fill {
+    Browser(BTreeMap<String, Operand>),
+    Server(Box<Form>),
+}
+
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum Presentation {
@@ -66,8 +72,7 @@ pub struct Action {
     presentation: Presentation,
     operation: Option<Operation>,
     schema: Option<Schema>,
-    fill: BTreeMap<String, Operand>,
-    form: Option<Box<Form>>,
+    fill: Option<Fill>,
     requires_confirmation: Option<Prop<bool>>,
     modal_label: Option<&'static str>,
     cancel_parent_actions: ParentActions,
@@ -87,8 +92,7 @@ impl Action {
             presentation: Presentation::Button,
             operation: None,
             schema: None,
-            fill: BTreeMap::new(),
-            form: None,
+            fill: None,
             requires_confirmation: None,
             modal_label: None,
             cancel_parent_actions: ParentActions::All(false),
@@ -104,6 +108,20 @@ impl Action {
 
     pub(super) fn footer_key(mut self, key: &'static str) -> Self {
         self.component.key = Some(key.to_owned());
+        self
+    }
+
+    /// Sets the button's span in its parent schema.
+    #[must_use]
+    pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
+        self.component = self.component.column_span(span);
+        self
+    }
+
+    /// Spans the whole row at every width.
+    #[must_use]
+    pub fn column_span_full(mut self) -> Self {
+        self.component = self.component.column_span_full();
         self
     }
 
@@ -320,20 +338,22 @@ impl Action {
         self
     }
 
-    /// Replaces the browser bindings applied to the form on opening.
+    /// Replaces the initial fill with browser bindings applied on opening.
     #[must_use]
     pub fn fill_form(
         mut self,
         values: impl IntoIterator<Item = (impl Into<String>, impl Into<Operand>)>,
     ) -> Self {
-        self.fill = values
-            .into_iter()
-            .map(|(path, value)| (path.into(), value.into()))
-            .collect();
+        self.fill = Some(Fill::Browser(
+            values
+                .into_iter()
+                .map(|(path, value)| (path.into(), value.into()))
+                .collect(),
+        ));
         self
     }
 
-    /// Loads initial form data from the opening owner's context before browser bindings.
+    /// Replaces the initial fill with a loader in the opening owner's context.
     #[must_use]
     pub fn fill_form_using<T, F, Fut>(mut self, fill: F) -> Self
     where
@@ -341,9 +361,9 @@ impl Action {
         F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<T>> + Send + 'static,
     {
-        self.form = Some(Box::new(
+        self.fill = Some(Fill::Server(Box::new(
             Form::new("form").fill_using(move |context| fill(context.mount_owner())),
-        ));
+        )));
         self
     }
 
@@ -367,9 +387,7 @@ impl Action {
         {
             return Err("only an independent action can cancel parent actions on success");
         }
-        if (self.form.is_some() || !self.fill.is_empty())
-            && (self.schema.is_none() || self.operation.is_none())
-        {
+        if self.fill.is_some() && (self.schema.is_none() || self.operation.is_none()) {
             return Err("filling an action form requires a schema and a writing action");
         }
         if let Some(schema) = self.schema.take() {
@@ -396,19 +414,20 @@ impl Action {
             if !method.mode.writes() {
                 return Err("an action form requires a writing action");
             }
-            let form = self
-                .form
-                .take()
-                .map_or_else(|| Form::new("form"), |form| *form);
+            let form = match self.fill.take() {
+                Some(Fill::Server(form)) => *form,
+                bindings => {
+                    if let Some(Fill::Browser(values)) = bindings
+                        && !values.is_empty()
+                    {
+                        modal.surface.fill.insert("form".to_owned(), values);
+                    }
+                    Form::new("form")
+                }
+            };
             modal.surface.apply = Some(("form".to_owned(), method));
             modal.surface.schema =
                 Prop::fixed(Schema::new([form.schema(schema).submit_action_label("")]));
-            if !self.fill.is_empty() {
-                modal
-                    .surface
-                    .fill
-                    .insert("form".to_owned(), mem::take(&mut self.fill));
-            }
             return Ok(());
         }
         if self
@@ -430,6 +449,8 @@ impl Action {
                     );
                 }
                 modal.operation = true;
+            } else {
+                self.requires_confirmation = None;
             }
             if let Operation::Call(method, _) = operation {
                 self.component

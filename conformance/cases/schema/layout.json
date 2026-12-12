@@ -1,5 +1,5 @@
 {
-    "description": "Schema columns configure immediate children without changing keys or form boundaries. Empty schemas keep layout metadata, hidden schemas withhold it, and repeater columns belong to items. Partial replacements reset omitted columns; full and submitted schemas retain nested layout.",
+    "description": "Grids and spans configure immediate children without changing keys or form boundaries. Empty schemas keep layout metadata, hidden schemas withhold it, and repeater columns belong to items. Partial replacements reset omitted layouts; submissions retain nested layout.",
     "steps": [
         {
             "request": {
@@ -16,7 +16,10 @@
                         "page": {
                             "title": "schema-layout",
                             "methodsUrl": "/admin/schema-layout",
-                            "schemaColumns": 2,
+                            "schemaLayout": {
+                                "columns": { "md": 2, "xl": 3 },
+                                "gap": "compact"
+                            },
                             "schema": [
                                 {
                                     "type": "section",
@@ -25,7 +28,7 @@
                                         "heading": "Empty",
                                         "description": null
                                     },
-                                    "schemaColumns": 4
+                                    "schemaLayout": { "columns": { "lg": 4 } }
                                 },
                                 {
                                     "type": "section",
@@ -36,7 +39,11 @@
                                 {
                                     "type": "form",
                                     "key": "layout",
-                                    "schemaColumns": 2,
+                                    "columnSpan": { "default": "full" },
+                                    "schemaLayout": {
+                                        "columns": { "md": 2 },
+                                        "gap": "none"
+                                    },
                                     "props": {
                                         "submitActionLabel": "Save",
                                         "state": {
@@ -61,12 +68,20 @@
                                                 "heading": "Details",
                                                 "description": null
                                             },
-                                            "schemaColumns": 3,
+                                            "columnSpan": {
+                                                "md": 2,
+                                                "xl": "full"
+                                            },
+                                            "schemaLayout": {
+                                                "columns": { "lg": 3 },
+                                                "gap": "compact"
+                                            },
                                             "schema": [
                                                 {
                                                     "$etc": true,
                                                     "type": "text-input",
                                                     "key": "layout.details.first",
+                                                    "columnSpan": { "lg": 2 },
                                                     "props": {
                                                         "$etc": true,
                                                         "name": "first"
@@ -92,7 +107,9 @@
                                                     "type": "repeater-item",
                                                     "key": "layout.contacts.i1",
                                                     "props": { "item": "i1" },
-                                                    "schemaColumns": 2,
+                                                    "schemaLayout": {
+                                                        "columns": { "lg": 2 }
+                                                    },
                                                     "schema": [
                                                         {
                                                             "$etc": true,
@@ -152,6 +169,7 @@
                         "layout.details": {
                             "type": "section",
                             "key": "layout.details",
+                            "columnSpan": { "md": 2, "xl": "full" },
                             "props": {
                                 "heading": "Details",
                                 "description": null
@@ -161,6 +179,7 @@
                                     "$etc": true,
                                     "type": "text-input",
                                     "key": "layout.details.first",
+                                    "columnSpan": { "lg": 2 },
                                     "props": { "$etc": true, "name": "first" }
                                 },
                                 {
@@ -208,14 +227,14 @@
                                     "type": "repeater-item",
                                     "key": "layout.contacts.i1",
                                     "props": { "item": "i1" },
-                                    "schemaColumns": 2,
+                                    "schemaLayout": { "columns": { "lg": 2 } },
                                     "schema": ["$any", "$any"]
                                 },
                                 {
                                     "type": "repeater-item",
                                     "key": "$any",
                                     "props": { "item": "$any" },
-                                    "schemaColumns": 2,
+                                    "schemaLayout": { "columns": { "lg": 2 } },
                                     "schema": ["$any", "$any"]
                                 }
                             ]
@@ -263,7 +282,11 @@
                                     "heading": "Details",
                                     "description": null
                                 },
-                                "schemaColumns": 3,
+                                "columnSpan": { "md": 2, "xl": "full" },
+                                "schemaLayout": {
+                                    "columns": { "lg": 3 },
+                                    "gap": "compact"
+                                },
                                 "schema": ["$any", "$any"]
                             },
                             {
@@ -275,7 +298,9 @@
                                         "type": "repeater-item",
                                         "key": "layout.contacts.i1",
                                         "props": { "item": "i1" },
-                                        "schemaColumns": 2,
+                                        "schemaLayout": {
+                                            "columns": { "lg": 2 }
+                                        },
                                         "schema": ["$any", "$any"]
                                     }
                                 ]

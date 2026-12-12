@@ -19,6 +19,8 @@ Action::new("viewProjects")
 
 Use `color()` on a button, link or icon button to choose a semantic color such as `Color::Danger`, a Tailwind palette such as `Color::Indigo`, or a [custom stylesheet color](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces) such as `Color::named("navy")`. Call `without_color()` to restore the default for that action. Keep the label meaningful without relying on color alone.
 
+Use `column_span()` or `column_span_full()` to set the button's width in the [parent schema](overview#spanning-columns-at-different-widths). To arrange the modal content instead, pass a `Schema` with its own columns and gap to `schema()`.
+
 <DynamicSetting language="rust" methods="label() icon() color() url() hidden() disabled()" expressions="browser" />
 
 ## Running a server action
@@ -136,7 +138,7 @@ Action::new("duplicateTitle")
     }))
 ```
 
-The form loads on opening by default. Keep the callback read-only because Filament can reconstruct the form on later requests. `schema()`, `fill_form_using()` and `fill_form()` each replace their own setting. Both fill methods require an action schema and a writing method. Browser bindings overlay the prepared values after field conversions.
+The form loads on opening by default. Keep the callback read-only because Filament can reconstruct the form on later requests. `fill_form_using()` and `fill_form()` replace one another without changing `schema()`. Both require an action schema and a writing method.
 
 ## Editing an isolated draft in a modal
 

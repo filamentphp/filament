@@ -1,3 +1,9 @@
+pub mod billing;
+pub mod contact;
 pub mod dashboard;
+pub mod projects;
+pub mod publishing;
+pub mod sections;
 pub mod settings;
+pub mod site;
 pub mod teams;

@@ -23,7 +23,8 @@ use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::Prop;
 use crate::schema::{
-    Component, Dispatch, Inner, Method, MethodMode, Modal, Node, ResultSerializationError, Surfaces,
+    Breakpoint, Component, Dispatch, Gap, Inner, Method, MethodMode, Modal, Node, Responsive,
+    ResultSerializationError, Span, Surfaces,
 };
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
@@ -59,6 +60,9 @@ pub struct Form {
     pub(crate) key: String,
     pub(crate) schema: Schema,
     pub(crate) surfaces: Surfaces,
+    columns: Option<Responsive<usize>>,
+    gap: Option<Gap>,
+    column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
     pub(crate) max_items: Limit,
     fill_using: Option<FillUsingFn>,
@@ -76,6 +80,9 @@ impl Form {
             key: key.into(),
             schema: Schema::default(),
             surfaces: Surfaces::default(),
+            columns: None,
+            gap: None,
+            column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
             max_items: Limit::from(DEFAULT_FORM_MAX_ITEMS),
             fill_using: None,
@@ -141,6 +148,43 @@ impl Form {
     pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
         self.schema = schema.into();
         self
+    }
+
+    /// Overrides the form schema's column counts, even when [`Self::schema`] is called later.
+    /// Accepts the same values as [`Schema::columns`].
+    ///
+    /// # Panics
+    ///
+    /// Panics for a zero count or an empty array.
+    #[must_use]
+    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+        self.columns = Some(columns.into());
+        self
+    }
+
+    /// Overrides the spacing between the form schema's immediate children.
+    #[must_use]
+    pub fn gap(mut self, gap: Gap) -> Self {
+        self.gap = Some(gap);
+        self
+    }
+
+    /// Replaces the form's span in its parent schema with a number for [`Breakpoint::Lg`]
+    /// or an array of `(Breakpoint, Span)` pairs.
+    ///
+    /// # Panics
+    ///
+    /// Panics for a zero count or an empty array.
+    #[must_use]
+    pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
+        self.column_span = span.into();
+        self
+    }
+
+    /// Spans the whole row at every width.
+    #[must_use]
+    pub fn column_span_full(self) -> Self {
+        self.column_span([(Breakpoint::Default, Span::Full)])
     }
 
     /// Sets the most items the form's fields with items, such as nested repeaters, hold together
@@ -321,7 +365,11 @@ impl Form {
                 ),
             ]),
             schema: tree.render_all(&tree.roots, context, &state).await?,
-            schema_columns: self.schema.wire_columns(),
+            schema_layout: self
+                .schema
+                .layout
+                .with_overrides(self.columns.as_ref(), self.gap),
+            column_span: self.column_span.clone(),
         })
     }
 
@@ -1261,6 +1309,9 @@ impl fmt::Debug for Form {
             .debug_struct("Form")
             .field("key", &self.key)
             .field("schema", &self.schema)
+            .field("columns", &self.columns)
+            .field("gap", &self.gap)
+            .field("column_span", &self.column_span)
             .field("submit_action_label", &self.submit_action_label)
             .finish_non_exhaustive()
     }

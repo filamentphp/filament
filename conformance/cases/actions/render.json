@@ -24,7 +24,7 @@
                                             "key": "settings.reset",
                                             "props": { "$etc": true, "actionName": "reset", "presentation": "icon", "icon": "trash", "color": "danger", "surface": "modal", "requiresConfirmation": false, "action": { "method": "action", "writing": true } },
                                             "expressions": { "requiresConfirmation": { "eq": [{ "state": "title" }, { "value": "Draft" }] } },
-                                            "surfaces": { "modal": { "$etc": true, "props": { "$etc": true, "heading": "Reset title?" }, "action": true, "applyForm": null, "defaultFooter": true, "content": { "schemaColumns": 1, "schema": [
+                                            "surfaces": { "modal": { "$etc": true, "props": { "$etc": true, "heading": "Reset title?" }, "action": true, "applyForm": null, "defaultFooter": true, "content": { "schema": [
                                                 { "$etc": true, "type": "slot", "props": { "slot": "footer" }, "schema": [
                                                     { "$etc": true, "key": "footer.cancel", "props": { "$etc": true, "modalLabel": "cancel", "close": true } },
                                                     { "$etc": true, "key": "footer.delete", "props": { "$etc": true, "actionName": "delete", "surface": "modal", "cancelParentActions": "reset", "cancelParentActionsOnClose": true }, "surfaces": { "modal": { "$etc": true, "action": true } } },
@@ -47,7 +47,6 @@
                                                     "defaultFooter": false,
                                                     "props": { "$etc": true, "slideOver": true, "heading": "Edit title" },
                                                     "content": {
-                                                        "schemaColumns": 1,
                                                         "fill": { "form": { "title": { "state": "title" } } },
                                                         "schema": [
                                                             { "$etc": true, "key": "form", "props": { "$etc": true, "submitActionLabel": null }, "schema": ["$any", { "$etc": true, "key": "form.rename", "surfaces": { "modal": { "$etc": true, "applyForm": "form" } } }] },

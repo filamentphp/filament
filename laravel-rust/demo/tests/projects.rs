@@ -1,0 +1,146 @@
+use app::models::{Project, ProjectBrief, Task};
+use laravel::model::{create, update};
+use laravel::testing::prelude::*;
+use serde_json::Value;
+
+fn submit(state: Value) -> Value {
+    json!({"component": "project", "method": "submit", "state": state})
+}
+
+#[laravel::test]
+async fn a_session_continues_editing_its_project_and_orders_owned_tasks(app: Application) {
+    let created = app
+        .post("/admin/projects")
+        .json(submit(json!({
+            "name": "Release", "owner": "forged", "tasks": ["new"], "tasks.new.name": "Review"
+        })))
+        .await;
+    created.assert_ok().assert_json_missing_path("errors");
+    let project = Project::query().first().await.unwrap().unwrap();
+    let task = Task::query().first().await.unwrap().unwrap();
+    assert_ne!(project.owner, "forged");
+    created
+        .assert_session_has("project-owner", &project.owner)
+        .assert_session_has("project-id", project.id);
+    assert_eq!(task.project_id, project.id);
+    assert_eq!(ProjectBrief::query().count().await.unwrap(), 0);
+
+    let updated = app
+        .post("/admin/projects")
+        .with_cookies_from(&created)
+        .json(submit(json!({
+            "name": "Launch", "id": 999, "tasks": ["new", "retained"], "tasks.new.name": "Prepare",
+            "tasks.retained._record": task.id, "tasks.retained.name": "Approve"
+        })))
+        .await;
+    updated.assert_ok().assert_json_fragment(json!({
+        "tasks.0.name": "Prepare", "tasks.1._record": task.id, "tasks.1.name": "Approve"
+    }));
+    assert_eq!(Project::query().count().await.unwrap(), 1);
+    assert_eq!(Task::find_or_fail(task.id).await.unwrap().position, 2);
+    app.get("/admin/projects")
+        .with_cookies_from(&updated)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.state.name", "Launch");
+    app.post("/admin/projects")
+        .with_cookies_from(&updated)
+        .json(submit(json!({"name":"Launch", "tasks":[]})))
+        .await
+        .assert_ok()
+        .assert_json_missing_path("errors");
+    assert_eq!(Task::query().count().await.unwrap(), 0);
+}
+
+#[laravel::test]
+async fn clearing_a_brief_rolls_back_project_changes_while_locked(app: Application) {
+    let created = app
+        .post("/admin/projects")
+        .json(submit(json!({
+            "name":"Release", "tasks":[], "brief.summary":"December launch"
+        })))
+        .await;
+    created.assert_ok().assert_json_missing_path("errors");
+    let mut brief = ProjectBrief::query().first().await.unwrap().unwrap();
+    update!(brief { is_locked: true }).await.unwrap();
+    app.get("/admin/projects")
+        .with_cookies_from(&created)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.schema.2.schema.1.props.content",
+            "This brief is locked against deletion.",
+        );
+
+    let clear = submit(json!({"name":"Updated", "tasks":[], "brief.summary":""}));
+    app.post("/admin/projects")
+        .with_cookies_from(&created)
+        .json(clear.clone())
+        .await
+        .assert_status(403);
+    assert_eq!(
+        Project::find_or_fail(brief.project_id).await.unwrap().name,
+        "Release"
+    );
+    assert_eq!(
+        ProjectBrief::find_or_fail(brief.id).await.unwrap().summary,
+        "December launch"
+    );
+
+    update!(brief { is_locked: false }).await.unwrap();
+    app.post("/admin/projects")
+        .with_cookies_from(&created)
+        .json(clear)
+        .await
+        .assert_ok()
+        .assert_json_missing_path("errors");
+    assert_eq!(ProjectBrief::query().count().await.unwrap(), 0);
+}
+
+#[laravel::test]
+async fn foreign_tasks_and_revoked_project_ownership_are_rejected(app: Application) {
+    let mut project = create!(Project {
+        owner: "visitor",
+        name: "Mine"
+    })
+    .await
+    .unwrap();
+    let other = create!(Project {
+        owner: "other",
+        name: "Other"
+    })
+    .await
+    .unwrap();
+    let task = create!(Task {
+        project_id: other.id,
+        name: "Foreign"
+    })
+    .await
+    .unwrap();
+    let session = json!({"project-owner":"visitor", "project-id":project.id});
+    app.post("/admin/projects").with_session(session.clone()).json(submit(json!({
+        "name":"Changed", "tasks":["foreign"], "tasks.foreign._record":task.id, "tasks.foreign.name":"Changed"
+    }))).await.assert_status(404);
+    assert_eq!(
+        Project::find_or_fail(project.id).await.unwrap().name,
+        "Mine"
+    );
+    assert_eq!(Task::find_or_fail(task.id).await.unwrap().name, "Foreign");
+
+    update!(project { owner: "revoked" }).await.unwrap();
+    app.get("/admin/projects")
+        .with_session(session.clone())
+        .await
+        .assert_status(404);
+    app.post("/admin/projects")
+        .with_session(session)
+        .json(submit(json!({"name":"Changed", "tasks":[]})))
+        .await
+        .assert_status(404);
+    assert_eq!(
+        Project::find_or_fail(project.id).await.unwrap().name,
+        "Mine"
+    );
+}

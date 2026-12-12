@@ -148,7 +148,7 @@ class Form extends Component
 
     /**
      * @param  list<string>  $fillPaths  Internal surface opening targets, validated against this preparation.
-     * @return array{props: array{state: object, submitActionLabel: string | null}, schema: list<array<string, mixed>>, surfaces?: object, schemaColumns?: int}
+     * @return array{props: array{state: object, submitActionLabel: string | null}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string}}
      */
     public function render(Context $context, string $key, bool $isDisabled = false, array $fillPaths = []): array
     {
@@ -182,7 +182,7 @@ class Form extends Component
             'props' => ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label],
             'schema' => $tree->render($context, $state),
             ...($surfaces === [] ? [] : ['surfaces' => (object) $surfaces]),
-            ...($this->getSchema()->getColumns() === 1 ? [] : ['schemaColumns' => $this->getSchema()->getColumns()]),
+            ...$this->getSchema()->getLayoutProps(),
         ];
     }
 

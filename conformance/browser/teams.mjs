@@ -41,6 +41,12 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         }
 
         await expectOrder('Ada Lovelace')
+        await button(page, 'How team drafts work').click()
+        const help = page.getByRole('dialog', {
+            name: 'Working with team drafts',
+        })
+        await button(help, 'Close').click()
+        await expect(help).toBeHidden()
         await button(members, 'Edit member').click()
         const editor = page.getByRole('dialog', {
             name: 'Edit member',
@@ -107,5 +113,13 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         await visitor.goto(url)
         await expect(memberNames(visitor)).toHaveCount(1)
         await expect(memberNames(visitor)).toHaveValue('Ada Lovelace')
+
+        await button(page, 'Reset demo').click()
+        const reset = page.getByRole('alertdialog', { name: 'Reset the demo?' })
+        await button(reset, 'Confirm').click()
+        await expect(reset).toBeHidden()
+        await page.reload()
+        await expectOrder('Ada Lovelace')
+        await expect(members.getByRole('combobox')).toHaveText('Team lead')
     })
 }

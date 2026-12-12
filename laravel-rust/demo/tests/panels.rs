@@ -16,8 +16,14 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
             "panel.navigation",
             json!([
                 { "label": "Dashboard", "url": "/admin/dashboard", "active": true },
-                { "label": "Settings", "url": "/admin/settings", "active": false },
+                { "label": "Sections", "url": "/admin/sections", "active": false },
+                { "label": "Site settings", "url": "/admin/site", "active": false },
+                { "label": "Contact", "url": "/admin/contact", "active": false },
+                { "label": "Publishing", "url": "/admin/publishing", "active": false },
+                { "label": "Billing", "url": "/admin/billing", "active": false },
                 { "label": "Teams", "url": "/admin/teams", "active": false },
+                { "label": "Projects", "url": "/admin/projects", "active": false },
+                { "label": "Settings", "url": "/admin/settings", "active": false },
             ]),
         );
 }
@@ -26,8 +32,7 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
 async fn the_app_panel_requires_login(app: Application) {
     app.get("/app").await.assert_status(401);
     app.get("/app/dashboard").await.assert_status(401);
-    let request =
-        json!({ "component": "post", "method": "submit", "state": { "title": "Not authorized" } });
+    let request = json!({ "component": "post", "method": "submit", "state": { "headline": "Not authorized" } });
     app.post("/app/posts")
         .json(request.clone())
         .await

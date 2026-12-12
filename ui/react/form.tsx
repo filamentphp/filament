@@ -14,6 +14,7 @@ import type {
     MethodResponse,
     ModalSurfaceDefinition,
     SchemaComponent,
+    SchemaLayout,
     SurfaceResponse,
 } from '../core/contract'
 import { Button } from './button'
@@ -99,12 +100,12 @@ export function Form({
     state,
     submitActionLabel,
     schema: initialSchema,
-    columns = 1,
+    layout,
     surfaces: initialSurfaces,
 }: FormProps & {
     componentKey: string
     schema: SchemaComponent[]
-    columns?: number
+    layout?: SchemaLayout
     surfaces?: Record<string, ModalSurfaceDefinition>
 }) {
     const methodsUrl = useContext(MethodsUrlContext)
@@ -415,7 +416,11 @@ export function Form({
                             .finally(releaseSubmit)
                     }}
                 >
-                    <Schema schema={schema} columns={columns} />
+                    {/* Without a default submitter, Enter in a single input bypasses footer actions. */}
+                    {activity && submitActionLabel === null && (
+                        <button type="submit" disabled hidden />
+                    )}
+                    <Schema schema={schema} layout={layout} />
                     <div className="fi-sc-actions">
                         {submitActionLabel !== null && (
                             <Button

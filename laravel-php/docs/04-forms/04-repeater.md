@@ -12,6 +12,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 
 Repeater::make('members')
+    ->columns(2)
     ->schema([
         TextInput::make('name')
             ->required(),
@@ -20,6 +21,8 @@ Repeater::make('members')
             ->default('member'),
     ]);
 ```
+
+Use [`columns()` and `gap()`](../03-schemas/01-overview.md#configuring-the-layout) to arrange the fields inside each item, not the list of items.
 
 Users can add, delete, duplicate and reorder items with buttons. Table layouts and drag-and-drop ordering are not implemented yet.
 
@@ -47,7 +50,9 @@ Repeater::make('contacts')
 
 The callback reads state inside the item, including nested items. Use `../../` to read fields beside the repeater, or `/` for the form root. Inject `Context` to read `getItemKey()` and `getItemIndex()`: the key follows the item through reordering, while the zero-based index reflects its current position. These selectors are untrusted, not record identities or authorization checks.
 
-A newly appearing field uses its default if it has no value to fill. In a [relationship repeater](07-persistence.md#mapping-allowed-attributes), Filament checks the selected record's stored attribute first. Existing fields keep their values. Removed fields leave state, validation and submission. Return a `Schema` to configure each item's columns as well as its components. The last `schema()` call replaces the previous configuration. Callbacks do not run during startup checks; duplicate keys and overlapping field paths fail when the schema resolves. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
+Return a `Schema` to vary the columns or gap by item. Each `schema()` call replaces the previous schema. A setting on the repeater overrides the matching setting for every item.
+
+A newly appearing field uses its default if it has no value to fill. In a [relationship repeater](07-persistence.md#mapping-allowed-attributes), Filament checks the selected record's stored attribute first. Existing fields keep their values. Removed fields leave state, validation and submission. Callbacks do not run during startup checks; duplicate keys and overlapping field paths fail when the schema resolves. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
 
 ## Filling and submitting items
 
@@ -228,22 +233,21 @@ Repeater::make('members')
 
 ## Confirming removal
 
-Customize the existing delete button with `deleteActionUsing()`. Add `requiresConfirmation()` for a default confirmation or `modal()` for a custom dialog. Confirming removes the item from the form's draft; it does not submit the form or immediately delete a related database record:
+Customize the existing delete button with `deleteActionUsing()`. Add `requiresConfirmation()` to ask before removing an item from the form's draft. Confirming does not submit the form or immediately delete a related database record:
 
 ```php
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Schema\Components\Action;
-use Filament\Schema\Modal;
 
 Repeater::make('members')
     ->deleteActionUsing(static fn (Action $action): Action => $action
         ->label('Remove')
-        ->modal(Modal::make()
-            ->heading('Remove this member?')
-            ->description('Save the form to apply the change.')
-            ->submitActionLabel('Remove member')
-            ->cancelActionLabel('Keep member')))
+        ->requiresConfirmation()
+        ->modalHeading('Remove this member?')
+        ->modalDescription('Save the form to apply the change.')
+        ->modalSubmitActionLabel('Remove member')
+        ->modalCancelActionLabel('Keep member'))
     ->schema([
         TextInput::make('name')->required(),
     ]);
@@ -251,9 +255,9 @@ Repeater::make('members')
 
 The callback receives the default schema button with its removal behavior configured. Return it fluently or modify it without returning anything. It runs in each item's context when the server renders that item. You may inject `Get`, `Context` or application services as in field callbacks. Calling `deleteActionUsing()` again replaces the callback; passing `null` restores the default button. Use `requiresConfirmation(false)` on a button to remove its confirmation.
 
-The button's `label()` and the modal's `heading()`, `description()`, `submitActionLabel()` and `cancelActionLabel()` accept fixed text, callbacks or expressions. Callbacks run during server rendering, not when the user opens the modal. Expressions follow the current item's draft values in the browser without a request. Prepared text is already available to the browser: do not put protected information in it and rely on the closed modal to conceal it.
+The confirmation condition and text accept fixed values, callbacks or expressions. Callbacks run during server rendering, not when the user opens the modal. Expressions follow the current item's draft values in the browser without a request. Prepared text is already available to the browser: do not put protected information in it and rely on the closed modal to conceal it.
 
-<DynamicSetting language="php" methods="label() heading() description() submitActionLabel() cancelActionLabel()" expressions="browser" />
+<DynamicSetting language="php" methods="requiresConfirmation() label() modalHeading() modalDescription() modalSubmitActionLabel() modalCancelActionLabel()" expressions="browser" />
 
 Opening or cancelling the confirmation sends no request and creates no hidden modal content for the other items. Confirmation uses the existing ordered form-update pipeline, including pending field hooks and server-side `deletable()` checks, without validating unrelated required fields. Confirmation is an interaction safeguard, not authorization; the server does not require proof that a caller opened the dialog.
 

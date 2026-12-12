@@ -40,7 +40,14 @@ const palette = /^--(?:gray|primary|danger|success|warning|info)-\d+$/
 const numericAlias = /(?:^|-)fi-(?:\d+(?:-\d+)*|half)(?:$|--)/
 // Component configuration supplied inline by React, not global theme tokens.
 const componentProperties = new Map([
-    ['schema.css', new Set(['--fi-sc-columns'])],
+    [
+        'schema.css',
+        new Set(
+            ['default', 'sm', 'md', 'lg', 'xl', '2xl'].map(
+                (breakpoint) => `--fi-sc-${breakpoint}`,
+            ),
+        ),
+    ],
 ])
 const aliasNamespaces = [
     [
@@ -405,7 +412,7 @@ test('the checker permits structural constants, native foundations and reserved 
 
 test('the checker keeps per-component configuration inside its owning stylesheet', () => {
     const columns =
-        '.fi-sc { grid-template-columns: repeat(var(--fi-sc-columns, 1), minmax(0, 1fr)); }'
+        '.fi-sc { grid-template-columns: repeat(var(--fi-sc-lg), minmax(0, 1fr)); }'
     assert.deepEqual(
         checkTokenPolicy({ ...fixture, 'schema.css': columns }, fixtureGuide),
         [],
