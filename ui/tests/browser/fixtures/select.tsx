@@ -32,7 +32,7 @@ function BoundExample() {
     const topics: SchemaComponent = {
         type: 'select',
         key: inHeader ? 'form.section.header.topics' : 'form.topics',
-        hiddenWhen: { eq: [{ state: 'display' }, { value: 'off' }] },
+        hiddenWhen: { in: [{ state: 'display' }, { value: ['off', 'away'] }] },
         props: { name, label: 'Topics', options, placeholder: 'Choose topics' },
         expressions: {
             multiple: { eq: [{ state: 'mode' }, { value: 'multiple' }] },
@@ -58,8 +58,10 @@ function BoundExample() {
         schema: ['topics', 'mode'].map((name) => ({
             type: 'select',
             key: `form.alternate.${name}`,
-            props: { ...topics.props, name },
-            hiddenWhen: { eq: [{ state: 'display' }, { value: 'shown' }] },
+            props: { ...topics.props, name, label: `Alternate ${name}` },
+            hiddenWhen: {
+                in: [{ state: 'display' }, { value: ['shown', 'away'] }],
+            },
             expressions: {
                 multiple: {
                     eq: [

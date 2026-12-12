@@ -249,17 +249,50 @@ test('hidden selects inside a custom layout leave visible fields at the same pat
         await page.getByRole('option', { name: label, exact: true }).click()
         await topics.press('Escape')
     }
-    await page.getByRole('textbox', { name: 'Display' }).fill('shown')
+    const display = page.getByRole('textbox', { name: 'Display' })
+    await display.fill('shown')
 
     const state = await save()
     assert.deepEqual(state.topics, ['published', 'draft'])
     assert.equal(state.mode, 'multiple')
+
+    await display.fill('closed')
+    await display.fill('away')
+    await expect(page.getByRole('combobox')).toHaveCount(0)
+    await display.fill('shown')
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(2)
+    assert.deepEqual((await save()).topics, ['published', 'draft'])
+
+    await display.fill('both')
+    await expect(
+        page.getByRole('combobox', { name: 'Alternate topics' }),
+    ).toBeVisible()
+    assert.deepEqual((await save()).topics, ['published', 'draft'])
+    await page
+        .getByRole('textbox', { name: 'Mode', exact: true })
+        .fill('single')
+    assert.equal((await save()).topics, 'published')
+    await display.fill('shown')
+    await page
+        .getByRole('textbox', { name: 'Mode', exact: true })
+        .fill('multiple')
+
+    await display.fill('off')
+    await expect(
+        page.getByRole('combobox', { name: 'Alternate topics' }),
+    ).toHaveText('Published')
+    assert.equal((await save()).topics, 'published')
+    await display.fill('shown')
+    assert.deepEqual((await save()).topics, ['published'])
 })
 
 test('switching an empty scalar `Select` to multiple submits no blank option', async (context) => {
     const { page, save } = await renderBoundSelect(context, 'blank')
     await page.getByRole('textbox', { name: 'Mode' }).fill('multiple')
     await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0)
+    await expect(
+        page.getByRole('combobox', { name: 'Topics' }),
+    ).toHaveAttribute('placeholder', 'Choose topics')
     assert.deepEqual((await save()).topics, [])
 })
 
