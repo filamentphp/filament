@@ -8,10 +8,9 @@ import (
 // Page is a page of a panel, served at the panel's path followed by its slug,
 // such as /admin/settings.
 type Page struct {
-	slug         string
-	title        string
-	schema       []Component
-	schemaLayout schemaLayout
+	slug   string
+	title  string
+	schema *Schema
 }
 
 // NewPage returns a page with this slug, which is also its title until
@@ -30,8 +29,7 @@ func (p *Page) Title(title string) *Page {
 
 // Schema sets the components that make up the page's content.
 func (p *Page) Schema[V []Component | *Schema](components V) *Page {
-	schema := fixedSchema(components)
-	p.schema, p.schemaLayout = schema.components, schema.layout
+	p.schema = fixedSchema(components)
 
 	return p
 }
@@ -53,7 +51,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 
 	schema, err := resolved.renderRoots(ctx, NewFormState(nil))
 
-	return pageProps{Title: p.title, MethodsURL: url, Schema: schema, SchemaLayout: p.schemaLayout}, err
+	return pageProps{Title: p.title, MethodsURL: url, Schema: schema, SchemaLayout: p.schema.wireLayout()}, err
 }
 
 // methodResponse is what a component's method sends back, as

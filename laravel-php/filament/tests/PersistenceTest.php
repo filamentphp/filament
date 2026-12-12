@@ -12,6 +12,7 @@ use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
+use Filament\Schema as FilamentSchema;
 use Filament\Schema\Components\Entry;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
@@ -1237,6 +1238,80 @@ it('does not revive excluded singular relationships injected by a collection tra
     ]])->assertOk()->assertJsonMissingPath('errors');
     expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Updated with reply', 'Updated without reply', 'Added by transform']);
     expect(PersistedReply::count())->toBe(1)->and($reply->fresh()->body)->toBe('Original reply');
+});
+
+it('scopes entries to authorized related data without moving the owner or reading missing intermediates', function (): void {
+    $post = PersistedPost::create(['title' => 'Owner', 'notes' => ['contacts' => [['title' => 'Contact']]]]);
+    $post->metadata()->create(['summary' => 'Published']);
+    $allowed = true;
+    $policy = ModelPersistence::make()->authorizeUsing(static function () use (&$allowed): bool {
+        return $allowed;
+    });
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Section::make('Contact')->schema(FilamentSchema::make()->entryDataPath('notes.contacts.0')->components([
+            Entry::make('title'),
+            Entry::make('address.city')->default('Missing'),
+            Entry::make('title')->hidden(static fn (Context $context, Entry $component): bool => $component->getValue($context) === 'Contact')
+                ->schema(static fn (): never => throw new RuntimeException('The hidden entry schema was evaluated')),
+        ])),
+        Section::make('Details')->relationship('metadata', $policy)->schema([
+            Entry::make('summary')->tooltip(static fn (PersistedPost $parentSubject): string => $parentSubject->title),
+        ]),
+        Entry::make('title'),
+    ]));
+
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.value', 'Contact')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.value', 'Missing')
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.value', 'Published')
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.tooltip', 'Owner')
+        ->assertJsonPath('props.page.schema.0.schema.2.props.value', 'Owner');
+
+    $allowed = false;
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertForbidden()->assertDontSee('Published');
+});
+
+it('checks relationship repeater visibility against the owner before resolving item schemas', function (): void {
+    $post = PersistedPost::create(['title' => 'Post', 'notes' => ['plan' => 'Private']]);
+    $post->comments()->create(['body' => 'Confidential']);
+    $plan = Entry::make('plan');
+    $schema = FilamentSchema::make()->entryDataPath('notes')->components([
+        Section::make('Details')->subject((object) ['notes' => ['plan' => 'Public']])->schema([
+            Repeater::make('comments')->relationship('comments')
+                ->hidden(static fn (Context $context): bool => $plan->getValue($context) === 'Private' && $context->get('title') !== null)
+                ->schema(static fn (): never => throw new RuntimeException('The hidden item schema was evaluated')),
+        ]),
+        TextInput::make('title')->live(),
+    ]);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema($schema));
+
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('Confidential');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'afterStateUpdated', 'state' => ['title' => 'Draft'], 'updated' => ['title']])
+        ->assertOk()->assertDontSee('Confidential');
+});
+
+it('keeps the owner entry data in related policies during loading, saving and removal', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'Comment']);
+    $reply = $comment->replies()->create(['body' => 'Reply']);
+    $plan = Entry::make('plan');
+    $comments = ModelPersistence::make()->authorizeUsing(static fn (Context $context): bool => $plan->getValue($context) === 'Owner');
+    $replies = ModelPersistence::make()->authorizeUsing(static fn (Context $context): bool => $plan->getValue($context) === 'Item');
+    $schema = FilamentSchema::make()->entryData(['plan' => 'Owner', 'item' => ['plan' => 'Item']])->components([
+        Repeater::make('comments')->relationship('comments', $comments)->schema(FilamentSchema::make()->entryDataPath('item')->components([
+            Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
+        ])),
+    ]);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema($schema));
+
+    $state = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        ...$state, 'comments.0.replies.0.body' => 'Updated',
+    ]])->assertOk()->assertJsonStructure(['submitted']);
+    expect($reply->fresh()->body)->toBe('Updated');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['comments' => []]])
+        ->assertOk()->assertJsonStructure(['submitted']);
+    expect(PersistedReply::count())->toBe(0);
 });
 
 it('reads entries from each related subject and its immediate parent, not the editable item state', function (): void {

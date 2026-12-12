@@ -20,6 +20,7 @@ use ReflectionFunction;
 use ReflectionParameter;
 use WeakMap;
 
+/** @phpstan-type EntryScope array{data: array<array-key, mixed> | null, path: string, inlineLabel: bool} */
 class Context
 {
     /**
@@ -31,8 +32,14 @@ class Context
 
     protected ?SubjectScope $subject = null;
 
+    /** @var EntryScope | null */
+    protected ?array $entryScope = null;
+
     /** @var array<string, SubjectScope | null> */
     protected array $itemSubjects = [];
+
+    /** @var array<string, EntryScope> */
+    protected array $itemEntryScopes = [];
 
     /** @var WeakMap<SubjectScope, object> | null */
     protected ?WeakMap $subjectReplacements = null;
@@ -58,6 +65,33 @@ class Context
     public function getContainer(): string
     {
         return $this->container;
+    }
+
+    /**
+     * @internal
+     *
+     * @return EntryScope | null
+     */
+    public function getEntryScope(): ?array
+    {
+        return $this->entryScope;
+    }
+
+    /**
+     * @internal
+     *
+     * @param  EntryScope | null  $scope
+     */
+    public function withEntryScope(?array $scope): static
+    {
+        if ($scope === null && $this->entryScope === null) {
+            return $this;
+        }
+
+        $context = clone $this;
+        $context->entryScope = $scope;
+
+        return $context;
     }
 
     protected ?string $itemKey = null;
@@ -363,8 +397,9 @@ class Context
     public function inside(string $container): static
     {
         $container = State::relative($this->container, $container);
-        $context = $this->at(clone $this->state, $container)
-            ->withSubjectScope($this->itemSubjects[$container] ?? $this->subject);
+        $context = $this->at(clone $this->state, $container);
+        $context->subject = $this->itemSubjects[$container] ?? $this->subject;
+        $context->entryScope = $this->itemEntryScopes[$container] ?? $this->entryScope;
         $context->subjectReplacements = null;
 
         return $context;
@@ -372,13 +407,15 @@ class Context
 
     /**
      * @param  array<string, SubjectScope | null>  $subjects
+     * @param  array<string, EntryScope>  $entryScopes
      *
      * @internal
      */
-    public function withItemSubjects(array $subjects): static
+    public function withItemScopes(array $subjects, array $entryScopes): static
     {
         $context = clone $this;
         $context->itemSubjects = $subjects;
+        $context->itemEntryScopes = $entryScopes;
 
         return $context;
     }

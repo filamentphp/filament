@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde_json::{Number, Value};
 
-use super::{Component, CustomComponent, NodeProps};
+use super::{Component, CustomComponent, NodeProps, assert_entry_path};
 use crate::Context;
 use crate::forms::{Alignment, default_label, non_empty};
 use crate::props::{Prop, Props};
@@ -21,6 +21,10 @@ crate::component_builders!(Entry);
 impl Entry {
     /// Creates an entry. The path selects a value from [`Self::data`] and supplies the
     /// default label. It isn't a key, a form state path or a subject attribute.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any path segment or the generated label is blank.
     #[must_use]
     pub fn new(path: impl Into<String>) -> Self {
         Self::custom(path, CustomComponent::new("entry", ()))
@@ -28,20 +32,31 @@ impl Entry {
 
     /// Adds the entry settings to a custom component, keeping its type, methods and children.
     /// Its extra props may read [`Context::entry_value`] but must not replace entry props.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any path segment or the generated label is blank.
     #[must_use]
     pub fn custom(path: impl Into<String>, component: CustomComponent) -> Self {
         let path = path.into();
+        assert_entry_path(&path);
+        let label = default_label(&path);
+        assert!(
+            !label.trim().is_empty(),
+            "the generated entry label must not be blank"
+        );
+
         Self {
             component,
             settings: Settings {
-                label: Prop::fixed(default_label(&path)),
+                label: Prop::fixed(label),
                 path,
-                data: Prop::fixed(Value::Null),
+                data: None,
                 value: None,
                 default: Prop::fixed(Value::Null),
                 placeholder: Prop::fixed(String::new()),
                 hidden_label: false.into(),
-                inline_label: false.into(),
+                inline_label: None,
                 alignment: Alignment::Start.into(),
                 tooltip: Prop::fixed(String::new()),
                 url: Prop::fixed(String::new()),
@@ -50,11 +65,11 @@ impl Entry {
         }
     }
 
-    /// Supplies JSON data for the dotted path, including zero-based array indices. Only the
+    /// Overrides the schema's data and prefix with JSON data for the dotted path. Only the
     /// selected scalar is sent to the browser. Callbacks and expressions run on the server.
     #[must_use]
     pub fn data(mut self, data: impl Into<Prop<Value>>) -> Self {
-        self.settings.data = data.into();
+        self.settings.data = Some(data.into());
         self
     }
 
@@ -66,11 +81,23 @@ impl Entry {
         self
     }
 
-    /// Sets a fallback as [`Self::value`] takes it, evaluated only for a missing or null value.
+    /// Sets a fallback as [`Self::value`] takes it, evaluated only for missing, null or blank values.
     #[must_use]
     pub fn default(mut self, value: impl Into<Prop<Value>>) -> Self {
         self.settings.default = value.into();
         self
+    }
+
+    /// Calculates the value, including its default, in the caller's scope without rendering.
+    /// Each call evaluates the projection anew. It doesn't bind a subject or check visibility.
+    ///
+    /// # Errors
+    ///
+    /// Returns any callback error, or an error if the value isn't a scalar or null.
+    pub async fn resolve_value(&self, context: &Context) -> laravel::Result<Value> {
+        let mut context = context.clone();
+        context.entry_value = None;
+        self.settings.resolve_value(&context).await
     }
 
     /// Sets the label. Blank text falls back to the last path segment as a field label.
@@ -94,10 +121,10 @@ impl Entry {
         self
     }
 
-    /// Sets whether the label sits beside the value.
+    /// Overrides whether the label sits beside the value, inherited from the surrounding schema.
     #[must_use]
     pub fn inline_label(mut self, inline: impl Into<Prop<bool>>) -> Self {
-        self.settings.inline_label = inline.into();
+        self.settings.inline_label = Some(inline.into());
         self
     }
 
@@ -167,13 +194,13 @@ impl From<Entry> for Component {
 #[derive(Clone, Debug)]
 struct Settings {
     path: String,
-    data: Prop<Value>,
+    data: Option<Prop<Value>>,
     value: Option<Prop<Value>>,
     default: Prop<Value>,
     label: Prop<String>,
     placeholder: Prop<String>,
     hidden_label: Prop<bool>,
-    inline_label: Prop<bool>,
+    inline_label: Option<Prop<bool>>,
     alignment: Prop<Alignment>,
     tooltip: Prop<String>,
     url: Prop<String>,
@@ -185,22 +212,27 @@ impl Settings {
         let mut value = if let Some(value) = &self.value {
             value.resolve(context).await?
         } else {
-            let data = match self.data.value() {
-                Some(data) => data,
-                None => &self.data.resolve(context).await?,
+            let data = if let Some(data) = &self.data {
+                match data.value() {
+                    Some(data) => data,
+                    None => &data.resolve(context).await?,
+                }
+            } else {
+                let scope = &context.entry_scope;
+                let data = scope.data.as_deref().unwrap_or(&Value::Null);
+                scope
+                    .path
+                    .as_deref()
+                    .map_or(data, |path| lookup(data, path))
             };
-            self.path
-                .split('.')
-                .try_fold(data, |value, segment| match value {
-                    Value::Array(items) => items.get(segment.parse::<usize>().ok()?),
-                    _ => value.get(segment),
-                })
-                .cloned()
-                .unwrap_or(Value::Null)
+            lookup(data, &self.path).clone()
         };
 
-        if value.is_null() {
+        if blank(&value) {
             value = self.default.resolve(context).await?;
+            if blank(&value) {
+                return Ok(Value::Null);
+            }
         }
         if value.is_object() || value.is_array() {
             return Err(laravel::Error::msg(
@@ -222,14 +254,20 @@ impl Settings {
             Props::new().insert("value", value)
         };
 
+        let props = match &self.inline_label {
+            Some(inline) => props.prop("inlineLabel", inline, context).await?,
+            None => props.insert(
+                "inlineLabel",
+                context.entry_scope.inline_label.unwrap_or(false),
+            ),
+        };
+
         props
             .prop("label", &self.label, context)
             .await?
             .prop_map("placeholder", &self.placeholder, context, non_empty)
             .await?
             .prop("hiddenLabel", &self.hidden_label, context)
-            .await?
-            .prop("inlineLabel", &self.inline_label, context)
             .await?
             .prop("alignment", &self.alignment, context)
             .await?
@@ -240,4 +278,22 @@ impl Settings {
             .prop("openUrlInNewTab", &self.open_url_in_new_tab, context)
             .await
     }
+}
+
+fn blank(value: &Value) -> bool {
+    value.is_null() || value.as_str().is_some_and(|text| text.trim().is_empty())
+}
+
+fn lookup<'a>(data: &'a Value, path: &str) -> &'a Value {
+    path.split('.')
+        .try_fold(data, |value, segment| match value {
+            Value::Array(items) => {
+                if segment.starts_with('+') || (segment.starts_with('0') && segment.len() > 1) {
+                    return None;
+                }
+                items.get(segment.parse::<usize>().ok()?)
+            }
+            _ => value.get(segment),
+        })
+        .unwrap_or(&Value::Null)
 }

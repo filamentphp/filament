@@ -16,7 +16,7 @@ func entriesConformancePage() *filament.Page {
 		"plan": "Private",
 	}
 
-	return filament.NewPage("entries").Schema([]filament.Component{
+	return filament.NewPage("entries").Schema(filament.NewSchema([]filament.Component{
 		filament.NewEntry("customer.contacts.0.display_name").Key("customer").Data(data).
 			Default(func(*filament.Context) (any, error) { return nil, errors.New("unused default evaluated") }).
 			InlineLabel(true).Alignment(filament.AlignmentEnd).
@@ -43,5 +43,27 @@ func entriesConformancePage() *filament.Page {
 				Value(func(ctx *filament.Context) (any, error) { return "City: " + ctx.String("city"), nil }).
 				Label(filament.When(filament.State("city").Is("York"), "Office", "Location")),
 		),
-	})
+		filament.NewSection("Account").Key("account").Schema(filament.NewSchema([]filament.Component{
+			filament.NewSection("Contacts").Schema(filament.NewSchema([]filament.Component{
+				filament.NewEntry("name"),
+				filament.NewEntry("region").Default("Local").
+					Tooltip(func(ctx *filament.Context) (string, error) { return fmt.Sprintf("Region: %v", ctx.EntryValue()), nil }),
+				filament.NewEntry("name").Data(map[string]any{"name": "Override"}).InlineLabel(false),
+				filament.NewEntry("name").Value("   ").Placeholder("Unknown"),
+				newScore("rating").Value(4).Maximum(5),
+				filament.NewEntry("secret").Hidden(func(*filament.Context) (bool, error) { return true, nil }).
+					Value(func(*filament.Context) (any, error) { return nil, errors.New("hidden value evaluated") }),
+			}).EntryDataPath("contacts.0")),
+		}).EntryDataPath("account").InlineLabel(true)),
+		filament.NewEntry("name"),
+		filament.NewEntry("account.contacts.00.name"),
+		filament.NewEntry("missing").Value("").Default("  ").Placeholder("Unknown"),
+		filament.NewEntry("code").Value("0").Default("other"),
+	}).EntryData(map[string]any{
+		"account": map[string]any{
+			"contacts": []any{map[string]any{"name": "Ada", "region": "  ", "secret": "Private"}},
+		},
+		"name":   "Root",
+		"secret": "Private",
+	}))
 }

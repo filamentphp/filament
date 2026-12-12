@@ -3,9 +3,13 @@
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Alignment;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\State;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Schema;
 use Filament\Schema\Components\Entry;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
@@ -40,18 +44,66 @@ it('resolves the value and its default once and injects the result into isolated
     ])->and($values)->toBe(1)->and($defaults)->toBe(1);
 });
 
-it('replaces settings without running earlier callbacks and preserves an empty string value', function (): void {
+it('replaces settings without running earlier callbacks and preserves surrounding whitespace', function (): void {
     $replaced = static fn (): never => throw new RuntimeException('Replaced setting evaluated');
-    $entry = Entry::make('contact.displayName')->data($replaced)->data(['contact' => ['displayName' => '']])
+    $entry = Entry::make('contact.displayName')->data($replaced)->data(['contact' => ['displayName' => '  Ada  ']])
         ->default($replaced)->label($replaced)->label("\u{00A0}")
         ->placeholder($replaced)->placeholder('')->tooltip($replaced)->tooltip(null)->url($replaced)->url('')
         ->hiddenLabel($replaced)->hiddenLabel(false)->inlineLabel()->inlineLabel(false)
         ->alignment($replaced)->alignment(Alignment::Center)->openUrlInNewTab()->openUrlInNewTab(false);
 
     expect($entry->getProps(new Context(Request::create('/'))))->toBe([
-        'label' => 'Display name', 'value' => '', 'placeholder' => null, 'hiddenLabel' => false,
+        'label' => 'Display name', 'value' => '  Ada  ', 'placeholder' => null, 'hiddenLabel' => false,
         'inlineLabel' => false, 'alignment' => 'center', 'tooltip' => null, 'url' => null, 'openUrlInNewTab' => false,
     ]);
+});
+
+it('treats blank input and blank defaults as absent without dropping zero or false', function (): void {
+    $context = new Context(Request::create('/'));
+    $entry = Entry::make('profile.name')->value(static fn (): string => "\t\u{0085}\u{3000}")->placeholder('Unknown');
+    expect($entry->default(static fn (): string => "\u{00A0}")->getProps($context))
+        ->toMatchArray(['label' => 'Name', 'value' => null, 'placeholder' => 'Unknown']);
+
+    foreach ([0, '0', false] as $value) {
+        expect($entry->default($value)->getValue($context))->toBe($value);
+    }
+});
+
+it('rejects blank entry names and path segments', function (string $path): void {
+    expect(static fn () => Entry::make($path))->toThrow(LogicException::class, 'blank segments')
+        ->and(static fn () => Schema::make()->entryDataPath($path))->toThrow(LogicException::class, 'blank segments');
+})->with(['', "\u{2003}", '.name', 'name.', 'profile..name', "profile.\t.name"]);
+
+it('rejects entry names that generate blank labels at construction', function (string $name): void {
+    Entry::make($name);
+})->with(['___', 'profile.---'])->throws(LogicException::class, 'nonblank label');
+
+it('uses canonical indices for lists but keeps numeric-looking map keys literal', function (): void {
+    $context = new Context(Request::create('/'));
+    $list = ['first', 'second'];
+    expect(Entry::make('1')->data($list)->getValue($context))->toBe('second');
+
+    foreach (['01', '+1', '-0', '-1', '18446744073709551616', '{first}'] as $key) {
+        $entry = Entry::make($key);
+        expect($entry->data($list)->getValue($context))->toBeNull()
+            ->and($entry->data([$key => 'literal'])->getValue($context))->toBe('literal');
+    }
+});
+
+it('reads public properties on an `ArrayAccess` subject only when the offset is absent', function (): void {
+    $subject = new class(['name' => 'Offset']) extends ArrayObject
+    {
+        public string $name = 'Property';
+
+        public array $profile = ['name' => 'Ada'];
+    };
+    $nodes = Schema::render([
+        Entry::make('profile.name')->subject($subject),
+        Entry::make('name')->subject($subject),
+    ], new Context(Request::create('/')));
+
+    expect($nodes[0]['props']->value)->toBe('Ada')
+        ->and($nodes[1]['props']->value)->toBe('Offset');
 });
 
 it('keeps value and default expressions on the server while sending scoped presentation expressions', function (): void {
@@ -95,6 +147,118 @@ it('inherits a layout subject and keeps named children and methods on the entry'
         ->assertJsonPath('props.page.schema.0.schema.1.props.tooltip', null)
         ->assertDontSee('Private');
     $this->postJson('/admin/account', ['component' => 'contact', 'method' => 'preview'])->assertOk()->assertJsonPath('result', 'Ada');
+});
+
+it('reads the current projection in visibility, slot, body and sibling callbacks without binding another subject', function (): void {
+    $name = Entry::make('name')->default('Unassigned');
+    $schema = Schema::make()->entryDataPath('profile')->components([
+        Section::make('User')->subject((object) ['profile' => ['name' => 'Ada']])->schema([
+            $name->visible(static fn (Context $context, Entry $component): bool => $component->getValue($context) === 'Ada')
+                ->slot('beforeContent', static fn (Entry $component, Context $context): array => [Text::make('For ' . $component->getValue($context))])
+                ->schema(static fn (Context $context): array => [Text::make('By ' . $name->getValue($context))]),
+            Text::make(static fn (Context $context): string => 'Owner: ' . $name->getValue($context))
+                ->subject((object) ['profile' => ['name' => 'Grace']]),
+            Entry::make('name')->hidden()->data(static fn (): never => throw new RuntimeException('Hidden data evaluated')),
+        ]),
+    ]);
+
+    $children = Schema::render($schema, new Context(Request::create('/')))[0]['schema'];
+    expect($children[0]['props']->value)->toBe('Ada')
+        ->and($children[0]['schema'][0]['schema'][0]['props']->content)->toBe('For Ada')
+        ->and($children[0]['schema'][1]['props']->content)->toBe('By Ada')
+        ->and($children[1]['props']->content)->toBe('Owner: Grace')
+        ->and($children[2]['hidden'])->toBeTrue();
+});
+
+it('isolates dynamic body and slot schemas and resets the prefix for new data', function (): void {
+    $name = Entry::make('name')->inlineLabel(false)->inlineLabel(null);
+    $schema = Schema::make()->entryData(['name' => 'Old'])->entryData(['account' => [
+        'name' => 'Owner', 'contact' => ['name' => 'Contact'],
+    ]])->entryDataPath('old')->entryDataPath('account')->inlineLabel()->components([
+        Section::make('Account')->schema([
+            Section::make('Details')
+                ->header(static fn (): Schema => Schema::make()->entryDataPath('contact')->components([$name]))
+                ->footer([$name])
+                ->schema(static fn (): Schema => Schema::make()->entryDataPath('profile')
+                    ->entryData(['profile' => ['name' => 'New root']])->inlineLabel(false)->components([$name])),
+        ]),
+        Section::make('Missing')->subject((object) ['account' => ['missing' => ['name' => 'Private']]])
+            ->schema(Schema::make()->entryDataPath('missing')->components([$name])),
+        $name,
+    ]);
+
+    $nodes = Schema::render($schema, new Context(Request::create('/')));
+    $details = $nodes[0]['schema'][0]['schema'];
+    expect($details[0]['schema'][0]['props']->value)->toBe('Contact')
+        ->and($details[1]['schema'][0]['props']->value)->toBe('Owner')
+        ->and($details[1]['schema'][0]['props']->inlineLabel)->toBeTrue()
+        ->and($details[2]['props']->value)->toBe('New root')
+        ->and($details[2]['props']->inlineLabel)->toBeFalse()
+        ->and($nodes[1]['schema'][0]['props']->value)->toBeNull()
+        ->and($nodes[2]['props']->value)->toBe('Owner');
+});
+
+it('clears inherited entry settings when rendering a standalone form from a scoped context', function (): void {
+    $context = Schema::make()->entryData(['name' => 'Outside'])->inlineLabel()->scopeEntries(new Context(Request::create('/')));
+    $name = Entry::make('name');
+    $nodes = Schema::render([Form::make('edit')->schema([$name]), $name], $context);
+
+    expect($nodes[0]['schema'][0]['props']->value)->toBeNull()
+        ->and($nodes[0]['schema'][0]['props']->inlineLabel)->toBeFalse()
+        ->and($nodes[1]['props']->value)->toBe('Outside')
+        ->and($nodes[1]['props']->inlineLabel)->toBeTrue();
+});
+
+it('starts independent form scopes and keeps item paths separate from state, method keys and partial renders', function (): void {
+    $name = Entry::make('name')->key('summary')->methods([
+        'read' => Method::make(static fn (Context $context, Entry $component): string => $component->getValue($context)),
+    ]);
+    $items = Repeater::make('rows')->schema(static fn (Context $context): Schema => Schema::make()
+        ->entryDataPath('contacts.' . $context->getItemIndex())->components([
+            TextInput::make('name')->live()->rendersOnly(['summary']), $name,
+        ]));
+    Panel::make('admin')->pages([Page::make('account')->schema(Schema::make()->entryData(['name' => 'Private page'])->components([
+        Section::make('Outer')->schema(Schema::make()->inlineLabel()->entryData(['name' => 'Private section'])->components([
+            Form::make('independent')->schema([$name]),
+            Form::make('edit')->schema(Schema::make()->entryData(['contacts' => [['name' => 'Ada'], ['name' => 'Grace']]])->components([$items])),
+        ])),
+    ]))])->register();
+
+    $this->get('/admin/account', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.value', null)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.inlineLabel', false)
+        ->assertDontSee('Private');
+
+    $state = ['rows' => ['a', 'b'], 'rows.a.name' => 'Edited', 'rows.b.name' => 'Draft'];
+    $this->postJson('/admin/account', ['component' => 'edit.rows.a.summary', 'method' => 'read', 'state' => $state])
+        ->assertOk()->assertJsonPath('result', 'Ada');
+    $response = $this->postJson('/admin/account', ['component' => 'edit', 'method' => 'afterStateUpdated', 'updated' => ['rows.b.name'], 'state' => $state])
+        ->assertOk()->assertJsonMissingPath('schema');
+    expect($response->json('nodes')['edit.rows.b.summary']['props']['value'])->toBe('Grace');
+});
+
+it('uses each item schema for `deletable()` and `duplicable()` when rendering and checking methods', function (): void {
+    $locked = Entry::make('locked');
+    $rows = Repeater::make('rows')
+        ->deletable(static fn (Context $context): bool => $locked->getValue($context) === false)
+        ->duplicable(static fn (Context $context): bool => $locked->getValue($context) === true)
+        ->schema(static fn (Context $context): Schema => Schema::make()->entryDataPath('permissions.' . $context->getItemIndex())
+            ->components([TextInput::make('name'), $locked]));
+    Panel::make('admin')->pages([Page::make('account')->schema([
+        Form::make('edit')->fillUsing(static fn (): array => ['rows' => [['name' => 'Ada'], ['name' => 'Grace']]])
+            ->schema(Schema::make()->entryData(['locked' => false, 'permissions' => [['locked' => true], ['locked' => false]]])->components([$rows])),
+    ])])->register();
+
+    $response = $this->get('/admin/account', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.deletable', false)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.duplicable', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.deletable', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.duplicable', false);
+    $request = ['component' => 'edit.rows', 'state' => $response->json('props.page.schema.0.props.state')];
+    $this->postJson('/admin/account', [...$request, 'method' => 'delete', 'arguments' => ['item' => '0']])->assertOk()->assertJsonMissingPath('state');
+    $this->postJson('/admin/account', [...$request, 'method' => 'duplicate', 'arguments' => ['item' => '0']])->assertOk()->assertJsonCount(3, 'state.rows');
+    $this->postJson('/admin/account', [...$request, 'method' => 'delete', 'arguments' => ['item' => '1']])->assertOk()->assertJsonPath('state.rows', ['0']);
+    $this->postJson('/admin/account', [...$request, 'method' => 'duplicate', 'arguments' => ['item' => '1']])->assertOk()->assertJsonMissingPath('state');
 });
 
 it('rejects containers, records and non-finite entry values', function (string $source): void {

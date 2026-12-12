@@ -8,10 +8,17 @@ use Filament\Forms\State;
 use Filament\Schema\Components\Component;
 use Filament\Subject\SubjectScope;
 
-/** @internal */
+/**
+ * @internal
+ *
+ * @phpstan-import-type EntryScope from Context
+ */
 class ResolvedComponent
 {
     public ?SubjectScope $subject = null;
+
+    /** @var EntryScope | null */
+    public ?array $entryScope = null;
 
     public ?SubjectScope $persistenceOwner = null;
 
@@ -20,6 +27,9 @@ class ResolvedComponent
 
     /** @var array<string, SubjectScope | null> */
     public array $itemSubjects = [];
+
+    /** @var array<string, EntryScope> */
+    public array $itemEntryScopes = [];
 
     /** @param list<ResolvedComponent> $ancestors */
     public function __construct(
@@ -38,7 +48,8 @@ class ResolvedComponent
         $state = $writing ? $state : clone $state;
 
         return $context->withSubjectScope($this->subject)->at($state, $this->container, $old)
-            ->withItemSubjects($this->itemSubjects)
+            ->withEntryScope($this->entryScope)
+            ->withItemScopes($this->itemSubjects, $this->itemEntryScopes)
             ->withExpressionValues(fn (string $path): mixed => $this->tree->expressionValue($context, $state, $path));
     }
 

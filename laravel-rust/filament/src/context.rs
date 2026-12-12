@@ -5,8 +5,15 @@ use laravel::http::Request;
 use serde_json::{Map, Value};
 
 use crate::forms::{FormState, item_keys, relative};
+use crate::schema::EntryScope;
 use crate::subject::{Replacement, Scope};
 use crate::tree::Memo;
+
+#[derive(Clone, Debug)]
+pub(crate) struct ItemScope {
+    pub(crate) subject: Option<Arc<Scope>>,
+    pub(crate) defaults: EntryScope,
+}
 
 /// What a callback runs with, such as a select's options closure: the request, and the values
 /// of the form around the component. Callbacks take it as their only argument besides their own
@@ -37,8 +44,9 @@ use crate::tree::Memo;
 pub struct Context {
     pub(crate) subject: Option<Arc<Scope>>,
     pub(crate) persistent: bool,
-    pub(crate) item_subjects: Arc<HashMap<String, Option<Arc<Scope>>>>,
+    pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
     pub(crate) replacement: Option<Replacement>,
+    pub(crate) entry_scope: EntryScope,
     pub(crate) entry_value: Option<Arc<Value>>,
     request: Arc<Request>,
     state: FormState,
@@ -66,8 +74,9 @@ impl Context {
         Self {
             subject: None,
             persistent: false,
-            item_subjects: Arc::default(),
+            item_scopes: Arc::default(),
             replacement: None,
+            entry_scope: EntryScope::default(),
             entry_value: None,
             request: Arc::new(request),
             state: FormState::default(),
@@ -90,6 +99,11 @@ impl Context {
         }
     }
 
+    pub(crate) fn with_entry_scope(mut self, scope: &EntryScope) -> Self {
+        self.entry_scope = scope.clone();
+        self
+    }
+
     pub(crate) fn writing(&self) -> Self {
         Self {
             replacement: Some(Arc::default()),
@@ -102,8 +116,9 @@ impl Context {
         Self {
             subject: self.subject.clone(),
             persistent: self.persistent,
-            item_subjects: Arc::clone(&self.item_subjects),
+            item_scopes: Arc::clone(&self.item_scopes),
             replacement: None,
+            entry_scope: self.entry_scope.clone(),
             entry_value: self.entry_value.clone(),
             request: Arc::clone(&self.request),
             state: FormState::new(values),

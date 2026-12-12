@@ -403,8 +403,10 @@ func inside(ctx *Context, name, key string) *Context {
 	here.container = with(with(ctx.where.container, name), key)
 
 	inside := at(ctx, here, ctx.State)
-	if subject, exists := ctx.itemSubjects[key]; exists {
-		inside.subject = subject
+	if index, exists := ctx.itemIndexes[key]; exists {
+		item := &ctx.where.tree.entries[index]
+		inside.subject = item.subject
+		inside.where.entryScope = item.entryScope
 	}
 
 	return inside

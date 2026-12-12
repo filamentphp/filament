@@ -13,7 +13,7 @@ filament.NewEntry("account_owner").
 	Value("Ada Lovelace")
 ```
 
-The name supplies a label, here `Account owner`, and a path for `Data()`. It does not set a [component key](overview#setting-component-keys) or read a field of the same name. An entry has no form state to fill, validate, submit or save. Use `Key()` if you need to address it.
+The name supplies a label, here `Account owner`, and a path into structured data. It does not set a [component key](overview#setting-component-keys) or read a field of the same name. An entry has no form state to fill, validate, submit or save. Use `Key()` if you need to address it.
 
 Authorize access before returning data to the browser, including links, tooltips and children. Use a server callback for `Hidden()` or `Visible()` to withhold content. A [browser expression](expressions) can hide content that the browser has already received. Never use form values as permission to show a record.
 
@@ -21,7 +21,7 @@ Authorize access before returning data to the browser, including links, tooltips
 
 ## Reading structured data
 
-Pass a `map[string]any` to `Data()`. Dots descend into maps and numeric segments select zero-based positions in `[]any` lists. Only the selected value is displayed. Here the label is `Display name`, from the last segment:
+Pass a `map[string]any` to `Data()`. Dots descend into maps and lists. In a `[]any` list, use zero-based decimal positions like `0` and `1`, without signs or leading zeros. In maps, keys like `01` are literal. Here the label is `Display name`, from the last segment:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -37,9 +37,42 @@ Filament selects a fixed value when you call `Data()`. For request-specific data
 
 <DynamicSetting language="go" methods="Data()" expressions="none" />
 
+## Sharing data and labels in a schema
+
+Use `EntryData()` to share a fixed snapshot across entries. `EntryDataPath()` selects a branch relative to the surrounding schema. Only each entry's selected value reaches the browser, not the whole map:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPage("account").
+	Schema(filament.NewSchema([]filament.Component{
+		filament.NewEntry("name"),
+		filament.NewSection("Primary contact").
+			Schema(filament.NewSchema([]filament.Component{
+				filament.NewEntry("name"),
+				filament.NewEntry("region").
+					InlineLabel(false),
+			}).
+				EntryDataPath("contacts.0").
+				InlineLabel(true)),
+	}).
+		EntryData(map[string]any{
+			"name": "Example Ltd",
+			"contacts": []any{map[string]any{"name": "Ada", "region": "West"}},
+		}))
+```
+
+The first `name` shows `Example Ltd`. The second shows `Ada` with its label beside it. `InlineLabel(false)` overrides the section's default for `region`.
+
+Set these options on a page, form or child schema. For request-specific data, return a configured schema from a child, slot or repeater item callback. A child inherits the surrounding data and label setting unless it overrides them. `EntryData()` starts a new root, and `EntryData(nil)` clears inherited data. An entry's own `Data()` also starts at its own root. A missing path never falls back to a subject or form state.
+
+Named slots inherit from their owner, not from its body schema. Each form starts independently, without the page's entry data or inline label setting.
+
+Entry names and `EntryDataPath()` must be nonblank and cannot contain blank segments like `account..name`. The last segment of an entry name must produce a nonblank label, so `___` is invalid. Invalid paths or names panic when configured.
+
 ## Setting a default or placeholder
 
-`Default()` supplies a value only when the original is missing or `nil`. `Placeholder()` supplies display text only when the result is still `nil`. Neither replaces `0`, `false` or `""`.
+`Default()` supplies a value only when the original is missing, `nil`, empty text or entirely Unicode whitespace. A blank default also gives `nil`. `Placeholder()` supplies display text only when the result is `nil`. Filament preserves `0`, `"0"`, `false` and surrounding spaces on nonblank text.
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -53,7 +86,7 @@ filament.NewEntry("plan").
 	})
 ```
 
-`Value()` takes precedence over `Data()` in either order. Even `Value(nil)` skips the data callback. `Value()` and `Default()` callbacks return `(any, error)`. In presentation callbacks, `ctx.EntryValue()` returns the resolved value including the default, never the placeholder. Reading it does not run the value callback again.
+`Value()` takes precedence over `Data()` in either order. Even `Value(nil)` skips the data callback and inherited data. `Value()` and `Default()` callbacks return `(any, error)`. In presentation callbacks, `ctx.EntryValue()` returns the resolved value including the default, never the placeholder. Reading it does not run the value callback again.
 
 `ctx.EntryValue()` preserves the Go type of the resolved scalar, including a named type such as `type CustomerID uint64` returned by an expression. The `value` prop uses the underlying scalar, not its custom string or JSON representation.
 
@@ -62,6 +95,35 @@ To avoid rounding in the browser, Filament sends integers outside the range `-90
 <DynamicSetting language="go" methods="Value() Default()" expressions="server" />
 
 <DynamicSetting language="go" methods="Placeholder() Tooltip()" expressions="browser" />
+
+## Reusing a value in callbacks
+
+Call `ResolveValue(ctx)` to use the same calculation in visibility, a slot, a child schema or another component. For example, hide an absent plan and show a renewal note only for an annual plan:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+func planDetails() *filament.Entry {
+	plan := filament.NewEntry("plan")
+
+	return plan.
+		Visible(func(ctx *filament.Context) (bool, error) {
+			value, err := plan.ResolveValue(ctx)
+
+			return value != nil, err
+		}).
+		Slot("belowContent", func(ctx *filament.Context) ([]filament.Component, error) {
+			value, err := plan.ResolveValue(ctx)
+			if err != nil || value != "Annual" {
+				return nil, err
+			}
+
+			return []filament.Component{filament.NewText("Renews once a year")}, nil
+		})
+}
+```
+
+Each explicit read evaluates the value and any needed default again, using the caller's schema data, subject and form scope. It does not render the entry, bind another subject or check the entry's visibility or permissions. Authorize the caller before reading sensitive values. For ordinary presentation settings, use `ctx.EntryValue()` instead.
 
 ## Reading a subject
 

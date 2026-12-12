@@ -43,7 +43,7 @@ type Context struct {
 
 	where        where
 	subject      *subjectScope
-	itemSubjects map[string]*subjectScope
+	itemIndexes  map[string]int
 	replacements map[*subjectScope]any
 	itemKey      string
 	itemIndex    int
@@ -68,10 +68,11 @@ func (c *Context) ItemIndex() int {
 // such as a repeater, hides or disables it. disabled and locked start from
 // whether a component around the form disables it.
 type where struct {
-	container []string
-	path      string
-	hidden    bool
-	disabled  bool
+	container  []string
+	path       string
+	hidden     bool
+	disabled   bool
+	entryScope entryScope
 	// entryValue is local to an entry's render, including its prop callbacks.
 	entryValue any
 	// rendersHidden is whether a component around it is hidden by a

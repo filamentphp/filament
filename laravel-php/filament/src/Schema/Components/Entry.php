@@ -2,10 +2,13 @@
 
 namespace Filament\Schema\Components;
 
+use ArrayAccess;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Alignment;
+use Filament\Schema;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
 
@@ -23,6 +26,8 @@ class Entry extends Component
     /** @var string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null */
     protected mixed $default = null;
 
+    protected string $defaultLabel;
+
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $label = null;
 
@@ -32,8 +37,8 @@ class Entry extends Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isLabelHidden = false;
 
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isLabelInline = false;
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool | null */
+    protected bool | Expression | Closure | null $isLabelInline = null;
 
     /** @var Alignment | Expression<Alignment | string> | Closure(mixed ...): (Alignment | string) */
     protected Alignment | Expression | Closure $alignment = Alignment::Start;
@@ -47,7 +52,15 @@ class Entry extends Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $shouldOpenUrlInNewTab = false;
 
-    public function __construct(protected string $name) {}
+    public function __construct(protected string $name)
+    {
+        Schema::validateEntryPath($name);
+        $this->defaultLabel = Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab(Str::afterLast($name, '.'))));
+
+        if (static::isBlank($this->defaultLabel)) {
+            throw new LogicException('An entry name must generate a nonblank label.');
+        }
+    }
 
     public static function make(string $name): static
     {
@@ -113,8 +126,8 @@ class Entry extends Component
         return $this;
     }
 
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function inlineLabel(bool | Expression | Closure $condition = true): static
+    /** @param bool | Expression<bool> | Closure | null $condition */
+    public function inlineLabel(bool | Expression | Closure | null $condition = true): static
     {
         $this->isLabelInline = $condition;
 
@@ -158,11 +171,34 @@ class Entry extends Component
         if ($this->hasValue) {
             $value = $this->evaluate($this->value, $context->inside(''));
         } else {
-            $data = $this->data === null ? $context->getSubject() : $this->evaluate($this->data, $context->inside(''));
-            $value = data_get($data, $this->getName());
+            $path = $this->getName();
+
+            if ($this->data !== null) {
+                $value = $this->evaluate($this->data, $context->inside(''));
+            } else {
+                $scope = $context->getEntryScope();
+                $value = $scope['data'] ?? $context->getSubject();
+
+                if (($scope['path'] ?? '') !== '') {
+                    $path = $scope['path'] . '.' . $path;
+                }
+            }
+
+            // Native array keys distinguish canonical list indices from literal map keys such as `01`.
+            foreach (explode('.', $path) as $segment) {
+                $value = (is_array($value) || $value instanceof ArrayAccess) && Arr::exists($value, $segment)
+                    ? $value[$segment]
+                    : ($value->{$segment} ?? null);
+            }
         }
 
-        $value ??= $this->evaluate($this->default, $context->inside(''));
+        if ($value === null || (is_string($value) && static::isBlank($value))) {
+            $value = $this->evaluate($this->default, $context->inside(''));
+
+            if (is_string($value) && static::isBlank($value)) {
+                return null;
+            }
+        }
 
         if (($value !== null && ! is_scalar($value)) || (is_float($value) && ! is_finite($value))) {
             throw new LogicException('An entry value must be a string, finite number, boolean or null.');
@@ -171,12 +207,16 @@ class Entry extends Component
         return $value;
     }
 
+    protected static function isBlank(string $value): bool
+    {
+        return ! preg_match('/[^\p{Z}\x{0009}-\x{000D}\x{0085}]/u', $value);
+    }
+
     public function getProps(Context $context): array
     {
         $value = $this->getValue($context);
         $parameters = ['value' => $value];
-        $fallback = Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab(Str::afterLast($this->getName(), '.'))));
-        $label = $this->label instanceof Expression ? $this->label->orIfBlank($fallback) : $this->label;
+        $label = $this->label instanceof Expression ? $this->label->orIfBlank($this->defaultLabel) : $this->label;
         $label = $context->prop('label', $label, $this, $parameters);
         $alignment = $context->prop('alignment', $this->alignment, $this, $parameters);
         $alignment = $alignment instanceof Alignment ? $alignment->value : $alignment;
@@ -186,11 +226,11 @@ class Entry extends Component
         }
 
         return [
-            'label' => is_string($label) && preg_match('/[^\p{Z}\x{0009}-\x{000D}\x{0085}]/u', $label) ? $label : $fallback,
+            'label' => is_string($label) && ! static::isBlank($label) ? $label : $this->defaultLabel,
             'value' => is_int($value) && abs($value) > 9_007_199_254_740_991 ? (string) $value : $value,
             'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder', $parameters),
             'hiddenLabel' => $this->evaluateBoolean($this->isLabelHidden, $context, 'hiddenLabel', $parameters),
-            'inlineLabel' => $this->evaluateBoolean($this->isLabelInline, $context, 'inlineLabel', $parameters),
+            'inlineLabel' => $this->evaluateBoolean($this->isLabelInline ?? $context->getEntryScope()['inlineLabel'] ?? false, $context, 'inlineLabel', $parameters),
             'alignment' => $alignment,
             'tooltip' => $this->evaluateText($this->tooltip, $context, 'tooltip', $parameters),
             'url' => $this->evaluateText($this->url, $context, 'url', $parameters),

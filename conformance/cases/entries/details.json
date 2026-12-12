@@ -122,10 +122,88 @@
                                         },
                                         "$any"
                                     ]
+                                },
+                                {
+                                    "type": "section",
+                                    "key": "account",
+                                    "props": { "$etc": true, "heading": "Account" },
+                                    "schema": [
+                                        {
+                                            "type": "section",
+                                            "props": { "$etc": true, "heading": "Contacts" },
+                                            "schema": [
+                                                {
+                                                    "type": "entry",
+                                                    "props": { "$etc": true, "value": "Ada", "inlineLabel": true }
+                                                },
+                                                {
+                                                    "type": "entry",
+                                                    "props": { "$etc": true, "value": "Local", "tooltip": "Region: Local", "inlineLabel": true }
+                                                },
+                                                {
+                                                    "type": "entry",
+                                                    "props": { "$etc": true, "value": "Override", "inlineLabel": false }
+                                                },
+                                                {
+                                                    "type": "entry",
+                                                    "props": { "$etc": true, "value": null, "placeholder": "Unknown", "inlineLabel": true }
+                                                },
+                                                {
+                                                    "type": "score",
+                                                    "props": { "$etc": true, "value": 4, "maximum": 5, "inlineLabel": true }
+                                                },
+                                                { "type": "entry", "hidden": true, "props": {} }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "entry",
+                                    "props": { "$etc": true, "value": "Root", "inlineLabel": false }
+                                },
+                                {
+                                    "type": "entry",
+                                    "props": { "$etc": true, "value": null, "placeholder": null, "inlineLabel": false }
+                                },
+                                {
+                                    "type": "entry",
+                                    "props": { "$etc": true, "value": null, "placeholder": "Unknown", "inlineLabel": false }
+                                },
+                                {
+                                    "type": "entry",
+                                    "props": { "$etc": true, "value": "0", "inlineLabel": false }
                                 }
                             ]
                         }
                     }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/entries",
+                "json": {
+                    "component": "edit",
+                    "method": "afterStateUpdated",
+                    "updated": ["city"],
+                    "old": { "city": "Bath" },
+                    "state": { "city": "Leeds", "summary": "forged" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        "$any",
+                        {
+                            "$etc": true,
+                            "type": "entry",
+                            "props": { "$etc": true, "value": "City: Leeds", "label": "Location" }
+                        },
+                        "$any"
+                    ]
                 }
             }
         },

@@ -19,6 +19,13 @@ class Schema
 
     protected Gap $gap = Gap::Default;
 
+    /** @var array<array-key, mixed> | null */
+    protected ?array $entryData = null;
+
+    protected ?string $entryDataPath = null;
+
+    protected ?bool $isLabelInline = null;
+
     public static function make(): static
     {
         return app(static::class);
@@ -50,6 +57,57 @@ class Schema
     public function getColumns(): array
     {
         return $this->columns;
+    }
+
+    /** @param array<array-key, mixed> | null $data */
+    public function entryData(?array $data): static
+    {
+        $this->entryData = $data;
+
+        return $this;
+    }
+
+    public function entryDataPath(?string $path): static
+    {
+        if ($path !== null) {
+            static::validateEntryPath($path);
+        }
+
+        $this->entryDataPath = $path;
+
+        return $this;
+    }
+
+    public function inlineLabel(?bool $condition = true): static
+    {
+        $this->isLabelInline = $condition;
+
+        return $this;
+    }
+
+    /** @internal */
+    public static function validateEntryPath(string $path): void
+    {
+        if (preg_match('/(?:\A|\.)[\p{Z}\x{0009}-\x{000D}\x{0085}]*(?:\.|\z)/u', $path) !== 0) {
+            throw new LogicException('Entry names and data paths must not contain blank segments.');
+        }
+    }
+
+    /** @internal */
+    public function scopeEntries(Context $context): Context
+    {
+        if ($this->entryData === null && $this->entryDataPath === null && $this->isLabelInline === null) {
+            return $context;
+        }
+
+        $parent = $context->getEntryScope();
+        $path = $this->entryData === null ? ($parent['path'] ?? '') : '';
+
+        return $context->withEntryScope([
+            'data' => $this->entryData ?? $parent['data'] ?? null,
+            'path' => trim($path . '.' . $this->entryDataPath, '.'),
+            'inlineLabel' => $this->isLabelInline ?? $parent['inlineLabel'] ?? false,
+        ]);
     }
 
     public function gap(Gap $gap): static

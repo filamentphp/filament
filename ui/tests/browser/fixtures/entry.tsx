@@ -6,10 +6,27 @@ import {
     registerComponents,
     Schema,
     type SchemaComponent,
+    useComponentMethod,
 } from '../../../react'
 import { MethodsUrlContext } from '../../../react/call-method'
 
+function Refresh({ componentKey }: { componentKey: string }) {
+    const { write } = useComponentMethod(componentKey)
+
+    return (
+        <button type="button" onClick={() => void write('refresh', {})}>
+            Refresh
+        </button>
+    )
+}
+
 registerComponents({
+    summary: (props: EntryProps, children, _schema, key) => (
+        <Entry {...props}>
+            {children}
+            <Refresh componentKey={key} />
+        </Entry>
+    ),
     score: (
         { maximum, ...props }: EntryProps & { maximum: number },
         children,

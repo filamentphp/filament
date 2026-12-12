@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use filament::expression::{state, when};
 use filament::forms::{Alignment, TextInput};
-use filament::schema::{Component, CustomComponent, Entry, Text};
-use filament::{Context, Page};
+use filament::schema::{Component, CustomComponent, Entry, Section, Text};
+use filament::{Context, Page, Schema};
 use serde_json::{Value, json};
 
 pub(super) fn page() -> Page {
@@ -43,7 +43,7 @@ pub(super) fn page() -> Page {
         .open_url_in_new_tab(true)
         .slot("belowLabel", [Text::new("Primary contact")]);
 
-    Page::new("entries").schema([
+    let schema = Schema::new([
         Component::from(customer),
         Entry::new("count")
             .value(0)
@@ -89,5 +89,52 @@ pub(super) fn page() -> Page {
             .default(-9_007_199_254_740_993_i64)
             .into(),
         form.into(),
+        account().into(),
+        Entry::new("name").into(),
+        Entry::new("account.contacts.00.name").into(),
+        Entry::new("missing")
+            .value("")
+            .default("  ")
+            .placeholder("Unknown")
+            .into(),
+        Entry::new("code").value("0").default("other").into(),
     ])
+    .entry_data(json!({
+        "account": {"contacts": [{"name": "Ada", "region": "  ", "secret": "Private"}]},
+        "name": "Root",
+        "secret": "Private"
+    }));
+
+    Page::new("entries").schema(schema)
+}
+
+fn account() -> Section {
+    let contacts = Schema::new([
+        Entry::new("name"),
+        Entry::new("region")
+            .default("Local")
+            .tooltip(|context: Context| async move {
+                let region = context.entry_value().as_str().expect("region");
+                Ok(format!("Region: {region}"))
+            }),
+        Entry::new("name")
+            .data(json!({"name": "Override"}))
+            .inline_label(false),
+        Entry::new("name").value("   ").placeholder("Unknown"),
+        Entry::custom(
+            "rating",
+            CustomComponent::new("score", json!({"maximum": 5})),
+        )
+        .value(4),
+        Entry::new("secret")
+            .hidden(|_: Context| async { Ok(true) })
+            .value(|_| async { Err(laravel::Error::msg("hidden value evaluated")) }),
+    ])
+    .entry_data_path("contacts.0");
+
+    Section::new("Account").key("account").schema(
+        Schema::new([Section::new("Contacts").schema(contacts)])
+            .entry_data_path("account")
+            .inline_label(true),
+    )
 }

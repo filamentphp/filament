@@ -57,13 +57,16 @@ func (o schemaLayoutOverrides) apply(layout schemaLayout) schemaLayout {
 
 type wireColumnSpan map[string]any
 
-// Schema configures a fixed component list and its layout.
+// Schema configures a fixed component list, its layout and entry defaults.
 // It adds no key, state path, subject or persistence boundary. Assigning it
 // snapshots its configuration, but does not clone the components themselves.
 // The zero Schema is an empty, one-column schema.
 type Schema struct {
-	components []Component
-	layout     schemaLayout
+	components    []Component
+	layout        schemaLayout
+	entryData     any
+	entryDataPath string
+	inlineLabel   *bool
 }
 
 // NewSchema returns a one-column schema containing components.
@@ -92,6 +95,60 @@ func (s *Schema) Gap(gap Gap) *Schema {
 	s.layout.Gap = checkedGap(gap)
 
 	return s
+}
+
+// EntryData snapshots a new root for the entries in this schema. A nil
+// map clears inherited data. Only the selected scalars reach the browser.
+func (s *Schema) EntryData(data map[string]any) *Schema {
+	s.entryData = cloneValue(data)
+
+	return s
+}
+
+// EntryDataPath selects a dotted path within this schema's data or, if
+// unset, the surrounding schema's data. It panics for a blank path or segment.
+func (s *Schema) EntryDataPath(path string) *Schema {
+	validateEntryPath(path)
+	s.entryDataPath = path
+
+	return s
+}
+
+// InlineLabel sets the default for entries in this schema and its children.
+func (s *Schema) InlineLabel(inline bool) *Schema {
+	s.inlineLabel = &inline
+
+	return s
+}
+
+type entryScope struct {
+	data        any
+	inlineLabel bool
+}
+
+func (s *Schema) entryScope(parent entryScope) entryScope {
+	if s == nil {
+		return parent
+	}
+	if s.entryData != nil {
+		parent.data = s.entryData
+	}
+	if s.entryDataPath != "" {
+		parent.data = entryDataValue(parent.data, s.entryDataPath)
+	}
+	if s.inlineLabel != nil {
+		parent.inlineLabel = *s.inlineLabel
+	}
+
+	return parent
+}
+
+func (s *Schema) wireLayout() schemaLayout {
+	if s == nil {
+		return schemaLayout{}
+	}
+
+	return s.layout
 }
 
 func columnCounts[V int | Columns](columns V) Columns {
@@ -130,7 +187,10 @@ func (s *Schema) snapshot() *Schema {
 	}
 
 	// Setters replace the layout's private map, never mutating it in place.
-	return &Schema{components: slices.Clone(s.components), layout: s.layout}
+	copied := *s
+	copied.components = slices.Clone(s.components)
+
+	return &copied
 }
 
 func (s *Schema) children() []Component {

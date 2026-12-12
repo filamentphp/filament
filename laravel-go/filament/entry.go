@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,22 +40,29 @@ type EntryBase[Self any] struct {
 	ComponentBase[Self]
 
 	name            string
-	data            Prop[any]
+	data            *Prop[any]
 	value           *Prop[any]
 	fallback        Prop[any]
 	label           Prop[string]
 	placeholder     Prop[string]
 	hiddenLabel     Prop[bool]
-	inlineLabel     Prop[bool]
+	inlineLabel     *Prop[bool]
 	alignment       Prop[Alignment]
 	tooltip         Prop[string]
 	url             Prop[string]
 	openURLInNewTab Prop[bool]
 }
 
-// NewEntryBase returns the base of the entry self.
+// NewEntryBase returns the base of the entry self. It panics if a path
+// segment or the generated label is blank.
 func NewEntryBase[Self any](self Self, name string) EntryBase[Self] {
-	return EntryBase[Self]{ComponentBase: NewComponentBase(self), name: name, label: fixed(defaultLabel(name)), alignment: fixed(AlignmentStart)}
+	validateEntryPath(name)
+	label := defaultLabel(name)
+	if strings.TrimSpace(label) == "" {
+		panic("filament: entry names must generate a nonblank label")
+	}
+
+	return EntryBase[Self]{ComponentBase: NewComponentBase(self), name: name, label: fixed(label), alignment: fixed(AlignmentStart)}
 }
 
 // Data selects the named value from nested maps and lists, supplied directly
@@ -62,9 +70,9 @@ func NewEntryBase[Self any](self Self, name string) EntryBase[Self] {
 func (e *EntryBase[Self]) Data[V map[string]any | func(ctx *Context) (map[string]any, error)](data V) Self {
 	switch data := any(data).(type) {
 	case map[string]any:
-		e.data = fixed(entryDataValue(data, e.name))
+		e.data = &Prop[any]{value: entryDataValue(data, e.name)}
 	case func(*Context) (map[string]any, error):
-		e.data = Prop[any]{using: func(ctx *Context) (any, error) {
+		e.data = &Prop[any]{using: func(ctx *Context) (any, error) {
 			values, err := data(ctx)
 			if err != nil {
 				return nil, err
@@ -86,7 +94,7 @@ func (e *EntryBase[Self]) Value(value any) Self {
 	return e.self
 }
 
-// Default replaces a missing or nil value, and takes the same inputs as Value.
+// Default replaces a missing, nil or blank value and takes the same inputs as Value.
 func (e *EntryBase[Self]) Default(value any) Self {
 	e.fallback = entryProp(value)
 
@@ -116,7 +124,8 @@ func (e *EntryBase[Self]) HiddenLabel[V bool | func(ctx *Context) (bool, error) 
 
 // InlineLabel places the label beside the value.
 func (e *EntryBase[Self]) InlineLabel[V bool | func(ctx *Context) (bool, error) | Expression[bool]](inline V) Self {
-	e.inlineLabel = NewProp[bool](inline)
+	setting := NewProp[bool](inline)
+	e.inlineLabel = &setting
 
 	return e.self
 }
@@ -149,29 +158,29 @@ func (e *EntryBase[Self]) OpenURLInNewTab[V bool | func(ctx *Context) (bool, err
 	return e.self
 }
 
+// ResolveValue evaluates the value and default in the caller's scope, without
+// binding this entry's subject or checking its visibility. Each call evaluates
+// the projection again. In presentation callbacks, use [Context.EntryValue].
+func (e *EntryBase[Self]) ResolveValue(ctx *Context) (any, error) {
+	scope := *ctx
+	scope.where.entryValue = nil
+	value, _, err := e.resolveValue(&scope)
+
+	return value, err
+}
+
 // EntryProps resolves the value once for this render and returns the common
 // props. Call it from Render before adding any custom props to the map.
 func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
-	setting := e.data
-	if e.value != nil {
-		setting = *e.value
-	}
-	value, err := setting.Resolve(ctx)
+	value, wireValue, err := e.resolveValue(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if value == nil {
-		value, err = e.fallback.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	wireValue, ok := entryWireValue(value)
-	if !ok {
-		return nil, fmt.Errorf("filament: entry %q requires a scalar value or nil, got %T", e.name, value)
-	}
 	ctx.where.entryValue = value
+	inlineLabel := fixed(ctx.where.entryScope.inlineLabel)
+	if e.inlineLabel != nil {
+		inlineLabel = *e.inlineLabel
+	}
 
 	alignment, err := e.alignment.Resolve(ctx)
 	if err != nil {
@@ -188,12 +197,34 @@ func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
 		"value":           wireValue,
 		"placeholder":     MapProp(e.placeholder, textOrNull),
 		"hiddenLabel":     e.hiddenLabel,
-		"inlineLabel":     e.inlineLabel,
+		"inlineLabel":     inlineLabel,
 		"alignment":       ResolvedProp(alignment, e.alignment),
 		"tooltip":         MapProp(e.tooltip, textOrNull),
 		"url":             MapProp(e.url, textOrNull),
 		"openUrlInNewTab": e.openURLInNewTab,
 	}, nil
+}
+
+func (e *EntryBase[Self]) resolveValue(ctx *Context) (any, any, error) {
+	source := cmp.Or(e.value, e.data)
+	if source == nil {
+		source = &Prop[any]{value: entryDataValue(ctx.where.entryScope.data, e.name)}
+	}
+	for _, setting := range []*Prop[any]{source, &e.fallback} {
+		value, err := setting.Resolve(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		wireValue, ok := entryWireValue(value)
+		if !ok {
+			return nil, nil, fmt.Errorf("filament: entry %q requires a scalar value or nil, got %T", e.name, value)
+		}
+		if !blank(wireValue) {
+			return value, wireValue, nil
+		}
+	}
+
+	return nil, nil, nil
 }
 
 // EntryValue returns the value after the default in an entry's presentation
@@ -256,15 +287,22 @@ func entryProp(value any) Prop[any] {
 	return fixed(value)
 }
 
-func entryDataValue(data map[string]any, name string) any {
-	var current any = data
+func validateEntryPath(path string) {
+	for segment := range strings.SplitSeq(path, ".") {
+		if strings.TrimSpace(segment) == "" {
+			panic("filament: entry paths cannot contain blank segments")
+		}
+	}
+}
+
+func entryDataValue(current any, name string) any {
 	for segment := range strings.SplitSeq(name, ".") {
 		switch container := current.(type) {
 		case map[string]any:
 			current = container[segment]
 		case []any:
 			index, err := strconv.Atoi(segment)
-			if err != nil || index < 0 || index >= len(container) {
+			if err != nil || index < 0 || index >= len(container) || strconv.Itoa(index) != segment {
 				return nil
 			}
 			current = container[index]

@@ -21,8 +21,8 @@ use filament::forms::{
 };
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Props;
-use filament::schema::{Component, Section};
-use filament::{Context, Page, Panel, Subject};
+use filament::schema::{Component, Entry, Section};
+use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;
 use laravel::http::{Next, Request, Response, middleware};
@@ -162,6 +162,77 @@ async fn persistence_loads_and_writes_fields_in_root_and_related_section_slots()
         );
     })
     .await;
+}
+
+#[laravel::test]
+async fn retained_relationships_keep_entry_data_in_slots_and_bodies_during_load_and_reconstruction()
+{
+    let policy =
+        ModelPersistence::<Note>::new().authorize_using(|context: Context, _| async move {
+            assert_eq!(Entry::new("plan").resolve_value(&context).await?, "Owner");
+            Ok(())
+        });
+    let notes = Repeater::new("notes")
+        .relationship(Relationship::new(Article::notes).persistence(policy))
+        .schema(|context: Context| async move {
+            assert_eq!(Entry::new("plan").resolve_value(&context).await?, "Owner");
+            let policy = ModelPersistence::<Annotation>::new().authorize_using(
+                |context: Context, _| async move {
+                    assert_eq!(Entry::new("plan").resolve_value(&context).await?, "Item");
+                    Ok(())
+                },
+            );
+            let annotation = Section::new("Annotation")
+                .state_path("annotation")
+                .relationship(Relationship::new(Note::annotation).persistence(policy))
+                .hidden(|context: Context| async move {
+                    assert_eq!(Entry::new("plan").resolve_value(&context).await?, "Item");
+                    Ok(false)
+                })
+                .header(|context: Context| async move {
+                    assert_eq!(Entry::new("plan").resolve_value(&context).await?, "Item");
+                    Ok(vec![Entry::new("plan").into()])
+                })
+                .schema(|context: Context| async move {
+                    assert_eq!(Entry::new("plan").resolve_value(&context).await?, "Item");
+                    let editor = Section::new("Editor").schema(|context: Context| async move {
+                        assert_eq!(Entry::new("plan").resolve_value(&context).await?, "Body");
+                        Ok(vec![TextInput::new(Annotation::content).into()])
+                    });
+                    Ok(Schema::new([editor]).entry_data_path("related"))
+                });
+            Ok(Schema::new([annotation]).entry_data_path("item"))
+        });
+    let schema =
+        Schema::new([Section::new("Notes").schema(Schema::new([notes]).entry_data_path("owner"))])
+            .entry_data(json!({"account": {"owner": {
+                "plan": "Owner", "item": {"plan": "Item", "related": {"plan": "Body"}}
+            }}}))
+            .entry_data_path("account");
+    let form = Form::new("settings")
+        .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
+        .schema(schema);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+            .with_migrations(migrations())
+            .create();
+
+    app.scope(async || {
+        let article = Article::create().title("Original").owner("server").await.expect("article");
+        let note = article.notes().create().body("Note").await.expect("note");
+        note.annotation().create().content("Stored").await.expect("annotation");
+
+        app.get(PAGE).await.assert_ok().assert_inertia().equals(
+            "page.schema.0.props.state",
+            json!({"notes": ["0"], "notes.0._record": note.id, "notes.0.annotation.content": "Stored"}),
+        );
+        app.post(METHODS).json(common::submit(json!({
+            "notes": ["0"], "notes.0._record": note.id, "notes.0.annotation.content": "Updated"
+        }))).await.assert_submitted();
+        assert_eq!(Annotation::query().first_or_fail().await.expect("annotation").content, "Updated");
+        app.post(METHODS).json(common::submit(json!({"notes": []}))).await.assert_submitted();
+        assert_eq!(Annotation::query().count().await.expect("annotations"), 0);
+    }).await;
 }
 
 #[laravel::test]

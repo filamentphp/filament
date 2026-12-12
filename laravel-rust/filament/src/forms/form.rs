@@ -22,7 +22,7 @@ use crate::panel::MethodRequest;
 use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::Prop;
-use crate::schema::{Breakpoint, Component, Gap, Inner, Method, Node, Responsive, Span};
+use crate::schema::{Breakpoint, Component, EntryScope, Gap, Inner, Method, Node, Responsive, Span};
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
@@ -108,7 +108,9 @@ impl Form {
     }
 
     async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
-        let context = context.with_subject(None);
+        let context = context
+            .with_subject(None)
+            .with_entry_scope(&EntryScope::default());
 
         if let Some(persistence) = &self.persistence {
             if self.subject.is_some() || self.fill_using.is_some() || self.submit_using.is_some() {
@@ -269,7 +271,7 @@ impl Form {
 
         let tree = Arc::new(
             tree::resolve(
-                &self.schema.components,
+                &self.schema,
                 &levels(key),
                 &[],
                 Mode::Live {
@@ -1115,7 +1117,7 @@ impl Form {
     /// `field "owner": ...`. `key` is the form's absolute key. Components that only a
     /// `schema()` callback returns aren't checked, and a repeater's items show as `*`.
     pub(crate) async fn problems(&self, key: &str) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema.components, &levels(key), &[], Mode::Static).await?;
+        let tree = tree::resolve(&self.schema, &levels(key), &[], Mode::Static).await?;
         let keys: Vec<&str> = tree
             .entries
             .iter()

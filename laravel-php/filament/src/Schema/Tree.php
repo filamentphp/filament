@@ -45,7 +45,8 @@ class Tree
     /** @param list<Component> | Schema $components */
     public function __construct(array | Schema $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false, protected int $maxItems = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null)
     {
-        $this->resolve(Schema::from($components)->getComponents(), $context, $state, $root, '', [], '');
+        $schema = Schema::from($components);
+        $this->resolve($schema->getComponents(), $schema->scopeEntries($context), $state, $root, '', [], '');
         $keys = [];
 
         foreach ($this->entries as $entry) {
@@ -112,15 +113,13 @@ class Tree
             $bound = $component instanceof Form ? $context : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $location . '/' . $index);
             $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $location . '/' . $index, $this);
             $entry->subject = $bound->getSubjectScope();
+            $entry->entryScope = $bound->getEntryScope();
             $entry->persistenceOwner = $owner;
 
             if ($owner !== null && ($isRelationship || ($component instanceof Item && $parent?->component->getRelationship() !== null))) {
                 $entry->persistenceOwner = $entry->subject;
             }
 
-            if ($component instanceof Item && $parent !== null) {
-                $parent->itemSubjects[$path] = $entry->subject;
-            }
             $this->entries[] = $entry;
             $this->children[$parent->location ?? ''][] = $entry;
 
@@ -175,7 +174,18 @@ class Tree
 
             $children = $component->getSchema($entry->isServerHidden($context, $state) ? null : $entry->context($context, $state));
             $entry->schemaLayoutProps = $children->getLayoutProps();
-            $this->resolve($children->getComponents(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location);
+            $childContext = $children->scopeEntries($bound);
+
+            if ($component instanceof Item && $parent !== null) {
+                $parent->itemSubjects[$path] = $entry->subject;
+                $entry->entryScope = $childContext->getEntryScope();
+
+                if ($entry->entryScope !== null) {
+                    $parent->itemEntryScopes[$path] = $entry->entryScope;
+                }
+            }
+
+            $this->resolve($children->getComponents(), $childContext, $state, $key, $path, [...$ancestors, $entry], $entry->location);
         }
     }
 

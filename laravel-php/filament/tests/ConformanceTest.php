@@ -424,8 +424,12 @@ class ConformanceFixture
     protected static function entriesPage(): Page
     {
         $data = ['customer' => ['contacts' => [['display_name' => 'Ada']], 'secret' => 'Private']];
+        $schema = Schema::make()->entryData([
+            'account' => ['contacts' => [['name' => 'Ada', 'region' => '  ', 'secret' => 'Private']]],
+            'name' => 'Root', 'secret' => 'Private',
+        ]);
 
-        return Page::make('entries')->schema([
+        return Page::make('entries')->schema($schema->components([
             Entry::make('customer.contacts.0.display_name')->key('customer')->data($data)
                 ->default(static fn (): never => throw new RuntimeException('Unexpected entry default'))
                 ->inlineLabel()->alignment(Alignment::End)
@@ -449,7 +453,22 @@ class ConformanceFixture
                 Entry::make('summary')->value(static fn (Context $context): string => 'City: ' . $context->getString('city'))
                     ->label(Expression::when(Expression::state('city')->is('York'), then: 'Office', otherwise: 'Location')),
             ], initial: ['city' => 'Bath']),
-        ]);
+            Section::make('Account')->key('account')->schema(Schema::make()->entryDataPath('account')->inlineLabel()->components([
+                Section::make('Contacts')->schema(Schema::make()->entryDataPath('contacts.0')->components([
+                    Entry::make('name'),
+                    Entry::make('region')->default('Local')->tooltip(static fn (string $value): string => 'Region: ' . $value),
+                    Entry::make('name')->data(['name' => 'Override'])->inlineLabel(false),
+                    Entry::make('name')->value('   ')->placeholder('Unknown'),
+                    ConformanceScore::make('rating')->value(4)->maximum(5),
+                    Entry::make('secret')->hidden(static fn (): bool => true)
+                        ->value(static fn (): never => throw new RuntimeException('Hidden entry evaluated')),
+                ])),
+            ])),
+            Entry::make('name'),
+            Entry::make('account.contacts.00.name'),
+            Entry::make('missing')->value('')->default('  ')->placeholder('Unknown'),
+            Entry::make('code')->value('0')->default('other'),
+        ]));
     }
 
     protected static function customColors(): Page

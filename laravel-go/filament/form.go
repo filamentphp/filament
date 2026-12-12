@@ -21,8 +21,7 @@ import (
 type Form struct {
 	key               string
 	columnSpan        wireColumnSpan
-	schema            []Component
-	schemaLayout      schemaLayout
+	schema            *Schema
 	childLayout       schemaLayoutOverrides
 	submitActionLabel Prop[string]
 	fillUsing         func(ctx *Context) (any, error)
@@ -101,8 +100,7 @@ func (f *Form) Gap(gap Gap) *Form {
 
 // Schema sets the fields and other components inside the form.
 func (f *Form) Schema[V []Component | *Schema](components V) *Form {
-	schema := fixedSchema(components)
-	f.schema, f.schemaLayout = schema.components, schema.layout
+	f.schema = fixedSchema(components)
 
 	return f
 }
@@ -259,7 +257,7 @@ func (f *Form) render(ctx context.Context, key string) (wireNode, error) {
 		ColumnSpan:   f.columnSpan,
 		Props:        formProps{State: held, SubmitActionLabel: submitActionLabel},
 		Schema:       children,
-		SchemaLayout: f.childLayout.apply(f.schemaLayout),
+		SchemaLayout: f.childLayout.apply(f.schema.wireLayout()),
 	}, nil
 }
 

@@ -492,13 +492,13 @@ fn inside(context: &Context, name: &str, item: &str) -> Context {
         .cloned()
         .chain([name.to_owned(), item.to_owned()])
         .collect();
-    context.at(&levels).with_subject(
-        context
-            .item_subjects
-            .get(item)
-            .cloned()
-            .unwrap_or_else(|| context.subject.clone()),
-    )
+    let inside = context.at(&levels);
+    match context.item_scopes.get(item) {
+        Some(scope) => inside
+            .with_subject(scope.subject.clone())
+            .with_entry_scope(&scope.defaults),
+        None => inside.with_subject(context.subject.clone()),
+    }
 }
 
 /// Adds the prop `name` with `setting` unless it's always `true`, which the browser assumes

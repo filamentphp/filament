@@ -1,3 +1,4 @@
+import axe from 'axe-core'
 import { build } from 'esbuild'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -40,13 +41,13 @@ async function renderEntries(context, schema) {
     })
     const browser = await chromium.launch()
     context.after(() => browser.close())
-    const page = await browser.newPage()
+    const page = await browser.newPage({ reducedMotion: 'reduce' })
     await page.route('http://filament.test/', (route) =>
         route.request().method() === 'POST'
             ? route.fulfill({ json: { result: null } })
             : route.fulfill({
                   contentType: 'text/html',
-                  body: '<!doctype html><html lang="en"><title>Entries</title><body><div id="root"></div></body></html>',
+                  body: '<!doctype html><html lang="en"><title>Entries</title><body><header><h1>Entries</h1></header><div id="root"></div></body></html>',
               }),
     )
     await page.goto('http://filament.test/')
@@ -86,7 +87,11 @@ test('`Entry` preserves accessible labels, keyboard hints and link destinations 
         entry('Notes', '<button>Draft</button>', {
             url: 'data:text/plain,notes',
         }),
-        entry('Empty', '', { url: '/empty', tooltip: 'No value' }),
+        entry('Empty', null, {
+            placeholder: null,
+            url: '/empty',
+            tooltip: 'No value',
+        }),
     ])
     const customer = page.getByRole('group', { name: 'Customer' })
     const profile = customer.getByRole('link', { name: 'Ada' })
@@ -120,6 +125,158 @@ test('`Entry` preserves accessible labels, keyboard hints and link destinations 
     await expect(count).toHaveAccessibleDescription('Unpaid invoices')
 })
 
+test('entries keep all eight slots in reading order and an accessible placeholder link in RTL', async (context) => {
+    const slots = [
+        'aboveLabel',
+        'beforeLabel',
+        'afterLabel',
+        'belowLabel',
+        'aboveContent',
+        'beforeContent',
+        'afterContent',
+        'belowContent',
+    ]
+    const text = (content) => ({ type: 'text', props: { content } })
+    const page = await renderEntries(context, [
+        {
+            ...entry('Manager', null, {
+                placeholder: 'Assign',
+                inlineLabel: true,
+                url: '/assign',
+                alignment: 'end',
+                tooltip: 'Choose a manager',
+            }),
+            schema: [
+                text('Details'),
+                ...slots.toReversed().map((slot) => ({
+                    type: 'slot',
+                    props: { slot },
+                    schema: [text(slot)],
+                })),
+            ],
+        },
+        entry('Account', 'Acme', { hiddenLabel: true }),
+        entry('Phone', null),
+    ])
+    await page.evaluate(() => (document.documentElement.dir = 'rtl'))
+    const manager = page.getByRole('group', { name: 'Manager' })
+    const link = manager.getByRole('link', { name: 'Assign' })
+    const label = manager.getByText('Manager', { exact: true })
+    await expect(manager.getByRole('paragraph').or(label).or(link)).toHaveText([
+        'aboveLabel',
+        'beforeLabel',
+        'Manager',
+        'afterLabel',
+        'belowLabel',
+        'aboveContent',
+        'beforeContent',
+        'Assign',
+        'afterContent',
+        'belowContent',
+        'Details',
+    ])
+    assert.ok((await label.boundingBox()).x > (await link.boundingBox()).x)
+    await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+    await expect(link).toHaveAccessibleDescription('Choose a manager')
+    await expect(page.getByRole('tooltip')).toBeVisible()
+    await page.addScriptTag({ content: axe.source })
+    for (const dark of [false, true]) {
+        await page.evaluate((dark) => {
+            document.documentElement.classList.toggle('dark', dark)
+        }, dark)
+        const violations = await page.evaluate(async () =>
+            (await window.axe.run()).violations.map(({ id, nodes }) => ({
+                id,
+                failures: nodes.map((node) => node.failureSummary),
+            })),
+        )
+        assert.deepEqual(violations, [])
+    }
+    await page.route('http://filament.test/assign', (route) =>
+        route.fulfill({ body: 'Choose a manager' }),
+    )
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL('http://filament.test/assign')
+})
+
+test('live and custom entry updates keep focus and unsent edits in the entry body', async (context) => {
+    const summary = (value) => ({
+        ...entry('Location', value),
+        type: 'summary',
+        key: 'edit.summary',
+        schema: [
+            {
+                type: 'text-input',
+                key: 'edit.summary.note',
+                props: { name: 'note', label: 'Note', type: 'text', live: null },
+            },
+        ],
+    })
+    const page = await renderEntries(context, [
+        {
+            type: 'form',
+            key: 'edit',
+            props: {
+                state: { city: 'Bath', note: '' },
+                submitActionLabel: 'Save',
+            },
+            schema: [
+                {
+                    type: 'text-input',
+                    key: 'edit.city',
+                    props: {
+                        name: 'city',
+                        label: 'City',
+                        type: 'text',
+                        live: { onBlur: true, debounce: null },
+                    },
+                },
+                summary('Bath'),
+            ],
+        },
+    ])
+    const release = Promise.withResolvers()
+    await page.route('http://filament.test/', async (route) => {
+        await release.promise
+        await route.fulfill({
+            json: { result: null, nodes: { 'edit.summary': summary('York') } },
+        })
+    })
+    const update = page.waitForRequest((request) => request.method() === 'POST')
+    await page.getByRole('textbox', { name: 'City' }).fill('York')
+    await page.keyboard.press('Tab')
+    const note = page.getByRole('textbox', { name: 'Note' })
+    await expect(note).toBeFocused()
+    const request = (await update).postDataJSON()
+    assert.equal(request.method, 'afterStateUpdated')
+    assert.deepEqual(request.state, { city: 'York', note: '' })
+    await note.fill('Draft')
+    release.resolve()
+    const location = page.getByRole('group', { name: 'Location' })
+    await expect(location.getByText('York')).toBeVisible()
+    await expect(note).toBeFocused()
+    await expect(note).toHaveValue('Draft')
+    await page.route('http://filament.test/', (route) =>
+        route.fulfill({
+            json: {
+                result: null,
+                nodes: { 'edit.summary': summary('York: Draft') },
+            },
+        }),
+    )
+    const write = page.waitForRequest((request) => request.method() === 'POST')
+    const refresh = location.getByRole('button', { name: 'Refresh' })
+    await refresh.click()
+    const body = (await write).postDataJSON()
+    assert.equal(body.component, 'edit.summary')
+    assert.equal(body.method, 'refresh')
+    assert.deepEqual(body.state, { city: 'York', note: 'Draft' })
+    assert.deepEqual(body.updated, ['note'])
+    await expect(location.getByText('York: Draft')).toBeVisible()
+    await expect(refresh).toBeFocused()
+})
+
 test('custom entries share slots and placeholders, follow form expressions and submit no value', async (context) => {
     const approved = { eq: [{ state: 'status' }, { value: 'approved' }] }
     const page = await renderEntries(context, [
@@ -142,6 +299,9 @@ test('custom entries share slots and placeholders, follow form expressions and s
                     ...entry('Rating', 4, { maximum: 5 }),
                     type: 'score',
                     expressions: {
+                        openUrlInNewTab: {
+                            eq: [{ state: 'status' }, { value: 'review' }],
+                        },
                         label: {
                             if: [
                                 approved,
@@ -177,7 +337,20 @@ test('custom entries share slots and placeholders, follow form expressions and s
     await expect(rating.getByRole('link')).toHaveText('4 / 5')
     await expect(rating.getByText('Ada')).toBeVisible()
     await expect(rating.getByText('Unknown', { exact: true })).toBeVisible()
-    await page.getByRole('textbox', { name: 'Status' }).fill('approved')
+    const status = page.getByRole('textbox', { name: 'Status' })
+    await expect(rating.getByRole('link')).not.toHaveAttribute('target')
+    await status.fill('review')
+    await expect(rating.getByRole('link')).toHaveAttribute('target', '_blank')
+    await page.context().route('http://filament.test/review', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<title>Review</title>' }),
+    )
+    const popup = page.waitForEvent('popup')
+    await rating.getByRole('link').click()
+    const review = await popup
+    await expect(review).toHaveURL('http://filament.test/review')
+    assert.equal(await review.evaluate(() => window.opener), null)
+    await review.close()
+    await status.fill('approved')
     await expect(
         page.getByRole('group', { name: 'Final rating' }),
     ).toContainText('4 / 5')

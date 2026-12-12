@@ -31,6 +31,7 @@ pub use text::{Text, TextSize, TextWeight};
 pub struct Schema {
     pub(crate) components: Arc<Vec<Component>>,
     pub(crate) layout: SchemaLayout,
+    pub(crate) entry_scope: EntryScope,
 }
 
 impl Schema {
@@ -40,6 +41,7 @@ impl Schema {
         Self {
             components: Arc::new(components.into_iter().map(Into::into).collect()),
             layout: SchemaLayout::default(),
+            entry_scope: EntryScope::default(),
         }
     }
 
@@ -61,6 +63,33 @@ impl Schema {
         self.layout.gap = gap.non_default();
         self
     }
+
+    /// Supplies server-side JSON data for entries, replacing any inherited data and prefix.
+    #[must_use]
+    pub fn entry_data(mut self, data: impl Into<Arc<Value>>) -> Self {
+        self.entry_scope.data = Some(data.into());
+        self
+    }
+
+    /// Prefixes entry paths relative to the inherited data, or this schema's own data.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the path or any of its dotted segments is blank.
+    #[must_use]
+    pub fn entry_data_path(mut self, path: impl Into<Arc<str>>) -> Self {
+        let path = path.into();
+        assert_entry_path(&path);
+        self.entry_scope.path = Some(path);
+        self
+    }
+
+    /// Sets whether entries show their label beside the value unless they override it.
+    #[must_use]
+    pub fn inline_label(mut self, inline: bool) -> Self {
+        self.entry_scope.inline_label = Some(inline);
+        self
+    }
 }
 
 impl Default for Schema {
@@ -79,6 +108,38 @@ impl<ComponentType: Into<Component>, const N: usize> From<[ComponentType; N]> fo
     fn from(components: [ComponentType; N]) -> Self {
         Self::new(components)
     }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct EntryScope {
+    data: Option<Arc<Value>>,
+    path: Option<Arc<str>>,
+    inline_label: Option<bool>,
+}
+
+impl EntryScope {
+    pub(crate) fn inside(&self, parent: &Self) -> Self {
+        let path = match (&parent.path, &self.path) {
+            (Some(prefix), Some(path)) if self.data.is_none() => {
+                Some(format!("{prefix}.{path}").into())
+            }
+            (_, None) if self.data.is_none() => parent.path.clone(),
+            _ => self.path.clone(),
+        };
+
+        Self {
+            data: self.data.as_ref().or(parent.data.as_ref()).cloned(),
+            path,
+            inline_label: self.inline_label.or(parent.inline_label),
+        }
+    }
+}
+
+fn assert_entry_path(path: &str) {
+    assert!(
+        path.split('.').all(|segment| !segment.trim().is_empty()),
+        "entry paths must not contain blank segments"
+    );
 }
 
 /// A fixed schema or a server callback accepted by component `schema()` builders.

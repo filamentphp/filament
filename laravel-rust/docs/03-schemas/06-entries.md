@@ -33,13 +33,47 @@ Entry::new("customer.contacts.0.display_name")
     }))
 ```
 
+Names and path prefixes can't contain empty or whitespace-only segments. The last segment of a name must produce a nonblank label, so `customer.___` is invalid. List indices are unsigned decimal numbers without leading zeros, such as `0` or `12`. A segment like `01` or `+1` misses a list item but can match a literal object key.
+
 An entry displays a string, number, boolean or `null`. Selecting an object or list fails the request. Select a scalar property or calculate a value instead.
 
 Integers outside the range `-9007199254740991` to `9007199254740991` reach the browser as decimal strings so JavaScript doesn't round them. Rust callbacks still receive the original integer through `context.entry_value()`.
 
+## Sharing data and labels across entries
+
+Use `entry_data()` on a `Schema` to share a JSON value with its entries. Set `entry_data_path()` on a child schema to read from a branch of that data. Here the section displays the first contact's name and region beside their labels:
+
+```rust
+use filament::Schema;
+use filament::schema::{Entry, Section};
+use serde_json::json;
+
+let contact = Schema::new([
+    Entry::new("name"),
+    Entry::new("region"),
+])
+    .entry_data_path("contacts.0")
+    .inline_label(true);
+
+Schema::new([
+    Section::new("Primary contact")
+        .schema(contact),
+])
+    .entry_data(json!({
+        "account": { "contacts": [{ "name": "Ada", "region": "West" }] }
+    }))
+    .entry_data_path("account")
+```
+
+Prefixes combine, so `name` reads `account.contacts.0.name`. A missing branch doesn't fall back to the root, a subject or form state. A child schema's `entry_data()` starts a new root, dropping the inherited prefix. An entry's `data()` reads from its own root instead. Set `inline_label(false)` on a child schema or an individual entry to override an inherited `true`.
+
+These schema settings are fixed and stay on the server. For request-specific data, return a configured `Schema` from a `schema()` or `slot()` callback. Named slots inherit the surrounding settings, not those on the component's body schema. Each form starts with its own settings, independent of the page.
+
+You can also set a different prefix for each [repeater](../forms/repeater) item in its `schema()` callback. When `deletable()` or `duplicable()` reads an entry with `resolve_value()`, it uses that item's settings both when displaying the buttons and when handling the action.
+
 ## Setting a default or placeholder
 
-Use `default()` to replace a missing or `null` value. Use `placeholder()` to show a hint when the value is still `null`:
+Use `default()` to replace a missing value, `null`, an empty string or a string containing only Unicode whitespace. A blank default becomes `null`. Use `placeholder()` to show a hint when the value is still `null`:
 
 ```rust
 use filament::schema::Entry;
@@ -53,7 +87,7 @@ Entry::new("account_manager")
     .placeholder("Unassigned")
 ```
 
-An explicit `value()` overrides `data()` in either order, even when it returns `Value::Null`. Filament only evaluates `default()` when needed. Zero, `false` and an empty string are values, so they use neither the default nor the placeholder. The placeholder never becomes the value.
+An explicit `value()` overrides both shared data and `data()` in either order, even when it returns `Value::Null`. Filament only evaluates `default()` when needed. It preserves spaces around nonblank text and displays `0`, `"0"` and `false` without using the default. The placeholder never becomes the value.
 
 <DynamicSetting language="rust" methods="data() value() default()" expressions="server" />
 
@@ -201,6 +235,43 @@ Entry::new("contact")
 <DynamicSetting language="rust" methods="schema() slot()" expressions="none" />
 
 Use `aboveLabel`, `beforeLabel`, `afterLabel` and `belowLabel` around the label, or `aboveContent`, `beforeContent`, `afterContent` and `belowContent` around the value. The body follows `belowContent`. A slot adds its name to nested keys and state paths. Give entries distinct keys when they share a slot name under the same keyed ancestor.
+
+## Reusing a value in other callbacks
+
+Visibility, slot, body and sibling callbacks don't receive the displayed value through `context.entry_value()`. Instead, call `resolve_value(&context)` on a copy of the entry made before attaching those callbacks. For example, hide an absent plan and show a support note for a premium plan:
+
+```rust
+use filament::{Context, Schema};
+use filament::schema::{Component, Entry, Text};
+use serde_json::json;
+
+let plan = Entry::new("plan");
+let visibility = plan.clone();
+let note = plan.clone();
+
+Schema::new([
+    plan
+        .visible(move |context: Context| {
+            let visibility = visibility.clone();
+
+            async move { Ok(!visibility.resolve_value(&context).await?.is_null()) }
+        })
+        .slot("belowContent", move |context: Context| {
+            let note = note.clone();
+
+            async move {
+                if note.resolve_value(&context).await? == "Premium" {
+                    return Ok(vec![Component::from(Text::new("Priority support included"))]);
+                }
+
+                Ok(Vec::new())
+            }
+        }),
+])
+    .entry_data(json!({ "plan": "Premium" }))
+```
+
+Each explicit read recalculates the value and any needed default in the caller's context. It doesn't render the entry, bind its subject or check its visibility. Authorize access before reading a value, even if the entry itself is hidden. For presentation callbacks on the entry itself, use `context.entry_value()` to avoid repeating the calculation.
 
 ## Creating a custom entry
 
