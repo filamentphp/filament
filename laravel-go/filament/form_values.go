@@ -122,9 +122,9 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 						return nil, err
 					}
 				}
-				// A dynamic schema can introduce a collection after the initial
-				// fill. Load it under its current owner before assigning item keys.
-				if !ok && f.persistence != nil && (convert || entry.field.relationship != nil) {
+				// A dynamic schema can reveal a field after the initial fill.
+				// An existing owner's attribute, even null, precedes the default.
+				if !ok && entry.owner != nil && (convert || entry.itemSchema() == nil || entry.field.relationship != nil) {
 					value, ok, err = persistenceFieldValue(resolved.contextFor(ctx, index, values), entry)
 					if err != nil {
 						return nil, err
@@ -263,10 +263,17 @@ func (t *tree) itemCount() int {
 	return total
 }
 
-// A helper sharing a collection's path cannot supply its records or decide
-// which identity metadata survives the projection back to keyed items.
+// A plain helper sharing a collection's path cannot supply its records,
+// their attributes or the identity metadata kept on keyed items.
 func (t *tree) collectionSource(index int) int {
 	entry := &t.entries[index]
+	if entry.owner == nil && len(t.fieldsAt(entry.path)) > 1 {
+		for _, other := range t.fieldsAt(entry.path) {
+			if t.entries[other].owner != nil {
+				return other
+			}
+		}
+	}
 	if entry.owner != nil && entry.itemSchema() != nil && entry.field.relationship == nil {
 		for _, other := range t.fieldsAt(entry.path) {
 			if t.entries[other].field.relationship != nil {
@@ -637,7 +644,6 @@ func insidePaths(path string, roots map[string]bool) bool {
 func (f *Form) initialValue(ctx context.Context, key string, resolved *tree, initial *FormState, initialHelpers map[string]bool, state *FormState, path string) (any, bool, error) {
 	parts := strings.Split(path, ".")
 	loaded := make([]string, 0, len(parts))
-	selected := false
 	for index := 0; index < len(parts); index++ {
 		loaded = append(loaded, parts[index])
 		prefix := strings.Join(parts[:index+1], ".")
@@ -684,37 +690,18 @@ func (f *Form) initialValue(ctx context.Context, key string, resolved *tree, ini
 			if matched == "" {
 				return nil, false, invalidArguments(path, "The record identifier is invalid.")
 			}
-			selected = mapped
 			loaded = append(loaded, matched)
 			index++
 
 			break
 		}
 	}
-	if value, ok := getPath(initial, strings.Join(loaded, ".")); ok || !selected {
-		return value, ok, nil
-	}
 
-	// A live helper can reveal an attribute absent from the initial row.
-	// Resolve its owner again with the browser's item keys: initial filling
-	// may have bound the same keys to different records in database order.
-	current, err := f.tree(ctx, key, state)
-	if err != nil {
-		return nil, false, err
-	}
-	indexes := current.fieldsAt(path)
-	if len(indexes) == 0 || current.entries[indexes[0]].itemSchema() != nil {
-		return nil, false, nil
-	}
-	entry := &current.entries[indexes[0]]
-	here := current.contextFor(ctx, indexes[0], state)
-	value, present, err := persistenceFieldValue(here, entry)
-	if err != nil || !present {
-		return nil, false, err
-	}
-	value, err = entry.field.fillValue(here, state, value)
+	// The next fill pass resolves any newly revealed attribute under its
+	// current owner, with browser item keys rather than the initial order.
+	value, ok := getPath(initial, strings.Join(loaded, "."))
 
-	return value, true, err
+	return value, ok, nil
 }
 
 // lockedValue is the state path of a field the user can't change, and the

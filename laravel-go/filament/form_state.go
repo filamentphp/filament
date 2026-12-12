@@ -163,6 +163,15 @@ func (i Items) MarshalJSON() ([]byte, error) {
 	return buffer.Bytes(), nil
 }
 
+func (i Items) selectors(identity string) map[string]any {
+	selectors := make(map[string]any, len(i))
+	for _, item := range i {
+		selectors[item.Key] = item.Values[identity]
+	}
+
+	return selectors
+}
+
 // itemKeys returns the item keys in value: a repeater's, or a list of them as
 // the browser sends it. Anything else has none.
 func itemKeys(value any) []string {

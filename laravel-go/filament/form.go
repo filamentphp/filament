@@ -786,29 +786,46 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 	// A sibling's default may reveal a field a hook already set. Look up its
 	// value when the field appears, keeping repeater rows keyed for their children.
 	revealed := map[string]bool{}
+	replaced := map[string]bool{}
 	source := func(field *formField, path string) (any, bool, error) {
 		value, ok := getPath(after, path)
-		// The browser can retain edits or a clear while a collection is
-		// absent from the schema. Replay them unless the hook set the list.
-		if f.persistence != nil && field.relationship != nil && (!ok || helpers[path] && reflect.DeepEqual(value, before.values.Get(path))) {
-			revealed[path] = true
-		}
-		if insidePaths(path, revealed) {
-			return input(field, path)
-		}
-		if ok && field.ItemSchema() != nil {
-			if items, keyed := setItems(value); keyed {
-				after.Set(path, items)
-				value = items
+		// A hook can reveal fields the browser still holds edits for.
+		// Keep those edits unless the hook supplied a value or changed records.
+		if f.persistence != nil && !insidePaths(path, replaced) {
+			if field.relationship != nil && (!ok || helpers[path] && reflect.DeepEqual(value, before.values.Get(path))) {
+				revealed[path] = true
 			}
-			if field.ItemIdentity() != "" {
-				return field.itemSkeleton(value), true, nil
+			if insidePaths(path, revealed) || !ok && field.ItemSchema() == nil {
+				return input(field, path)
 			}
+		}
+		if !ok || field.ItemSchema() == nil {
+			return value, ok, nil
+		}
 
+		if items, keyed := setItems(value); keyed {
+			after.Set(path, items)
+			value = items
+		}
+
+		identity := field.ItemIdentity()
+		if identity == "" {
 			return field.flat(value), true, nil
 		}
 
-		return value, ok, nil
+		items := field.itemSkeleton(value)
+		if f.persistence != nil && field.relationship != nil {
+			previous, _ := getPath(before.values, path)
+			rows, _ := previous.(Items)
+			selectors := rows.selectors(identity)
+			for _, item := range items {
+				if selector, present := selectors[item.Key]; !present || fmt.Sprint(selector) != fmt.Sprint(item.Values[identity]) {
+					replaced[path+"."+item.Key] = true
+				}
+			}
+		}
+
+		return items, true, nil
 	}
 
 	// Keep each write's source: a later sibling may change its conversion settings.

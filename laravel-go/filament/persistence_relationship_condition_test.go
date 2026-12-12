@@ -958,6 +958,9 @@ func TestRevealingACollectionSharingAPathWithAHiddenRepeaterKeepsExistingRows(t 
 			assertSubmitted(t, submit(client, state))
 			client.AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Saved"})
 
+			delete(state, "notes.0.body")
+			client.PostJSON(methodsURL, update("show", state)).AssertOK().AssertJSONPath("state", map[string]any{"notes.0.body": "Saved"})
+
 			state["notes.0.body"] = "Edited"
 			assertSubmitted(t, submit(client, state))
 			if test.lockList || test.lockBody {

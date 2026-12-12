@@ -176,7 +176,7 @@ filament.NewTextInput("site_name").
 	Default("My site")
 ```
 
-The default is used when the form's [fill](overview#filling-a-form) has no value for the field, and when the field appears in a form that has already loaded, such as in a new [repeater](repeater) item.
+Filament uses the default when the form's [fill](overview#filling-a-form) has no value for the field, such as in a new [repeater](repeater) item. If the field appears later while you edit a [persisted record](persistence#mapping-allowed-attributes), the stored value, including `null`, takes precedence over the default.
 
 <DynamicSetting language="go" methods="Default()" expressions="server" />
 

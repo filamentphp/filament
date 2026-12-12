@@ -404,7 +404,11 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				itemState := with(fieldState, item)
 				itemMode := mode
 				itemSubject := here.subject
-				if mode.live && relationship != nil {
+				if relationship == nil {
+					// Plain items inherit the callback subject, but their fields
+					// aren't attributes of the record containing the list.
+					itemMode.owner = nil
+				} else if mode.live {
 					source := at(mode.ctx, where{container: fieldState, path: strings.Join(itemState, ".")}, mode.state)
 					bound, err := itemMode.bindRelationship(source, relationship, strings.Join(itemKeys, "."))
 					if err != nil {

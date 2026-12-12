@@ -747,10 +747,7 @@ func (f *formField) itemSkeleton(value any) Items {
 	items, _ := browserItems(value).(Items)
 	identity := f.ItemIdentity()
 	if source, ok := value.(Items); ok && identity != "" {
-		selectors := make(map[string]any, len(source))
-		for _, item := range source {
-			selectors[item.Key] = item.Values[identity]
-		}
+		selectors := source.selectors(identity)
 		for index := range items {
 			items[index].Values[identity] = cloneValue(selectors[items[index].Key])
 		}
