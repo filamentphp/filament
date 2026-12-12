@@ -753,7 +753,10 @@ impl Form {
             return Ok(Some(response));
         }
 
-        let mut held = Self::flat(&tree, &state);
+        // A hook can reveal rows the browser retained. They aren't in the old
+        // tree or the response delta, which includes only changed values.
+        let tree = self.tree(context, key, &after).await?;
+        let mut held = Self::flat(&tree, &after);
         held.extend(changes);
         self.render_into(&mut response, render, context, key, &held)
             .await?;

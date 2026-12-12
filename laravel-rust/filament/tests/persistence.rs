@@ -1174,7 +1174,14 @@ async fn a_helper_sharing_a_repeater_path_keeps_the_owned_rows_in_either_order()
     }
 }
 
-fn hidden_helper_app(helper_first: bool) -> Application {
+#[derive(Clone, Copy)]
+enum HiddenHelper {
+    Before,
+    After,
+    Absent,
+}
+
+fn hook_reveal_app(placement: HiddenHelper) -> Application {
     let editor = Section::new("Editor").schema(|context: Context| async move {
         if context.get_string("mode").as_deref() != Some("show") {
             return Ok(Vec::new());
@@ -1199,7 +1206,6 @@ fn hidden_helper_app(helper_first: bool) -> Application {
                 .submitted(false),
         ),
         editor.into(),
-        helper.into(),
         TextInput::new("trigger")
             .default("wait")
             .live(true)
@@ -1213,8 +1219,10 @@ fn hidden_helper_app(helper_first: bool) -> Application {
             })
             .into(),
     ];
-    if helper_first {
-        fields.swap(1, 2);
+    match placement {
+        HiddenHelper::Before => fields.insert(1, helper.into()),
+        HiddenHelper::After => fields.insert(2, helper.into()),
+        HiddenHelper::Absent => {}
     }
     common::configure([
         Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
@@ -1230,8 +1238,8 @@ fn hidden_helper_app(helper_first: bool) -> Application {
 
 #[laravel::test]
 async fn revealing_a_relationship_replaces_an_earlier_hidden_helpers_default_but_not_edits() {
-    for helper_first in [true, false] {
-        let app = hidden_helper_app(helper_first);
+    for placement in [HiddenHelper::Before, HiddenHelper::After] {
+        let app = hook_reveal_app(placement);
         app.scope(async || {
             let article = Article::create()
                 .title("Original")
@@ -1291,8 +1299,8 @@ async fn revealing_a_relationship_replaces_an_earlier_hidden_helpers_default_but
 
 #[laravel::test]
 async fn a_hook_can_reveal_stored_rows_or_supply_its_own_in_place_of_a_hidden_helper() {
-    for helper_first in [true, false] {
-        let app = hidden_helper_app(helper_first);
+    for placement in [HiddenHelper::Before, HiddenHelper::After] {
+        let app = hook_reveal_app(placement);
         app.scope(async || {
             let article = Article::create().title("Original").owner("server").await.expect("article");
             let note = article.notes().create().body("Saved").await.expect("note");
@@ -1314,8 +1322,12 @@ async fn a_hook_can_reveal_stored_rows_or_supply_its_own_in_place_of_a_hidden_he
 
 #[laravel::test]
 async fn a_hook_reopening_a_collection_keeps_the_browsers_edits_and_explicit_clear() {
-    for helper_first in [true, false] {
-        let app = hidden_helper_app(helper_first);
+    for placement in [
+        HiddenHelper::Before,
+        HiddenHelper::After,
+        HiddenHelper::Absent,
+    ] {
+        let app = hook_reveal_app(placement);
         app.scope(async || {
             let article = Article::create()
                 .title("Original")
@@ -1333,7 +1345,9 @@ async fn a_hook_reopening_a_collection_keeps_the_browsers_edits_and_explicit_cle
             let mut state = common::holding(state, response["state"].clone());
             assert_eq!(state["notes.0._record"], note.id);
 
-            state["notes.0.body"] = json!("Edited");
+            state["notes"] = json!(["custom"]);
+            state["notes.custom._record"] = json!(note.id);
+            state["notes.custom.body"] = json!("Edited");
             for clear in [false, true] {
                 if clear {
                     state["notes"] = json!([]);
@@ -1354,6 +1368,22 @@ async fn a_hook_reopening_a_collection_keeps_the_browsers_edits_and_explicit_cle
                     .assert_ok()
                     .json();
                 assert_eq!(response["state"], json!({"mode":"show"}));
+                let mapped = response["schema"]
+                    .as_array()
+                    .expect("form fields")
+                    .iter()
+                    .map(|field| &field["schema"][0])
+                    .find(|field| field["key"] == "settings.mapped")
+                    .expect("revealed repeater");
+                if clear {
+                    assert!(mapped.get("schema").is_none(), "{mapped}");
+                } else {
+                    assert_eq!(mapped["schema"][0]["key"], "settings.mapped.custom");
+                    assert_eq!(
+                        mapped["schema"][0]["schema"][0]["props"]["name"],
+                        "notes.custom.body"
+                    );
+                }
                 state = common::holding(state, response["state"].clone());
                 app.post(METHODS)
                     .json(common::submit(state.clone()))
@@ -1375,7 +1405,7 @@ async fn a_hook_reopening_a_collection_keeps_the_browsers_edits_and_explicit_cle
 
 #[laravel::test]
 async fn adding_a_row_shared_with_a_hidden_helper_counts_once_towards_the_form_limit() {
-    let app = hidden_helper_app(true);
+    let app = hook_reveal_app(HiddenHelper::Before);
     app.scope(async || {
         Article::create()
             .title("Original")
