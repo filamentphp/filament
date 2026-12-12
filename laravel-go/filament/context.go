@@ -175,7 +175,7 @@ func cloneStateValue(value any) any {
 		return nil
 	}
 
-	return cloneReflect(reflect.ValueOf(value), map[cloneVisit]reflect.Value{}, true).Interface()
+	return cloneStateReflect(reflect.ValueOf(value), map[cloneVisit]reflect.Value{}).Interface()
 }
 
 type cloneVisit struct {
@@ -184,11 +184,25 @@ type cloneVisit struct {
 	length  int
 }
 
+func visitOf(value reflect.Value) cloneVisit {
+	visit := cloneVisit{typeOf: value.Type(), pointer: value.Pointer()}
+	if value.Kind() == reflect.Slice {
+		visit.length = value.Len()
+	}
+
+	return visit
+}
+
 // Native values keep their types unless private references prevent detaching
 // them on entry. Invalid values still reach the existing JSON error boundary.
-// Remember references so cyclic values do not overflow while being copied.
-func cloneReflect(value reflect.Value, visited map[cloneVisit]reflect.Value, normalizeOpaque bool) reflect.Value {
-	if normalizeOpaque && hasOpaqueStateType(value.Type(), map[reflect.Type]bool{}) {
+func cloneStateReflect(value reflect.Value, visited map[cloneVisit]reflect.Value) reflect.Value {
+	// These containers can detach each element independently.
+	switch value.Interface().(type) {
+	case map[string]any, []any, Items:
+		return cloneReflect(value, visited, true)
+	}
+
+	if hasOpaqueState(value, map[cloneVisit]bool{}) {
 		if normalized, err := normalize(value.Interface()); err == nil {
 			if normalized == nil {
 				return reflect.Zero(reflect.TypeFor[any]())
@@ -200,10 +214,18 @@ func cloneReflect(value reflect.Value, visited map[cloneVisit]reflect.Value, nor
 		return cloneReflect(value, visited, false)
 	}
 
+	return cloneReflect(value, visited, true)
+}
+
+// Remember references so cyclic values do not overflow while being copied.
+func cloneReflect(value reflect.Value, visited map[cloneVisit]reflect.Value, normalizeOpaque bool) reflect.Value {
 	switch value.Kind() {
 	case reflect.Interface:
 		if value.IsNil() {
 			return reflect.Zero(value.Type())
+		}
+		if normalizeOpaque && value.Type().NumMethod() == 0 {
+			return cloneStateReflect(value.Elem(), visited)
 		}
 		copied := reflect.New(value.Type()).Elem()
 		copied.Set(cloneReflect(value.Elem(), visited, normalizeOpaque))
@@ -213,10 +235,7 @@ func cloneReflect(value reflect.Value, visited map[cloneVisit]reflect.Value, nor
 		if value.IsNil() {
 			return reflect.Zero(value.Type())
 		}
-		visit := cloneVisit{typeOf: value.Type(), pointer: value.Pointer()}
-		if value.Kind() == reflect.Slice {
-			visit.length = value.Len()
-		}
+		visit := visitOf(value)
 		if copied, ok := visited[visit]; ok {
 			return copied
 		}
@@ -266,28 +285,47 @@ func cloneReflect(value reflect.Value, visited map[cloneVisit]reflect.Value, nor
 	}
 }
 
-func hasOpaqueStateType(valueType reflect.Type, visited map[reflect.Type]bool) bool {
-	if visited[valueType] {
-		return false
+// Only `any` can hold arbitrary JSON on its own. A typed interface needs
+// its enclosing value normalized if its concrete contents can't be copied.
+func hasOpaqueState(value reflect.Value, visited map[cloneVisit]bool) bool {
+	switch value.Kind() {
+	case reflect.Map, reflect.Slice, reflect.Pointer:
+		visit := visitOf(value)
+		if visited[visit] {
+			return false
+		}
+		visited[visit] = true
 	}
-	visited[valueType] = true
 
-	switch valueType.Kind() {
+	switch value.Kind() {
 	case reflect.Interface:
-		// Unlike `any`, an interface with methods cannot hold arbitrary JSON
-		// after detaching its concrete value. Normalize its container instead.
-		return valueType.NumMethod() > 0
-	case reflect.Pointer, reflect.Array, reflect.Slice:
-		return hasOpaqueStateType(valueType.Elem(), visited)
+		return value.Type().NumMethod() > 0 && !value.IsNil() && hasOpaqueState(value.Elem(), visited)
+	case reflect.Pointer:
+		if value.IsNil() {
+			return hasOpaqueState(reflect.Zero(value.Type().Elem()), visited)
+		}
+
+		return hasOpaqueState(value.Elem(), visited)
+	case reflect.Array, reflect.Slice:
+		for index := range value.Len() {
+			if hasOpaqueState(value.Index(index), visited) {
+				return true
+			}
+		}
 	case reflect.Map:
-		return hasOpaqueStateType(valueType.Key(), visited) || hasOpaqueStateType(valueType.Elem(), visited)
+		iterator := value.MapRange()
+		for iterator.Next() {
+			if hasOpaqueState(iterator.Key(), visited) || hasOpaqueState(iterator.Value(), visited) {
+				return true
+			}
+		}
 	case reflect.Struct:
-		for index := range valueType.NumField() {
-			field := valueType.Field(index)
+		for index := range value.NumField() {
+			field := value.Type().Field(index)
 			if !field.IsExported() && hasStateReferences(field.Type) {
 				return true
 			}
-			if field.IsExported() && hasOpaqueStateType(field.Type, visited) {
+			if field.IsExported() && hasOpaqueState(value.Field(index), visited) {
 				return true
 			}
 		}

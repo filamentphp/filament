@@ -27,6 +27,7 @@ func stateOwnershipValues() map[string]any {
 			{Key: "a", Values: nil},
 		},
 		"typed":        map[string][]int{"numbers": {1, 2}},
+		"durations":    []fmt.Stringer{time.Second},
 		"nativeStruct": statePublicValue{Count: 7, Names: []string{"Ada"}},
 		"native":       int64(42),
 		"null":         nil,
@@ -44,6 +45,7 @@ func mutateStateOwnershipValues(values map[string]any) {
 	items[0].Values["name"] = "changed"
 	items[0].Key = "changed"
 	values["typed"].(map[string][]int)["numbers"][0] = 99
+	values["durations"].([]fmt.Stringer)[0] = time.Minute
 	values["nativeStruct"].(statePublicValue).Names[0] = "changed"
 	values["added"] = true
 	delete(values, "null")
@@ -91,6 +93,7 @@ func TestOpaqueStateValuesEnterSnapshotsAsJSONWithoutChangingNativeContainers(t 
 				"typed":     map[string]opaqueStateMoney{"balance": money},
 				"array":     [1]opaqueStateMoney{money},
 				"marshaled": []json.Marshaler{money, amount},
+				"mixed":     []fmt.Stringer{time.Second, amount},
 				"items": filament.Items{
 					{Key: "z", Values: map[string]any{"money": money}},
 					{Key: "a", Values: nil},
@@ -125,6 +128,7 @@ func TestOpaqueStateValuesEnterSnapshotsAsJSONWithoutChangingNativeContainers(t 
 				"typed":     map[string]any{"balance": map[string]any{"cents": json.Number("42")}},
 				"array":     []any{map[string]any{"cents": json.Number("42")}},
 				"marshaled": []any{map[string]any{"cents": json.Number("42")}, json.Number("9007199254740993")},
+				"mixed":     []any{json.Number("1000000000"), json.Number("9007199254740993")},
 				"items": filament.Items{
 					{Key: "z", Values: map[string]any{"money": map[string]any{"cents": json.Number("42")}}},
 					{Key: "a", Values: nil},
