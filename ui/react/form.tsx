@@ -27,17 +27,9 @@ interface FormContextValue {
      * `null`.
      */
     shownValues: Record<string, FormValue>
-    setValue: (name: string, value: FormValue) => void
+    /** Sets a field and returns the live update for this batch of changes. */
+    setValue: (name: string, value: FormValue) => (() => void) | undefined
     errors: Partial<Record<string, string>>
-    /** Adds the field `name` to the changes the form's next update sends. */
-    changed: (name: string) => void
-    /**
-     * Sends the form's changes to the server, whose hooks run, sets each value
-     * they changed that the user hasn't changed since, and renders the form
-     * again. The form shows when it fails, and sends them again next time
-     * unless the server refused them.
-     */
-    update: () => void
     /**
      * Runs the method `method` of the component at the absolute key `key`, with
      * the form's values, and resolves to its result. Methods only read, so
@@ -249,14 +241,18 @@ export function Form({
             value={{
                 values,
                 shownValues: shown,
-                // A callback, so a dot in `name` isn't read as a path into nested data.
-                setValue: (name, value) =>
-                    setValues({ ...latestValues.current, [name]: value }),
                 errors,
-                changed: (name) => updates.current?.changed(name),
-                update: () => {
-                    // The form shows the failure, and the changes wait for the next update.
-                    updates.current?.update().catch(() => {})
+                setValue: (name, value) => {
+                    setValues({ ...latestValues.current, [name]: value })
+                    const pending = updates.current
+                    if (!pending) return
+
+                    const batch = pending.changed(name)
+
+                    return () => {
+                        // The form shows the failure.
+                        pending.update(batch).catch(() => {})
+                    }
                 },
                 write: (key, method, methodArguments) => {
                     const pending = updates.current

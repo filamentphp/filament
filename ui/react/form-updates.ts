@@ -92,6 +92,7 @@ class FormResponseError extends Error {}
 export class FormUpdates {
     // Each changed field's state path, in the order of its last change.
     private changes: string[] = []
+    private batch = 0
     private queue: Promise<unknown> = Promise.resolve()
     private readonly destroyed = new AbortController()
     private readonly options: FormUpdatesOptions
@@ -109,9 +110,11 @@ export class FormUpdates {
         this.serverValues = serverValues
     }
 
-    /** Adds the field at the state path `name` to the changes to send. */
-    changed(name: string): void {
+    /** Adds `name` to the changes to send and returns their batch for a delayed update. */
+    changed(name: string): number {
         this.changes = [...this.changes.filter((other) => other !== name), name]
+
+        return this.batch
     }
 
     /**
@@ -119,8 +122,8 @@ export class FormUpdates {
      * response, or to `null` when there was nothing to send. It fails after
      * 30 seconds without a response.
      */
-    update(): Promise<MethodResponse<unknown> | null> {
-        return this.enqueue({ method: 'afterStateUpdated' })
+    update(batch = this.batch): Promise<MethodResponse<unknown> | null> {
+        return this.enqueue({ method: 'afterStateUpdated' }, batch)
     }
 
     /**
@@ -155,8 +158,17 @@ export class FormUpdates {
         this.destroyed.abort()
     }
 
-    private enqueue(call: Call): Promise<MethodResponse<unknown> | null> {
-        const task = this.queue.then(() => this.send(call))
+    private enqueue(
+        call: Call,
+        batch?: number,
+    ): Promise<MethodResponse<unknown> | null> {
+        // Another request may already have sent this batch by the time a
+        // debounce or blur reaches the front of the queue. Leave newer edits alone.
+        const task = this.queue.then(() =>
+            batch === undefined || batch === this.batch
+                ? this.send(call)
+                : null,
+        )
         this.queue = task.catch(() => {})
 
         return task
@@ -191,6 +203,8 @@ export class FormUpdates {
 
             return null
         }
+
+        this.batch++
 
         // Only unmounting, or an update that hangs, ends it, since the server
         // runs the hooks once it's sent. `AbortSignal.any()` is newer than the

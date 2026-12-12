@@ -918,6 +918,25 @@ test('`FormUpdates.write()` drops the pending changes when the server refuses th
     await next
 })
 
+test('a live update queued behind a failed submit leaves the error and later edits for the next request', async () => {
+    const form = harness({ title: 'a', notes: '' })
+    const error = new Error('offline')
+
+    form.set('title', 'b')
+    const submit = form.updates.submit()
+    const update = form.updates.update()
+    await tick()
+    form.set('notes', 'typing')
+    form.requests[0].reject(error)
+    await assert.rejects(submit, error)
+    await tick()
+
+    assert.equal(form.requests.length, 1)
+    assert.equal(await update, null)
+    assert.deepEqual(form.reports, [error])
+    assert.deepEqual(await form.nextUpdated(), ['title', 'notes'])
+})
+
 test('`FormUpdates` keeps showing a refusal when the next update has nothing left to send', async () => {
     for (const status of [401, 403, 419, 422, 500]) {
         const form = harness({ title: 'a' })
