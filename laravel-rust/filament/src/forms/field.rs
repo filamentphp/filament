@@ -627,14 +627,15 @@ impl dyn Field {
         }
     }
 
-    /// The value after the field's `submit_using()` callback, if it has one.
+    /// The submitted value after the field's `submit_using()` callback, in isolation.
     pub(crate) async fn apply_submit(
         &self,
         context: &Context,
+        state: &FormState,
         value: Value,
     ) -> laravel::Result<Value> {
         match &self.base().submit_using {
-            Some(submit) => (submit.0)(context.clone(), value).await,
+            Some(submit) => (submit.0)(context.with_state(state.snapshot()), value).await,
             None => Ok(value),
         }
     }

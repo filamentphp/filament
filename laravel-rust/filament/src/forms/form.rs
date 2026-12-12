@@ -420,12 +420,16 @@ impl Form {
         };
 
         for (index, field, path) in scalars {
-            let at = tree.at(&context.with_state(state.snapshot()), index);
+            let at = tree.at(context, index);
             let value = match submitted_states.remove(&index) {
                 Some(value) => value,
-                None => field.submitted_state(&at, state.get(path)).await?,
+                None => {
+                    field
+                        .submitted_state(&at.with_state(state.snapshot()), state.get(path))
+                        .await?
+                }
             };
-            let value = field.apply_submit(&at, value).await?;
+            let value = field.apply_submit(&at, state, value).await?;
             set_path(&mut values, path, value);
         }
 
@@ -448,8 +452,8 @@ impl Form {
                 _ => Vec::new(),
             };
 
-            let at = tree.at(&context.with_state(state.snapshot()), index);
-            let value = field.apply_submit(&at, Value::Array(items)).await?;
+            let at = tree.at(context, index);
+            let value = field.apply_submit(&at, state, Value::Array(items)).await?;
             set_path(&mut values, path, value);
         }
 

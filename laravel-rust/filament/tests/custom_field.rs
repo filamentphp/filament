@@ -5,6 +5,7 @@
 mod common;
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 use filament::forms::{BoxFuture, Field, FieldBase, Form, ResolvedField, Select, TextInput};
 use filament::props::{Prop, Props};
@@ -276,7 +277,7 @@ async fn a_custom_fields_problems_stop_the_app() {
 #[derive(Clone, Debug)]
 struct Echo {
     field: FieldBase,
-    seen: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+    seen: Arc<Mutex<Vec<Value>>>,
 }
 
 filament::field_builders!(Echo);
@@ -298,14 +299,19 @@ impl Field for Echo {
         self.seen.lock().expect("lock").push(context.get("qty"));
         Box::pin(async move { Ok(value) })
     }
+
+    fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        context.set("qty", "changed during conversion");
+        Box::pin(async move { Ok(value) })
+    }
 }
 
 #[laravel::test]
 async fn converting_values_a_hook_set_reads_the_fields_before_already_converted() {
-    let seen = std::sync::Arc::default();
+    let seen = Arc::default();
     let echo = Echo {
         field: FieldBase::new("echo", "echo"),
-        seen: std::sync::Arc::clone(&seen),
+        seen: Arc::clone(&seen),
     };
     let app = common::form_app(Submitted::default().form().schema([
         Component::from(TextInput::new("seed").after_state_updated(
@@ -324,6 +330,27 @@ async fn converting_values_a_hook_set_reads_the_fields_before_already_converted(
         .await
         .assert_submitted();
     assert_eq!(seen.lock().expect("lock").last(), Some(&json!("5")));
+}
+
+#[laravel::test]
+async fn a_custom_fields_submission_conversion_cannot_change_the_state_its_submit_callback_reads() {
+    let submitted = Submitted::default();
+    let echo = Echo {
+        field: FieldBase::new("echo", "echo"),
+        seen: Arc::default(),
+    }
+    .submit_using(|context: Context, _| async move { Ok(context.get("qty")) });
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema([Component::from(TextInput::new("qty")), echo.into()]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "qty": "5", "echo": "" })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "qty": "5", "echo": "5" })));
 }
 
 /// A field whose value is a list of tasks, each holding a `title` and a `done` flag.
