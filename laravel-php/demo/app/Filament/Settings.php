@@ -1,0 +1,144 @@
+<?php
+
+namespace App\Filament;
+
+use App\Filament\Forms\Rating;
+use Filament\Expression;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
+use Filament\Forms\Set;
+use Filament\Page;
+use Filament\Schema;
+use Filament\Schema\Components\Section;
+use Illuminate\Support\Facades\Cache;
+
+class Settings extends Page
+{
+    private const string CACHE_KEY = 'admin.settings';
+
+    private const array PEOPLE = [
+        1 => 'Ada Lovelace',
+        2 => 'Alan Turing',
+        3 => 'Grace Hopper',
+        4 => 'Katherine Johnson',
+        5 => 'Linus Torvalds',
+        6 => 'Margaret Hamilton',
+    ];
+
+    public function getTitle(): string
+    {
+        return 'Settings';
+    }
+
+    public function getSchema(): Schema
+    {
+        return Schema::make()->components([
+            Form::make('settings')
+                ->fillUsing(static fn () => Cache::get(self::CACHE_KEY, [
+                    'site_name' => 'Filament Demo',
+                    'support_email' => null,
+                    'contact_by' => 'email',
+                    'contact' => null,
+                    'agency' => null,
+                    'agency_contact' => null,
+                    'mail_authentication' => 'password',
+                ]))
+                ->submitUsing(static function (array $data): void {
+                    Cache::put(self::CACHE_KEY, $data, now()->addYears(10));
+                })
+                ->schema([
+                    Section::make('General')->schema([
+                        TextInput::make('site_name')->label('Site name')->required()->maxLength(255),
+                        TextInput::make('support_email')->label('Support email')->email()
+                            ->helperText('Customers reply to this address.'),
+                        Rating::make('satisfaction')->label('Satisfaction')
+                            ->helperText('A custom field, which the demo app defines.'),
+                    ]),
+                    Section::make('Contact')->schema([
+                        Select::make('contact_by')->label('Contact by')->options(['email' => 'Email', 'phone' => 'Phone']),
+                        TextInput::make('contact')
+                            ->label(Expression::when(Expression::state('contact_by')->is('phone'), then: 'Phone number', otherwise: 'Email address'))
+                            ->inputType(Expression::switch(Expression::state('contact_by'), cases: [['phone', 'tel']], otherwise: 'email'))
+                            ->required(Expression::state('contact_by')->isFilled()),
+                        TextInput::make('agency')->label('Agency')->helperText('Fill in to add its contact.'),
+                        Section::make('Agency')
+                            ->visible(Expression::state('agency')->isFilled())
+                            ->schema([TextInput::make('agency_contact')->label('Agency contact')->required()]),
+                    ]),
+                    Section::make('Location')->schema([
+                        Select::make('country')->label('Country')->placeholder('Select a country')
+                            ->options(['fr' => 'France', 'gb' => 'United Kingdom', 'us' => 'United States'])
+                            ->searchable()->required()->live()
+                            ->afterStateUpdated(static fn (Set $set) => $set('city', null)),
+                        Select::make('city')->label('City')->placeholder('Select a city')
+                            ->options(static function (Get $get): array {
+                                $cities = match ($get('country')) {
+                                    'fr' => ['Lyon', 'Marseille', 'Paris'],
+                                    'gb' => ['Edinburgh', 'London', 'Manchester'],
+                                    'us' => ['Chicago', 'New York', 'San Francisco'],
+                                    default => [],
+                                };
+
+                                return array_combine($cities, $cities);
+                            })
+                            ->helperText('The cities change with the country.'),
+                    ]),
+                    Section::make('Ownership')->schema([
+                        Select::make('owner')->label('Owner')->placeholder('Search for a person')
+                            ->searchOptionsUsing(static fn (string $search): array => array_filter(
+                                self::PEOPLE,
+                                static fn (string $name): bool => str_contains(strtolower($name), strtolower($search)),
+                            ))
+                            ->resolveOptionsUsing(static fn (array $values): array => array_filter(
+                                self::PEOPLE,
+                                static fn (int $id): bool => in_array((string) $id, $values, true),
+                                ARRAY_FILTER_USE_KEY,
+                            )),
+                        Select::make('tags')->label('Tags')->multiple()->placeholder('Select tags')
+                            ->options(['news' => 'News', 'guides' => 'Guides', 'releases' => 'Releases'])
+                            ->disableOptionWhen(static fn (Get $get, string $value): bool => $value === 'releases' && $get('country') === 'fr'),
+                    ]),
+                    Section::make('Team')->schema([
+                        Repeater::make('members')->label('Members')->addActionLabel('Add member')->schema([
+                            TextInput::make('name')->label('Name')->required(),
+                            Select::make('role')->label('Role')->placeholder('Select a role')
+                                ->options(['admin' => 'Admin', 'editor' => 'Editor']),
+                            Repeater::make('links')->label('Links')->addActionLabel('Add link')->schema([
+                                TextInput::make('url')->label('URL')->url()->required(),
+                            ]),
+                        ]),
+                    ]),
+                    Section::make('Billing')->key('billing')
+                        ->description(static fn (Get $get): string => match ($get('billing_type')) {
+                            'company' => 'Billing a company.',
+                            'person' => 'Billing a person.',
+                            default => 'The fields change with the billing type.',
+                        })
+                        ->schema(static fn (Get $get): array => [
+                            Select::make('billing_type')->label('Billing type')->placeholder('Select a billing type')
+                                ->options(['person' => 'Person', 'company' => 'Company'])->live(),
+                            ...match ($get('billing_type')) {
+                                'person' => [TextInput::make('billing_name')->label('Full name')->required()],
+                                'company' => [
+                                    TextInput::make('company_name')->label('Company name')->required(),
+                                    TextInput::make('vat_number')->label('VAT number'),
+                                ],
+                                default => [],
+                            },
+                        ]),
+                    Section::make('Mail server')->schema([
+                        Select::make('mail_authentication')->label('Authentication')
+                            ->options(['password' => 'Password', 'token' => 'API token', 'none' => 'None']),
+                        TextInput::make('mail_secret')->label('Secret')
+                            ->inputType(Expression::when(Expression::state('mail_authentication')->is('token'), then: 'text', otherwise: 'password'))
+                            ->revealable()
+                            ->disabled(Expression::state('mail_authentication')->is('none'))
+                            ->submitted(false),
+                    ]),
+                ]),
+        ]);
+    }
+}

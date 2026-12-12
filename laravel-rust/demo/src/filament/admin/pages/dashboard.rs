@@ -2,63 +2,69 @@ use filament::expression::{state, when};
 use filament::forms::{Form, Select};
 use filament::schema::{Component, Section, Text, TextSize, TextWeight};
 use filament::{Color, Page};
+use serde_json::{Value, json};
 
 pub fn page() -> Page {
     Page::new("dashboard").title("Dashboard").schema([
         Component::from(
             Section::new("Welcome")
-                .description("This page is a schema the Laravel Rust backend sends.")
+                .description("Your workspace, built with Laravel Rust.")
                 .schema([Text::new(
-                    "Add pages to a panel with pages(), and content to a page with schema().",
+                    "Choose a page from the navigation to get started.",
                 )]),
         ),
         Section::new("Publication status")
             .description("Text styling follows form values without a server request.")
-            .schema([
-                Component::from(
-                    Text::new("Published")
-                        .color(Color::Success)
-                        .weight(TextWeight::Medium)
-                        .badge(true),
-                ),
-                Form::new("publication")
-                    .schema([
-                        Component::from(
-                            Select::new("status")
-                                .options([
-                                    ("draft", "Draft"),
-                                    ("published", "Published"),
-                                    ("hidden", "Hidden"),
-                                ])
-                                .default("draft"),
-                        ),
-                        Text::new("")
-                            .content(when(
-                                state("status").is("published"),
-                                "Ready for readers",
-                                "Not published yet",
-                            ))
-                            .color(when(
-                                state("status").is("published"),
-                                Color::Success,
-                                Color::Warning,
-                            ))
-                            .size(when(
-                                state("status").is("published"),
-                                TextSize::Lg,
-                                TextSize::Sm,
-                            ))
-                            .weight(when(
-                                state("status").is("published"),
-                                TextWeight::Semibold,
-                                TextWeight::Normal,
-                            ))
-                            .badge(state("status").is("published"))
-                            .hidden(state("status").is("hidden"))
-                            .into(),
-                    ])
-                    .into(),
-            ])
+            .schema([Form::new("publication")
+                .fill_using(|context| async move {
+                    let publication = context
+                        .request()
+                        .session()?
+                        .get::<Value>("dashboard-publication");
+                    Ok(publication.unwrap_or_else(|| json!({})))
+                })
+                .submit_using(|context, data: Value| async move {
+                    context
+                        .request()
+                        .session()?
+                        .put("dashboard-publication", data);
+                    Ok(())
+                })
+                .schema([
+                    Component::from(
+                        Select::new("status")
+                            .options([
+                                ("draft", "Draft"),
+                                ("published", "Published"),
+                                ("hidden", "Hidden"),
+                            ])
+                            .default("draft"),
+                    ),
+                    Text::new("")
+                        .content(when(
+                            state("status").is("published"),
+                            "Ready for readers",
+                            "Not published yet",
+                        ))
+                        .color(when(
+                            state("status").is("published"),
+                            Color::Success,
+                            Color::Warning,
+                        ))
+                        .size(when(
+                            state("status").is("published"),
+                            TextSize::Lg,
+                            TextSize::Sm,
+                        ))
+                        .weight(when(
+                            state("status").is("published"),
+                            TextWeight::Semibold,
+                            TextWeight::Normal,
+                        ))
+                        .badge(state("status").is("published"))
+                        .hidden(state("status").is("hidden"))
+                        .into(),
+                ])])
             .into(),
         Section::new("Text presentation")
             .description("Semantic colors work for ordinary text and passive badges.")

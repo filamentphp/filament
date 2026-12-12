@@ -16,16 +16,15 @@ services:
   laravel-php-demo:
     command: >-
       npm run build &&
-      php artisan optimize:clear &&
+      php artisan optimize:clear --except=cache &&
       php artisan migrate --no-interaction &&
       APP_DEBUG=false APP_URL="$PUBLIC_URL" ASSET_URL="$PUBLIC_URL"
       php artisan serve --host=0.0.0.0 --port="$PORT"
     cwd: laravel-php/demo
     health: /up
     portal:
-      url: /
+      url: /admin
       title: Neo demo (Laravel PHP)
-      description: Try the forms or save a project and its tasks in SQLite. No authentication yet.
   laravel-rust-demo:
     command: >-
       npm run build &&

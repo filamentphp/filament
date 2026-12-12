@@ -1,0 +1,42 @@
+<?php
+
+namespace App\Filament;
+
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Page;
+use Filament\Schema;
+use Filament\Schema\Components\Section;
+use Illuminate\Http\Request;
+
+class Contact extends Page
+{
+    public function getTitle(): string
+    {
+        return 'Contact';
+    }
+
+    public function getSchema(): Schema
+    {
+        return Schema::make()->components([
+            Form::make('contact')
+                ->submitActionLabel('Save contact')
+                ->fillUsing(static fn (Request $request): array => [
+                    'first_name' => $request->session()->get('contact.first_name', 'Ada'),
+                    'last_name' => $request->session()->get('contact.last_name', 'Lovelace'),
+                    'email' => $request->session()->get('contact.email', 'ada@example.com'),
+                ])
+                ->schema([
+                    Section::make('Contact details')
+                        ->description('Who should receive updates about this workspace?')
+                        ->columns(['md' => 2])
+                        ->schema([
+                            TextInput::make('first_name')->required(),
+                            TextInput::make('last_name')->required(),
+                            TextInput::make('email')->email()->required()->columnSpanFull(),
+                        ]),
+                ])
+                ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('contact', $data)),
+        ]);
+    }
+}

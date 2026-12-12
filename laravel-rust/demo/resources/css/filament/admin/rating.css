@@ -29,10 +29,10 @@
     }
 
     &[data-active] {
-        color: oklch(0.66 0.16 86.047);
+        color: var(--warning-light, var(--warning, var(--warning-700)));
 
         .dark & {
-            color: oklch(0.795 0.184 86.047);
+            color: var(--warning-dark, var(--warning, var(--warning-400)));
         }
     }
 

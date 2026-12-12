@@ -1,0 +1,184 @@
+use laravel::testing::prelude::*;
+use serde_json::Value;
+
+fn submit(component: &str, state: Value) -> Value {
+    json!({ "component": component, "method": "submit", "state": state })
+}
+
+#[laravel::test]
+async fn the_two_billing_forms_keep_separate_session_data(app: Application) {
+    let sections = app.post("/admin/sections").json(submit("billing", json!({
+        "presentation": "aside", "billing_email": "team@example.com", "reference": "TEAM-42",
+    }))).await;
+    sections
+        .assert_ok()
+        .assert_session_has("sections-billing.reference", "TEAM-42");
+
+    let billing = app
+        .post("/admin/billing")
+        .with_cookies_from(&sections)
+        .json(submit(
+            "billing",
+            json!({
+                "plan": "annual", "company": "Acme", "email": "annual@example.com",
+            }),
+        ))
+        .await;
+    billing
+        .assert_ok()
+        .assert_session_has("billing.plan", "annual");
+
+    app.get("/admin/billing")
+        .with_cookies_from(&billing)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.plan", "annual");
+    app.get("/admin/sections")
+        .with_cookies_from(&billing)
+        .await
+        .assert_inertia()
+        .equals("page.schema.3.props.state.presentation", "aside")
+        .equals("page.schema.3.props.state.reference", "TEAM-42");
+}
+
+#[laravel::test]
+async fn contact_changes_only_apply_to_the_current_session(app: Application) {
+    let contact =
+        json!({"first_name": "Grace", "last_name": "Hopper", "email": "grace@example.com"});
+    let saved = app
+        .post("/admin/contact")
+        .json(submit("contact", contact.clone()))
+        .await;
+    saved.assert_ok().assert_session_has("contact", &contact);
+    app.get("/admin/contact")
+        .with_cookies_from(&saved)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state", contact);
+    app.get("/admin/contact")
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.email", "ada@example.com");
+}
+
+#[laravel::test]
+async fn publishing_filters_reviewers_and_checks_the_city_and_topics_against_the_country(
+    app: Application,
+) {
+    app.get("/admin/publishing")
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.props.state.topics",
+            json!(["guides"]),
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.4.props.optionLabels",
+            json!({ "1": "Ada Lovelace" }),
+        );
+    app.post("/admin/publishing")
+        .json(json!({
+            "component": "publishing.reviewer", "method": "search", "arguments": {"search": "TUR"},
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!([{"value": "2", "label": "Alan Turing"}]));
+
+    let mut publication = json!({"status": "review", "country": "fr", "city": "london", "topics": ["releases"], "reviewer": "2"});
+    let invalid = app
+        .post("/admin/publishing")
+        .json(submit("publishing", publication.clone()))
+        .await;
+    let errors = invalid
+        .assert_ok()
+        .assert_session_missing("publication")
+        .json();
+    assert!(errors["errors"]["city"].is_string());
+    assert!(errors["errors"]["topics"].is_string());
+
+    publication["city"] = json!("lyon");
+    publication["topics"] = json!(["news"]);
+    app.post("/admin/publishing")
+        .json(submit("publishing", publication.clone()))
+        .await
+        .assert_ok()
+        .assert_session_has("publication", publication);
+}
+
+#[laravel::test]
+async fn teams_save_their_members_as_nested_lists(app: Application) {
+    app.post("/admin/teams").json(submit("teams", json!({
+        "teams": ["design"], "teams.design.name": "Design", "teams.design.members": ["grace"],
+        "teams.design.members.grace.name": "Grace Hopper", "teams.design.members.grace.role": "member",
+    }))).await.assert_ok().assert_session_has("workspace-teams.teams", json!([
+        { "name": "Design", "members": [{ "name": "Grace Hopper", "role": "member" }] },
+    ]));
+}
+
+#[laravel::test]
+async fn the_site_address_follows_the_name_until_customized(app: Application) {
+    let rename = |slug: &str| {
+        json!({
+            "component": "settings", "method": "afterStateUpdated", "updated": ["site_name"],
+            "old": {"site_name": "Acme Studio"},
+            "state": {"site_name": "Acme Café", "slug": slug, "support_email": "help@example.com", "support_phone": ""},
+        })
+    };
+    app.post("/admin/site")
+        .json(rename("acme-studio"))
+        .await
+        .assert_ok()
+        .assert_json_path("state.slug", "acme-cafe")
+        .assert_json_path("schema.3.props.content", "Preview: Acme Café");
+    app.post("/admin/site")
+        .json(rename("custom"))
+        .await
+        .assert_ok()
+        .assert_json_missing_path("state.slug");
+}
+
+#[laravel::test]
+async fn site_settings_validate_the_name_and_address_and_allow_phone_only_support(
+    app: Application,
+) {
+    let settings = |name: &str, slug: &str| {
+        submit(
+            "settings",
+            json!({
+                "site_name": name, "slug": slug, "support_email": "", "support_phone": "1234567890",
+            }),
+        )
+    };
+    app.post("/admin/site")
+        .json(settings("admin", "admin"))
+        .await
+        .assert_ok()
+        .assert_json_path("errors.site_name", "Choose a name other than admin.")
+        .assert_session_missing("site-settings");
+    app.post("/admin/site")
+        .json(settings("Studio", "bad--slug"))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "errors.slug",
+            "Use lowercase letters, numbers and single dashes.",
+        )
+        .assert_session_missing("site-settings");
+    let saved = app
+        .post("/admin/site")
+        .json(settings("Studio", "studio"))
+        .await;
+    saved.assert_ok().assert_json_missing_path("errors");
+    app.get("/admin/site")
+        .with_cookies_from(&saved)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.props.state.support_email",
+            json!(null),
+        )
+        .equals(
+            "page.schema.0.schema.0.props.state.support_phone",
+            "1234567890",
+        );
+}

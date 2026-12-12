@@ -1,0 +1,49 @@
+/* The demo's custom rating field. */
+.demo-rating {
+    display: grid;
+    gap: var(--fi-field-gap);
+    border: 0;
+    margin: 0;
+    padding: 0;
+}
+
+.demo-rating-stars {
+    display: flex;
+    gap: var(--spacing, 0.25rem);
+}
+
+.demo-rating-star {
+    cursor: pointer;
+    color: var(--fi-label-color);
+    font-size: 1.5rem;
+    line-height: 1;
+
+    .dark & {
+        color: var(--gray-300);
+    }
+
+    & input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    &[data-active] {
+        color: var(--warning-light, var(--warning, var(--warning-700)));
+
+        .dark & {
+            color: var(--warning-dark, var(--warning, var(--warning-400)));
+        }
+    }
+
+    &:has(input:focus-visible) {
+        border-radius: var(--fi-small-radius);
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+
+    .demo-rating:disabled & {
+        cursor: not-allowed;
+        opacity: var(--fi-opacity-disabled);
+    }
+}
