@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -75,12 +76,21 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 			if seen[entry.path] || insidePaths(entry.path, replaced) {
 				continue
 			}
+			seen[entry.path] = true
 
 			var value any
 			var fromItems bool
-			if _, present := getPath(values, entry.path); present {
+			if current, present := getPath(values, entry.path); present {
 				_, plain := plainLists[entry.path]
 				if !plain || entry.field.relationship == nil {
+					// A schema callback can reveal a stricter field after this
+					// list was counted. Check it without adding the items again.
+					if items, ok := current.(Items); ok && len(resolved.fieldsAt(entry.path)) > 1 {
+						if err := resolved.checkItems(ctx, entry.path, key, len(items), *total, formMax, browser != nil); err != nil {
+							return nil, err
+						}
+					}
+
 					continue
 				}
 
@@ -101,7 +111,6 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 			} else {
 				value, fromItems = getPath(filledItems, entry.path)
 			}
-			seen[entry.path] = true
 
 			ok := fromItems
 			if !ok && !slices.ContainsFunc(filledItemPaths, func(path string) bool {
@@ -182,7 +191,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 					plainLists[entry.path] = len(items)
 				}
 
-				if err := f.checkItems(here, field, entry.path, key, len(items), *total, formMax, browser != nil); err != nil {
+				if err := resolved.checkItems(ctx, entry.path, key, len(items), *total, formMax, browser != nil); err != nil {
 					return nil, err
 				}
 			}
@@ -201,12 +210,28 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 	return nil, f.unstable(key)
 }
 
-// checkItems checks that the field with items at path, which holds count
-// items, holds at most its MaxItems, and that the form's fields hold at most
-// formMax items in total. Like the form's, the field's limit resolves
-// without the form's state, which the browser sent.
-func (f *Form) checkItems(here *Context, field *formField, path, key string, count, total, formMax int, browser bool) error {
-	maxItems, err := field.maxItems.resolve(here, nil)
+// Fields sharing a list each constrain it. Resolve each limit with its own
+// subject but without the form state the browser sent.
+func (t *tree) maxItemsAt(ctx context.Context, path string) (int, error) {
+	limit := math.MaxInt
+	for _, index := range t.fieldsAt(path) {
+		entry := &t.entries[index]
+		if entry.itemSchema() == nil {
+			continue
+		}
+
+		maximum, err := entry.field.maxItems.resolve(t.contextFor(ctx, index, nil), nil)
+		if err != nil {
+			return 0, err
+		}
+		limit = min(limit, maximum)
+	}
+
+	return limit, nil
+}
+
+func (t *tree) checkItems(ctx context.Context, path, key string, count, total, formMax int, browser bool) error {
+	maxItems, err := t.maxItemsAt(ctx, path)
 	if err != nil {
 		return err
 	}
