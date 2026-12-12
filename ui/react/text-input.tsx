@@ -346,7 +346,9 @@ function NumberInputField({
             >
                 <NumberInputGroup className="fi-input-wrp">
                     {prefix && (
-                        <span className="fi-input-wrp-prefix">{prefix}</span>
+                        <span className="fi-input-wrp-prefix">
+                            <span>{prefix}</span>
+                        </span>
                     )}
                     <NumberInputControl
                         ref={inputRef}
@@ -356,7 +358,9 @@ function NumberInputField({
                         onBlur={field.blurred}
                     />
                     {suffix && (
-                        <span className="fi-input-wrp-suffix">{suffix}</span>
+                        <span className="fi-input-wrp-suffix">
+                            <span>{suffix}</span>
+                        </span>
                     )}
                     <NumberInputDecrement
                         className="fi-input-wrp-step-btn"
