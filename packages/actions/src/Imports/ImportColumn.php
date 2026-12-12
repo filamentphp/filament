@@ -400,7 +400,11 @@ class ImportColumn extends Component
             return;
         }
 
-        $relationship->attach($this->resolveRelatedRecords($state));
+        $attachedKeys = $relationship->allRelatedIds();
+
+        $relationship->attach($this->resolveRelatedRecords($state)?->reject(
+            static fn (Model $record): bool => $attachedKeys->contains($record->getAttribute($relationship->getRelatedKeyName())),
+        ));
     }
 
     public function getName(): string

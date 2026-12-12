@@ -81,6 +81,23 @@ describe('relationship columns', function (): void {
             : [$unrelatedTeam->getKey(), $firstTeam->getKey(), $secondTeam->getKey()]);
     })->with(['primary key', 'title', 'columns', 'column callback', 'collection callback'])->with([false, true]);
 
+    it('does not attach related records again when an existing record is imported', function () use ($makeColumn): void {
+        $user = User::factory()->create();
+        $attachedTeam = Team::factory()->create(['name' => 'Editorial']);
+        $newTeam = Team::factory()->create(['name' => 'Research']);
+        $unmentionedTeam = Team::factory()->create(['name' => 'Support']);
+        $user->teams()->attach([$attachedTeam->getKey() => ['role' => 'owner'], $unmentionedTeam->getKey() => ['role' => 'member']]);
+
+        $column = $makeColumn($user)->multiple()->relationship(resolveUsing: 'name');
+        $column->saveRelationships(['Editorial', 'Research']);
+
+        expect($user->teams()->withPivot('role')->orderBy('teams.id')->get()->map(static fn (Team $team): array => [$team->name, $team->pivot->role])->all())->toBe([
+            ['Editorial', 'owner'],
+            ['Research', null],
+            ['Support', 'member'],
+        ]);
+    });
+
     it('requires every lookup value to match even when database values are duplicated', function (string $resolution, string $input, bool $hasMissingValue) use ($makeColumn): void {
         $user = User::factory()->create();
         $firstTeam = Team::factory()->create(['name' => 'A', 'slug' => 'first']);
