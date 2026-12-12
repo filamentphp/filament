@@ -54,9 +54,15 @@ export function useClipboard({
                 return
             }
 
-            setFeedback(copyMessage || 'Copied!')
+            setFeedback(
+                typeof copyMessage === 'string' && copyMessage.trim()
+                    ? copyMessage
+                    : 'Copied!',
+            )
             const duration =
-                Number.isFinite(copyMessageDuration) && copyMessageDuration > 0
+                Number.isFinite(copyMessageDuration) &&
+                copyMessageDuration >= 1 &&
+                copyMessageDuration <= 2_147_483_647
                     ? copyMessageDuration
                     : 2000
             timer.current = setTimeout(() => setFeedback(''), duration)

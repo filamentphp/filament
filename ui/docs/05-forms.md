@@ -36,7 +36,7 @@ Dynamic input types must settle after their values are converted. Avoid choosing
 
 ## Copying displayed input values
 
-Set `copyable` on a `text-input` node or the exported React `TextInput` to show a copy button. `copyMessage` defaults to `Copied!`, and `copyMessageDuration` defaults to 2000 milliseconds. An empty message or a nonpositive or nonfinite duration uses the default.
+Set `copyable` on a `text-input` node or the exported React `TextInput` to show a copy button. `copyMessage` defaults to `Copied!`, and `copyMessageDuration` defaults to 2000 milliseconds. The browser uses the defaults for blank messages and durations outside the timer range of 1 to 2,147,483,647 milliseconds.
 
 ```tsx
 import { TextInput } from '@filament-hq/ui/react'

@@ -108,9 +108,9 @@ test('copy controls write current displayed values without affixes, edits, submi
     await expect(feedback).not.toBeEmpty()
     assert.equal(await clipboardText(), '')
     await page.getByRole('button', { name: 'Copy Read-only reference' }).click()
-    assert.equal(await clipboardText(), 'READ-42')
     const readOnlyFeedback = page.getByRole('status').nth(1)
     await expect(readOnlyFeedback).toHaveText('Copied!')
+    assert.equal(await clipboardText(), 'READ-42')
     await page.clock.runFor(1999)
     await expect(readOnlyFeedback).toHaveText('Copied!')
     await page.clock.runFor(1)
@@ -120,15 +120,24 @@ test('copy controls write current displayed values without affixes, edits, submi
     await expect(amount).not.toHaveValue('')
     const displayed = await amount.inputValue()
     await page.getByRole('button', { name: 'Copy Amount' }).click()
-    assert.equal(await clipboardText(), displayed)
+    await expect.poll(clipboardText).toBe(displayed)
     await expect(amount).toHaveValue(displayed)
+
+    // Moving focus would commit the edit and round it to the nearest step.
+    await amount.fill('19.999')
+    await page.getByRole('button', { name: 'Copy Amount' }).click()
+    await expect.poll(clipboardText).toBe('19.999')
+    await expect(amount).toBeFocused()
+    await expect(amount).toHaveValue('19.999')
+    await amount.press('Tab')
+    await expect(amount).toHaveValue('20')
 
     await expect(
         page.getByRole('button', { name: 'Copy Access token' }),
     ).toHaveCount(0)
     await page.getByRole('button', { name: 'Show password' }).click()
     await page.getByRole('button', { name: 'Copy Access token' }).click()
-    assert.equal(await clipboardText(), 'visible-browser-token')
+    await expect.poll(clipboardText).toBe('visible-browser-token')
     await page.getByRole('button', { name: 'Show password' }).click()
     await expect(
         page.getByRole('button', { name: 'Copy Access token' }),

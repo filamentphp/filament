@@ -43,7 +43,7 @@ Phone validation accepts leading `+` characters, an optional pair of brackets ar
 
 ## Copying the input value
 
-Use `copyable()` to show a copy button. Copying requires a secure context, such as HTTPS, and a user gesture with browser Clipboard API support. Enable it only for values the user may copy: it copies the input's currently displayed DOM text, without prefix or suffix text, not a value fetched from the server. Read-only inputs can be copied; disabled inputs and concealed passwords cannot. A password must first be revealed using `revealable()`.
+Use `copyable()` to show a copy button. Copying requires a secure context, such as HTTPS, a user gesture and browser Clipboard API support. Enable it only for values the user may copy. The button copies the displayed text, including unsaved edits, without the prefix or suffix. Disabled inputs cannot be copied. Users must first reveal a password using the toggle enabled by `revealable()`.
 
 ```php
 use Filament\Forms\Components\TextInput;

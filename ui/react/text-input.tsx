@@ -20,8 +20,8 @@ import {
 import { useId, useRef, useState, type KeyboardEventHandler } from 'react'
 
 import type { FormValue, TextInputFieldProps } from '../core/contract'
-import { useField } from './component-methods'
 import { useClipboard } from './clipboard'
+import { useField } from './component-methods'
 
 /** The input types the server validates; an expression may work out another, which shows as text, as the server treats it. */
 const knownTypes: string[] = ['email', 'password', 'tel', 'text', 'url']
@@ -57,11 +57,65 @@ export interface TextInputProps {
     revealable?: boolean
     /** Copies the displayed value, without affixes. Passwords must first be revealed. */
     copyable?: boolean
+    /** Local success feedback. Defaults to `Copied!`. */
     copyMessage?: string
     /** Success feedback duration in milliseconds. Defaults to 2000. */
     copyMessageDuration?: number
     /** Values the browser suggests as the user types, which don't limit the value. */
     datalist?: string[]
+}
+
+function useInputClipboard({
+    label,
+    disabled,
+    copyable,
+    copyMessage,
+    copyMessageDuration,
+}: Pick<
+    TextInputProps,
+    'label' | 'disabled' | 'copyable' | 'copyMessage' | 'copyMessageDuration'
+>) {
+    const inputRef = useRef<HTMLInputElement>(null)
+    const { copy, feedback, pending } = useClipboard({
+        disabled: disabled || !copyable,
+        copyMessage,
+        copyMessageDuration,
+    })
+
+    return {
+        inputRef,
+        copyButton: copyable && (
+            <button
+                type="button"
+                className="fi-input-wrp-copy-btn"
+                aria-label={`Copy ${label}`}
+                disabled={disabled}
+                aria-disabled={pending || undefined}
+                onPointerDown={(event) => {
+                    // Blurring before the click can round a number or send a live update.
+                    if (
+                        event.button === 0 &&
+                        inputRef.current?.matches(':focus')
+                    ) {
+                        event.preventDefault()
+                    }
+                }}
+                onClick={() => copy(inputRef.current?.value ?? '')}
+            >
+                Copy
+            </button>
+        ),
+        copyFeedback: copyable && (
+            <span
+                role="status"
+                aria-atomic="true"
+                dir="auto"
+                className="fi-clipboard-feedback"
+            >
+                {feedback}
+            </span>
+        ),
+    }
 }
 
 export function TextInput({
@@ -93,7 +147,6 @@ export function TextInput({
     copyMessageDuration,
 }: TextInputProps) {
     const datalistId = useId()
-    const inputRef = useRef<HTMLInputElement>(null)
     // An expression may work out `null`, and repeated values would share a React key.
     const suggestions = Array.isArray(datalist) ? [...new Set(datalist)] : []
     const hasDatalist = type !== 'password' && suggestions.length > 0
@@ -114,25 +167,14 @@ export function TextInput({
     }
     const isRevealable = type === 'password' && revealable === true
     const [revealed, setRevealed] = useState(false)
-    const canCopy =
-        copyable && (type !== 'password' || (isRevealable && revealed))
-    const clipboard = useClipboard({
-        disabled: disabled || !canCopy,
+    const { inputRef, copyButton, copyFeedback } = useInputClipboard({
+        label,
+        disabled,
+        copyable:
+            copyable && (type !== 'password' || (isRevealable && revealed)),
         copyMessage,
         copyMessageDuration,
     })
-    const copyButton = canCopy && (
-        <button
-            type="button"
-            className="fi-input-wrp-copy-btn"
-            aria-label={`Copy ${label}`}
-            disabled={disabled}
-            aria-disabled={clipboard.pending || undefined}
-            onClick={() => clipboard.copy(inputRef.current?.value ?? '')}
-        >
-            Copy
-        </button>
-    )
 
     // A disabled input disables its toggle, and a type that changes away from a password may
     // change back, so either hides the password rather than leave it shown.
@@ -223,16 +265,7 @@ export function TextInput({
                     {copyButton}
                 </InputGroup>
             )}
-            {copyable && (
-                <span
-                    role="status"
-                    aria-atomic="true"
-                    dir="auto"
-                    className="fi-clipboard-feedback"
-                >
-                    {clipboard.feedback}
-                </span>
-            )}
+            {copyFeedback}
             {hasDatalist && (
                 <datalist id={datalistId}>
                     {suggestions.map((suggestion) => (
@@ -284,9 +317,10 @@ function NumberInputField({
     copyMessage,
     copyMessageDuration,
 }: TextInputFieldProps & { field: ReturnType<typeof useField> }) {
-    const inputRef = useRef<HTMLInputElement>(null)
-    const clipboard = useClipboard({
-        disabled: disabled || !copyable,
+    const { inputRef, copyButton, copyFeedback } = useInputClipboard({
+        label,
+        disabled,
+        copyable,
         copyMessage,
         copyMessageDuration,
     })
@@ -336,32 +370,10 @@ function NumberInputField({
                     >
                         <span aria-hidden="true">+</span>
                     </NumberInputIncrement>
-                    {copyable && (
-                        <button
-                            type="button"
-                            className="fi-input-wrp-copy-btn"
-                            aria-label={`Copy ${label}`}
-                            disabled={disabled}
-                            aria-disabled={clipboard.pending || undefined}
-                            onClick={() =>
-                                clipboard.copy(inputRef.current?.value ?? '')
-                            }
-                        >
-                            Copy
-                        </button>
-                    )}
+                    {copyButton}
                 </NumberInputGroup>
             </NumberInput>
-            {copyable && (
-                <span
-                    role="status"
-                    aria-atomic="true"
-                    dir="auto"
-                    className="fi-clipboard-feedback"
-                >
-                    {clipboard.feedback}
-                </span>
-            )}
+            {copyFeedback}
             {helperText && (
                 <FieldDescription
                     id={field.descriptionId}

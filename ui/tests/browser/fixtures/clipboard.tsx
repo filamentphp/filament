@@ -70,6 +70,8 @@ function Example() {
                     defaultValue="READ-42"
                     readOnly
                     copyable
+                    copyMessage="   "
+                    copyMessageDuration={2_147_483_648}
                 />
                 <TextInput
                     name="password"
