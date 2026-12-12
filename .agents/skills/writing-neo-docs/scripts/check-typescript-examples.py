@@ -97,13 +97,14 @@ configuration = {
                 }.items()
             },
             # The source checkout has its own node_modules. Use one app's React
-            # types throughout, as the copied package does in a real app.
+            # and Vite types throughout, as the installed packages do in a real app.
             **{
                 name: [str(repository / "laravel-php/demo/node_modules" / target)]
                 for name, target in {
                     "react": "@types/react/index.d.ts",
                     "react/*": "@types/react/*",
                     "csstype": "csstype/index.d.ts",
+                    "vite": "vite",
                 }.items()
             },
         },
