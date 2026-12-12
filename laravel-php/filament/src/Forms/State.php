@@ -6,9 +6,6 @@ use Illuminate\Support\Arr;
 
 class State
 {
-    /** @var array<array-key, mixed> */
-    private array $pendingKeys = [];
-
     /** @param array<array-key, mixed> $values */
     public function __construct(protected array $values = []) {}
 
@@ -24,26 +21,20 @@ class State
 
     public function set(string $path, mixed $value): void
     {
-        // Only expand keys assigned directly by a hook. Numeric fields inside an item can also form a list of strings.
-        if ($this->pendingKeys !== []) {
-            $prefix = [];
+        $prefix = [];
 
-            foreach (array_slice(explode('.', $path), 0, -1) as $segment) {
-                $prefix[] = $segment;
-                $parent = implode('.', $prefix);
+        // A scalar can only be a field inside an item, never the item itself.
+        // Its immediate parent may look like a list of keys when fields have numeric names.
+        foreach (array_slice(explode('.', $path), 0, is_array($value) ? -1 : -2) as $segment) {
+            $prefix[] = $segment;
+            $parent = implode('.', $prefix);
+            $current = $this->get($parent);
 
-                if (Arr::get($this->pendingKeys, $parent) === true) {
-                    Arr::set($this->values, $parent, Items::browser($this->get($parent)));
-                    Arr::forget($this->pendingKeys, $parent);
-                }
+            if ($current !== [] && Items::isKeyList($current)) {
+                Arr::set($this->values, $parent, Items::browser($current));
             }
-
-            Arr::forget($this->pendingKeys, $path);
         }
 
-        if ($value !== [] && Items::isKeyList($value)) {
-            Arr::set($this->pendingKeys, $path, true);
-        }
         Arr::set($this->values, $path, $value);
     }
 

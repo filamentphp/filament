@@ -48,6 +48,28 @@ it('fills transformed item sources and submits nested ordered data through field
     ]], 'empty' => []]);
 });
 
+it('keeps nested repeater keys when a hook replaces the parent and updates a child', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            Repeater::make('teams')->schema([
+                Repeater::make('members')->schema([TextInput::make('name')]),
+            ]),
+            TextInput::make('trigger')->afterStateUpdated(static function (Set $set): void {
+                $set('teams', ['t' => ['members' => ['a', 'b']]]);
+                $set('teams.t.members.a.name', 'Ada');
+            }),
+        ]),
+    ])])->register();
+
+    $state = $this->postJson('/admin/settings', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['trigger'],
+        'state' => ['trigger' => 'go', 'teams' => []],
+    ])->assertOk()->json('state');
+
+    expect($state['teams.t.members'])->toBe(['a', 'b']);
+    expect($state['teams.t.members.a.name'])->toBe('Ada');
+});
+
 it('restores protected collection subtrees before descendants without exposing hidden state to expressions', function (): void {
     $submitted = null;
     Panel::make('admin')->pages([Page::make('settings')->schema([
