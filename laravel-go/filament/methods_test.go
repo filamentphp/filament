@@ -225,6 +225,29 @@ func TestAnExcludedRepeaterHasNoSubmittedPositionsEvenWhenAnItemHasANumericKey(t
 		AssertExactJSON(map[string]any{"result": nil, "formErrors": []string{"No submitted member."}})
 }
 
+func TestRepeatersSharingAPathSubmitOneListAndMapErrorsOnce(t *testing.T) {
+	var submitted any
+	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewRepeater("members").Key("names").Schema([]filament.Component{filament.NewTextInput("name")}),
+		filament.NewRepeater("members").Key("emails").Schema([]filament.Component{filament.NewTextInput("email")}),
+	}).SubmitUsing(func(_ *filament.Context, values map[string]any) error {
+		submitted = values["members"]
+		var invalid validation.Errors
+		invalid.Add("members.0.email", "Already taken.")
+
+		return &web.InputError{Fields: invalid}
+	}))
+	submit(client, map[string]any{
+		"members": []string{"1", "0"},
+		"members.1.name": "Ada", "members.1.email": "ada@example.com",
+		"members.0.name": "Bob", "members.0.email": "bob@example.com",
+	}).AssertOK().AssertExactJSON(map[string]any{"result": nil, "errors": map[string]string{"members.1.email": "Already taken."}})
+	assertJSONEqual(t, submitted, []any{
+		map[string]any{"name": "Ada", "email": "ada@example.com"},
+		map[string]any{"name": "Bob", "email": "bob@example.com"},
+	})
+}
+
 func TestSubmitErrorsFollowSimpleRepeaterItemsUnlessTheTransformChangedTheList(t *testing.T) {
 	for _, reorder := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reorder=%t", reorder), func(t *testing.T) {

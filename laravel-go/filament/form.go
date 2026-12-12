@@ -255,6 +255,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, i
 	var checks []ruled
 
 	var leftOut, unvalidated, skipped, repeaters, pending []int
+	transforms := map[string][]int{}
 	submitField := func(index int, here *Context) error {
 		entry := &resolved.entries[index]
 		submittedValue, err := entry.field.applySubmitUsing(newContext(here, state), converted[index])
@@ -401,8 +402,15 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, i
 		}
 
 		if entry.itemSchema() != nil {
-			values.Set(entry.path, field.itemSkeleton(value))
-			repeaters = append(repeaters, index)
+			// Shared owners contribute fields to one keyed list. Replacing its
+			// skeleton would also discard nested lists from earlier owners.
+			if _, present := getPath(values, entry.path); !present {
+				values.Set(entry.path, field.itemSkeleton(value))
+				repeaters = append(repeaters, index)
+			}
+			if field.submitUsing != nil {
+				transforms[entry.path] = append(transforms[entry.path], index)
+			}
 			persisted[index] = true
 
 			continue
@@ -474,10 +482,10 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, i
 		}
 
 		var submittedValue any = list
-		if entry.field.submitUsing != nil {
+		for _, owner := range slices.Backward(transforms[entry.path]) {
 			// A callback can reorder the list in place.
-			here := resolved.contextFor(ctx, index, state)
-			submittedValue, err = entry.field.applySubmitUsing(newContext(here, state), cloneValue(list))
+			here := resolved.contextFor(ctx, owner, state)
+			submittedValue, err = resolved.entries[owner].field.applySubmitUsing(newContext(here, state), cloneValue(submittedValue))
 			if err != nil {
 				return nil, err
 			}
