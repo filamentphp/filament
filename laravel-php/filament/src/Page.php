@@ -66,12 +66,23 @@ class Page
         $state = new State;
         $tree = new Tree($this->getSchema(), $context, $state);
 
-        foreach ($tree->entries as $entry) {
-            if ($entry->component instanceof Form && ($request['component'] === $entry->key || str_starts_with($request['component'], $entry->key . '.'))) {
-                abort_if($entry->isHidden($context, $state), 404);
+        // Sibling forms can have keys such as `account` and `account.profile`.
+        $form = null;
 
-                return $entry->component->call($context, $entry->key, $request, $entry->isDisabled($context, $state));
+        foreach ($tree->entries as $entry) {
+            if (! $entry->component instanceof Form || ($form !== null && strlen($entry->key) <= strlen($form->key))) {
+                continue;
             }
+
+            if ($request['component'] === $entry->key || str_starts_with($request['component'], $entry->key . '.')) {
+                $form = $entry;
+            }
+        }
+
+        if ($form?->component instanceof Form) {
+            abort_if($form->isHidden($context, $state), 404);
+
+            return $form->component->call($context, $form->key, $request, $form->isDisabled($context, $state));
         }
 
         $entry = $tree->find($request['component']);

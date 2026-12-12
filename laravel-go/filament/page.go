@@ -87,24 +87,30 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		return response, true, err
 	}
 
+	// Sibling forms can have keys like `account` and `account.profile`.
+	// The longest matching key owns the method, regardless of schema order.
+	owner, longest := -1, 0
 	for index := range resolved.entries {
 		entry := &resolved.entries[index]
-
-		if form := entry.form(); form != nil && entry.key != "" &&
-			(request.Component == entry.key || strings.HasPrefix(request.Component, entry.key+".")) {
-			// A form inside a hidden component can't be used, and one inside
-			// a disabled component is disabled: it can't send changes or
-			// submit, which would pass its handler none of its fields.
-			// The form's own methods, afterStateUpdated and submit, write.
-			_, own := entry.methods()[request.Method]
-
-			usable, disabled, err := resolved.usable(ctx, index, NewFormState(nil), own && request.Component == entry.key)
-			if !usable {
-				return response, err != nil, err
-			}
-
-			return form.call(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, request)
+		if entry.form() == nil || len(entry.key) <= longest {
+			continue
 		}
+		if rest, matches := strings.CutPrefix(request.Component, entry.key); matches && (rest == "" || strings.HasPrefix(rest, ".")) {
+			owner, longest = index, len(entry.key)
+		}
+	}
+
+	if owner >= 0 {
+		entry := &resolved.entries[owner]
+		// A disabled ancestor also prevents the form's own writes, which
+		// would otherwise submit without any of its fields.
+		_, own := entry.methods()[request.Method]
+		usable, disabled, err := resolved.usable(ctx, owner, NewFormState(nil), own && request.Component == entry.key)
+		if !usable {
+			return response, err != nil, err
+		}
+
+		return entry.form().call(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, request)
 	}
 
 	index := resolved.indexOf(request.Component)

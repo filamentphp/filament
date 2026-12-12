@@ -591,6 +591,11 @@ class ConformanceFixture
             ])->fillUsing(static fn (): array => ['single' => '0', 'multiple' => ['0', '00', '01', '1'], 'remote' => '00', 'remotes' => ['0', '00', '01', '1']]),
             $submissionOwners('excluded', ['omitted', 'kept']),
             $submissionOwners('excluded_reversed', ['kept', 'omitted']),
+            Form::make('account'),
+            Form::make('account.profile')->schema([
+                TextInput::make('name')->default('Ada'),
+                Select::make('owner')->searchOptionsUsing(static fn (): array => $options)->resolveOptionsUsing($resolve),
+            ]),
             Form::make('writer')->schema([
                 TextInput::make('trigger')->afterStateUpdated(static fn (Context $context) => $context->set('mode', $context->get('trigger'))),
                 TextInput::make('mode'),

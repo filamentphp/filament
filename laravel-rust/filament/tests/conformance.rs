@@ -997,6 +997,11 @@ fn regressions_page() -> Page {
         ]).fill_using(|_| async { Ok(json!({"single": "0", "multiple": ["0", "00", "01", "1"], "remote": "00", "remotes": ["0", "00", "01", "1"]})) }).into(),
         submission_owners("excluded", ["omitted", "kept"]).into(),
         submission_owners("excluded_reversed", ["kept", "omitted"]).into(),
+        Form::new("account").into(),
+        Form::new("account.profile").schema([
+            Component::from(TextInput::new("name").default("Ada")),
+            Select::new("owner").search_options_using(move |_, _: String| async move { Ok(options()) }).resolve_options_using(resolve).into(),
+        ]).into(),
         dynamic_writer().into(),
     ])
 }
