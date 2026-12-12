@@ -141,6 +141,8 @@ Form::new("post")
 
 > [!WARNING]
 > Removing an existing collection item requests its deletion when the form saves. Submitting an empty collection deletes all its existing records. These deletions use the root's write authorization, any configured child checks and the form's transaction.
+>
+> Keep the relationship Repeater in the schema when the form first loads. If a dynamic schema adds it later, it can start empty even when the post already has comments. Saving the form can then delete comments the user never saw.
 
 Ordinary owned relationships need no child `ModelPersistence` or authorizer: the authorized root owns their write boundary. Related records are always resolved through the native relationship, not a global model lookup. Related mappings cannot configure `record_using()` or `after_save()`.
 
@@ -190,7 +192,7 @@ Roots and singular relationships cannot configure an order column. Without an or
 
 The submitted shape determines the write:
 
-- An absent relationship path leaves it unchanged.
+- A relationship path absent from the validated submission stays unchanged. A missing browser value can still become an empty list when Filament fills defaults.
 - A singular object creates or updates the owned record. Explicit `null` deletes it after `Delete` authorization.
 - A collection is a list of objects. An item without `_record` (or with `null`) creates a record. An existing `_record` must select a native ID within this parent's relationship; duplicate or out-of-scope selectors fail. Existing rows omitted from the submitted list are individually authorized for deletion. An empty list deletes all existing rows after authorization.
 

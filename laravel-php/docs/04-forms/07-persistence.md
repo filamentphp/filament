@@ -99,6 +99,9 @@ Repeater::make('comments')
     ]);
 ```
 
+> [!WARNING]
+> Saving an empty collection deletes all its existing records after authorization. Keep the relationship Repeater in the schema when the form first loads. If a dynamic schema adds it later, it can start empty even when the post already has comments. Saving the form can then delete comments the user never saw.
+
 Declare relationships as public, non-static model methods with no required parameters and a single `HasOne` or `HasMany` return type, or a subclass of either. Untyped methods, union return types, inherited Eloquent operations and magic methods are not supported.
 
 Place this component inside a form with root persistence and authorization. Descendant callbacks receive the related `$subject`, or `null` for a new item, and its immediate `$parentSubject`. Existing records always resolve through the owning relationship. Optional related read checks run before callbacks receive the record. You cannot combine `relationship()` and `subject()` on the same component.
@@ -159,7 +162,7 @@ The condition does not prevent loading, change visibility, bypass validation or 
 
 The submitted data determines which records are saved or deleted:
 
-- An absent relationship path leaves it unchanged.
+- A relationship path absent from the validated submission stays unchanged. A missing browser value can still become an empty list when Filament fills defaults.
 - An object at a singular path creates or updates the owned row. Explicit `null` deletes it after authorization.
 - A collection is a list of objects. An absent or `null` `_record` creates a row. An existing selector must resolve through this parent's relationship. Duplicate or out-of-scope selectors fail.
 - Existing collection rows omitted from the list are individually authorized and deleted. An empty list deletes all existing rows after authorization.
