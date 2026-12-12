@@ -63,6 +63,9 @@ class MethodController
         $decoded['old'] ??= [];
         $decoded['updated'] ??= [];
 
+        // Associative decoding loses the distinction between an empty object and an explicit empty list.
+        $decoded['wireState'] = (array) ($body->state ?? []);
+
         /** @var Panel $panel */
         $panel = app('filament.panels.' . $filamentPanel);
 

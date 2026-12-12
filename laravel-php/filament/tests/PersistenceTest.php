@@ -339,6 +339,33 @@ it('fills native attributes and helper defaults once when loading a persistent f
     ])->and($fills)->toEqual(['title' => 1, 'mode' => 1, 'body' => 1, 'kind' => 1]);
 });
 
+it('skips omitted relationship lists on create but transforms explicit lists', function (): void {
+    registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        Repeater::make('comments')->relationship()->schema([TextInput::make('body')])
+            ->submitUsing(static fn (array $value): array => [...$value, ['body' => 'Added']]),
+    ]));
+    $submit = ['component' => 'form', 'method' => 'submit'];
+    $this->postJson('/admin/persistence', [...$submit, 'state' => ['title' => 'Omitted']])->assertOk()->assertJsonStructure(['submitted']);
+    expect(PersistedPost::sole()->comments()->count())->toBe(0);
+    $this->postJson('/admin/persistence', [...$submit, 'state' => ['title' => 'Explicit', 'comments' => []]])->assertOk()->assertJsonStructure(['submitted']);
+    expect(PersistedPost::where('title', 'Explicit')->sole()->comments()->sole()->body)->toBe('Added');
+});
+
+it('rejects malformed relationship lists without clearing existing rows', function (mixed $input): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'Keep']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        Repeater::make('comments')->relationship()->schema([TextInput::make('body')]),
+    ]));
+    $response = $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Changed', 'comments' => $input,
+    ]]);
+    expect($comment->fresh())->not->toBeNull()->and($post->fresh()->title)->toBe('Original');
+    $response->assertUnprocessable()->assertJsonValidationErrors('comments');
+})->with(['null' => [null], 'empty string' => [''], 'object' => [new stdClass], 'numeric keys' => [(object) ['0' => 'row']], 'invalid key' => [['bad.key']], 'duplicate keys' => [['row', 'row']]]);
+
 it('leaves absent relationships untouched and fills authorized rows when the schema reveals them', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $comment = $post->comments()->create(['body' => 'First', 'position' => 7]);

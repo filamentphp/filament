@@ -162,7 +162,8 @@ The condition does not prevent loading, change visibility, bypass validation or 
 
 The submitted data determines which records are saved or deleted:
 
-- A relationship path absent from the validated submission stays unchanged. For an existing owner, this includes a relationship collection missing from the browser's state, even inside another item.
+- A relationship path absent from the validated submission stays unchanged.
+- Filament skips a relationship collection missing from the browser's state on both create and edit, even inside another item. It doesn't run the collection's `submitUsing()` callback. To submit an empty collection, send an empty list. Filament rejects `null`, strings and objects as collection values.
 - An object at a singular path creates or updates the owned row. Explicit `null` deletes it after authorization.
 - A collection is a list of objects. An absent or `null` `_record` creates a row. An existing selector must resolve through this parent's relationship. Duplicate or out-of-scope selectors fail.
 - Existing collection rows omitted from the list are individually authorized and deleted. An empty list deletes all existing rows after authorization.

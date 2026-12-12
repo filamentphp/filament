@@ -556,7 +556,7 @@ class Form extends Component
     }
 
     /**
-     * @param  array{component: string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>}  $request
+     * @param  array{component: string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, wireState?: array<array-key, mixed>, updated: list<string>, old: array<string, mixed>}  $request
      * @return array<string, mixed>
      */
     public function call(Context $context, string $key, array $request, bool $isDisabled = false): array
@@ -714,8 +714,18 @@ class Form extends Component
 
         // Normalize outgoing browser edits without changing the input used for validation.
         $browserState = clone $state;
+        $wireState = $request['wireState'] ?? $request['state'];
 
         foreach ($afterTree->fields() as $field) {
+            // Never turn malformed keys into a shorter list that would delete persisted rows.
+            if ($this->persistence !== null && $field->component->getRelationship() !== null && array_key_exists($field->path, $wireState)) {
+                $keys = $wireState[$field->path];
+
+                if (! is_array($keys) || count(Items::browser($keys)) !== count($keys)) {
+                    throw ValidationException::withMessages([$field->path => 'The relationship must be a list of distinct item keys.']);
+                }
+            }
+
             if (isset($seen[$field->path]) || isset($locked[$field->path]) || $this->hasAncestorPath($locked, $field->path) || ! array_key_exists($field->path, $request['state'])) {
                 continue;
             }
@@ -897,7 +907,7 @@ class Form extends Component
             }
 
             // Loading a relationship for display does not mean the browser submitted its rows.
-            $absentRelationship = $entry->persistenceOwner?->instance !== null && $field->getRelationship() !== null && ! array_key_exists($entry->path, $input);
+            $absentRelationship = $this->persistence !== null && $field->getRelationship() !== null && ! array_key_exists($entry->path, $input);
 
             if (! $submitHidden || ! $submitDisabled || $absentRelationship) {
                 $validationValues->set($entry->path, $state->get($entry->path));
