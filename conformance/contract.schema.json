@@ -803,7 +803,8 @@
         },
         "Color": {
             "type": "string",
-            "description": "A semantic, Tailwind or custom stylesheet color name."
+            "description": "A semantic, Tailwind or custom stylesheet color name.",
+            "pattern": "^[a-z][a-z0-9-]*$"
         },
         "TextSize": {
             "type": "string",

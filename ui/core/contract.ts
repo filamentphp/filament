@@ -210,7 +210,10 @@ export interface SectionProps extends DisclosureProps {
     aside?: boolean
 }
 
-/** A semantic, Tailwind or custom stylesheet color name. */
+/**
+ * A semantic, Tailwind or custom stylesheet color name.
+ * @pattern ^[a-z][a-z0-9-]*$
+ */
 export type Color = string
 
 /** A schema text's font size. */
