@@ -1353,6 +1353,140 @@ async fn a_hook_rebuilding_the_same_row_keeps_omitted_edits_and_honors_explicit_
     .await;
 }
 
+fn partial_write_app() -> Application {
+    let editor = Section::new("Editor").schema(|context: Context| async move {
+        if context.get_string("mode").as_deref() != Some("show") {
+            return Ok(Vec::new());
+        }
+        Ok(vec![Component::from(
+            Repeater::new("notes")
+                .relationship(Article::notes)
+                .schema([TextInput::new(Note::body)]),
+        )])
+    });
+    let trigger = TextInput::new("trigger")
+        .live(true)
+        .submitted(false)
+        .after_state_updated(|context: Context| async move {
+            context.set("mode", "show");
+            let note = Note::query()
+                .order_by(Note::id.asc())
+                .first_or_fail()
+                .await?;
+            let row = json!({"_record":note.id});
+            match context.get_string("trigger").as_deref() {
+                Some("first") => context.set("notes.1.body", "Written"),
+                Some("body") => context.set("notes.mine.body", "Written"),
+                Some("add") => context.set("notes.added.body", "New note"),
+                Some("row") => context.set("notes.mine", row),
+                Some("replace") => context.set("notes", json!({"mine":row})),
+                Some("clear") => context.set("notes", json!([])),
+                _ => unreachable!(),
+            }
+            Ok(())
+        });
+    let form = Form::new("settings")
+        .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
+        .schema([
+            Component::from(TextInput::new("mode").submitted(false)),
+            trigger.into(),
+            editor.into(),
+        ]);
+    common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        .with_migrations(migrations())
+        .create()
+}
+
+#[laravel::test]
+async fn writing_a_leaf_on_first_reveal_keeps_the_loaded_rows_and_selectors() {
+    let app = partial_write_app();
+    app.scope(async || {
+        let article = Article::create().title("Original").owner("server").await.expect("article");
+        let first = article.notes().create().body("First").await.expect("first");
+        let second = article.notes().create().body("Second").await.expect("second");
+        let add = json!({"mode":"hide", "trigger":"add"});
+        app.post(METHODS).json(common::update("trigger", &add)).await.assert_ok().assert_json_path("state", json!({
+            "mode":"show", "notes":["0","1","added"], "notes.0._record":first.id, "notes.0.body":"First",
+            "notes.1._record":second.id, "notes.1.body":"Second", "notes.added._record":null, "notes.added.body":"New note"
+        }));
+
+        let state = json!({"mode":"hide", "trigger":"first"});
+        let response = app.post(METHODS).json(common::update("trigger", &state)).await.assert_ok().json();
+        assert_eq!(response["state"], json!({
+            "mode":"show", "notes":["0","1"], "notes.0._record":first.id, "notes.0.body":"First",
+            "notes.1._record":second.id, "notes.1.body":"Written"
+        }));
+        let mut submit = common::submit(state.clone());
+        submit["updated"] = json!(["trigger"]);
+        app.post(METHODS).json(submit).await.assert_submitted();
+        assert_eq!(Note::find_or_fail(second.id).await.expect("second").body, "Second");
+        app.post(METHODS).json(common::submit(common::holding(state, response["state"].clone()))).await.assert_submitted();
+        assert_eq!(article.notes().count().await.expect("notes"), 2);
+        assert_eq!(Note::find_or_fail(first.id).await.expect("first").body, "First");
+        assert_eq!(Note::find_or_fail(second.id).await.expect("second").body, "Written");
+    }).await;
+}
+
+#[laravel::test]
+async fn partial_writes_when_reopening_a_collection_keep_the_other_rows_and_their_edits() {
+    let app = partial_write_app();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let mine = article.notes().create().body("Saved").await.expect("mine");
+        let other = article.notes().create().body("Other").await.expect("other");
+        for (action, changes) in [
+            ("replace", json!({"mode":"show", "notes":["mine"]})),
+            ("clear", json!({"mode":"show", "notes":[]})),
+            ("body", json!({"mode":"show", "notes.mine.body":"Written"})),
+            ("row", json!({"mode":"show"})),
+            ("add", json!({"mode":"show", "notes":["other","mine","added"], "notes.added._record":null, "notes.added.body":"New note"})),
+        ] {
+            let state = json!({
+                "mode":"hide", "trigger":action, "notes":["other","mine"],
+                "notes.mine._record":mine.id, "notes.mine.body":"Edited",
+                "notes.other._record":other.id, "notes.other.body":"Sibling edit"
+            });
+            let response = app
+                .post(METHODS)
+                .json(common::update("trigger", &state))
+                .await
+                .assert_ok()
+                .json();
+            assert_eq!(response["state"], changes, "{action}");
+            if matches!(action, "body" | "row" | "add") {
+                app.post(METHODS)
+                    .json(common::submit(common::holding(state, response["state"].clone())))
+                    .await
+                    .assert_submitted();
+                let notes = article.notes().get().await.expect("notes");
+                if action == "add" {
+                    assert_eq!(notes.len(), 3);
+                    assert!(notes.iter().any(|note| note.body == "New note"));
+                } else {
+                    assert_eq!(notes.len(), 2);
+                }
+                assert_eq!(
+                    Note::find_or_fail(mine.id).await.expect("mine").body,
+                    if action == "body" {
+                        "Written"
+                    } else {
+                        "Edited"
+                    }
+                );
+                assert_eq!(
+                    Note::find_or_fail(other.id).await.expect("other").body,
+                    "Sibling edit"
+                );
+            }
+        }
+    })
+    .await;
+}
+
 #[laravel::test]
 async fn a_hook_can_reveal_stored_rows_or_supply_its_own_in_place_of_a_hidden_helper() {
     for placement in [HiddenHelper::Before, HiddenHelper::After] {

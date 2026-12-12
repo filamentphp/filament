@@ -150,7 +150,11 @@ For a mapped collection, the browser must send a list of distinct, valid item ke
 
 When a dynamic schema reveals a relationship repeater, Filament loads its existing records through the authorized relationship. It keeps edits to collections already in the form. If the browser submits before it receives the new repeater, Filament leaves that collection unchanged.
 
-When `after_state_updated()` reveals the relationship again, Filament renders the browser's retained items with their existing keys and edits. An empty list stays empty. The hook can supply different rows instead.
+When `after_state_updated()` reveals the relationship again, Filament uses the browser's retained items, including their keys and edits. An empty list stays empty.
+
+To change one item as you reveal the repeater, set its field by item key, for example `context.set("comments.mine.body", "Updated")`. Filament keeps the other items and their record selectors. A new key appends an item. If the browser has no list yet, the hook's changes apply to the loaded items instead.
+
+Set `comments` itself only when you intend to replace the whole list. For example, `context.set("comments", serde_json::json!([]))` clears the repeater. Saving the empty list requests deletion of all its records.
 
 If a hidden helper repeater with `submitted(false)` shares the same state path, revealing the relationship repeater loads its rows and record selectors regardless of declaration order. Shared rows count once toward the form's `max_items()` limit.
 

@@ -14,36 +14,55 @@ pub(super) enum Input<'a> {
     Flat(&'a Map<String, Value>),
     State {
         state: &'a FormState,
+        writes: &'a [String],
         before: &'a Tree,
         sent: &'a Map<String, Value>,
     },
 }
 
 impl Input<'_> {
+    fn wrote(&self, path: &str) -> bool {
+        matches!(self, Self::State { state, writes, .. }
+            if writes.iter().any(|write| write == path || inside(path, write))
+                && get_path(&state.snapshot(), path).is_some())
+    }
+
     /// A hook can reveal a mapping or rebuild a row with only its selector.
     /// Keep browser edits unless the hook supplied its own value.
-    fn reopens(&self, tree: &Tree, index: usize, field: &dyn Field, path: &str) -> bool {
+    fn reopens(
+        &self,
+        tree: &Tree,
+        index: usize,
+        field: &dyn Field,
+        path: &str,
+        reopened: &HashSet<String>,
+    ) -> bool {
         let Self::State {
             state,
             before,
             sent,
+            ..
         } = self
         else {
             return false;
         };
+        if self.wrote(path) {
+            return false;
+        }
         if field.base().has_relationship() {
-            // A hidden helper may have placed a default at this path.
+            // A hidden helper may have placed a default at this path. A partial
+            // write also creates a list, but doesn't replace the browser's rows.
             if before
                 .fields_at(path)
                 .any(|(_, field)| field.base().has_relationship())
-                || get_path(&before.values, path) != get_path(&state.snapshot(), path)
             {
                 return false;
             }
-        } else if !field.base().has_attribute()
-            || field.item_schema().is_some()
-            || !sent.contains_key(path)
-            || get_path(&state.snapshot(), path).is_some()
+        } else if !within(path, reopened)
+            && (!field.base().has_attribute()
+                || field.item_schema().is_some()
+                || !sent.contains_key(path)
+                || get_path(&state.snapshot(), path).is_some())
         {
             return false;
         }
@@ -66,19 +85,41 @@ impl Input<'_> {
         true
     }
 
-    fn for_path(self, path: &str, reopened: &HashSet<String>) -> Self {
-        if let Self::State { sent, .. } = self
-            && !reopened.is_empty()
-            && within(path, reopened)
-        {
-            return Self::Flat(sent);
+    /// Overlay only membership and selectors here. Each child field reads its
+    /// own write later, after the form resolves the item against its record.
+    fn overlay_items(input: Option<Self>, field: &dyn Field, path: &str, value: &mut Value) {
+        let (Some(Self::State { state, writes, .. }), Some(identity), Value::Object(items)) =
+            (input, field.item_identity(), value)
+        else {
+            return;
+        };
+        if !field.base().has_relationship() {
+            return;
         }
-        self
+        for write in writes {
+            if !inside(write, path) {
+                continue;
+            }
+            let mut segments = write[path.len() + 1..].split('.');
+            let key = segments.next().expect("item key");
+            let row = items
+                .entry(key)
+                .or_insert_with(|| Value::Object(Map::new()));
+            let child = segments.next();
+            if child.is_none() || child == Some(identity) {
+                let selector = state.get(&format!("{path}.{key}.{identity}"));
+                if row.get(identity) != Some(&selector) {
+                    *row = Value::Object(Map::new());
+                    row[identity] = selector;
+                }
+            }
+        }
     }
 
-    fn contains(&self, path: &str) -> bool {
+    fn contains(&self, path: &str, reopened: &HashSet<String>) -> bool {
         match self {
             Self::Flat(input) => input.contains_key(path),
+            Self::State { sent, .. } if reopened.contains(path) => sent.contains_key(path),
             Self::State { state, .. } => get_path(&state.snapshot(), path).is_some(),
         }
     }
@@ -140,6 +181,7 @@ impl Form {
         values: &mut Map<String, Value>,
         convert: bool,
         browser: bool,
+        input: Option<Input<'_>>,
         mut source: impl FnMut(&Tree, usize, &dyn Field, &str) -> Option<Value> + Send,
         protected: Option<&BTreeMap<String, Value>>,
     ) -> laravel::Result<Arc<Tree>> {
@@ -181,7 +223,8 @@ impl Form {
                     replaced.insert(path.to_owned());
                 }
                 if replaced.contains(path) || get_path(values, path).is_none() {
-                    let from_fill = filled_items.iter().any(|parent| inside(path, parent));
+                    let from_fill = filled_items.iter().any(|parent| inside(path, parent))
+                        && !input.is_some_and(|input| input.wrote(path));
                     let value = if from_fill {
                         get_path(&filled, path).cloned()
                     } else {
@@ -232,6 +275,7 @@ impl Form {
                     // Keep transformed item values as the source for descendants, before
                     // the working state drops everything except their keys and identities.
                     value = keyed(value, field.simple_item());
+                    Input::overlay_items(input, field, path, &mut value);
                     set_path(&mut filled, path, value.clone());
                     filled_items.push(path.to_owned());
                 }
@@ -315,6 +359,7 @@ impl Form {
                 &mut values,
                 true,
                 false,
+                None,
                 |_, _, _, path| get_path(&filled, path).cloned(),
                 None,
             )
@@ -367,6 +412,7 @@ impl Form {
                     &mut values,
                     false,
                     browser,
+                    Some(input),
                     |tree, index, field, path| {
                         if field.item_schema().is_none()
                             && originals.contains_key(path)
@@ -375,13 +421,21 @@ impl Form {
                             return Some(value.clone());
                         }
 
-                        if self.persistence.is_some() && input.reopens(tree, index, field, path) {
+                        if let Input::State { sent, .. } = input
+                            && self.persistence.is_some()
+                            && input.reopens(tree, index, field, path, &reopened)
+                        {
                             reopened.insert(path.to_owned());
+                            return locked.get(path).cloned().or_else(|| {
+                                let mut value = Input::Flat(sent).value(field, path)?;
+                                Input::overlay_items(Some(input), field, path, &mut value);
+                                Some(value)
+                            });
                         }
                         locked
                             .get(path)
                             .cloned()
-                            .or_else(|| input.for_path(path, &reopened).value(field, path))
+                            .or_else(|| input.value(field, path))
                     },
                     Some(&originals),
                 )
@@ -477,9 +531,8 @@ impl Form {
             } else {
                 // The pass defaulted the values the browser omitted before restoring the server's,
                 // so only sent and restored values are reused; the rest are defaulted again.
-                let reused = |path: &str| {
-                    input.for_path(path, &reopened).contains(path) || within(path, &restored_roots)
-                };
+                let reused =
+                    |path: &str| input.contains(path, &reopened) || within(path, &restored_roots);
                 let defaults = self
                     .fill_protected_defaults(
                         context,
@@ -577,6 +630,7 @@ impl Form {
             &mut defaults,
             false,
             false,
+            None,
             |_, _, _, path| {
                 let original = sources.get(path)?;
 

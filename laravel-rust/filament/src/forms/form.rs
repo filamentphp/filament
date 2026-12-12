@@ -721,6 +721,9 @@ impl Form {
         };
 
         let called = context.with_state(state.snapshot());
+        if self.persistence.is_some() {
+            called.state().track_writes();
+        }
         let ran = self
             .run_changes(
                 &called,
@@ -829,7 +832,7 @@ impl Form {
                 return Ok(None);
             }
 
-            let before = called.state().snapshot();
+            let (before, write_count) = called.state().checkpoint();
             let writing = tree.at(called, index).writing();
             result = method.call(writing.clone(), write.arguments).await?;
             // Preserve the writing scope while the item check resolves the changed state.
@@ -849,7 +852,7 @@ impl Form {
                 if let Some(rollback) = rollback {
                     rollback();
                 }
-                called.state().replace(before.clone());
+                called.state().restore(before.clone(), write_count);
                 result = Value::Null;
                 false
             } else {
@@ -913,7 +916,7 @@ impl Form {
         input: &Map<String, Value>,
         written: &FormState,
     ) -> laravel::Result<FormState> {
-        let held = FormState::new(written.snapshot());
+        let (held, writes) = written.finish_writes();
 
         // Keep each write's source: a later sibling may change its conversion settings.
         let mut originals = HashMap::new();
@@ -921,6 +924,7 @@ impl Form {
         for _ in 0..RESOLVE_LIMIT {
             let source = Input::State {
                 state: &held,
+                writes: &writes,
                 before,
                 sent: input,
             };
