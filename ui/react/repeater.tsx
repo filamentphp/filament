@@ -10,6 +10,7 @@ import {
 
 import type { RepeaterFieldProps, RepeaterItemProps } from '../core/contract'
 import { sameValue } from '../core/expression'
+import { Button } from './button'
 import { useComponentMethod, useField } from './component-methods'
 import { DisabledFieldsetContext } from './disclosure'
 
@@ -220,18 +221,18 @@ export function RepeaterField({
                     data-align={addActionAlignment}
                 >
                     {/* The repeater's focusable control, which carries its error. */}
-                    <button
+                    <Button
                         ref={addButton}
                         id={field.id}
-                        type="button"
-                        className="fi-btn fi-btn-secondary"
-                        aria-disabled={busy || undefined}
+                        color="gray"
+                        disabled={busy}
+                        focusableWhenDisabled
                         aria-invalid={field.error ? true : undefined}
                         aria-describedby={describedBy || undefined}
                         onClick={() => run('add', {}, { added: items })}
                     >
                         {addActionLabel}
-                    </button>
+                    </Button>
                 </div>
             )}
             {field.error && (
@@ -365,17 +366,17 @@ export function RepeaterItem({
             </div>
             {!disabled && addable && addBetween && next !== undefined && (
                 <div className="fi-fo-repeater-add-between">
-                    <button
-                        type="button"
-                        className="fi-btn fi-btn-secondary"
+                    <Button
+                        color="gray"
                         aria-label={`${addBetweenActionLabel} items ${index + 1} and ${index + 2} of ${label.toLowerCase()}`}
-                        aria-disabled={busy || undefined}
+                        disabled={busy}
+                        focusableWhenDisabled
                         onClick={() =>
                             run('add', { after: item }, { added: items })
                         }
                     >
                         {addBetweenActionLabel}
-                    </button>
+                    </Button>
                 </div>
             )}
         </>

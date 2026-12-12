@@ -1,10 +1,10 @@
 {
-    "description": "Page registration sends names and formats, never CSS values. Fixed, callback and expression colors share the existing Text API; expressions update and reset setters replace callbacks. Registration setters replace earlier registrations.",
+    "description": "Fixed choices, callbacks and expressions send only color names on visits and method requests. No color definitions or registrations are needed.",
     "steps": [
         {
             "request": {
                 "method": "GET",
-                "path": "/admin/registered-colors",
+                "path": "/admin/custom-colors",
                 "headers": { "X-Inertia": "true" }
             },
             "response": {
@@ -14,16 +14,8 @@
                     "props": {
                         "$etc": true,
                         "page": {
-                            "$etc": true,
-                            "colors": [
-                                { "name": "navy", "format": "single" },
-                                { "name": "status", "format": "pair" },
-                                {
-                                    "name": "brand",
-                                    "format": "palette",
-                                    "shades": [900, 50, 500]
-                                }
-                            ],
+                            "title": "custom-colors",
+                            "methodsUrl": "/admin/custom-colors",
                             "schema": [
                                 {
                                     "$etc": true,
@@ -45,7 +37,7 @@
                                             "type": "text",
                                             "props": {
                                                 "content": "Callback",
-                                                "color": "status",
+                                                "color": "indigo",
                                                 "size": null,
                                                 "weight": null,
                                                 "badge": false
@@ -100,7 +92,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/registered-colors",
+                "path": "/admin/custom-colors",
                 "json": {
                     "component": "styling",
                     "method": "afterStateUpdated",
@@ -129,7 +121,7 @@
                             "type": "text",
                             "props": {
                                 "content": "Callback",
-                                "color": "status",
+                                "color": "brand",
                                 "size": null,
                                 "weight": null,
                                 "badge": false

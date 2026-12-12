@@ -1,17 +1,18 @@
-use serde::{Deserialize, Serialize};
+use serde::de::{Error, value};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::props::Prop;
 
-/// A semantic palette or registered stylesheet name.
+/// A semantic color, a Tailwind CSS 4.1 palette, or a stylesheet name.
 ///
-/// Raw strings aren't color choices. Obtain a custom choice from [`ColorRegistration::color`]:
+/// Use [`Color::named`] for custom names rather than passing strings directly:
 ///
 /// ```compile_fail
 /// # use filament::schema::Text;
 /// Text::new("Enterprise").color("navy");
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Color {
     /// Neutral text, which is the default.
@@ -27,9 +28,66 @@ pub enum Color {
     Warning,
     /// An error or destructive outcome.
     Danger,
-    /// A registered name, checked against the page's registry by the renderer.
+    /// Red.
+    Red,
+    /// Orange.
+    Orange,
+    /// Amber.
+    Amber,
+    /// Yellow.
+    Yellow,
+    /// Lime.
+    Lime,
+    /// Green.
+    Green,
+    /// Emerald.
+    Emerald,
+    /// Teal.
+    Teal,
+    /// Cyan.
+    Cyan,
+    /// Sky.
+    Sky,
+    /// Blue.
+    Blue,
+    /// Indigo.
+    Indigo,
+    /// Violet.
+    Violet,
+    /// Purple.
+    Purple,
+    /// Fuchsia.
+    Fuchsia,
+    /// Pink.
+    Pink,
+    /// Rose.
+    Rose,
+    /// Slate.
+    Slate,
+    /// Zinc.
+    Zinc,
+    /// Neutral.
+    Neutral,
+    /// Stone.
+    Stone,
+    /// A custom stylesheet name created with [`Color::named`].
     #[serde(untagged)]
-    Registered(String),
+    #[non_exhaustive]
+    Named(#[serde(deserialize_with = "deserialize_name")] String),
+}
+
+impl Color {
+    /// Returns the matching built-in color or a custom stylesheet name, without checking
+    /// that its variables exist.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the name doesn't match `[a-z][a-z0-9-]*`.
+    #[must_use]
+    pub fn named(name: impl Into<String>) -> Self {
+        Self::deserialize(value::StringDeserializer::<value::Error>::new(name.into()))
+            .expect("invalid color name")
+    }
 }
 
 impl From<Color> for Prop<Color> {
@@ -38,85 +96,16 @@ impl From<Color> for Prop<Color> {
     }
 }
 
-/// A stylesheet name and format, without color values.
-#[derive(Clone, Debug, Serialize)]
-pub struct ColorRegistration {
-    name: String,
-    #[serde(flatten)]
-    format: ColorFormat,
-}
+fn deserialize_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let name = String::deserialize(deserializer)?;
 
-impl ColorRegistration {
-    /// Registers one exact shade for both modes, defined as `--{name}` in CSS.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the name doesn't match `[a-z][a-z0-9-]*`.
-    #[must_use]
-    pub fn single(name: impl Into<String>) -> Self {
-        Self::new(name, ColorFormat::Single)
+    if name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        && name.bytes().all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || character == b'-'
+        })
+    {
+        Ok(name)
+    } else {
+        Err(D::Error::custom("invalid color name"))
     }
-
-    /// Registers explicit light and dark shades, defined as `--{name}-light` and `--{name}-dark`.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the name doesn't match `[a-z][a-z0-9-]*`.
-    #[must_use]
-    pub fn pair(name: impl Into<String>) -> Self {
-        Self::new(name, ColorFormat::Pair)
-    }
-
-    /// Registers existing stylesheet shades, defined as `--{name}-{shade}`.
-    ///
-    /// # Panics
-    ///
-    /// Panics for an invalid name, an empty palette, or shades that repeat or exceed 1000.
-    #[must_use]
-    pub fn palette(name: impl Into<String>, shades: impl IntoIterator<Item = u16>) -> Self {
-        let shades: Vec<_> = shades.into_iter().collect();
-
-        assert!(!shades.is_empty(), "a palette needs shades");
-
-        for (index, shade) in shades.iter().enumerate() {
-            assert!(
-                *shade <= 1000 && !shades[..index].contains(shade),
-                "palette shades must be distinct integers from 0 to 1000"
-            );
-        }
-
-        Self::new(name, ColorFormat::Palette { shades })
-    }
-
-    /// Returns the typed name accepted by Text settings, callbacks and expressions.
-    #[must_use]
-    pub fn color(&self) -> Color {
-        Color::Registered(self.name.clone())
-    }
-
-    pub(crate) fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn new(name: impl Into<String>, format: ColorFormat) -> Self {
-        let name = name.into();
-
-        assert!(
-            name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-                && name.bytes().all(|character| character.is_ascii_lowercase()
-                    || character.is_ascii_digit()
-                    || character == b'-'),
-            "invalid color name {name:?}"
-        );
-
-        Self { name, format }
-    }
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(tag = "format", rename_all = "lowercase")]
-enum ColorFormat {
-    Single,
-    Pair,
-    Palette { shades: Vec<u16> },
 }

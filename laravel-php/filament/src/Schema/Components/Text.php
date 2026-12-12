@@ -2,8 +2,8 @@
 
 namespace Filament\Schema\Components;
 
+use BackedEnum;
 use Closure;
-use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Schema;
@@ -11,8 +11,8 @@ use LogicException;
 
 class Text extends Component
 {
-    /** @var string | Color | Expression<string> | Closure(mixed ...): (string | Color) */
-    protected string | Color | Expression | Closure $color = 'gray';
+    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
+    protected string | BackedEnum | Expression | Closure | null $color = null;
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $size = null;
@@ -40,8 +40,8 @@ class Text extends Component
         return $this;
     }
 
-    /** @param string | Color | Expression<string> | Closure $color */
-    public function color(string | Color | Expression | Closure $color): static
+    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null $color */
+    public function color(string | BackedEnum | Expression | Closure | null $color): static
     {
         $this->color = $color;
 
@@ -88,14 +88,15 @@ class Text extends Component
 
     public function getProps(Context $context): array
     {
-        $color = $context->prop('color', $this->color, $this);
+        $color = $context->prop('color', $this->color, $this) ?? 'gray';
         $size = $context->prop('size', $this->size, $this);
         $weight = $context->prop('weight', $this->weight, $this);
 
-        if ($color instanceof Color) {
-            $color = $color->jsonSerialize();
-        } elseif (! in_array($color, ['gray', 'primary', 'success', 'info', 'warning', 'danger'], true)
-            && ! ($this->color instanceof Expression && in_array($color, $context->colorNames, true))) {
+        if ($color instanceof BackedEnum) {
+            $color = $color->value;
+        }
+
+        if (! is_string($color) || ! preg_match('/^[a-z][a-z0-9-]*$/D', $color)) {
             throw new LogicException(sprintf('Unsupported text color [%s].', var_export($color, true)));
         }
 

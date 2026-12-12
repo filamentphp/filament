@@ -2,7 +2,6 @@
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export type {
     Color,
-    ColorRegistration,
     Expression,
     CustomSchemaComponent,
     DisclosureProps,
@@ -40,5 +39,8 @@ export {
 } from './disclosure'
 export { Section } from './section'
 export { Text } from './text'
-export { Colors } from './colors'
+export { Button, type ButtonProps } from './button'
+export { Badge, type BadgeProps } from './badge'
+export { useColor } from './colors'
+export type { ColorMap, ColorCombination, ColorSlot } from '../core/colors'
 export { TextInput, type TextInputProps } from './text-input'

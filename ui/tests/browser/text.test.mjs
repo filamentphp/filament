@@ -57,6 +57,18 @@ test('`Text` uses semantic palettes with readable light and dark colors and keep
             (dark) => document.documentElement.classList.toggle('dark', dark),
             dark,
         )
+        const standalone = page.getByText('Standalone success', { exact: true })
+        const schemaBadge = page.getByText('success badge', { exact: true })
+        for (const property of ['background-color', 'color', 'outline-color']) {
+            await expect(schemaBadge).toHaveCSS(
+                property,
+                await standalone.evaluate(
+                    (element, property) =>
+                        getComputedStyle(element).getPropertyValue(property),
+                    property,
+                ),
+            )
+        }
         for (const color of [
             'gray',
             'primary',

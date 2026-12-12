@@ -1,7 +1,7 @@
 /*
- * Classic Filament's colors and shades, with the same names: Zinc for `gray`,
- * Amber for `primary` and `warning`, Red for `danger`, Green for `success`
- * and Blue for `info`. Each follows the matching Tailwind palette when present;
+ * Semantic colors follow Tailwind: Zinc for `gray`, Blue for `primary` and
+ * `info`, Amber for `warning`, Red for `danger` and Green for `success`.
+ * Each follows the matching Tailwind palette when present;
  * panel themes can choose another palette through these semantic names.
  */
 :where(:root) {
@@ -17,17 +17,17 @@
     --gray-900: var(--color-zinc-900, oklch(0.21 0.006 285.885));
     --gray-950: var(--color-zinc-950, oklch(0.141 0.005 285.823));
 
-    --primary-50: var(--color-amber-50, oklch(0.987 0.022 95.277));
-    --primary-100: var(--color-amber-100, oklch(0.962 0.059 95.617));
-    --primary-200: var(--color-amber-200, oklch(0.924 0.12 95.746));
-    --primary-300: var(--color-amber-300, oklch(0.879 0.169 91.605));
-    --primary-400: var(--color-amber-400, oklch(0.828 0.189 84.429));
-    --primary-500: var(--color-amber-500, oklch(0.769 0.188 70.08));
-    --primary-600: var(--color-amber-600, oklch(0.666 0.179 58.318));
-    --primary-700: var(--color-amber-700, oklch(0.555 0.163 48.998));
-    --primary-800: var(--color-amber-800, oklch(0.473 0.137 46.201));
-    --primary-900: var(--color-amber-900, oklch(0.414 0.112 45.904));
-    --primary-950: var(--color-amber-950, oklch(0.279 0.077 45.635));
+    --primary-50: var(--color-blue-50, oklch(0.97 0.014 254.604));
+    --primary-100: var(--color-blue-100, oklch(0.932 0.032 255.585));
+    --primary-200: var(--color-blue-200, oklch(0.882 0.059 254.128));
+    --primary-300: var(--color-blue-300, oklch(0.809 0.105 251.813));
+    --primary-400: var(--color-blue-400, oklch(0.707 0.165 254.624));
+    --primary-500: var(--color-blue-500, oklch(0.623 0.214 259.815));
+    --primary-600: var(--color-blue-600, oklch(0.546 0.245 262.881));
+    --primary-700: var(--color-blue-700, oklch(0.488 0.243 264.376));
+    --primary-800: var(--color-blue-800, oklch(0.424 0.199 265.638));
+    --primary-900: var(--color-blue-900, oklch(0.379 0.146 265.522));
+    --primary-950: var(--color-blue-950, oklch(0.282 0.091 267.935));
 
     --danger-50: var(--color-red-50, oklch(0.971 0.013 17.38));
     --danger-100: var(--color-red-100, oklch(0.936 0.032 17.717));
@@ -176,8 +176,8 @@
      * darker hover for Blue.
      */
     --fi-button-bg: var(--primary-600);
-    --fi-button-hover-bg: var(--primary-500);
-    --fi-button-color: var(--primary-950);
+    --fi-button-hover-bg: var(--primary-700);
+    --fi-button-color: oklch(1 0 0);
 
     /* The surfaces and text that change in dark mode. */
     --fi-color-mode: light;
@@ -214,113 +214,61 @@
     );
     --fi-selected-fill: oklch(0 0 0 / 0.035);
     --fi-sc-text-color: var(--fi-text-color);
-    --fi-sc-badge-bg: var(--fi-selected-fill);
-    --fi-sc-badge-ring-color: var(--fi-surface-ring-color);
 }
 
-:where(.fi-section) {
+:where(.fi-section:not([data-aside]), .fi-section[data-aside] > .fi-section-body) {
     --fi-color-surface: var(--fi-surface-bg);
+}
+
+:where(.fi-btn-outlined) {
+    --fi-button-hover-bg: transparent;
+}
+
+:where(.fi-btn-secondary) {
+    --fi-button-bg: var(--fi-surface-bg);
+    --fi-button-color: var(--fi-text-color);
+    --fi-button-hover-bg: var(--fi-button-bg);
 }
 
 /* Schema text selects from the existing semantic palettes. */
 :where(.fi-sc-text.fi-color-primary) {
     --fi-sc-text-color: var(--primary-700);
-    --fi-sc-badge-bg: var(--primary-50);
-    --fi-sc-badge-ring-color: color-mix(
-        in oklab,
-        var(--primary-600) 10%,
-        transparent
-    );
 }
 
 :where(.fi-sc-text.fi-color-success) {
     --fi-sc-text-color: var(--success-700);
-    --fi-sc-badge-bg: var(--success-50);
-    --fi-sc-badge-ring-color: color-mix(
-        in oklab,
-        var(--success-600) 10%,
-        transparent
-    );
 }
 
 :where(.fi-sc-text.fi-color-info) {
     --fi-sc-text-color: var(--info-700);
-    --fi-sc-badge-bg: var(--info-50);
-    --fi-sc-badge-ring-color: color-mix(
-        in oklab,
-        var(--info-600) 10%,
-        transparent
-    );
 }
 
 :where(.fi-sc-text.fi-color-warning) {
     --fi-sc-text-color: var(--warning-700);
-    --fi-sc-badge-bg: var(--warning-50);
-    --fi-sc-badge-ring-color: color-mix(
-        in oklab,
-        var(--warning-600) 10%,
-        transparent
-    );
 }
 
 :where(.fi-sc-text.fi-color-danger) {
     --fi-sc-text-color: var(--danger-700);
-    --fi-sc-badge-bg: var(--danger-50);
-    --fi-sc-badge-ring-color: color-mix(
-        in oklab,
-        var(--danger-600) 10%,
-        transparent
-    );
 }
 
 :where(.dark .fi-sc-text.fi-color-primary) {
     --fi-sc-text-color: var(--primary-400);
-    --fi-sc-badge-bg: color-mix(in oklab, var(--primary-400) 10%, transparent);
-    --fi-sc-badge-ring-color: color-mix(
-        in oklab,
-        var(--primary-400) 30%,
-        transparent
-    );
 }
 
 :where(.dark .fi-sc-text.fi-color-success) {
     --fi-sc-text-color: var(--success-400);
-    --fi-sc-badge-bg: color-mix(in oklab, var(--success-400) 10%, transparent);
-    --fi-sc-badge-ring-color: color-mix(
-        in oklab,
-        var(--success-400) 30%,
-        transparent
-    );
 }
 
 :where(.dark .fi-sc-text.fi-color-info) {
     --fi-sc-text-color: var(--info-400);
-    --fi-sc-badge-bg: color-mix(in oklab, var(--info-400) 10%, transparent);
-    --fi-sc-badge-ring-color: color-mix(
-        in oklab,
-        var(--info-400) 30%,
-        transparent
-    );
 }
 
 :where(.dark .fi-sc-text.fi-color-warning) {
     --fi-sc-text-color: var(--warning-400);
-    --fi-sc-badge-bg: color-mix(in oklab, var(--warning-400) 10%, transparent);
-    --fi-sc-badge-ring-color: color-mix(
-        in oklab,
-        var(--warning-400) 30%,
-        transparent
-    );
 }
 
 :where(.dark .fi-sc-text.fi-color-danger) {
     --fi-sc-text-color: var(--danger-400);
-    --fi-sc-badge-bg: color-mix(in oklab, var(--danger-400) 10%, transparent);
-    --fi-sc-badge-ring-color: color-mix(
-        in oklab,
-        var(--danger-400) 30%,
-        transparent
-    );
 }
 
 /* Main controls retain a touch floor; embedded clear/remove actions stay independent. */

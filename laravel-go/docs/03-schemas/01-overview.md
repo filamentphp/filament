@@ -79,7 +79,9 @@ filament.NewText("Published").
 
 Choose `filament.ColorGray` (the default), `filament.ColorPrimary`, `filament.ColorSuccess`, `filament.ColorInfo`, `filament.ColorWarning`, or `filament.ColorDanger`. Gray keeps the ordinary text color. The other colors use the theme's palettes, with shades for light and dark mode. Color changes presentation only; include meaningful text rather than conveying a status through color alone.
 
-Unsupported color, size or weight values fail rendering with an error that includes the rejected value. This also applies to values returned by callbacks or expressions.
+You may also choose a Tailwind CSS 4.1 palette, such as `filament.ColorIndigo` or `filament.ColorEmerald`. Use `filament.ColorGray` to reset the text to its default semantic color.
+
+Invalid color names and unsupported sizes or weights fail rendering with an error that includes the rejected value. This also applies to values returned by callbacks or expressions.
 
 <DynamicSetting language="go" methods="Color()" expressions="browser" />
 
@@ -94,7 +96,21 @@ filament.NewText("Publication status").
 
 An application that overrides the theme's palettes must preserve readable contrast against its backgrounds. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
 
-You may also register custom singles, light/dark pairs and palettes on a page. Select the registration's `Color()` through the same setter; see [registering colors](../../../ui/docs/06-colors.md) for the typed API, stylesheet variables and contrast boundaries.
+### Using custom colors
+
+[Define your color in your stylesheet](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces), then use its name as a `filament.Color` constant. You don't need to register it on the server:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+const ColorBrand filament.Color = "brand"
+
+var plan = filament.NewText("Enterprise").
+	Color(ColorBrand).
+	Badge(true)
+```
+
+Use the same constant in expressions and callbacks returning `(filament.Color, error)`. The server checks that the resolved name matches `[a-z][a-z0-9-]*`, not that your stylesheet defines it. Check contrast in both modes: Filament preserves exact single or paired colors even when contrast is low.
 
 ## Sizing and weighting text
 

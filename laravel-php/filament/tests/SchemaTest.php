@@ -136,7 +136,7 @@ it('includes rejected `Text` styling values in errors', function (string $settin
 
     expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
         ->toThrow(LogicException::class, "Unsupported text {$setting} ['{$value}'].");
-})->with([['color', 'red'], ['size', 'huge'], ['weight', 'heavy']])->with(['fixed', 'callback', 'expression']);
+})->with([['color', 'bad name'], ['size', 'huge'], ['weight', 'heavy']])->with(['fixed', 'callback', 'expression']);
 
 it('rejects duplicate static keys without running request callbacks', function (): void {
     expect(fn () => Panel::make('admin')->pages([

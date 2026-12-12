@@ -1,5 +1,7 @@
 :root {
     --navy: #1c398e;
+    --paper: white;
+    --dependent: currentColor;
     --authored-light: #eeeeee;
     --authored-dark: #222222;
     --brand-100: #dbeafe;
@@ -11,6 +13,52 @@
 }
 .dark {
     --fi-color-surface: #18181b;
+}
+.exact-gray {
+    --gray: #777;
+}
+.aliased-fill {
+    --paper: var(--fi-button-color);
+}
+.contrast-boundary {
+    --fi-color-surface: #e8e8e8;
+    background: var(--fi-color-surface);
+    --brand-100: #0000008c;
+    --brand-500: #000;
+}
+.inherited-ink {
+    color: white;
+    --fi-color-surface: white;
+    background: white;
+}
+.inherited-palette {
+    color: black;
+    --brand-100: currentColor;
+    --brand-500: black;
+    --brand-900: black;
+}
+.scoped-colors {
+    --brand-100: #fff0dc;
+    --brand-500: #c85000;
+    --brand-900: #461e00;
+}
+.priority-label:hover {
+    background: var(--priority-hover);
+}
+.contextual-colors {
+    --brand-500: color-mix(in srgb, currentColor 70%, white);
+}
+.contextual-first {
+    color: #0000ff;
+}
+.contextual-second {
+    color: #ff0000;
+    forced-color-adjust: none;
+}
+.color-swatch {
+    display: inline-block;
+    width: 32px;
+    height: 16px;
 }
 @supports (color: oklch(0.4 0.1 260)) {
     :root:not([data-fallback]) {
@@ -31,6 +79,7 @@ h1 {
 }
 nav {
     display: flex;
+    flex-wrap: wrap;
     gap: 12px;
     margin: 24px 0;
 }

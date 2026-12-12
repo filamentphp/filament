@@ -122,7 +122,7 @@ Read-only methods run alongside the form's other requests. They receive current 
 `write()` runs a writing method, such as a template picker's `apply`. It runs in turn with the form's other requests, after the user's pending changes, and the form applies the values it changed and renders again. It resolves to the method's response, and the form shows a failure itself, so you only need to catch it:
 
 ```tsx
-import { useComponentMethod } from '@filament-hq/ui/react'
+import { Button, useComponentMethod } from '@filament-hq/ui/react'
 
 interface TemplatePickerProps {
     componentKey: string
@@ -132,13 +132,9 @@ export function TemplatePicker({ componentKey }: TemplatePickerProps) {
     const { write } = useComponentMethod(componentKey)
 
     return (
-        <button
-            type="button"
-            className="fi-btn"
-            onClick={() => write('apply', {}).catch(() => {})}
-        >
+        <Button onClick={() => write('apply', {}).catch(() => {})}>
             Apply template
-        </button>
+        </Button>
     )
 }
 ```

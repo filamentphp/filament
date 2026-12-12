@@ -31,7 +31,7 @@ use filament::props::{Prop, Props};
 use filament::schema::{
     Component, CustomComponent, HeadingLevel, Section, Text, TextSize, TextWeight,
 };
-use filament::{Color, ColorRegistration, Context, Page, Panel, Schema};
+use filament::{Color, Context, Page, Panel, Schema};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
@@ -178,7 +178,7 @@ fn fixture() -> Panel {
         persistence::page(),
         record_items(),
         Page::new("text-colors").schema([text_colors()]),
-        registered_colors(),
+        Page::new("custom-colors").schema([custom_colors()]),
         selects(),
         option_predicates(),
         text_inputs(),
@@ -1320,43 +1320,40 @@ fn repeater_simple() -> Page {
     ])
 }
 
-fn registered_colors() -> Page {
-    let navy = ColorRegistration::single("navy");
-    let status = ColorRegistration::pair("status");
-    let brand = ColorRegistration::palette("brand", [900, 50, 500]);
-
-    let (navy_color, status_color, brand_color) = (navy.color(), status.color(), brand.color());
-
-    Page::new("registered-colors")
-        .colors([ColorRegistration::single("replaced")])
-        .colors([navy, status, brand])
-        .schema([Form::new("styling").schema([
-            Component::from(TextInput::new("mode")),
-            Text::new("Fixed")
-                .color(navy_color.clone())
-                .size(TextSize::Lg)
-                .weight(TextWeight::Bold)
-                .badge(true)
-                .into(),
-            Text::new("Callback")
-                .color(move |_: Context| {
-                    let color = status_color.clone();
-
-                    async move { Ok(color) }
+fn custom_colors() -> Form {
+    Form::new("styling").schema([
+        Component::from(TextInput::new("mode")),
+        Text::new("Fixed")
+            .color(Color::named("navy"))
+            .size(TextSize::Lg)
+            .weight(TextWeight::Bold)
+            .badge(true)
+            .into(),
+        Text::new("Callback")
+            .color(|context: Context| async move {
+                Ok(if context.get_string("mode").as_deref() == Some("brand") {
+                    Color::named("brand")
+                } else {
+                    Color::Indigo
                 })
-                .into(),
-            Text::new("Expression")
-                .color(when(state("mode").is("brand"), brand_color, navy_color))
-                .into(),
-            Text::new("Reset")
-                .color(|_: Context| async {
-                    Err(laravel::Error::msg("the replaced color callback ran"))
-                })
-                .color(Color::Gray)
-                .badge(true)
-                .badge(false)
-                .into(),
-        ])])
+            })
+            .into(),
+        Text::new("Expression")
+            .color(when(
+                state("mode").is("brand"),
+                Color::named("brand"),
+                Color::named("navy"),
+            ))
+            .into(),
+        Text::new("Reset")
+            .color(|_: Context| async {
+                Err(laravel::Error::msg("the replaced color callback ran"))
+            })
+            .color(Color::Gray)
+            .badge(true)
+            .badge(false)
+            .into(),
+    ])
 }
 
 fn text_colors() -> Form {

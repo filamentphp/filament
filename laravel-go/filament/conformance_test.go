@@ -845,25 +845,29 @@ func conformanceFixture() *filament.Panel {
 		filament.NewPage("validation").Schema([]filament.Component{conformanceValidation()}),
 		filament.NewPage("numbers").Title("Numbers").Schema([]filament.Component{conformanceNumbers()}),
 		filament.NewPage("text-colors").Schema([]filament.Component{conformanceTextColors()}),
-		conformanceRegisteredColors(),
+		filament.NewPage("custom-colors").Schema([]filament.Component{conformanceCustomColors()}),
 	)
 }
 
-func conformanceRegisteredColors() *filament.Page {
-	navy := filament.SingleColor("navy")
-	status := filament.PairedColor("status")
-	brand := filament.PaletteColor("brand", 900, 50, 500)
+func conformanceCustomColors() *filament.Form {
+	const (
+		navy  filament.Color = "navy"
+		brand filament.Color = "brand"
+	)
 
-	return filament.NewPage("registered-colors").
-		Colors(filament.SingleColor("replaced")).
-		Colors(navy, status, brand).
-		Schema([]filament.Component{filament.NewForm("styling").Schema([]filament.Component{
-			filament.NewTextInput("mode"),
-			filament.NewText("Fixed").Color(navy.Color()).Size(filament.TextSizeLg).Weight(filament.TextWeightBold).Badge(true),
-			filament.NewText("Callback").Color(func(*filament.Context) (filament.Color, error) { return status.Color(), nil }),
-			filament.NewText("Expression").Color(filament.When(filament.State("mode").Is("brand"), brand.Color(), navy.Color())),
-			filament.NewText("Reset").Color(func(*filament.Context) (filament.Color, error) { panic("replaced color callback ran") }).Color(filament.ColorGray).Badge(true).Badge(false),
-		})})
+	return filament.NewForm("styling").Schema([]filament.Component{
+		filament.NewTextInput("mode"),
+		filament.NewText("Fixed").Color(navy).Size(filament.TextSizeLg).Weight(filament.TextWeightBold).Badge(true),
+		filament.NewText("Callback").Color(func(ctx *filament.Context) (filament.Color, error) {
+			if ctx.String("mode") == "brand" {
+				return brand, nil
+			}
+
+			return filament.ColorIndigo, nil
+		}),
+		filament.NewText("Expression").Color(filament.When(filament.State("mode").Is("brand"), brand, navy)),
+		filament.NewText("Reset").Color(func(*filament.Context) (filament.Color, error) { panic("replaced color callback ran") }).Color(filament.ColorGray).Badge(true).Badge(false),
+	})
 }
 
 func conformanceTextColors() *filament.Form {

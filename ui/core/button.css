@@ -10,6 +10,8 @@
     font-size: var(--fi-font-size-body);
     font-weight: var(--font-weight-medium, 500);
     line-height: var(--fi-line-height-tight);
+    text-decoration: none;
+    overflow-wrap: anywhere;
     cursor: pointer;
     transition:
         background-color var(--fi-motion-duration) var(--fi-motion-easing),
@@ -19,6 +21,11 @@
 
     &:hover:not(:disabled, [aria-disabled='true']) {
         background-color: var(--fi-button-hover-bg);
+    }
+
+    @media (forced-colors: active) {
+        outline: var(--fi-border-width) solid ButtonText;
+        outline-offset: 0;
     }
 
     &:focus-visible {
@@ -32,24 +39,54 @@
 
     &:disabled,
     &[aria-disabled='true'] {
-        opacity: var(--fi-opacity-disabled);
         cursor: default;
+
+        /* Dimming the whole button would also dim its keyboard focus ring. */
+        &:not(:focus-visible) {
+            opacity: var(--fi-opacity-disabled);
+        }
     }
 }
 
 .fi-btn-secondary {
-    background-color: var(--fi-surface-bg);
     box-shadow: var(--fi-control-shadow);
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     outline-offset: 0;
-    color: var(--fi-text-color);
 
-    &:hover:not(:disabled, [aria-disabled='true']) {
-        background-color: var(--fi-hover-fill);
+    &:hover:not(:disabled, [aria-disabled='true'], :focus-visible) {
         outline-color: var(--fi-control-hover-ring-color);
     }
 
     &:focus-visible {
         outline-color: var(--fi-focus-ring-color);
     }
+}
+
+.fi-btn-solid:not(.fi-btn-secondary) {
+    &:hover:not(:disabled, [aria-disabled='true']) {
+        background-color: var(--fi-button-bg);
+        box-shadow: var(--fi-button-edge-shadow), var(--fi-raised-shadow);
+    }
+}
+
+.fi-btn-outlined {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 var(--fi-border-width) currentColor;
+    color: var(--fi-text-color);
+}
+
+.fi-btn.fi-size-sm {
+    padding-inline: calc(var(--fi-control-padding-inline) * 2 / 3);
+    font-size: var(--fi-font-size-caption);
+}
+
+.fi-btn.fi-size-lg {
+    padding-inline: calc(var(--fi-control-padding-inline) * 4 / 3);
+    padding-block: calc(var(--fi-control-padding-block) * 1.5);
+    font-size: var(--fi-font-size-lg);
+    line-height: var(--fi-line-height-lg);
+}
+
+.fi-btn svg {
+    @apply size-4 shrink-0;
 }

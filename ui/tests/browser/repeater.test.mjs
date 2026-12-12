@@ -609,6 +609,54 @@ test("`RepeaterField` hides the changes it doesn't allow, keeps fields editable 
     )
 })
 
+test('form and repeater actions discover primary and gray colors from CSS', async (context) => {
+    const page = await renderRepeater(context, (route) => route.abort(), {
+        component: repeater(['ada', 'grace', 'linus'], { addBetween: true }),
+    })
+    const add = page.getByRole('button', { name: 'Add member' })
+    await page.evaluate(() =>
+        document.documentElement.style.setProperty('--gray', 'invalid'),
+    )
+    await expect(add).toHaveAttribute(
+        'data-color-diagnostic',
+        'missing-or-unsupported-css',
+    )
+    for (const dark of [false, true]) {
+        await page.evaluate(
+            (dark) => document.documentElement.classList.toggle('dark', dark),
+            dark,
+        )
+        await expect(add).toHaveCSS(
+            'background-color',
+            await add.evaluate((element) => {
+                const sample = document.createElement('span')
+                sample.style.backgroundColor = 'var(--fi-surface-bg)'
+                element.after(sample)
+                const background = getComputedStyle(sample).backgroundColor
+                sample.remove()
+                return background
+            }),
+        )
+    }
+    await page.evaluate(() => {
+        document.documentElement.style.setProperty('--primary', '#123456')
+        document.documentElement.style.setProperty('--gray', '#ddeeff')
+    })
+    await expect(page.getByRole('button', { name: 'Save' })).toHaveCSS(
+        'background-color',
+        'rgb(18, 52, 86)',
+    )
+    for (const name of [
+        'Add member',
+        'Insert between items 1 and 2 of members',
+    ]) {
+        await expect(page.getByRole('button', { name })).toHaveCSS(
+            'background-color',
+            'rgb(221, 238, 255)',
+        )
+    }
+})
+
 test('`RepeaterField` inserts an item between two others, focuses it and aligns Add', async (context) => {
     const requests = []
     const options = {

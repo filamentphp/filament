@@ -8,6 +8,8 @@
     color: var(--fi-text-color);
     font-weight: var(--font-weight-medium, 500);
     font-variant-numeric: tabular-nums;
+    max-width: 100%;
+    overflow-wrap: anywhere;
 
     &:focus-visible {
         outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);

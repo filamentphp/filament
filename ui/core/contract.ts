@@ -25,8 +25,6 @@ export type SchemaColumns = number
 /** The panel page being shown, sent as the `page` prop. */
 export interface Page {
     title: string
-    /** Registered names and formats; color values live in the stylesheet. */
-    colors?: ColorRegistration[]
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
      * `component` (its absolute key, such as `settings.city`), `method`,
@@ -212,13 +210,8 @@ export interface SectionProps extends DisclosureProps {
     aside?: boolean
 }
 
-/** A built-in semantic color or a registered stylesheet name. */
+/** A semantic, Tailwind or custom stylesheet color name. */
 export type Color = string
-
-/** A registered color, using `--{name}`, `--{name}-light/dark`, or `--{name}-{shade}`. */
-export type ColorRegistration =
-    | { name: string; format: 'single' | 'pair' }
-    | { name: string; format: 'palette'; shades: number[] }
 
 /** A schema text's font size. */
 export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'

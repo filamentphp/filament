@@ -2,18 +2,54 @@
 
 use Filament\Color;
 use Filament\Context;
+use Filament\Expression;
 use Filament\Page;
 use Filament\Schema\Components\Text;
 
-it('rejects malformed and duplicate registrations and untyped color configuration', function (): void {
-    expect(fn () => Color::single('bad; color: red'))->toThrow(InvalidArgumentException::class)
-        ->and(fn () => Color::palette('brand'))->toThrow(InvalidArgumentException::class)
-        ->and(fn () => Color::palette('brand', 100, 100))->toThrow(InvalidArgumentException::class)
-        ->and(fn () => Color::palette('brand', 1001))->toThrow(InvalidArgumentException::class)
-        ->and(fn () => Page::make('colors')->colors(Color::single('navy'), Color::pair('navy')))->toThrow(InvalidArgumentException::class);
+enum PlanColor: string
+{
+    case Premium = 'brand-2';
+    case Invalid = 'Brand';
+}
 
-    $context = app(Context::class);
-    expect(fn () => Text::make('Invalid callback')->color(static fn (): string => 'navy')->getProps($context))
-        ->toThrow(LogicException::class)
-        ->and(fn () => Text::make('Invalid')->color('navy')->getProps($context))->toThrow(LogicException::class);
+enum NumericColor: int
+{
+    case Red = 1;
+}
+
+it('renders application enum values in fixed colors, callbacks and browser expressions', function (): void {
+    $page = Page::make('plans')->schema([
+        Text::make('Fixed')->color(PlanColor::Premium),
+        Text::make('Callback')->color(static fn (): PlanColor => PlanColor::Premium),
+        Text::make('Expression')->color(Expression::when(Expression::state('plan')->is('free'), then: Color::Indigo, otherwise: PlanColor::Premium)),
+    ]);
+
+    $schema = $page->getProps(app(Context::class), '/plans')['schema'];
+
+    expect($schema[0]['props']->color)->toBe('brand-2')
+        ->and($schema[1]['props']->color)->toBe('brand-2')
+        ->and($schema[2]['props']->color)->toBe('brand-2')
+        ->and($schema[2]['expressions']->color['if'][1])->toBe(['value' => 'indigo'])
+        ->and($schema[2]['expressions']->color['if'][2])->toBe(['value' => 'brand-2']);
+});
+
+it('restores gray when a callback or expression returns `null` without losing the alternative', function (): void {
+    $page = Page::make('colors')->schema([
+        Text::make('Callback')->color(static fn (): ?string => null),
+        Text::make('Expression')->color(Expression::when(Expression::state('plan')->is('pro'), then: 'brand', otherwise: null)),
+    ]);
+
+    $schema = $page->getProps(app(Context::class), '/colors')['schema'];
+
+    expect($schema[0]['props']->color)->toBe('gray')
+        ->and($schema[1]['props']->color)->toBe('gray')
+        ->and($schema[1]['expressions']->color['if'][1])->toBe(['value' => 'brand'])
+        ->and($schema[1]['expressions']->color['if'][2])->toBe(['value' => null]);
+});
+
+it('rejects malformed names and integer-backed colors', function (): void {
+    foreach (['', '1brand', "brand\n", PlanColor::Invalid, NumericColor::Red, static fn (): NumericColor => NumericColor::Red] as $color) {
+        expect(fn () => Text::make('Invalid')->color($color)->getProps(app(Context::class)))
+            ->toThrow(LogicException::class, 'Unsupported text color');
+    }
 });

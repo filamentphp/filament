@@ -7,7 +7,7 @@ import type {
     TextSize,
     TextWeight,
 } from '../../../core/contract'
-import { Schema, Select, Text } from '../../../react'
+import { Badge, Schema, Select, Text } from '../../../react'
 
 const defaults = {
     color: 'gray',
@@ -140,6 +140,7 @@ createRoot(document.getElementById('root')!).render(
                         badge
                     />
                 ))}
+                <Badge color="success">Standalone success</Badge>
                 {sizes.map((size) => (
                     <Text
                         {...defaults}
