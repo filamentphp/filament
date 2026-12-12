@@ -55,8 +55,9 @@ it('keeps nested repeater keys when a hook replaces the parent and updates a chi
                 Repeater::make('members')->schema([TextInput::make('name')]),
             ]),
             TextInput::make('trigger')->afterStateUpdated(static function (Set $set): void {
-                $set('teams', ['t' => ['members' => ['a', 'b']]]);
+                $set('teams', ['t' => ['members' => ['a', 'b']], 'u' => ['members' => ['c', 'd']]]);
                 $set('teams.t.members.a.name', 'Ada');
+                $set('teams.u.members.d', (object) ['name' => 'Dorothy']);
             }),
         ]),
     ])])->register();
@@ -68,6 +69,8 @@ it('keeps nested repeater keys when a hook replaces the parent and updates a chi
 
     expect($state['teams.t.members'])->toBe(['a', 'b']);
     expect($state['teams.t.members.a.name'])->toBe('Ada');
+    expect($state['teams.u.members'])->toBe(['c', 'd']);
+    expect($state['teams.u.members.d.name'])->toBe('Dorothy');
 });
 
 it('restores protected collection subtrees before descendants without exposing hidden state to expressions', function (): void {

@@ -3,6 +3,7 @@
 namespace Filament\Forms;
 
 use Illuminate\Support\Arr;
+use stdClass;
 
 class State
 {
@@ -25,7 +26,9 @@ class State
 
         // A scalar can only be a field inside an item, never the item itself.
         // Its immediate parent may look like a list of keys when fields have numeric names.
-        foreach (array_slice(explode('.', $path), 0, is_array($value) ? -1 : -2) as $segment) {
+        $canBeItem = is_array($value) || $value instanceof stdClass;
+
+        foreach (array_slice(explode('.', $path), 0, $canBeItem ? -1 : -2) as $segment) {
             $prefix[] = $segment;
             $parent = implode('.', $prefix);
             $current = $this->get($parent);
