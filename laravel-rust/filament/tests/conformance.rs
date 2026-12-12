@@ -2,6 +2,8 @@
 //! against the fixture panel that `conformance/README.md` describes.
 
 mod common;
+#[path = "conformance/entries.rs"]
+mod entries;
 #[path = "conformance/fill_callbacks.rs"]
 mod fill_callbacks;
 #[path = "conformance/persistence.rs"]
@@ -174,6 +176,7 @@ fn fixture() -> Panel {
         schema_layout(),
         dynamic_items(),
         section_slots::page(),
+        entries::page(),
         subjects::page(),
         Page::new("numbers").title("Numbers").schema([numbers()]),
         persistence::page(),
@@ -1953,8 +1956,15 @@ fn section_collapse() -> Page {
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text
 /// keyed `received`, lists them: each by its path, sorted, with its JSON value.
-fn recording(key: &str, mut schema: Vec<Component>) -> Form {
-    let received = Arc::new(Mutex::new(None::<Value>));
+fn recording(key: &str, schema: Vec<Component>) -> Form {
+    recording_into(key, schema, Arc::default())
+}
+
+fn recording_into(
+    key: &str,
+    mut schema: Vec<Component>,
+    received: Arc<Mutex<Option<Value>>>,
+) -> Form {
     let listed = Arc::clone(&received);
 
     schema.push(

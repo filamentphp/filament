@@ -72,6 +72,8 @@ type where struct {
 	path      string
 	hidden    bool
 	disabled  bool
+	// entryValue is local to an entry's render, including its prop callbacks.
+	entryValue any
 	// rendersHidden is whether a component around it is hidden by a
 	// setting the browser can't follow, so it renders hidden; locked
 	// whether one is disabled by such a setting, or the form is; and

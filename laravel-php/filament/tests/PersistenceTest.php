@@ -12,6 +12,7 @@ use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
+use Filament\Schema\Components\Entry;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
 use Filament\Schema\Method;
@@ -1236,6 +1237,32 @@ it('does not revive excluded singular relationships injected by a collection tra
     ]])->assertOk()->assertJsonMissingPath('errors');
     expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Updated with reply', 'Updated without reply', 'Added by transform']);
     expect(PersistedReply::count())->toBe(1)->and($reply->fresh()->body)->toBe('Original reply');
+});
+
+it('reads entries from each related subject and its immediate parent, not the editable item state', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $first = $post->comments()->create(['body' => 'First']);
+    $second = $post->comments()->create(['body' => 'Second']);
+
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship('comments')->schema([
+            TextInput::make('body')->live(),
+            Entry::make('body')->tooltip(static fn (string $value, PersistedPost $parentSubject): string => $parentSubject->title . ': ' . $value),
+            Entry::make('summary')
+                ->subject(static fn (PersistedComment $subject): object => (object) ['summary' => strtoupper($subject->body)])
+                ->value(static fn (stdClass $subject, PersistedComment $parentSubject): string => $parentSubject->body . ': ' . $subject->summary),
+        ]),
+    ]));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['comments.a.body'], 'state' => [
+        'comments' => ['a', 'b'],
+        'comments.a._record' => $second->id, 'comments.a.body' => 'Edited',
+        'comments.b._record' => $first->id, 'comments.b.body' => 'Draft',
+    ]])->assertOk()
+        ->assertJsonPath('schema.0.schema.0.schema.1.props.tooltip', 'Original: Second')
+        ->assertJsonPath('schema.0.schema.0.schema.2.props.value', 'Second: SECOND')
+        ->assertJsonPath('schema.0.schema.1.schema.1.props.tooltip', 'Original: First')
+        ->assertJsonPath('schema.0.schema.1.schema.2.props.value', 'First: FIRST');
 });
 
 it('provides authorized related scopes to callbacks and rejects foreign selectors before exposing records', function (): void {

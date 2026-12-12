@@ -13,6 +13,7 @@ import {
     components,
     registerBuiltIns,
 } from './components'
+import { Entry } from './entry'
 import { Form, FormContext } from './form'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
@@ -41,6 +42,18 @@ registerBuiltIns({
         </Section>
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
+    entry: (
+        props: SchemaComponentProps['entry'],
+        children,
+        _schema,
+        _key,
+        _layout,
+        slots,
+    ) => (
+        <Entry {...props} slots={slots}>
+            {children}
+        </Entry>
+    ),
     form: (
         props: SchemaComponentProps['form'],
         _children,

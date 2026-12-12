@@ -39,6 +39,7 @@ pub struct Context {
     pub(crate) persistent: bool,
     pub(crate) item_subjects: Arc<HashMap<String, Option<Arc<Scope>>>>,
     pub(crate) replacement: Option<Replacement>,
+    pub(crate) entry_value: Option<Arc<Value>>,
     request: Arc<Request>,
     state: FormState,
     old: Value,
@@ -67,6 +68,7 @@ impl Context {
             persistent: false,
             item_subjects: Arc::default(),
             replacement: None,
+            entry_value: None,
             request: Arc::new(request),
             state: FormState::default(),
             old: Value::Null,
@@ -102,6 +104,7 @@ impl Context {
             persistent: self.persistent,
             item_subjects: Arc::clone(&self.item_subjects),
             replacement: None,
+            entry_value: self.entry_value.clone(),
             request: Arc::clone(&self.request),
             state: FormState::new(values),
             old: Value::Null,
@@ -272,6 +275,13 @@ impl Context {
     #[must_use]
     pub fn get_string(&self, path: &str) -> Option<String> {
         self.state.get_string(&relative(&self.container, &[], path))
+    }
+
+    /// The displayed value, including any default, in an [`Entry`](crate::schema::Entry)'s
+    /// presentation and custom props callbacks. Elsewhere this is `null`.
+    #[must_use]
+    pub fn entry_value(&self) -> &Value {
+        self.entry_value.as_deref().unwrap_or(&Value::Null)
     }
 
     /// Sets the value at the state path `path` relative to the component's container, as

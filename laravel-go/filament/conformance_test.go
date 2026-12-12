@@ -551,6 +551,7 @@ func conformanceFixture() *filament.Panel {
 		schemaLayoutConformancePage(),
 		dynamicItemsConformancePage(),
 		sectionSlotsConformancePage(),
+		entriesConformancePage(),
 		filament.NewPage("protected-defaults").Schema([]filament.Component{
 			recordingConformanceForm("form",
 				filament.NewRepeater("items").Schema([]filament.Component{
@@ -1373,6 +1374,10 @@ func repeaterSimpleConformancePage() *filament.Page {
 // values it receives, and whose last component, a text keyed received, lists
 // them: each by its path, sorted, with its JSON value.
 func recordingConformanceForm(key string, components ...filament.Component) *filament.Form {
+	return recordingConformanceFormWithFill(key, nil, components...)
+}
+
+func recordingConformanceFormWithFill(key string, initial map[string]any, components ...filament.Component) *filament.Form {
 	var (
 		lock     sync.Mutex
 		received map[string]any
@@ -1397,7 +1402,21 @@ func recordingConformanceForm(key string, components ...filament.Component) *fil
 		return strings.Join(lines, ", "), nil
 	})
 
-	return filament.NewForm(key).
+	form := filament.NewForm(key)
+	if initial != nil {
+		form.FillUsing(func(*filament.Context) (any, error) {
+			lock.Lock()
+			defer lock.Unlock()
+
+			if received == nil {
+				return initial, nil
+			}
+
+			return received, nil
+		})
+	}
+
+	return form.
 		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 			lock.Lock()
 			defer lock.Unlock()

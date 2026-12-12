@@ -9,7 +9,7 @@ use crate::props::{Prop, Props};
 use crate::schema::{ComponentSchema, Gap, Method, Responsive};
 use crate::{Context, Schema};
 
-/// Where a [`Repeater`]'s add button sits under its items.
+/// Where a [`Repeater`]'s add button or an [`Entry`](crate::schema::Entry)'s value sits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]

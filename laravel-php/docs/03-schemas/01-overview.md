@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-A schema arranges components inside a page or another component. You can use sections, text, [forms and fields](../04-forms/01-overview.md), or your own components. For example, a section groups content under a heading:
+A schema arranges components inside a page or another component. You can use sections, text, [read-only entries](04-entries.md), [forms and fields](../04-forms/01-overview.md), or your own components. For example, a section groups content under a heading:
 
 ```php
 use Filament\Schema\Components\Section;

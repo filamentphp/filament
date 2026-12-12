@@ -27,7 +27,14 @@ import (
 // the user mustn't see with a callback instead.
 type Expression[T any] struct{ node *expressionNode }
 
-func (Expression[T]) isExpression() {}
+type anyExpression interface {
+	resolveExpression(ctx *Context) (any, error)
+}
+
+// Convert the JSON result to T before a setting accepting any sees it.
+func (e Expression[T]) resolveExpression(ctx *Context) (any, error) {
+	return Prop[T]{expr: e.node}.Resolve(ctx)
+}
 
 // Operand is a value that an expression compares: the value at a state path,
 // from [State], or a fixed one, from [Value].
@@ -91,7 +98,7 @@ func (e Operand) Is(value any) Expression[bool] {
 		return operation[bool]("eq", e.node, operand.node)
 	case *Operand:
 		return operation[bool]("eq", e.node, operand.node)
-	case interface{ isExpression() }:
+	case anyExpression:
 		panic("filament: comparison arguments must be literal JSON values or operands, not expressions")
 	}
 

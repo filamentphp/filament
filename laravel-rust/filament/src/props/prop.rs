@@ -190,6 +190,22 @@ fixed_props!(
     Value
 );
 
+macro_rules! scalar_props {
+    ($($type:ty),*) => {
+        $(
+            impl From<$type> for Prop<Value> {
+                fn from(value: $type) -> Self {
+                    Self::fixed(value.into())
+                }
+            }
+        )*
+    };
+}
+
+scalar_props!(
+    bool, &str, String, u8, u16, u32, u64, usize, i8, i16, i32, i64, isize, f32, f64
+);
+
 macro_rules! number_props {
     ($($type:ty),*) => {
         $(

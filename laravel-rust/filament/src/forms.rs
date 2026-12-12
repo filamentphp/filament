@@ -443,10 +443,10 @@ pub(crate) fn non_empty(text: String) -> Option<String> {
     Some(text).filter(|text| !text.is_empty())
 }
 
-/// The label of a field without one: the name after its last `.`, in kebab case as
+/// The label of a field or entry without one: the name after its last `.`, in kebab case as
 /// `Str::kebab()` makes it, with `-` and `_` as spaces and the first letter uppercased. So
 /// `owner_id` becomes "Owner id" and `siteName` becomes "Site name".
-fn default_label(name: &str) -> String {
+pub(crate) fn default_label(name: &str) -> String {
     let name = name.rsplit('.').next().unwrap_or(name);
 
     name.kebab().replace(['-', '_'], " ").upper_first()

@@ -8,7 +8,7 @@ import (
 	"go.laravel.com/web"
 )
 
-// Alignment is where a [Repeater]'s add button sits under its items.
+// Alignment positions an [Entry]'s content or a [Repeater]'s add button.
 type Alignment string
 
 const (

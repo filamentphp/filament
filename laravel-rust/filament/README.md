@@ -5,6 +5,6 @@
 
 Build admin panels for [Laravel Rust](https://laravel.com/rust) applications with Rust schemas and an Inertia + React frontend. The `filament-laravel` crate is imported as `filament`.
 
-Get started with the [installation guide](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/01-introduction/02-installation.md) and [quickstart](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/01-introduction/03-quickstart.md). Filament provides panels, pages, sections, text, forms, text inputs, selects and repeaters. You may also build custom components and fields, or opt into model and owned-relationship persistence.
+Get started with the [installation guide](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/01-introduction/02-installation.md) and [quickstart](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/01-introduction/03-quickstart.md). Filament provides panels, pages, sections, text, read-only entries, forms, text inputs, selects and repeaters. You may also build custom components and fields, or opt into model and owned-relationship persistence.
 
 Please open issues and pull requests in the [Filament monorepo](https://github.com/filamentphp/filament).

@@ -18,6 +18,7 @@ Page::new("dashboard")
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
+- [Entries](entries) display labelled, read-only values.
 - Text shows a paragraph, with `Text::new("...")`. Change it with `content()`. It has the `key()`, `hidden()` and `visible()` methods a section has.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 

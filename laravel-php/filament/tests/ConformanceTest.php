@@ -17,6 +17,7 @@ use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
+use Filament\Schema\Components\Entry;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
 use Filament\Schema\Gap;
@@ -416,6 +417,38 @@ class ConformanceFixture
             static::sectionSlotsPage(),
             Page::make('text-colors')->schema([static::textColors()]),
             static::customColors(),
+            static::entriesPage(),
+        ]);
+    }
+
+    protected static function entriesPage(): Page
+    {
+        $data = ['customer' => ['contacts' => [['display_name' => 'Ada']], 'secret' => 'Private']];
+
+        return Page::make('entries')->schema([
+            Entry::make('customer.contacts.0.display_name')->key('customer')->data($data)
+                ->default(static fn (): never => throw new RuntimeException('Unexpected entry default'))
+                ->inlineLabel()->alignment(Alignment::End)
+                ->tooltip(static fn (string $value): string => 'Customer: ' . $value)
+                ->url('/customers/42')->openUrlInNewTab()
+                ->slot('belowLabel', [Text::make('Primary contact')]),
+            Entry::make('count')->value(0)->default(9)->placeholder('Unknown')->hiddenLabel(),
+            Entry::make('enabled')->value(false)->default(true),
+            Entry::make('plan')->data(['plan' => 'Private'])->value(null)->default('Standard')
+                ->tooltip(static fn (string $value): string => 'Plan: ' . $value),
+            Entry::make('missing')->data($data)->placeholder('Not provided'),
+            Entry::make('secret')->key('secret')->hidden()
+                ->value(static fn (): never => throw new RuntimeException('Hidden entry evaluated'))
+                ->slot('afterContent', static fn (): never => throw new RuntimeException('Hidden slot evaluated')),
+            ConformanceScore::make('rating')->value(4)->maximum(5),
+            Entry::make('boundary')->value(9007199254740991),
+            Entry::make('identifier')->value(9007199254740993),
+            Entry::make('negative')->default(-9007199254740993),
+            static::recordingForm('edit', [
+                TextInput::make('city'),
+                Entry::make('summary')->value(static fn (Context $context): string => 'City: ' . $context->getString('city'))
+                    ->label(Expression::when(Expression::state('city')->is('York'), then: 'Office', otherwise: 'Location')),
+            ], initial: ['city' => 'Bath']),
         ]);
     }
 
@@ -1365,11 +1398,18 @@ class ConformanceFixture
         ]);
     }
 
-    protected static function recordingForm(string $key, array $components): Form
+    protected static function recordingForm(string $key, array $components, ?array $initial = null): Form
     {
         $received = null;
+        $form = Form::make($key);
 
-        return Form::make($key)->submitUsing(function (Context $context, array $data) use (&$received, $components): void {
+        if ($initial !== null) {
+            $form->fillUsing(static function () use (&$received, $initial): array {
+                return $received ?? $initial;
+            });
+        }
+
+        return $form->submitUsing(function (Context $context, array $data) use (&$received, $components): void {
             // PHP arrays represent records and lists alike; JSON item records are objects.
             static::encodeEmptyItems($components, $context, $data);
             $received = $data;
@@ -1576,6 +1616,28 @@ class ConformanceEloquentPost extends Model {}
 class ConformanceStrictData
 {
     public function __construct(public ?string $name, public string $secret) {}
+}
+
+class ConformanceScore extends Entry
+{
+    protected int $maximum = 10;
+
+    public function maximum(int $maximum): static
+    {
+        $this->maximum = $maximum;
+
+        return $this;
+    }
+
+    public function getType(): string
+    {
+        return 'score';
+    }
+
+    public function getProps(Context $context): array
+    {
+        return [...parent::getProps($context), 'maximum' => $this->maximum];
+    }
 }
 
 class ConformanceNode extends Component

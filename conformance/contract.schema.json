@@ -380,6 +380,54 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "entry"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/EntryProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "form"
                         },
                         "key": {
@@ -971,6 +1019,71 @@
                 "bold"
             ],
             "description": "A schema text's font weight."
+        },
+        "EntryProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                    ],
+                    "description": "Includes any default. Only null displays the placeholder."
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "inlineLabel": {
+                    "type": "boolean"
+                },
+                "alignment": {
+                    "type": "string",
+                    "enum": [
+                        "start",
+                        "center",
+                        "end"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label",
+                "value",
+                "placeholder",
+                "hiddenLabel",
+                "inlineLabel",
+                "alignment",
+                "tooltip",
+                "url",
+                "openUrlInNewTab"
+            ],
+            "additionalProperties": false,
+            "description": "A labelled read-only value. Entries have no field name or form state."
         },
         "FormProps": {
             "type": "object",
@@ -1575,6 +1688,7 @@
                             "section",
                             "slot",
                             "text",
+                            "entry",
                             "form",
                             "text-input",
                             "select",
@@ -1674,6 +1788,9 @@
                 "text": {
                     "$ref": "#/definitions/TextProps"
                 },
+                "entry": {
+                    "$ref": "#/definitions/EntryProps"
+                },
                 "form": {
                     "$ref": "#/definitions/FormProps"
                 },
@@ -1694,6 +1811,7 @@
                 "section",
                 "slot",
                 "text",
+                "entry",
                 "form",
                 "text-input",
                 "select",

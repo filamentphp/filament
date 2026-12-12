@@ -7,6 +7,7 @@ export type {
     Expression,
     CustomSchemaComponent,
     DisclosureProps,
+    EntryProps,
     FieldProps,
     FormProps,
     FormValue,
@@ -42,6 +43,7 @@ export {
 } from './disclosure'
 export { Section } from './section'
 export { Text } from './text'
+export { Entry } from './entry'
 export { Button, type ButtonProps } from './button'
 export { Badge, type BadgeProps } from './badge'
 export { useColor } from './colors'

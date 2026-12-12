@@ -74,6 +74,7 @@ export interface SchemaComponentProps {
         slot: string
     }
     text: TextProps
+    entry: EntryProps
     form: FormProps
     'text-input': TextInputFieldProps
     select: SelectFieldProps
@@ -256,6 +257,20 @@ export interface TextProps {
     size: TextSize | null
     weight: TextWeight | null
     badge: boolean
+}
+
+/** A labelled read-only value. Entries have no field name or form state. */
+export interface EntryProps {
+    label: string
+    /** Includes any default. Only null displays the placeholder. */
+    value: string | number | boolean | null
+    placeholder: string | null
+    hiddenLabel: boolean
+    inlineLabel: boolean
+    alignment: 'start' | 'center' | 'end'
+    tooltip: string | null
+    url: string | null
+    openUrlInNewTab: boolean
 }
 
 /** The `props` of a `form` component. Its fields are in its `schema`. */

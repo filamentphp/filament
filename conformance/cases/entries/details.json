@@ -1,0 +1,166 @@
+{
+    "description": "Entries project data, apply defaults before presentation and render ordinary named children. Only fields own form state, even when the request supplies an entry value.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/entries",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "entry",
+                                    "key": "customer",
+                                    "props": {
+                                        "label": "Display name",
+                                        "value": "Ada",
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": true,
+                                        "alignment": "end",
+                                        "tooltip": "Customer: Ada",
+                                        "url": "/customers/42",
+                                        "openUrlInNewTab": true
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "slot",
+                                            "key": "customer.belowLabel",
+                                            "props": { "slot": "belowLabel" },
+                                            "schema": [
+                                                {
+                                                    "type": "text",
+                                                    "props": { "$etc": true, "content": "Primary contact" }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "entry",
+                                    "props": {
+                                        "label": "Count",
+                                        "value": 0,
+                                        "placeholder": "Unknown",
+                                        "hiddenLabel": true,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false
+                                    }
+                                },
+                                {
+                                    "type": "entry",
+                                    "props": { "$etc": true, "label": "Enabled", "value": false }
+                                },
+                                {
+                                    "type": "entry",
+                                    "props": { "$etc": true, "value": "Standard", "tooltip": "Plan: Standard" }
+                                },
+                                {
+                                    "type": "entry",
+                                    "props": { "$etc": true, "value": null, "placeholder": "Not provided" }
+                                },
+                                { "type": "entry", "key": "secret", "hidden": true, "props": {} },
+                                {
+                                    "type": "score",
+                                    "props": { "$etc": true, "label": "Rating", "value": 4, "maximum": 5 }
+                                },
+                                {
+                                    "type": "entry",
+                                    "props": { "$etc": true, "value": 9007199254740991 }
+                                },
+                                {
+                                    "type": "entry",
+                                    "props": { "$etc": true, "value": "9007199254740993" }
+                                },
+                                {
+                                    "type": "entry",
+                                    "props": { "$etc": true, "value": "-9007199254740993" }
+                                },
+                                {
+                                    "type": "form",
+                                    "key": "edit",
+                                    "props": { "$etc": true, "state": { "city": "Bath" } },
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "entry",
+                                            "props": { "$etc": true, "value": "City: Bath", "label": "Location" },
+                                            "expressions": {
+                                                "label": {
+                                                    "if": [
+                                                        {
+                                                            "filled": {
+                                                                "if": [
+                                                                    { "eq": [{ "state": "city" }, { "value": "York" }] },
+                                                                    { "value": "Office" },
+                                                                    { "value": "Location" }
+                                                                ]
+                                                            }
+                                                        },
+                                                        {
+                                                            "if": [
+                                                                { "eq": [{ "state": "city" }, { "value": "York" }] },
+                                                                { "value": "Office" },
+                                                                { "value": "Location" }
+                                                            ]
+                                                        },
+                                                        { "value": "Summary" }
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/entries",
+                "json": {
+                    "component": "edit",
+                    "method": "submit",
+                    "state": { "city": "York", "summary": "forged" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": { "city": "York" },
+                        "schema": [
+                            "$any",
+                            {
+                                "$etc": true,
+                                "type": "entry",
+                                "props": { "$etc": true, "value": "City: York", "label": "Office" }
+                            },
+                            {
+                                "type": "text",
+                                "key": "edit.received",
+                                "props": { "$etc": true, "content": "city: \"York\"" }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

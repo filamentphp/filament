@@ -1,0 +1,72 @@
+---
+title: Read-only entries
+---
+
+## Introduction
+
+Use `Entry` to show a labelled value anywhere in a schema. Configure it in [Laravel PHP](../../laravel-php/docs/03-schemas/04-entries.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/06-entries.md) or [Laravel Go](../../laravel-go/docs/03-schemas/06-entries.md). The same renderer works outside a panel with the [component styles](overview#importing-components-and-styles):
+
+```tsx
+import { Schema } from '@filament-hq/ui/react'
+
+export function Details() {
+    return (
+        <Schema schema={[{
+            type: 'entry',
+            props: {
+                label: 'Account owner',
+                value: 'Ada Lovelace',
+                placeholder: 'Unassigned',
+                hiddenLabel: false,
+                inlineLabel: true,
+                alignment: 'start',
+                tooltip: 'View profile',
+                url: '/people/42',
+                openUrlInNewTab: false,
+            },
+        }]} />
+    )
+}
+```
+
+The server sends the resolved `value`, including any default. A `null` value shows the placeholder. Zero, `false` and empty strings are values. Entries have no field `name`, never call `useField()` and add nothing to the surrounding form's submission. Fields you deliberately place in their child schemas still belong to the form.
+
+Integers outside JavaScript's safe range (±9,007,199,254,740,991) arrive as decimal strings. Keep them as strings in custom renderers to preserve every digit.
+
+Authorize data before sending it. A browser visibility expression can hide content that is already in the page, including links, tooltips and child schemas.
+
+## Presenting a value
+
+`hiddenLabel` keeps the label as the group's accessible name. `inlineLabel` places a visible label beside the content. `alignment` positions the value at `start`, `center` or `end` in the current reading direction.
+
+Only the value or placeholder becomes a link. Use relative or HTTP(S) URLs. Other protocols render without a link. Validate the destination in your application, including the host if you restrict external navigation. `openUrlInNewTab` opens a new tab without giving it access to the opener. A tooltip describes the value on hover and keyboard focus. Put essential details in visible content instead.
+
+Pass [named schemas](custom-components#rendering-named-slots) as `slots`. Use `aboveLabel`, `beforeLabel`, `afterLabel` and `belowLabel` around the label, and `aboveContent`, `beforeContent`, `afterContent` and `belowContent` around the value. The body follows `belowContent`. Place controls here so they keep their own names and stay outside the link.
+
+## Creating a custom entry
+
+Register a renderer under the type your backend sends. For example, a `score` entry adds a `maximum` prop. Pass the common props, slots and children to `Entry` and customize just the non-null value:
+
+```tsx
+import { Entry, type EntryProps, registerComponents } from '@filament-hq/ui/react'
+
+interface ScoreProps extends EntryProps {
+    maximum: number
+}
+
+registerComponents({
+    score: ({ maximum, ...props }: ScoreProps, children, _schema, _key, _layout, slots) => (
+        <Entry
+            {...props}
+            slots={slots}
+            renderValue={(value) => (
+                <strong dir="ltr">{`${value} / ${maximum}`}</strong>
+            )}
+        >
+            {children}
+        </Entry>
+    ),
+})
+```
+
+For panel pages, pass the same renderer in the [page resolver's `components` option](custom-components). Keep `renderValue` non-interactive and give its output a readable text equivalent. React escapes text. Your renderer is responsible for any markup it introduces.

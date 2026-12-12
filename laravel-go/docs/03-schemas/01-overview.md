@@ -21,6 +21,7 @@ filament.NewPage("dashboard").
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
+- [Entries](entries) display labelled, read-only values.
 - Text shows a paragraph, with `NewText("...")`. Change it with `Content()`. It has the `Key()`, `Hidden()` and `Visible()` methods a section has.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 

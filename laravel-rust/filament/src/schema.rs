@@ -1,5 +1,6 @@
 //! Schemas: trees of components that make up a page's content.
 
+mod entry;
 mod layout;
 mod section;
 mod text;
@@ -19,6 +20,7 @@ use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject};
 
+pub use entry::Entry;
 pub(crate) use layout::SchemaLayout;
 pub use layout::{Breakpoint, Gap, Responsive, Span};
 pub use section::{HeadingLevel, Section};
