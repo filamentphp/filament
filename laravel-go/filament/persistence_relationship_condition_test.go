@@ -96,6 +96,52 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 	}
 }
 
+func TestALayoutSubjectCannotRedirectOwnedRelationshipLookups(t *testing.T) {
+	var article persistedArticle
+	var note persistedNote
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Schema([]filament.Component{
+		filament.NewSection("Outer").Subject(filament.NewSubject[subjectPost]()).Schema([]filament.Component{
+			filament.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
+				filament.NewTextInput("body"),
+				filament.NewSection("Inner").Subject(nil).Schema([]filament.Component{
+					filament.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").Schema([]filament.Component{
+						filament.NewTextInput("content").Label(func(ctx *filament.Context) (string, error) {
+							owner, err := ctx.ParentSubject[persistedNote]()
+							if err != nil || owner == nil || owner.ID != note.ID {
+								return "", errors.New("annotation lost its owning note")
+							}
+							annotation, err := ctx.Subject[persistedAnnotation]()
+							if err != nil || annotation == nil || annotation.NoteID != note.ID {
+								return "", errors.New("annotation was not resolved")
+							}
+
+							return annotation.Content, nil
+						}),
+					}),
+				}),
+			}),
+		}),
+	}))
+	article = persistedArticle{Title: "Article", Owner: "Trusted"}
+	note = persistedNote{Body: "Note"}
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.CreateRelated(client.Context(), &note, "annotation", &persistedAnnotation{Content: "Original"}); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(editPage).AssertOK()
+	assertSubmitted(t, submit(client, map[string]any{
+		"notes": []string{"row"}, "notes.row._record": note.ID, "notes.row.body": "Note", "notes.row.annotation.content": "Changed",
+	}))
+	client.AssertDatabaseHas("persisted_annotations", db.Values{"note_id": note.ID, "content": "Changed"})
+}
+
 func TestPersistenceCallbacksKeepExplicitInheritedAndClearedSubjects(t *testing.T) {
 	var selected int64
 	seen := map[string]int{}

@@ -92,7 +92,11 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 				// A dynamic schema can introduce a collection after the initial
 				// fill. Load it under its current owner before assigning item keys.
 				if !ok && f.persistence != nil && (convert || entry.field.relationship != nil) {
-					value, ok, err = persistenceFieldValue(resolved.contextFor(ctx, index, values), entry.field)
+					here := resolved.contextFor(ctx, index, values)
+					if entry.field.relationship != nil {
+						here.subject = entry.owner
+					}
+					value, ok, err = persistenceFieldValue(here, entry.field)
 					if err != nil {
 						return nil, err
 					}

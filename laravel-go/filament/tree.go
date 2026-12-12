@@ -98,6 +98,7 @@ type entry struct {
 	// [ComponentBase.Schema] callback.
 	dynamic      bool
 	subject      *subjectScope
+	owner        *subjectScope
 	itemSubjects map[string]*subjectScope
 }
 
@@ -165,6 +166,22 @@ type resolveMode struct {
 	dynamic bool
 	ctx     context.Context
 	state   *FormState
+	// Only the persistent form and mapped relationships change the owner.
+	// A plain layout can override or clear its callbacks' subject independently.
+	owner *subjectScope
+}
+
+func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipSetting, address string) (*Context, error) {
+	ctx.subject = cmp.Or(m.owner, ctx.subject)
+	bound, err := (subjectSetting{set: true, value: relationship.subject}).context(ctx, address+"/relationship")
+	if err != nil {
+		return nil, err
+	}
+	if m.owner != nil {
+		m.owner = bound.subject
+	}
+
+	return bound, nil
 }
 
 // resolveTree resolves components, inside components whose absolute key has
@@ -301,6 +318,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			}
 		}
 		if mode.live {
+			here.owner = mode.owner
 			setting := subjectSetting{}
 			ownKey := ""
 			if field, ok := component.(Field); ok {
@@ -309,8 +327,15 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			} else if settings := settingsOf(component); settings != nil {
 				setting = settings.subject
 				ownKey = settings.key
-				if !setting.set && settings.relationship != nil {
-					setting = subjectSetting{set: true, value: settings.relationship.subject}
+				if relationship != nil && (!setting.set || mode.owner != nil) {
+					source := at(mode.ctx, where{container: statePath}, copyState(mode.state))
+					bound, err := mode.bindRelationship(source, relationship, strings.Join(keys, ".")+"/"+location+"/"+ownKey)
+					if err != nil {
+						return err
+					}
+					if !setting.set {
+						mode.ctx = bound
+					}
 				}
 			}
 			if setting.set {
@@ -379,9 +404,9 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				itemState := with(fieldState, item)
 				itemMode := mode
 				itemSubject := here.subject
-				if mode.live && component.base().relationship != nil {
-					bound, err := (subjectSetting{set: true, value: component.base().relationship.subject}).context(
-						at(mode.ctx, where{container: fieldState, path: strings.Join(itemState, ".")}, mode.state), strings.Join(itemKeys, ".")+"/relationship")
+				if mode.live && relationship != nil {
+					source := at(mode.ctx, where{container: fieldState, path: strings.Join(itemState, ".")}, mode.state)
+					bound, err := itemMode.bindRelationship(source, relationship, strings.Join(itemKeys, "."))
 					if err != nil {
 						return err
 					}

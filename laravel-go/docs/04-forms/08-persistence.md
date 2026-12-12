@@ -130,7 +130,7 @@ filament.NewForm("post").
 
 If a dynamic schema adds the comments repeater after the form loads, Filament fills it from the post's authorized comments. Submitting the form before the browser has received the repeater leaves the comments unchanged. Once the browser has the list, Filament keeps its item keys and unsaved edits.
 
-Related records resolve through the owner's relationship, not a global lookup. Their callbacks receive the related-model subject, with a `nil` record for new items. Custom fields embedding `FieldBase` and layouts embedding `ComponentBase` have the same APIs. Give each relationship a distinct state path within its persistence scope, even when component keys differ.
+Related records resolve through the owner's relationship, not a global lookup. Overriding or clearing `Subject()` on a surrounding layout changes its callbacks' context without changing which record owns the relationship. Related callbacks receive the related-model subject, with a `nil` record for new items. Custom fields embedding `FieldBase` and layouts embedding `ComponentBase` have the same APIs. Give each relationship a distinct state path within its persistence scope, even when component keys differ.
 
 The submitted shape determines the write:
 

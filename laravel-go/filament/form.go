@@ -171,7 +171,11 @@ func (f *Form) tree(ctx context.Context, key string, state *FormState) (*tree, e
 		return resolved, nil
 	}
 
-	resolved, err := resolveTree(f.schema, levels(key), resolveMode{live: true, ctx: ctx, state: state})
+	mode := resolveMode{live: true, ctx: ctx, state: state}
+	if f.persistence != nil {
+		mode.owner = ctx.(*Context).subject
+	}
+	resolved, err := resolveTree(f.schema, levels(key), mode)
 	if err != nil {
 		return nil, err
 	}

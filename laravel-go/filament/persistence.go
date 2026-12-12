@@ -1257,7 +1257,7 @@ func (p *ModelPersistence[T]) reconstructedSchema(ctx *Context) ([]Component, er
 			resolved.entries = slices.Clone(source.entries)
 		}
 		start := len(resolved.entries)
-		if err := resolved.walk(p.schema, nil, ctx.where.container, -1, resolveMode{live: true, ctx: ctx, state: state}); err != nil {
+		if err := resolved.walk(p.schema, nil, ctx.where.container, -1, resolveMode{live: true, ctx: ctx, state: state, owner: ctx.subject}); err != nil {
 			return nil, err
 		}
 		resolved.index()
