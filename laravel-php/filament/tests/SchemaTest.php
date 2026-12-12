@@ -1,15 +1,24 @@
 <?php
 
+use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
+use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schema\Components\Action;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\Method;
+use Filament\Schema\Modal;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 it('renders nested components through the public extension API with absolute keys', function (): void {
     Panel::make('admin')->pages([
@@ -236,6 +245,1067 @@ it('rejects children and schema callbacks on text without evaluating them', func
         expect(fn () => Text::make('Content')->schema($schema))->toThrow(LogicException::class);
     }
 });
+
+it('renders schema button presentations and executes their own actions without a form', function (): void {
+    $calls = 0;
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('refresh')->iconButton()->link()->button()->key('refresh')->modal(Modal::make()->slideOver(static fn (): never => throw new RuntimeException('Replaced callback ran'))->slideOver()->slideOver(false)->heading('Refresh data?'))
+            ->url('/unused')->action(function () use (&$calls): string {
+                $calls++;
+
+                return 'Refreshed';
+            }),
+        Action::make('documentation')->button()->iconButton()->link()->action(static fn (): never => throw new RuntimeException('Replaced action ran'))->url('/docs'),
+        Action::make('open-documentation')->link()->button()->iconButton()->icon('external-link')->url('/docs'),
+        Action::make('disabled')->disabled()->action(static fn (): never => throw new RuntimeException('Disabled action ran')),
+        Action::make('hidden')->hidden()->action(static fn (): never => throw new RuntimeException('Hidden action ran')),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.presentation', 'button')
+        ->assertJsonPath('props.page.schema.0.props.url', null)
+        ->assertJsonPath('props.page.schema.0.props.surface', 'modal')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.props.heading', 'Refresh data?')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.props.slideOver', false)
+        ->assertJsonPath('props.page.schema.1.props.presentation', 'link')
+        ->assertJsonPath('props.page.schema.1.props.action', null)
+        ->assertJsonPath('props.page.schema.2.props.presentation', 'icon')
+        ->assertJsonPath('props.page.schema.2.props.icon', 'external-link');
+    expect($calls)->toBe(0);
+    $this->postJson('/admin/dashboard', ['component' => 'refresh', 'method' => 'action', 'state' => (object) []])
+        ->assertOk()->assertJsonPath('result', 'Refreshed');
+    expect($calls)->toBe(1);
+
+    foreach (['disabled' => 403, 'hidden' => 404] as $key => $status) {
+        $this->postJson('/admin/dashboard', ['component' => $key, 'method' => 'action', 'state' => (object) []])->assertStatus($status);
+    }
+});
+
+it('resolves colors on the opening action and clears them with `color(null)`', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('rename')->color(Color::Indigo)->schema([TextInput::make('title')])->action(static fn (): null => null),
+        Action::make('view')->link()->color(static fn (): string => 'navy'),
+        Action::make('publish')->color(Expression::when(Expression::state('status')->is('draft'), then: Color::Success, otherwise: null)),
+        Action::make('cancel')->color(static fn (): never => throw new RuntimeException('Replaced color ran'))->color(null)->close(),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.color', 'indigo')
+        ->assertJsonPath('props.page.schema.1.props.color', 'navy')
+        ->assertJsonPath('props.page.schema.2.props.color', null)
+        ->assertJsonPath('props.page.schema.2.expressions.color.if.1.value', 'success')
+        ->assertJsonMissingPath('props.page.schema.3.props.color');
+});
+
+it('rejects invalid action color names', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('view')->color('bad name'),
+    ])])->register();
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, "Unsupported action color ['bad name'].");
+});
+
+it('renders an action schema without an operation as modal content rather than inline children', function (): void {
+    $unused = static fn (): never => throw new RuntimeException('Unused confirmation ran');
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('details')->requiresConfirmation($unused)->modal(Modal::make()->lazy(false))->schema([Text::make('Details')]),
+        Action::make('help')->requiresConfirmation($unused)->modalHeading('Help'),
+        Action::make('go')->url('/')->modal(Modal::make()->schema(static fn (): array => []))->requiresConfirmation($unused),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonMissingPath('props.page.schema.0.schema')
+        ->assertJsonMissingPath('props.page.schema.0.props.requiresConfirmation')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.applyForm', null)
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.props.content', 'Details')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.1.schema.0.props.label', 'Close')
+        ->assertJsonMissingPath('props.page.schema.1.props.requiresConfirmation')
+        ->assertJsonMissingPath('props.page.schema.2.props.requiresConfirmation');
+    expect(fn () => Action::make('continue')->slot('footer', []))->toThrow(LogicException::class);
+});
+
+it('replaces confirmation and parent cancellation settings independently', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('archive')->modal(Modal::make()->heading('Archive?'))->requiresConfirmation()->action(static fn (): bool => true)
+            ->cancelParentActions('edit')->cancelParentActions()->cancelParentActionsOnClose('edit'),
+        Action::make('save')->requiresConfirmation()->requiresConfirmation(false)->submit()
+            ->cancelParentActions()->cancelParentActions(false)->cancelParentActionsOnClose()->cancelParentActionsOnClose(false),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.props.heading', 'Archive?')
+        ->assertJsonPath('props.page.schema.0.props.requiresConfirmation', true)
+        ->assertJsonPath('props.page.schema.0.props.cancelParentActions', true)
+        ->assertJsonPath('props.page.schema.0.props.cancelParentActionsOnClose', 'edit')
+        ->assertJsonMissingPath('props.page.schema.1.props.cancelParentActions')
+        ->assertJsonMissingPath('props.page.schema.1.props.cancelParentActionsOnClose')
+        ->assertJsonMissingPath('props.page.schema.1.props.actionName')
+        ->assertJsonMissingPath('props.page.schema.1.props.surface')
+        ->assertJsonPath('props.page.schema.1.props.submit', true);
+
+    expect(fn () => Schema::validate([Action::make('save')->requiresConfirmation()->submit('editor')->cancelParentActions()]))
+        ->toThrow(LogicException::class, 'Only an independent action can cancel parent actions on success.');
+
+    foreach (['cancelParentActions', 'cancelParentActionsOnClose'] as $method) {
+        expect(fn () => Schema::validate([Action::make('delete')->{$method}('')]))->toThrow(LogicException::class, 'A parent action key cannot be empty.');
+    }
+});
+
+it('configures confirmation independently of a shared modal and flat presentation settings', function (): void {
+    $modal = Modal::make()->heading('Continue?');
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->schema([
+            TextInput::make('status')->default('Draft'),
+            Action::make('save')->submit()->modal($modal)->modalHeading('Save?')->slideOver()
+                ->modalDescription('Save changes')->modalSubmitActionLabel('Save')->modalCancelActionLabel('Back')
+                ->modalSubmitActionUsing(static fn (Action $action): Action => $action->link())
+                ->extraModalFooterActions([Action::make('help')->url('/help')])
+                ->modalCancelActionUsing(static fn (): false => false)
+                ->requiresConfirmation(Expression::state('status')->is('Published')),
+            Action::make('leave')->url('/')->requiresConfirmation(static fn (Get $get): bool => $get('status') === 'Draft')
+                ->modalHeading('Replaced')->modal($modal),
+            Action::make('remove')->requiresConfirmation(false)->modal($modal)->close(),
+        ]),
+    ])])->register();
+
+    $response = $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk();
+    $save = $response->json('props.page.schema.0.schema.1');
+    expect($save['props']['requiresConfirmation'])->toBeFalse()
+        ->and($save['expressions']['requiresConfirmation'])->toBe(['eq' => [['state' => 'status'], ['value' => 'Published']]])
+        ->and($save['surfaces']['modal']['props'])->toMatchArray(['heading' => 'Save?', 'description' => 'Save changes', 'slideOver' => true, 'submitActionLabel' => 'Save', 'cancelActionLabel' => 'Back'])
+        ->and($save['surfaces']['modal']['content']['schema'][0]['schema'][0]['key'])->toBe('footer.help')
+        ->and($save['surfaces']['modal']['content']['schema'][0]['schema'][1]['props']['presentation'])->toBe('link');
+    $response->assertJsonPath('props.page.schema.0.schema.2.props.requiresConfirmation', true)
+        ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.props.heading', 'Continue?')
+        ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.props.slideOver', false)
+        ->assertJsonPath('props.page.schema.0.schema.3.props.requiresConfirmation', false)
+        ->assertJsonPath('props.page.schema.0.schema.3.surfaces.modal.props.heading', 'Continue?');
+});
+
+it('customizes default modal actions without changing their addresses', function (): void {
+    $unused = static fn (): never => throw new RuntimeException('Unused customization ran');
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('archive')->submit()->modal(Modal::make()
+            ->cancelActionUsing(static function (Action $action): void {
+                $action->key('changed')->label('Keep');
+            })
+            ->extraFooterActions([Action::make('help')->url('/help')])
+            ->submitActionUsing($unused)->submitActionUsing(null)),
+        Action::make('help')->modal(Modal::make()->submitActionUsing($unused)->cancelActionUsing($unused)->cancelActionUsing(null)),
+        Action::make('publish')->submit()->modal(Modal::make()
+            ->cancelActionUsing(static fn (): false => false)
+            ->submitActionUsing(static fn (): Action => Action::make('publish-now')->submit())),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.0.key', 'footer.cancel')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.0.props.close', true)
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.0.props.label', 'Keep')
+        ->assertJsonMissingPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.0.props.modalLabel')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.1.key', 'footer.help')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.2.props.modalLabel', 'submit')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.2.props.label', 'Confirm')
+        ->assertJsonCount(1, 'props.page.schema.1.surfaces.modal.content.schema.0.schema')
+        ->assertJsonPath('props.page.schema.1.surfaces.modal.content.schema.0.schema.0.props.label', 'Close')
+        ->assertJsonCount(1, 'props.page.schema.2.surfaces.modal.content.schema.0.schema')
+        ->assertJsonPath('props.page.schema.2.surfaces.modal.content.schema.0.schema.0.key', 'footer.submit')
+        ->assertJsonPath('props.page.schema.2.surfaces.modal.content.schema.0.schema.0.props.label', 'Publish now');
+});
+
+it('uses confirmation content and custom footers in either call order', function (bool $modalFirst): void {
+    $action = Action::make('archive');
+    $modal = Modal::make()->lazy(false)->heading('Archive this project?')->schema([Text::make('Existing files remain available.')])
+        ->submitActionUsing(static fn (): never => throw new RuntimeException('Unused customization ran'))
+        ->extraFooterActions([Action::make('keep-project')])
+        ->footer([Action::make('keep-project')->close(), Action::make('archive-project')->submit()]);
+
+    if ($modalFirst) {
+        $action->modal($modal)->action(static fn (): string => 'Archived');
+    } else {
+        $action->action(static fn (): string => 'Archived')->modal($modal);
+    }
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([$action])])->register();
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.surface', 'modal')
+        ->assertJsonPath('props.page.schema.0.props.action.method', 'action')
+        ->assertJsonMissingPath('props.page.schema.0.props.confirmation')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.action', true)
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.defaultFooter', false)
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.props.content', 'Existing files remain available.')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.1.schema.1.props.submit', true);
+    $this->postJson('/admin/dashboard', ['component' => 'archive', 'method' => 'action'])->assertOk()->assertJsonPath('result', 'Archived');
+})->with([false, true]);
+
+it('runs a named action only through its validated form in either call order', function (bool $formFirst): void {
+    $calls = [];
+    $handler = static function (array $data, Set $set, Get $get, Action $component, array $arguments) use (&$calls): void {
+        $calls[] = [$data, $get('title'), $component->getKey(), $arguments];
+        $set('title', $data['title']);
+    };
+    $modal = Modal::make()->lazy(false);
+    $action = Action::make('editTitle')->requiresConfirmation()->modal($modal);
+
+    if (! $formFirst) {
+        $action->action($handler);
+    }
+    $action->schema([TextInput::make('obsolete')->required()])->fillForm(['obsolete' => 'old'])
+        ->fillForm(['title' => Expression::state('title')])
+        ->schema([TextInput::make('title')->required()->submitUsing(static fn (string $value): string => strtoupper($value))]);
+
+    if ($formFirst) {
+        $action->action(static fn (): never => throw new RuntimeException('Replaced'))->action($handler);
+    }
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->schema([TextInput::make('title'), TextInput::make('other')->required(), $action]),
+        Action::make('help')->modal($modal),
+    ])])->register();
+
+    $request = ['component' => 'settings.editTitle', 'method' => 'applySurface', 'state' => ['title' => 'Draft'],
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => ['data' => 'forged'], 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['title' => '', 'extra' => 'forged'], 'arguments' => (object) [],
+        ]],
+    ];
+
+    foreach (['action' => 404, 'surface' => 403, 'readSurface' => 403] as $method => $status) {
+        $this->postJson('/admin/dashboard', [...$request, 'method' => $method])->assertStatus($status);
+    }
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonStructure(['result' => ['errors' => ['title']]]);
+    expect($calls)->toBe([]);
+    $request['arguments']['request']['state']['title'] = 'revised';
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('state.title', 'REVISED');
+    expect($calls)->toBe([[['title' => 'REVISED'], 'Draft', 'editTitle', ['data' => 'forged']]]);
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.2.props.label', 'Edit title')
+        ->assertJsonPath('props.page.schema.0.schema.2.props.action', null)
+        ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.applyForm', 'form')
+        ->assertJsonPath('props.page.schema.0.schema.2.props.actionName', 'editTitle')
+        ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.content.fill.form', ['title' => ['state' => 'title']])
+        ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.content.schema.0.props.submitActionLabel', null)
+        ->assertJsonPath('props.page.schema.1.surfaces.modal.applyForm', null);
+    $action->modal(null);
+    $this->postJson('/admin/dashboard', [...$request, 'method' => 'action'])->assertNotFound();
+})->with([false, true]);
+
+it('prepares a dynamic action schema and normal form fill in the opening owner context', function (): void {
+    $subject = (object) ['prefix' => 'Project'];
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->subject($subject)->schema([
+            TextInput::make('title'),
+            Action::make('edit')->requiresConfirmation(static fn (): never => throw new RuntimeException('Unused confirmation ran'))
+                ->fillForm(static fn (Get $get, object $subject, array $arguments): array => ['title' => $subject->prefix . ' ' . $get('title') . $arguments['suffix']])
+                ->schema(static fn (Get $get, array $arguments): Schema => Schema::make()->components([
+                    TextInput::make('title')->label($get('title') . $arguments['suffix'])->fillUsing(static fn (string $value): string => strtoupper($value)),
+                ]))
+                ->action(static fn (array $data): array => $data),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonMissingPath('props.page.schema.0.schema.1.surfaces.modal.content')
+        ->assertJsonMissingPath('props.page.schema.0.schema.1.props.requiresConfirmation');
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings.edit', 'method' => 'prepareSurface', 'state' => ['title' => 'Draft'],
+        'arguments' => ['surface' => 'modal', 'mount' => ['suffix' => '!']],
+    ])->assertOk()->assertJsonPath('result.schema.0.props.state.title', 'PROJECT DRAFT!')
+        ->assertJsonPath('result.schema.0.schema.0.props.label', 'Draft!')
+        ->assertJsonMissingPath('result.fill');
+});
+
+it('rejects competing action handlers or form definitions before rendering', function (): void {
+    $action = Action::make('archive')->action(static fn (): null => null);
+    expect(fn () => Schema::validate([(clone $action)->modal(Modal::make()->applyUsing('editor', static fn (): null => null))]))
+        ->toThrow(LogicException::class, 'Configure the operation on the action or the modal form, not both.');
+    $action->schema([TextInput::make('title')]);
+
+    foreach ([(clone $action)->action(null), (clone $action)->schema(null)] as $invalid) {
+        expect(fn () => Schema::validate([$invalid->fillForm([])]))->toThrow(LogicException::class, 'fillForm() requires');
+        Schema::validate([$invalid->fillForm(null)]);
+    }
+
+    foreach ([Modal::make()->schema([Text::make('Details')]), Modal::make()->fill(['form' => ['title' => 'Draft']]), Modal::make()->applyUsing('editor', static fn (): null => null)] as $modal) {
+        expect(fn () => Schema::validate([(clone $action)->modal($modal)]))->toThrow(LogicException::class, 'Configure the form');
+    }
+
+    foreach ([(clone $action)->url('/'), (clone $action)->close(), (clone $action)->submit(), (clone $action)->action(Method::make(static fn (): null => null))] as $invalid) {
+        expect(fn () => Schema::validate([$invalid]))->toThrow(LogicException::class, 'requires a writing action');
+    }
+});
+
+it('reserves native form, action and surface methods before dispatch', function (): void {
+    $method = Method::write(static fn (): never => throw new RuntimeException('Ran before validation'));
+
+    foreach (['submit', 'afterStateUpdated'] as $name) {
+        expect(fn () => Schema::validate([Form::make('editor')->methods([$name => $method])]))->toThrow(LogicException::class, 'cannot override');
+    }
+    $action = Action::make('edit')->schema([TextInput::make('title')])->action($method);
+
+    foreach (['prepareSurface', 'surface', 'readSurface', 'applySurface', 'action'] as $name) {
+        expect(fn () => Schema::validate([(clone $action)->methods([$name => $method])]))->toThrow(LogicException::class);
+    }
+});
+
+it('bubbles a disappearing action to the same instance in its own state container', function (): void {
+    $draft = Section::make('Draft')
+        ->schema(static fn (Get $get): array => $get('status') === 'open' ? [
+            Action::make('finish')->action(static fn (Set $set) => $set('status', 'closed')),
+        ] : [])
+        ->afterStateUpdated(static fn (Set $set) => $set('note', 'Finished'));
+
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->schema([
+            TextInput::make('billing.status'), TextInput::make('billing.note'),
+            TextInput::make('shipping.status'), TextInput::make('shipping.note'),
+            Section::make('Billing')->statePath('billing')->schema([$draft]),
+            Section::make('Shipping')->statePath('shipping')->schema([$draft]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings.finish', 'method' => 'action',
+        'state' => ['billing.status' => 'closed', 'billing.note' => '', 'shipping.status' => 'open', 'shipping.note' => ''],
+    ])->assertOk()->assertJsonPath('state', ['shipping.status' => 'closed', 'shipping.note' => 'Finished']);
+});
+
+it('rejects an action submission when the owner rolls back a change beyond its item limit', function (bool $shared): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->maxItems($shared ? 2 : 1)->schema([
+            Repeater::make('members')->schema([TextInput::make('name')]),
+            ...($shared ? [Repeater::make('members')->key('roles')->maxItems(1)->schema([TextInput::make('role')])] : []),
+            Action::make('invite')->schema([
+                TextInput::make('name')->required()->afterStateUpdated(static fn (Set $set) => $set('slug', 'grace')),
+                TextInput::make('slug'),
+                TextInput::make('guest'),
+            ])
+                ->action(static function (array $data, Set $set): void {
+                    $members = ['first' => ['name' => $data['slug']]];
+
+                    if (filled($data['guest'])) {
+                        $members['second'] = ['name' => $data['guest']];
+                    }
+
+                    $set('members', $members);
+                }),
+        ]),
+    ])])->register();
+    $request = [
+        'component' => 'settings.invite', 'method' => 'applySurface', 'state' => ['members' => []],
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Grace', 'slug' => '', 'guest' => 'Ada'], 'arguments' => (object) [], 'updated' => ['name'],
+        ]],
+    ];
+    $response = $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonMissingPath('state.members')->assertJsonMissingPath('result.submitted')
+        ->assertJsonMissingPath('result.completion')->assertJsonStructure(['result' => ['formErrors', 'schema']])
+        ->assertJsonPath('result.state.slug', 'grace');
+
+    $request['arguments']['request']['state'] = ['name' => 'Grace', 'guest' => '', ...$response->json('result.state')];
+    $request['arguments']['request']['updated'] = ['guest'];
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonStructure(['result' => ['submitted']])
+        ->assertJsonFragment(['members.first.name' => 'grace']);
+})->with(['form limit' => false, 'shared repeater limit' => true]);
+
+it('rejects internal isolated methods as action handlers', function (): void {
+    expect(fn () => Action::make('run')->action(Method::isolated(static fn (): null => null)))
+        ->toThrow(LogicException::class, 'Action handlers must be reading or writing methods.');
+});
+
+it('allows content-only surface writing actions to replace their own subject', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('open')->modal(Modal::make()->schema([
+            Action::make('replace')->subject((object) ['title' => 'Initial'])
+                ->action(static function (Context $context): string {
+                    $context->replaceSubject((object) ['title' => 'Replacement']);
+
+                    return $context->getSubject()->title;
+                }),
+        ])),
+    ])])->register();
+    $request = [
+        'component' => 'open', 'method' => 'surface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'replace', 'method' => 'action', 'state' => (object) [], 'arguments' => (object) [],
+        ]],
+    ];
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.result', 'Replacement');
+    $request['method'] = 'readSurface';
+    $this->postJson('/admin/dashboard', $request)->assertForbidden();
+});
+
+it('validates an isolated surface draft before applying it to the parent draft', function (): void {
+    $submitted = 0;
+    $applied = [];
+    $events = [];
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->fillUsing(static fn (): array => ['title' => 'Original', 'unrelated' => 'Valid'])
+            ->submitUsing(function () use (&$submitted): void {
+                $submitted++;
+            })
+            ->schema([
+                TextInput::make('title'),
+                TextInput::make('unrelated')->required(),
+                Action::make('edit')->label('Edit title')
+                    ->modal(Modal::make()->slideOver(static fn (): bool => true)->heading('Edit title')
+                    ->schema(static function (Get $get) use (&$events): array {
+                        $title = $get('title');
+
+                        return [Form::make('editor')->submitActionLabel(null)
+                            ->fillUsing(static fn (): array => ['title' => $title])
+                            ->schema([TextInput::make('title')->required()->maxLength(20)])
+                            ->submitUsing(static function (array $data, Get $get) use (&$events): string {
+                                $events[] = ['submit', $get('title'), $get('unrelated')];
+
+                                return 'Saved ' . $data['title'];
+                            })];
+                    })
+                    ->applyUsing(form: 'editor', callback: static function (array $data, mixed $result, Get $get, Set $set) use (&$applied, &$events): string {
+                        $events[] = ['apply', $get('title'), $get('unrelated')];
+                        $applied[] = $data;
+                        $set('title', $data['title']);
+
+                        return $result;
+                    })),
+            ]),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.2.props.surface', 'modal')
+        ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.props.slideOver', true)
+        ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.applyForm', 'editor')
+        ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.defaultFooter', true)
+        ->assertJsonMissingPath('props.page.schema.0.schema.2.surfaces.modal.content');
+    $preparation = $this->postJson('/admin/dashboard', [
+        'component' => 'settings.edit', 'method' => 'prepareSurface',
+        'state' => ['title' => 'Unsaved', 'unrelated' => ''],
+        'arguments' => ['surface' => 'modal', 'mount' => (object) []],
+    ])->assertOk();
+
+    $request = ['component' => 'settings.edit', 'method' => 'applySurface',
+        'state' => ['title' => 'Unsaved', 'unrelated' => ''],
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'editor', 'method' => 'submit', 'state' => ['title' => ''],
+            'arguments' => (object) [], 'updated' => [], 'old' => (object) [],
+        ]],
+    ];
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonStructure(['result' => ['errors' => ['title']]])->assertJsonMissingPath('state');
+    expect($applied)->toBe([])->and($submitted)->toBe(0)->and($events)->toBe([]);
+
+    $request['arguments']['request']['state'] = ['title' => 'Changed', 'unrelated' => 'Forged'];
+    $this->postJson('/admin/dashboard', $request)->assertOk()
+        ->assertJsonMissingPath('result.errors')->assertJsonMissingPath('result.applied')
+        ->assertJsonPath('result.result', 'Saved Changed')->assertJsonPath('result.completion.close', true)
+        ->assertJsonPath('result.submitted.state.title', 'Changed')->assertJsonPath('state.title', 'Changed');
+    expect($applied)->toBe([['title' => 'Changed']])->and($submitted)->toBe(0)
+        ->and($events)->toBe([['submit', 'Changed', null], ['apply', 'Unsaved', '']]);
+
+    $request['method'] = 'action';
+    $this->postJson('/admin/dashboard', $request)->assertNotFound();
+    expect($applied)->toHaveCount(1);
+
+    $preparation->assertJsonPath('result.schema.0.props.state.title', 'Unsaved')
+        ->assertJsonPath('result.schema.0.key', 'editor')
+        ->assertJsonPath('result.schema.0.props.submitActionLabel', null)
+        ->assertJsonPath('result.schemaColumns', 1)
+        ->assertJsonPath('result.schema.1.type', 'slot')
+        ->assertJsonPath('result.schema.1.props.slot', 'footer')
+        ->assertJsonPath('result.schema.1.schema.0.props.modalLabel', 'cancel')
+        ->assertJsonPath('result.schema.1.schema.1.props.label', 'Apply')
+        ->assertJsonPath('result.schema.1.schema.1.props.submit', true);
+});
+
+it('initializes explicit surface forms only from chosen owner values and mount arguments', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->fillUsing(static fn (): array => ['mode' => 'basic', 'title' => 'Ada', 'secret' => 'Private'])
+            ->schema([
+                TextInput::make('mode'),
+                TextInput::make('title'),
+                TextInput::make('secret'),
+                Action::make('edit')->modal(Modal::make()->slideOver(Expression::state('mode')->is('advanced'))
+                    ->schema(static function (Get $get, array $arguments): array {
+                        $chosen = ['mode' => $get('mode'), 'title' => $get('title')];
+
+                        return [Form::make('editor')->fillUsing(static fn (array $arguments): array => [...$chosen, 'record' => $arguments['record']])
+                            ->schema([
+                                TextInput::make('mode'),
+                                TextInput::make('title')->fillUsing(static fn (string $value): string => strtoupper($value)),
+                                TextInput::make('secret')->default('Not inherited'),
+                                TextInput::make('record'),
+                                Section::make('Details')->key('details')->schema(static fn (Get $get): array => $get('mode') === 'advanced'
+                                    ? [TextInput::make('details')->required()]
+                                    : []),
+                                Text::make($arguments['record'])->key('selection'),
+                            ])];
+                    })),
+            ]),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.3.surfaces.modal.props.slideOver', false)
+        ->assertJsonPath('props.page.schema.0.schema.3.surfaces.modal.expressions.slideOver', ['eq' => [['state' => 'mode'], ['value' => 'advanced']]])
+        ->assertJsonMissingPath('props.page.schema.0.schema.3.surfaces.modal.content');
+
+    foreach (['basic', 'advanced'] as $mode) {
+        $response = $this->postJson('/admin/dashboard', [
+            'component' => 'settings.edit', 'method' => 'prepareSurface',
+            'state' => ['mode' => $mode, 'title' => 'Grace', 'secret' => 'Unsaved private'],
+            'arguments' => ['surface' => 'modal', 'mount' => ['record' => 'Selected']],
+        ])->assertOk();
+        $editor = collect($response->json('result.schema'))->firstWhere('key', 'editor');
+        expect($editor['props']['state'])->toMatchArray(['title' => 'GRACE', 'mode' => $mode, 'secret' => 'Not inherited', 'record' => 'Selected'])
+            ->and($editor['schema'][5]['props']['content'])->toBe('Selected')
+            ->and($editor['schema'][4]['schema'] ?? [])->toHaveCount($mode === 'advanced' ? 1 : 0);
+    }
+});
+
+it('does not dispatch an action against an ancestor item replaced by its pending hooks', function (bool $modal): void {
+    $called = 0;
+    $action = Action::make('edit')->action(function (Set $set) use (&$called): void {
+        $called++;
+        $set('name', 'Changed');
+    });
+
+    if ($modal) {
+        $action->action(null)->modal(Modal::make()->schema([
+            Form::make('editor')->submitActionLabel(null)->schema([TextInput::make('name')]),
+        ])->applyUsing(form: 'editor', callback: static function (Set $set) use (&$called): void {
+            $called++;
+            $set('name', 'Changed');
+        }));
+    }
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->schema([
+            TextInput::make('mode')->afterStateUpdated(static fn (Set $set) => $set('members.same._record', 42)),
+            Repeater::make('members')->recordIdentity()->schema([
+                Repeater::make('children')->recordIdentity()->schema([TextInput::make('name'), $action]),
+            ]),
+        ]),
+    ])])->register();
+    $request = [
+        'component' => 'settings.members.same.children.child.edit',
+        'method' => $modal ? 'applySurface' : 'action',
+        'state' => ['mode' => 'replace', 'members' => ['same'], 'members.same._record' => 17,
+            'members.same.children' => ['child'], 'members.same.children.child._record' => 9,
+            'members.same.children.child.name' => 'Original'],
+        'arguments' => $modal ? ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'editor', 'method' => 'submit',
+            'state' => ['name' => 'Draft for original record'], 'arguments' => (object) [], 'updated' => [], 'old' => (object) [],
+        ]] : (object) [],
+    ];
+    $this->postJson('/admin/dashboard', $request)->assertOk();
+    expect($called)->toBe(1);
+
+    $request['updated'] = ['mode'];
+    $request['old'] = ['mode' => 'keep'];
+    $this->postJson('/admin/dashboard', $request)->assertUnprocessable()->assertJsonValidationErrors('arguments');
+    expect($called)->toBe(1);
+})->with(['ordinary action' => false, 'modal Apply' => true]);
+
+it('accepts false as a successful surface result and rejects with `ValidationException`', function (): void {
+    $reject = false;
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('edit')
+            ->modal(Modal::make()->schema([
+                Form::make('editor')->submitActionLabel(null)->schema([TextInput::make('title')->required()])
+                    ->submitUsing(static fn (): bool => false),
+            ])->applyUsing(form: 'editor', callback: static function (mixed $result) use (&$reject): bool {
+                if ($reject) {
+                    throw ValidationException::withMessages(['title' => 'This draft cannot be applied.']);
+                }
+
+                return $result;
+            })),
+    ])])->register();
+
+    $request = [
+        'component' => 'edit', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'editor', 'method' => 'submit',
+            'state' => ['title' => 'Valid draft'], 'arguments' => (object) [], 'updated' => [], 'old' => (object) [],
+        ]],
+    ];
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.result', false)
+        ->assertJsonPath('result.completion.close', true)->assertJsonPath('result.submitted.state.title', 'Valid draft')
+        ->assertJsonMissingPath('result.applied');
+
+    $reject = true;
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.errors.title', 'This draft cannot be applied.')
+        ->assertJsonMissingPath('result.completion')->assertJsonMissingPath('result.submitted');
+});
+
+it('prepares surface content only on request and rejects malformed or unavailable surface calls', function (): void {
+    $prepared = 0;
+    $action = Action::make('edit')
+        ->modal(Modal::make()->schema([
+            Form::make('editor')->schema([TextInput::make('title')->required()])
+                ->fillUsing(static function (array $arguments) use (&$prepared): array {
+                    $prepared++;
+
+                    return ['title' => $arguments['record'] ?? 'Default'];
+                }),
+        ]));
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([$action])])->register();
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonMissingPath('props.page.schema.0.surfaces.modal.content');
+    expect($prepared)->toBe(0);
+    $this->postJson('/admin/dashboard', ['component' => 'edit', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal', 'mount' => ['record' => 'Selected']]])
+        ->assertOk()->assertJsonFragment(['title' => 'Selected']);
+    expect($prepared)->toBe(1);
+    $this->postJson('/admin/dashboard', ['component' => 'edit', 'method' => 'surface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => ['component' => 'editor', 'method' => 'submit', 'state' => 'invalid']]])
+        ->assertUnprocessable();
+    $action->disabled();
+    $this->postJson('/admin/dashboard', ['component' => 'edit', 'method' => 'surface'])->assertForbidden();
+    $action->hidden();
+    $this->postJson('/admin/dashboard', ['component' => 'edit', 'method' => 'prepareSurface'])->assertNotFound();
+});
+
+it('checks object shapes and byte limits inside nested surface requests', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('outer')->modal(Modal::make()->schema([
+            Action::make('inner')->modal(Modal::make()->schema([Form::make('editor')])),
+        ])),
+    ])])->register();
+
+    $submit = ['component' => 'editor', 'method' => 'submit', 'arguments' => (object) [], 'state' => (object) []];
+    $call = fn (array $request) => $this->postJson('/admin/dashboard', [
+        'component' => 'outer', 'method' => 'surface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'inner', 'method' => 'surface', 'state' => (object) [],
+            'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => $request],
+        ]],
+    ]);
+    $call($submit)->assertOk()->assertJsonStructure(['result' => ['result' => ['submitted']]]);
+
+    foreach (['state' => [], 'arguments' => [], 'old' => [], 'updated' => (object) [], 'component' => str_repeat('é', 513), 'method' => str_repeat('é', 513)] as $name => $value) {
+        $call([...$submit, $name => $value])->assertUnprocessable();
+    }
+});
+
+it('applies nested surfaces only to their immediate parent drafts', function (): void {
+    $applied = null;
+    $parentHooks = 0;
+    $inner = Action::make('inner')->label('Edit nickname')
+        ->modal(Modal::make()->heading('Nickname')->schema([
+            Form::make('nickname')->submitActionLabel(null)->schema([TextInput::make('title')->required()]),
+        ])->applyUsing(form: 'nickname', callback: static function (array $data, Get $get, Set $set): string {
+            $previous = $get('title');
+            $set('title', $data['title']);
+
+            return $previous;
+        }));
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->schema([
+            TextInput::make('title')->afterStateUpdated(static function () use (&$parentHooks): void {
+                $parentHooks++;
+            }),
+            Action::make('outer')->label('Edit')->modal(Modal::make()->schema([
+                Form::make('editor')->submitActionLabel(null)->schema([TextInput::make('title')->required(), $inner]),
+            ])->applyUsing(form: 'editor', callback: static function (array $data) use (&$applied): void {
+                $applied = $data;
+            })),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings.outer', 'method' => 'surface',
+        'state' => ['title' => 'Parent draft'], 'updated' => ['title'], 'old' => ['title' => 'Original'],
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'editor.inner', 'method' => 'applySurface', 'state' => ['title' => 'Outer draft'],
+            'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+                'component' => 'nickname', 'method' => 'submit', 'state' => ['title' => 'Nested draft'],
+                'arguments' => (object) [], 'updated' => [], 'old' => (object) [],
+            ]], 'updated' => [], 'old' => (object) [],
+        ]],
+    ])->assertOk()->assertJsonPath('result.state.title', 'Nested draft')
+        ->assertJsonPath('result.result.result', 'Outer draft')->assertJsonPath('result.result.completion.close', true)
+        ->assertJsonMissingPath('state');
+    expect($applied)->toBeNull()->and($parentHooks)->toBe(0);
+});
+
+it('keeps nested surface reads read-only without running pending parent or surface hooks', function (): void {
+    $hooks = 0;
+    $actions = 0;
+    $hook = static function () use (&$hooks): void {
+        $hooks++;
+    };
+    $nested = Action::make('nested')
+        ->modal(Modal::make()->schema([
+            Form::make('nested-editor')->fillUsing(static fn (): array => ['title' => 'Prepared'])->schema([TextInput::make('title')]),
+        ])->applyUsing(form: 'nested-editor', callback: static function () use (&$actions): void {
+            $actions++;
+        }));
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->schema([
+            TextInput::make('parent')->afterStateUpdated($hook),
+            Action::make('edit')->modal(Modal::make()->schema([
+                Form::make('editor')->schema([
+                    TextInput::make('title')->afterStateUpdated($hook)->methods([
+                        'lookup' => Method::make(static fn (): string => 'Found'),
+                        'write' => Method::write($hook),
+                    ]),
+                    $nested,
+                ]),
+            ])->applyUsing(form: 'editor', callback: $hook)),
+        ]),
+    ])])->register();
+
+    $request = ['component' => 'settings.edit', 'method' => 'readSurface',
+        'state' => ['parent' => 'Unsaved'], 'updated' => ['parent'], 'old' => ['parent' => ''],
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'editor.title', 'method' => 'lookup', 'state' => ['title' => 'Unsaved'],
+            'arguments' => (object) [], 'updated' => ['title'], 'old' => ['title' => ''],
+        ]],
+    ];
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertExactJson(['result' => ['result' => 'Found']]);
+    $request['arguments']['request']['component'] = 'editor.nested';
+    $request['arguments']['request']['method'] = 'prepareSurface';
+    $request['arguments']['request']['arguments'] = ['surface' => 'modal', 'mount' => (object) []];
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonFragment(['title' => 'Prepared']);
+
+    foreach ([['editor.title', 'write'], ['editor', 'submit'], ['editor', 'afterStateUpdated'], ['editor.nested', 'surface'], ['editor.nested', 'applySurface']] as [$component, $method]) {
+        $request['arguments']['request']['component'] = $component;
+        $request['arguments']['request']['method'] = $method;
+        $this->postJson('/admin/dashboard', $request)->assertForbidden();
+    }
+    expect($hooks)->toBe(0)->and($actions)->toBe(0);
+});
+
+it('mounts and applies a named surface on a generic custom component', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->schema([
+            TextInput::make('title'),
+            app(StatusCard::class)->key('card')->surface('details', Modal::make()->unsavedChangesAlert()
+                ->schema(static function (Get $get): array {
+                    $title = $get('title');
+
+                    return [Text::make('Review this draft.'), Form::make('editor')->submitActionLabel(null)
+                        ->fillUsing(static fn (array $arguments): array => ['title' => $title . ' ' . $arguments['record']])
+                        ->schema([TextInput::make('title')->required()])
+                        ->submitUsing(static fn (array $arguments): string => $arguments['record'])];
+                })
+                ->applyUsing(form: 'editor', callback: static function (array $data, mixed $result, Set $set, array $arguments): string {
+                    $set('title', $data['title']);
+
+                    return $result . ':' . $arguments['record'];
+                })),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.type', 'status-card')
+        ->assertJsonPath('props.page.schema.0.schema.1.surfaces.details.key', 'details')
+        ->assertJsonPath('props.page.schema.0.schema.1.surfaces.details.unsavedChangesAlert', true)
+        ->assertJsonMissingPath('props.page.schema.0.schema.1.props.surface');
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings.card', 'method' => 'prepareSurface', 'state' => ['title' => 'Unsaved'],
+        'arguments' => ['surface' => 'details', 'mount' => ['record' => 'Selected']],
+    ])->assertOk()->assertJsonFragment(['title' => 'Unsaved Selected']);
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings.card', 'method' => 'applySurface', 'state' => ['title' => 'Unsaved'],
+        'arguments' => ['surface' => 'details', 'key' => 'details', 'mount' => ['record' => 'Selected'], 'request' => [
+            'component' => 'editor', 'method' => 'submit', 'state' => ['title' => 'Changed'],
+            'arguments' => (object) [], 'updated' => [], 'old' => (object) [],
+        ]],
+    ])->assertOk()->assertJsonPath('state.title', 'Changed')->assertJsonPath('result.result', 'Selected:Selected')
+        ->assertJsonPath('result.completion.close', true);
+});
+
+it('renders and applies surfaces owned directly by an initialized form', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->fillUsing(static fn (): array => ['title' => 'Initial'])
+            ->schema([TextInput::make('title'), TextInput::make('internal')->hidden()->default('Private')])
+            ->surface('help', Modal::make()->heading(static fn (Get $get): string => $get('title'))
+                ->description(Expression::when(Expression::state('internal')->is('Private'), then: 'Leaked', otherwise: null))
+                ->lazy(false)->schema(static fn (Get $get): array => [Text::make($get('title'))]))
+            ->surface('details', Modal::make()->schema(static function (Get $get): array {
+                $title = $get('title');
+
+                return [Form::make('editor')->fillUsing(static fn (): array => ['title' => $title])
+                    ->schema([TextInput::make('title')->required()])];
+            })->applyUsing(form: 'editor', callback: static function (array $data, Set $set): void {
+                $set('title', $data['title']);
+            })),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.surfaces.help.props.heading', 'Initial')
+        ->assertJsonPath('props.page.schema.0.surfaces.help.props.description', null)
+        ->assertJsonPath('props.page.schema.0.surfaces.help.content.schema.0.props.content', 'Initial');
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings', 'method' => 'prepareSurface', 'state' => ['title' => 'Unsaved'],
+        'arguments' => ['surface' => 'details', 'mount' => (object) []],
+    ])->assertOk()->assertJsonPath('result.schema.0.props.state.title', 'Unsaved');
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings', 'method' => 'applySurface', 'state' => ['title' => 'Unsaved'],
+        'arguments' => ['surface' => 'details', 'key' => 'details', 'mount' => (object) [], 'request' => [
+            'component' => 'editor', 'method' => 'submit', 'state' => ['title' => 'Changed'],
+            'arguments' => (object) [], 'updated' => [], 'old' => (object) [],
+        ]],
+    ])->assertOk()->assertJsonPath('state.title', 'Changed')
+        ->assertJsonPath('surfaces.help.content.schema.0.props.content', 'Changed')
+        ->assertJsonPath('surfaces.help.props.description', null)
+        ->assertJsonPath('result.completion.close', true);
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings', 'method' => 'submit', 'state' => ['title' => 'Submitted'],
+        'arguments' => (object) [], 'updated' => [], 'old' => (object) [],
+    ])->assertOk()->assertJsonPath('surfaces.help.content.schema.0.props.content', 'Initial');
+});
+
+it('isolates child writes and validation failures from pending owner hooks and draft state', function (): void {
+    $parentHooks = 0;
+    $childHooks = 0;
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->schema([
+            TextInput::make('title')->afterStateUpdated(static function (Set $set) use (&$parentHooks): void {
+                $parentHooks++;
+                $set('title', 'Owner hook ran');
+            }),
+            Section::make('Owner')->key('owner')->afterStateUpdated(static function () use (&$parentHooks): void {
+                $parentHooks++;
+            })->schema([
+                Action::make('edit')->modal(Modal::make()->schema([
+                    Form::make('editor')->schema([
+                        TextInput::make('title')->required()->afterStateUpdated(static function () use (&$childHooks): void {
+                            $childHooks++;
+                        })->methods([
+                            'write' => Method::write(static fn (Set $set) => $set('title', 'Child write')),
+                            'reject' => Method::write(static fn (): never => throw ValidationException::withMessages(['title' => 'Child rejected.'])),
+                        ]),
+                    ]),
+                    Form::make('scratch')->schema([TextInput::make('title')->required()]),
+                ])->applyUsing(form: 'editor', callback: static fn (): never => throw new RuntimeException('Isolated Apply ran'))),
+            ]),
+        ]),
+    ])])->register();
+
+    $request = [
+        'component' => 'settings.owner.edit', 'method' => 'surface',
+        'state' => ['title' => 'Parent draft'], 'updated' => ['title'], 'old' => ['title' => 'Original'],
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'editor.title', 'method' => 'write', 'state' => ['title' => 'Child draft'],
+            'arguments' => (object) [], 'updated' => ['title'], 'old' => ['title' => 'Original child'],
+        ]],
+    ];
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.state.title', 'Child write')
+        ->assertJsonMissingPath('state')->assertJsonMissingPath('schema');
+    expect($parentHooks)->toBe(0)->and($childHooks)->toBe(2);
+
+    $request['arguments']['request']['method'] = 'reject';
+    $this->postJson('/admin/dashboard', $request)->assertUnprocessable()->assertJsonValidationErrors('title');
+    expect($parentHooks)->toBe(0)->and($childHooks)->toBe(3);
+
+    $request['arguments']['request']['component'] = 'scratch';
+    $request['arguments']['request']['method'] = 'submit';
+    $request['arguments']['request']['state'] = ['title' => ''];
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonStructure(['result' => ['errors' => ['title']]])
+        ->assertJsonMissingPath('state')->assertJsonMissingPath('result.completion');
+    expect($parentHooks)->toBe(0)->and($childHooks)->toBe(3);
+
+    $request['arguments']['request']['component'] = 'editor';
+    $request['arguments']['request']['method'] = 'submit';
+    $this->postJson('/admin/dashboard', $request)->assertForbidden();
+    expect($parentHooks)->toBe(0)->and($childHooks)->toBe(3);
+});
+
+it('retains the normalized browser draft when a surface stays open without refilling', function (): void {
+    $fills = 0;
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('edit')->modal(Modal::make()->closeAfterSubmit(false)
+            ->schema([
+                Form::make('editor')->submitActionLabel(null)
+                    ->fillUsing(static function () use (&$fills): array {
+                        $fills++;
+
+                        return ['title' => 'Initial'];
+                    })
+                    ->schema([
+                        TextInput::make('title')->required()->afterStateUpdated(static fn (Set $set, mixed $value) => $set('title', strtoupper($value))),
+                        Text::make(static fn (Get $get): string => $get('title'))->key('preview'),
+                    ]),
+            ])
+            ->footer([Action::make('save')->submit('editor'), Action::make('cancel')->close()])
+            ->applyUsing(form: 'editor', callback: static fn (array $data): string => $data['title'])),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'edit', 'method' => 'prepareSurface',
+        'arguments' => ['surface' => 'modal', 'mount' => (object) []],
+    ])->assertOk()->assertJsonFragment(['title' => 'Initial']);
+    expect($fills)->toBe(1);
+
+    $request = [
+        'component' => 'edit', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'editor', 'method' => 'submit', 'state' => ['title' => 'changed'],
+            'arguments' => (object) [], 'updated' => ['title'], 'old' => ['title' => 'Initial'],
+        ]],
+    ];
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.result', 'CHANGED')
+        ->assertJsonPath('result.completion.close', false)->assertJsonPath('result.submitted.state.title', 'CHANGED')
+        ->assertJsonPath('result.submitted.schema.1.props.content', 'CHANGED')->assertJsonMissingPath('result.applied');
+    expect($fills)->toBe(1);
+
+    $request['arguments']['request']['state']['title'] = 'CHANGED';
+    $request['arguments']['request']['updated'] = [];
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.submitted.state.title', 'CHANGED');
+    expect($fills)->toBe(1);
+});
+
+it('checks surface keys and fixed footer addresses at registration', function (): void {
+    expect(fn () => Schema::validate([Action::make('help')->modal(Modal::make()->extraFooterActions([Action::make('cancel')]))]))
+        ->toThrow(LogicException::class, 'More than one component has the key [footer.cancel]');
+
+    expect(fn () => Schema::validate([Action::make('help')->modal(Modal::make()->key(''))]))
+        ->toThrow(LogicException::class, 'A surface key cannot be empty.');
+
+    expect(fn () => Schema::validate([Action::make('help')->modal(Modal::make()
+        ->schema([Text::make('Help')->key('footer.more')])
+        ->footer([Action::make('more')->url('/help')]))]))
+        ->toThrow(LogicException::class, 'More than one component has the key [footer.more]');
+});
+
+it('rejects unknown surfaces stale instance keys and invalid apply targets', function (): void {
+    $calls = 0;
+    $modal = Modal::make()->schema([
+        Form::make('editor')->submitActionLabel(null)->schema([TextInput::make('title')->methods(['lookup' => Method::make(static fn (): string => 'Found')])]),
+        Form::make('other')->schema([TextInput::make('title')]),
+    ])->applyUsing(form: 'editor', callback: static function () use (&$calls): void {
+        $calls++;
+    });
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([Action::make('edit')->modal($modal)])])->register();
+    $request = ['component' => 'edit', 'method' => 'applySurface', 'arguments' => [
+        'surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'editor', 'method' => 'submit', 'state' => ['title' => 'Draft'],
+            'arguments' => (object) [], 'updated' => [], 'old' => (object) [],
+        ],
+    ]];
+
+    foreach ([['other', 'submit'], ['editor.title', 'lookup'], ['editor', 'afterStateUpdated'], ['missing', 'submit']] as [$component, $method]) {
+        $invalid = $request;
+        $invalid['arguments']['request']['component'] = $component;
+        $invalid['arguments']['request']['method'] = $method;
+        $this->postJson('/admin/dashboard', $invalid)->assertForbidden();
+    }
+
+    foreach ([null, 'missing'] as $surface) {
+        $invalid = $request;
+        $invalid['arguments']['surface'] = $surface;
+        $this->postJson('/admin/dashboard', $invalid)->assertNotFound();
+    }
+    $invalid = $request;
+    unset($invalid['arguments']['key']);
+    $this->postJson('/admin/dashboard', $invalid)->assertUnprocessable()->assertJsonValidationErrors('key');
+    $modal->key('replacement');
+    $this->postJson('/admin/dashboard', $request)->assertNotFound();
+    $request['arguments']['key'] = 'replacement';
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.completion.close', true);
+    expect($calls)->toBe(1);
+});
+
+it('protects hidden and disabled explicit surface forms from submission', function (bool $hidden): void {
+    $calls = 0;
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('edit')->modal(Modal::make()->schema([
+            Form::make('editor')->hidden($hidden)->disabled(! $hidden)->schema([TextInput::make('title')])
+                ->submitUsing(static function () use (&$calls): void {
+                    $calls++;
+                }),
+        ])),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', ['component' => 'edit', 'method' => 'surface', 'arguments' => [
+        'surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'editor', 'method' => 'submit', 'state' => ['title' => 'Forged'],
+            'arguments' => (object) [], 'updated' => [], 'old' => (object) [],
+        ],
+    ]])->assertStatus($hidden ? 404 : 403);
+    expect($calls)->toBe(0);
+})->with(['hidden' => true, 'disabled' => false]);
+
+it('serializes read-only surface content without an implicit form', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('help')->modal(Modal::make()->lazy(false)->heading('About drafts')->schema([
+            Section::make('Drafts')->schema([Text::make('Apply edits to the draft before saving the page.')]),
+        ])),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.surface', 'modal')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.applyForm', null)
+        ->assertJsonFragment(['content' => 'Apply edits to the draft before saving the page.']);
+});
+
+it('serializes initialized surface forms and compiles scoped opening bindings without refilling', function (): void {
+    $fills = 0;
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->schema([
+            Section::make('Member')->statePath('member')->schema([
+                TextInput::make('name')->default('Owner'),
+                Action::make('edit')->modal(Modal::make()->lazy(false)
+                    ->fill(['editor' => ['name' => Expression::state('name'), 'note' => null]])
+                    ->schema([
+                        Form::make('editor')->fillUsing(static function () use (&$fills): array {
+                            $fills++;
+
+                            return ['name' => 'baseline', 'note' => 'baseline note', 'other' => 'untouched'];
+                        })->schema([
+                            TextInput::make('name')->fillUsing(static fn (string $value): string => strtoupper($value)),
+                            TextInput::make('note'),
+                            TextInput::make('other'),
+                        ]),
+                    ])),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.surfaces.modal.content.fill.editor.name', ['state' => 'member.name'])
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.surfaces.modal.content.fill.editor.note', ['value' => null])
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.surfaces.modal.content.schema.0.props.state', ['name' => 'BASELINE', 'note' => 'baseline note', 'other' => 'untouched']);
+    expect($fills)->toBe(1);
+});
+
+it('rejects unavailable protected structural and identity opening targets', function (string $form, string $path): void {
+    $this->withoutExceptionHandling();
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('edit')->modal(Modal::make()->lazy(false)
+            ->fill([$form => [$path => 'replacement']])
+            ->schema([
+                Section::make('Editor')->key('wrapper')->schema([
+                    Form::make('editor')->fillUsing(static fn (): array => ['items' => ['first' => ['_record' => 7, 'name' => 'Ada']]])->schema([
+                        TextInput::make('hidden')->hidden(),
+                        TextInput::make('disabled')->disabled(),
+                        Section::make('Protected')->disabled()->schema([TextInput::make('protected')]),
+                        Repeater::make('items')->recordIdentity()->schema([TextInput::make('_record'), TextInput::make('name')]),
+                    ]),
+                ]),
+            ])),
+    ])])->register();
+
+    expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))->toThrow(LogicException::class, 'Surface fill()');
+})->with([
+    'suffix form' => ['editor', 'disabled'],
+    'missing form' => ['missing', 'disabled'],
+    'hidden' => ['wrapper.editor', 'hidden'],
+    'disabled' => ['wrapper.editor', 'disabled'],
+    'ancestor disabled' => ['wrapper.editor', 'protected'],
+    'missing field' => ['wrapper.editor', 'missing'],
+    'collection' => ['wrapper.editor', 'items'],
+    'identity' => ['wrapper.editor', 'items.first._record'],
+]);
+
+it('rejects fields outside explicit surface forms', function (bool $serialized): void {
+    $this->withoutExceptionHandling();
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('edit')->modal(Modal::make()->lazy(! $serialized)->schema([
+            TextInput::make('title'),
+        ])),
+    ])])->register();
+
+    expect(fn () => $serialized
+        ? $this->get('/admin/dashboard', ['X-Inertia' => 'true'])
+        : $this->postJson('/admin/dashboard', ['component' => 'edit', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal', 'mount' => (object) []]]))
+        ->toThrow(LogicException::class, 'Surface fields must belong to an explicit form');
+})->with(['lazy' => false, 'serialized' => true]);
 
 class StatusCard extends Component
 {

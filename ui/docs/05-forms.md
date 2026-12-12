@@ -20,7 +20,9 @@ Live updates, [writing methods](custom-components#changing-the-forms-state-from-
 
 When the server changes a value, the form takes it unless the user has edited it since the request started. When a list, such as a repeater's, loses items, the values inside those items go too.
 
-After a successful submit, the form uses the values the server reloads. Edits made while saving stay, except inside a list whose item keys changed, where a key may now belong to another item. If a list's keys or record identities change, the form cancels queued operations on its items. Users can still add an item to the end of the list while saving.
+After a successful submit, a page form uses the values the server reloads. Edits made while saving stay, except inside a list whose item keys changed, where a key may now belong to another item. If a list's keys or record identities change, the form cancels queued operations on its items. Users can still add an item to the end of the list while saving.
+
+Inside a [surface](#mounting-schema-modals), a form that saves a model reloads the saved record and relationships so the next save updates newly created rows. A form without model persistence keeps its normalized browser draft instead. In both cases, the resulting state becomes the baseline for detecting unsaved changes.
 
 If the save succeeds but the form can't reload, the user sees a persistent confirmation and must reload the page before making further changes. The form stops queued writes, including additional submissions. If you build a custom backend, return `{ "result": null, "savedWithoutReload": true }` only when you know the save succeeded. A lost connection alone doesn't tell you whether a write succeeded.
 
@@ -136,6 +138,94 @@ A repeater exposes these settings to custom renderers:
 - `simple` gives each item one field. Render it beside its buttons where space allows, keeping its label as an accessible name without showing it.
 
 Hide unavailable controls without disabling the fields inside the items. The backend also checks whether each operation is allowed.
+
+All three backends can send named child schemas for `addButton` on a repeater and `moveUpButton`, `moveDownButton`, `duplicateButton`, `deleteButton` and `addBetweenButton` on its items. Each contains a `button` schema component, rendered through the ordinary registry with its own absolute key, expressions, visibility and disabled state. Unconfigured controls use the same schema renderer with default button definitions in the browser.
+
+When customizing a control, keep `action.repeaterOperation` only if it still runs the built-in handler. This lets the browser distinguish a refused operation from a custom action that intentionally leaves the list unchanged. Only the built-in `add` operation can safely append after a queued save replaces item keys.
+
+Buttons share `label`, `presentation` (`button`, `link` or `icon`), optional `icon`, `url`, `disabled`, `action` and `surface` props. An action names a method, whether it is `writing`, and optionally arguments and a target component; without a target it calls the button's own key. A modal confirmation is an ordinary owned surface: `surface` names the definition to open before running the button's operation. There is no separate confirmation payload or schema lifecycle. Standalone buttons use the same component outside a form, sending empty state. URL buttons retain native link semantics, except that confirmed navigation waits for agreement.
+
+For a simple operation, `requiresConfirmation: false` skips the dialog and runs the operation directly. An expression can change this decision as the user edits the draft. Omit the prop to always open a configured surface. The backends omit it for actions with a body schema or a primary form, so a condition cannot bypass input or validation.
+
+Opening and cancelling a prepared confirmation make no request. Agreeing runs the configured operation through the form's write queue when inside a form, without submitting it. Item controls also send the captured record selector as `arguments.identity`; Laravel PHP rejects it if pending hooks replace the target before the default operation. This selector is not authorization. A failed or refused default operation stays open with an error. The default configured repeater actions return a boolean indicating whether they applied a change; custom actions may complete without changing the list. The dialog blocks duplicate confirmation and dismissal while the request is pending.
+
+Schema actions use the same [theme colors](06-colors.md) as `Button`. An explicit `color` also sets the default confirm or apply button's color when you open a modal. Cancel stays neutral. Set colors on custom footer actions individually.
+
+## Using dialogs in custom views
+
+The public React `Confirmation` component accepts `heading`, nullable `description`, `confirmLabel`, `cancelLabel`, an optional `color` for its confirm button, an optional `slideOver` boolean, an optional `trigger` element that forwards props and its ref, and an async `action`. It also supports controlled `open` / `onOpenChange` props and a `disabled` trigger. It renders an accessible confirmation without a backend schema or registered server operation. Resolving the action closes it; rejecting keeps it open and displays the error's message, which must be safe to show to the user. A confirmation is an interaction safeguard, not authorization.
+
+The public React `Modal` component supplies the common content shell used by schema surfaces and `Confirmation`. Provide `open`, `onOpenChange`, `heading` and `children`, with optional `description`, `slideOver` and `finalFocus`. It also supports an uncontrolled trigger, or `alert` semantics for an explicit confirmation. Returning `false` from `onOpenChange` cancels the requested change. `finalFocus` is a function returning the element to focus on dismissal, or `null`. Your view owns its loading, errors, footer controls, dirty checks and pending-operation guards; this shell supplies no server transport or implicit form.
+
+```tsx
+import { Button, Modal } from '@filament-hq/ui/react'
+import { useState } from 'react'
+
+export function DeliveryDetails() {
+    const [open, setOpen] = useState(false)
+
+    return (
+        <>
+            <Button onClick={() => setOpen(true)}>
+                Delivery details
+            </Button>
+            <Modal open={open} onOpenChange={setOpen} heading="Delivery details">
+                <p>Delivery takes 3–5 working days.</p>
+                <Button color="gray" onClick={() => setOpen(false)}>
+                    Close
+                </Button>
+            </Modal>
+        </>
+    )
+}
+```
+
+Import both components from `@filament-hq/ui/react`. Load the normal Filament theme or component CSS. Both presentations contain keyboard focus and block the page behind them. A slideover is a modal at the logical end edge, not a routed page, non-modal panel or draggable sheet. `ModalSurface`, which connects schema content to this shell internally, is not a public export.
+
+## Mounting schema modals
+
+Any keyed schema component can carry named `surfaces` on its wrapper, not inside its props. Each definition contains `key`, nullable `applyForm`, `unsavedChangesAlert`, modal `props`, optional `expressions` and optional serialized `content`. `action` identifies an opening operation, `defaultFooter` identifies the standard footer, and `closeAfterSubmit` controls whether agreement closes the instance. A button's `props.surface` names one of its definitions; custom renderers open their owner's definition with [`useSurface(componentKey).open(name, arguments)`](custom-components#opening-owned-surfaces). No hidden button is required. Surfaces mount ordinary content or explicit forms, not an implicit modal form. Body children and named slots remain separate from these definitions.
+
+Opening lazy content calls the owner's reading `prepareSurface` method with `{ surface, key, mount }`. It receives current owner draft values without flushing pending hooks. The response is `SurfaceContent`: `schema` and optional `schemaColumns`, with ordinary form nodes where configured. The schema callback reads the owner's context and captured mount arguments. Each form has its own state. Use explicit bindings or a form fill callback to initialize it. Loading failures offer retry, and cancelled preparation cannot replace a reopened instance.
+
+With preloaded `content`, opening sends no preparation request, and no content DOM is mounted while closed. The server prepares this baseline without opening arguments. Keep initialization lazy when it needs fresh records or opening arguments. Preloaded values are snapshots exposed in the payload. Never treat closed content as confidential. A modal without a body schema prepares during rendering by default, so text confirmations make no request on open or cancel.
+
+`SurfaceContent.fill` maps exact local form keys to destination state paths and expressions scoped to the owner. The browser clones the content for each invocation, evaluates all bindings against one captured owner `shownValues` snapshot and overlays the baseline **before** mounting forms. Lazy responses and retries use that same opening snapshot. The resulting values are the clean baseline, not edits. Unmapped fields keep their prepared values, with normal browser representation reconciliation if their effective props change; explicit null overrides. Explicitly mapped values are already in the destination browser representation and are not converted again.
+
+Only existing editable leaf fields are supported, including prepared collection descendants. Bindings cannot replace collections, create rows or set identities or protected fields. Destinations must remain visible and enabled after reconciliation. Bindings do not run server fill callbacks, conversions, hooks or schema generation. They never authorize server writes or replace normal validation and protected-state restoration.
+
+### Routing descendant operations
+
+Each descendant request tunnels through its immediate surface owner using `{ surface, key, mount, request }`. `surface` selects the definition, `key` identifies its configured version, `mount` holds captured arguments and `request` is an ordinary component-method request with local keys, state and arguments. Nested surfaces repeat this envelope at each boundary rather than addressing an outer form directly.
+
+- `prepareSurface` reads and prepares content.
+- `readSurface` is all-reading, including remote Select searches and nested preparation; writing through it is rejected.
+- `surface` permits isolated descendant writes while keeping the owner context read-only. Local field hooks, form submissions and component methods do not acquire permission to change owner state.
+- `applySurface` is the writing boundary for submitting the exact local form named by `applyForm`. It runs through the immediate owner's ordered write queue with pending owner hooks. The server rejects attempts to apply through the isolated route, or use the apply route for another operation.
+
+The server validates the local form, then runs its optional submit callback or persistence in its own context. The handoff callback runs in the immediate owner's scope with validated input. It does not submit or validate an enclosing form. There is no automatic transaction across persistence and handoff. Authorize every operation; a later handoff failure cannot be assumed to undo an earlier save.
+
+The outer method response's `result` contains the inner `SurfaceResponse`. Its application `result` is preserved independently of optional `completion: { close: boolean }`. HTTP success, truthiness of `result`, and `submitted` alone are not close signals. `false` is valid application output; Laravel PHP callbacks reject with `ValidationException` instead. Successful form submissions set explicit completion. The default closes the surface; `closeAfterSubmit(false)` keeps it open with the new clean baseline. Errors leave the draft open. If a save succeeds but the server cannot refresh or encode the response, return `savedWithoutReload` at the submitting form's depth. The editor stays open and blocks repeat submissions until the page reloads.
+
+### Managing footers and lifetime
+
+All three implementations render a named `Action` through the `button` renderer. An action form sets `applyForm`; the server exposes the handler only through validation. In a footer, `submit: 'editor'` targets that exact local form. `submit: true` submits `applyForm` if configured, otherwise it runs the opening operation. It never chooses an adjacent form by position. `close: true` requests local dismissal. The default footer is Cancel and Confirm for an opening operation, Cancel and Apply with a primary form, otherwise Close. Default labels resolve in the owner's state scope. Custom footer actions have surface-local scopes.
+
+Body or footer actions outside an explicit form can run server operations, but have no editable form state and do not rerender other content. Use a targeted submit to validate or apply an editor draft; a footer action does not implicitly inherit the editor's `Get` or `Set` scope.
+
+The server sends the footer as a `footer` slot, including the defaults. `modalLabel: 'cancel'` or `'submit'` selects the corresponding owner-scoped label. An explicitly customized label uses the action's own scope. The standard `footer.submit` inherits the opening action's color unless you override it. An extra footer action can open another modal without submitting the parent.
+
+`cancelParentActions` discards open parent action drafts on success. `cancelParentActionsOnClose` does so on dismissal instead. Use `true` for all parent actions or a local `actionName` to stop at the nearest matching parent, inclusive. A missing name leaves the parents open. **Cancellation bypasses the parents' unsaved changes alerts** and never runs their submit handlers. An ordinary dismissal still respects the current modal's own discard guard.
+
+The button operation setters `action()`, `url()`, `submit()` and `close()` replace each other. `requiresConfirmation()` selects a default modal; use `modal()` to configure one instead. Removing the modal leaves the operation intact. An opening operation and `applyUsing()` cannot both define the primary operation. Presentation remains independent: one button supports `button`, `link` or `icon` appearance, not separate component families or arbitrary children and slots.
+
+Every open creates a fresh instance; duplicate opens while that surface is active do nothing. Cancel, Escape and outside dismissal discard it; `unsavedChangesAlert()` asks before discarding dirty form drafts, including descendants. Queued and running descendant writes block dismissal. Closing releases the active invocation immediately while its content remains mounted for exit; reopening creates a replacement whose focus and lifetime the old exit cannot take over. Submitting a form or applying an editor locks content until it settles; ordinary live updates leave fields editable and preserve newer typing. Ordinary owner rerenders preserve drafts; changing the surface definition's explicit `key` invalidates existing instances. Switching between centered and slideover presentation alone does not reset them. Changing the owner's lifetime clears its surface instances without remounting the custom owner component.
+
+After each processed form write, `surfaces` replaces that Form's own definitions; omission means an empty map, so removed registrations disappear as well. Read and isolated requests do not reconcile owner definitions.
+
+Disposing an owner or navigating away aborts dependent browser work. Queued writes are guarded against removed owners, and disposed instances cannot merge late results into replacements. Cancellation never rolls back server side effects. Mount arguments and record selectors remain untrusted; applications must authorize callbacks and handle conflicting record edits.
+
+For backend configuration, see the action guides for [Laravel PHP](../../laravel-php/docs/03-schemas/03-actions.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/05-actions.md) and [Laravel Go](../../laravel-go/docs/03-schemas/05-actions.md).
 
 ## Handling failed requests
 

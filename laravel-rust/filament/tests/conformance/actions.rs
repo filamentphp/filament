@@ -1,0 +1,169 @@
+use filament::expression::{state, when};
+use filament::forms::{Form, Repeater, TextInput};
+use filament::schema::{Action, Component, Method, Modal, Section, Text};
+use filament::{Color, Context, Page};
+use laravel::validation::InvalidInput;
+use serde::Deserialize;
+use serde::de::IgnoredAny;
+use serde_json::json;
+
+#[derive(Deserialize)]
+struct Rename {
+    title: String,
+}
+
+fn title_editor() -> Action {
+    let rename = Method::write(|context: Context, data: Rename| async move {
+        context.set("title", data.title);
+        Ok(false)
+    });
+    Action::new("editTitle")
+        .color(when(
+            state("title").is("Draft"),
+            Color::Success,
+            Color::Warning,
+        ))
+        .modal(
+            Modal::new()
+                .slide_over(true)
+                .lazy(false)
+                .unsaved_changes_alert(true)
+                .close_after_submit(false)
+                .footer([Action::new("apply").submit(), Action::new("cancel").close()]),
+        )
+        .fill_form([("title", state("title"))])
+        .schema([
+            Component::from(TextInput::new("title").required(true).label(
+                |context: Context| async move {
+                    if context.get("title") == "Unrenderable" {
+                        return Err(laravel::abort(403));
+                    }
+                    Ok("Title".to_owned())
+                },
+            )),
+            Action::new("rename")
+                .schema([TextInput::new("title").required(true)])
+                .action(Method::write(|context: Context, data: Rename| async move {
+                    let previous = context.get("title");
+                    context.set("title", data.title.as_str());
+                    if data.title == "Taken" {
+                        return Err(InvalidInput::new().with("title", "Unavailable").into());
+                    }
+                    Ok(json!({"previous": previous, "mount": context.arguments()}))
+                }))
+                .into(),
+        ])
+        .action(rename)
+}
+
+fn reset_action() -> Action {
+    Action::new("reset")
+        .icon_button()
+        .icon("trash")
+        .color(Color::Danger)
+        .modal(
+            Modal::new()
+                .submit_action_using(|action| Some(action.link()))
+                .extra_footer_actions([Action::new("delete")
+                    .requires_confirmation(true)
+                    .cancel_parent_actions("reset")
+                    .cancel_parent_actions_on_close(true)
+                    .action(Method::write(|_: Context, _: IgnoredAny| async {
+                        Ok(true)
+                    }))]),
+        )
+        .requires_confirmation(state("title").is("Draft"))
+        .modal_heading("Reset title?")
+        .action(Method::write(
+            |context: Context, _: IgnoredAny| async move {
+                context.set("title", "Reset");
+                Ok(true)
+            },
+        ))
+}
+
+pub(super) fn page() -> Page {
+    let settings = Form::new("settings").schema([
+        Component::from(TextInput::new("title")),
+        TextInput::new("other").required(true).into(),
+        reset_action().into(),
+        title_editor().into(),
+        Repeater::new("members")
+            .schema([TextInput::new("name")])
+            .after_state_updated(|context: Context| async move {
+                context.set("other", "Changed");
+                Ok(())
+            })
+            .deletable(|context: Context| async move { Ok(context.item_index() != Some(0)) })
+            .duplicable(|context: Context| async move { Ok(context.item_key() != Some("first")) })
+            .add_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
+            .delete_action_using(|_, action| async move {
+                Ok(action.label("Remove").requires_confirmation(true))
+            })
+            .into(),
+        Section::new("Locked")
+            .disabled(true)
+            .schema([Action::new("visit")
+                .url("/admin")
+                .disabled(state("title").is("locked"))])
+            .into(),
+        Section::new("Draft")
+            .schema(|context: Context| async move {
+                if context.get("title") == "Done" {
+                    return Ok(Vec::new());
+                }
+                Ok(vec![Component::from(Action::new("finish").action(
+                    Method::write(|context: Context, _: IgnoredAny| async move {
+                        context.set("title", "Done");
+                        Ok(())
+                    }),
+                ))])
+            })
+            .after_state_updated(|context: Context| async move {
+                context.set("other", "Finished");
+                Ok(())
+            })
+            .into(),
+    ]);
+    let history = Section::new("History").key("history").surface(
+        "details",
+        Modal::new()
+            .key("v2")
+            .schema(|context: Context| async move {
+                let title = context
+                    .arguments()
+                    .get("title")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("Unknown");
+                Ok(vec![
+                    Component::from(Text::new(title)),
+                    Action::new("peek")
+                        .action(Method::new(|_: Context, _: IgnoredAny| async {
+                            Ok("Read")
+                        }))
+                        .into(),
+                    Action::new("archive")
+                        .action(Method::write(|_: Context, _: IgnoredAny| async {
+                            Ok("Archived")
+                        }))
+                        .into(),
+                ])
+            }),
+    );
+
+    Page::new("actions").schema([
+        Component::from(
+            Action::new("viewProjects")
+                .link()
+                .color(|_: Context| async { Ok(Color::named("navy")) })
+                .url("/admin/projects"),
+        ),
+        settings.into(),
+        history.into(),
+        Action::new("settings.preview")
+            .action(Method::new(|_: Context, _: IgnoredAny| async {
+                Ok("Preview")
+            }))
+            .into(),
+    ])
+}

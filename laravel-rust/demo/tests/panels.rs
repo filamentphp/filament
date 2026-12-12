@@ -17,6 +17,7 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
             json!([
                 { "label": "Dashboard", "url": "/admin/dashboard", "active": true },
                 { "label": "Settings", "url": "/admin/settings", "active": false },
+                { "label": "Teams", "url": "/admin/teams", "active": false },
             ]),
         );
 }

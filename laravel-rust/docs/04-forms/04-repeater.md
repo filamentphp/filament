@@ -111,6 +111,37 @@ Repeater::new("members")
 
 <DynamicSetting language="rust" methods="add_action_label()" expressions="browser" />
 
+## Customizing repeater buttons
+
+Each callback receives a fresh [action](../schemas/actions) with the repeater operation already configured:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+
+Repeater::new("members")
+    .add_action_using(|_, action| async move {
+        Ok(action
+            .label("Add member")
+            .icon("plus"))
+    })
+    .delete_action_using(|_, action| async move {
+        Ok(action
+            .icon_button()
+            .icon("trash")
+            .modal_heading("Remove this member?")
+            .modal_submit_action_label("Remove"))
+    })
+    .schema([TextInput::new("name")])
+```
+
+Use `add_action_using()`, `add_between_action_using()`, `move_up_action_using()`, `move_down_action_using()`, `duplicate_action_using()` or `delete_action_using()`. Keep these callbacks read-only: they run when resolving the schema, not just on a click.
+
+The Add callback runs inside the collection. Use `context.get("../title")` to read a field beside the repeater. The other callbacks run inside the item, where you can read `context.item_key()`, `context.item_index()` and fields such as `context.get("name")`. Use `context.get("../../title")` to reach the same field beside the repeater from an item.
+
+Return the configured action or another component. Replacing the component or its operation replaces the default behavior. Calling the same method again replaces its callback. To remove a customization, import `filament::forms::RepeaterAction` and call `reset_action(RepeaterAction::Delete)`, for example.
+
+The repeater's settings still determine which buttons appear. Default operations recheck their capabilities and limits on the server. A confirmation or action form guards only that invocation, not other ways of editing a draft. Validate and authorize the final collection before saving.
+
 ## Preventing changes to the items
 
 The user adds, deletes, duplicates and reorders items until you prevent it using the `addable()`, `deletable()`, `duplicable()` and `reorderable()` methods. The fields inside the items stay editable, so a list whose items come from elsewhere can still have its values changed:

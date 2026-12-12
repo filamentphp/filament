@@ -1,0 +1,17 @@
+{
+    "description": "Both direct and customized repeater operations check the item's current key and position, even after a reorder.",
+    "steps": [
+        {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.members", "method": "delete", "arguments": { "item": "second" }, "state": { "title": "Draft", "other": "", "members": ["second", "first"], "members.second.name": "Grace", "members.first.name": "Ada" } } },
+            "response": { "status": 200, "json": { "result": null, "schema": "$any" } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.members", "method": "duplicate", "arguments": { "item": "first" }, "state": { "title": "Draft", "other": "", "members": ["second", "first"], "members.second.name": "Grace", "members.first.name": "Ada" } } },
+            "response": { "status": 200, "json": { "result": null, "schema": "$any" } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.members.second.@deleteButton.button", "method": "action", "state": { "title": "Draft", "other": "", "members": ["second", "first"], "members.second.name": "Grace", "members.first.name": "Ada" } } },
+            "response": { "status": 200, "json": { "result": false, "schema": "$any" } }
+        }
+    ]
+}

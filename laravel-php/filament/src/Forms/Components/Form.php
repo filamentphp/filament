@@ -9,6 +9,7 @@ use Filament\Forms\Concerns\HasItemLimit;
 use Filament\Forms\HookState;
 use Filament\Forms\Items;
 use Filament\Forms\State;
+use Filament\Forms\Submission;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
@@ -31,13 +32,13 @@ class Form extends Component
     /** @var Closure(mixed ...): (array<string, mixed> | null) | null */
     protected ?Closure $fillUsing = null;
 
-    /** @var Closure(mixed ...): void | null */
+    /** @var Closure(mixed ...): mixed | null */
     protected ?Closure $submitUsing = null;
 
     protected ?ModelPersistence $persistence = null;
 
-    /** @var string | Expression<string> | Closure(mixed ...): string */
-    protected string | Expression | Closure $submitActionLabel = 'Save';
+    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    protected string | Expression | Closure | null $submitActionLabel = 'Save';
 
     public function __construct(string $key)
     {
@@ -80,6 +81,10 @@ class Form extends Component
 
     public function validate(): void
     {
+        if (isset($this->methods['submit']) || isset($this->methods['afterStateUpdated'])) {
+            throw new LogicException('A form cannot override its submit or afterStateUpdated methods.');
+        }
+
         if ($this->persistence === null) {
             return;
         }
@@ -128,8 +133,8 @@ class Form extends Component
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure $label */
-    public function submitActionLabel(string | Expression | Closure $label): static
+    /** @param string | Expression<string> | Closure | null $label */
+    public function submitActionLabel(string | Expression | Closure | null $label): static
     {
         $this->submitActionLabel = $label;
 
@@ -141,18 +146,42 @@ class Form extends Component
         return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItems($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
     }
 
-    /** @return array{props: array{state: object, submitActionLabel: string}, schema: list<array<string, mixed>>, schemaColumns?: int} */
-    public function render(Context $context, string $key, bool $isDisabled = false): array
+    /**
+     * @param  list<string>  $fillPaths  Internal surface opening targets, validated against this preparation.
+     * @return array{props: array{state: object, submitActionLabel: string | null}, schema: list<array<string, mixed>>, surfaces?: object, schemaColumns?: int}
+     */
+    public function render(Context $context, string $key, bool $isDisabled = false, array $fillPaths = []): array
     {
         $context = $this->bindSubjectContext($context->at(new State)->withSubjectScope(null), $key);
         $state = $this->initialState($context, $key);
         $tree = $this->tree($context, $state, $key, $isDisabled);
+
+        if ($fillPaths !== []) {
+            $allowed = [];
+
+            foreach ($tree->fields() as $entry) {
+                /** @var Field $field */
+                $field = $entry->component;
+
+                if (! $isDisabled && $field->getItemSchema() === null && ! array_key_exists($entry->path, $entry->getItemIdentities($state)) && ! $entry->isHidden($context, $state) && ! $entry->isDisabled($context, $state)) {
+                    $allowed[$entry->path] = true;
+                }
+            }
+
+            foreach ($fillPaths as $path) {
+                if (! isset($allowed[$path])) {
+                    throw new LogicException("Surface fill() target [{$key}.{$path}] must be an existing editable non-collection field, not an item identity.");
+                }
+            }
+        }
         $label = $this->evaluate($this->submitActionLabel, $context->at(clone $state)
             ->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
+        $surfaces = $this->renderOwnSurfaces($context, $state, $tree);
 
         return [
             'props' => ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label],
             'schema' => $tree->render($context, $state),
+            ...($surfaces === [] ? [] : ['surfaces' => (object) $surfaces]),
             ...($this->getSchema()->getColumns() === 1 ? [] : ['schemaColumns' => $this->getSchema()->getColumns()]),
         ];
     }
@@ -165,6 +194,13 @@ class Form extends Component
         $this->complete($context, $state, $key, $filled, true);
 
         return $state;
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    protected function renderOwnSurfaces(Context $context, State $state, Tree $tree): array
+    {
+        return $this->renderSurfaces($context->at(clone $state)
+            ->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
     }
 
     /**
@@ -621,21 +657,22 @@ class Form extends Component
     }
 
     /**
-     * @param  array{component: string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, wireState?: array<array-key, mixed>, updated: list<string>, old: array<string, mixed>}  $request
+     * @param  array{component: string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>}  $request
      * @return array<string, mixed>
      */
-    public function call(Context $context, string $key, array $request, bool $isDisabled = false): array
+    public function call(Context $context, string $key, array $request, bool $isDisabled = false, bool $readOnly = false, ?Closure $afterSubmit = null, bool $isMounted = false): array
     {
         $context = $this->bindSubjectContext($context->at(new State)->withSubjectScope(null), $key);
         $initial = null;
         // Every field of a form that a disabled component encloses holds its initial value, whatever the browser sends.
         $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $request['state'], $initial);
         $tree = $this->tree($context, $state, $key);
-        $entry = $tree->find($request['component']);
+        $isForm = $request['component'] === $key && in_array($request['method'], ['submit', 'afterStateUpdated'], true);
+        $entry = $isForm ? null : $this->methodOwner($tree, $context, $key, $request['component']);
         $method = $entry?->component->getMethods()[$request['method']] ?? null;
-        $isForm = $request['component'] === $key;
 
-        abort_unless($isForm ? in_array($request['method'], ['submit', 'afterStateUpdated'], true) : $method !== null, 404);
+        abort_unless($isForm || $method !== null, 404);
+        abort_if($readOnly && ($isForm || ! $method?->isReading()), 403, 'A reading request cannot run a writing method.');
         abort_if($isForm && $isDisabled, 403, 'This component is disabled.');
 
         if (! $isForm) {
@@ -644,12 +681,15 @@ class Form extends Component
             }
 
             if (! $method->isWriting()) {
+                abort_if(! $method->isReading() && ($isDisabled || $entry->isDisabled($context, $state)), 403, 'This component is disabled.');
+
                 return ['result' => $method->call($entry->context($context, $state), $request['arguments'], $entry->component)];
             }
 
             abort_if($isDisabled || $entry->isDisabled($context, $state), 403, 'This component is disabled.');
         }
 
+        $itemIdentities = $entry?->getItemIdentities($state) ?? [];
         $before = clone $state;
         $updated = array_values(array_unique(array_reverse($request['updated'])));
         $updated = array_reverse($updated);
@@ -695,34 +735,48 @@ class Form extends Component
         }
 
         $result = null;
-        $methodChangedState = false;
+        $changedComponent = null;
         $subjectsChanged = false;
 
         if ($method !== null) {
             [, $methodTree] = $this->resolved($context, $state, $key, $memo);
-            $entry = $methodTree->find($request['component']);
+            $entry = $this->methodOwner($methodTree, $context, $key, $request['component']);
             $method = $entry?->component->getMethods()[$request['method']] ?? null;
 
             if ($entry === null || ! $method?->isWriting() || $entry->isHidden($context, $state)) {
                 abort(404);
             }
+
+            if ($entry->getItemIdentities($state) !== $itemIdentities) {
+                throw ValidationException::withMessages(['arguments' => 'The item has changed. Open the action again.']);
+            }
             abort_if($isDisabled || $entry->isDisabled($context, $state), 403, 'This component is disabled.');
             $beforeMethod = clone $state;
             $writing = $entry->context($context, $state, true)->writingSubjects();
             $result = $method->call($writing, $request['arguments'], $entry->component);
-            $rollbackSubjects = $writing->publishSubjects($subjectsChanged);
 
-            // A sibling sharing this path may have a tighter limit than the component handling the write.
-            $afterMethod = $methodTree->exceedsSharedItemLimit($entry->path, $state)
-                ? null
-                : new Tree($this->getSchema(), $context, $state, $key, maxItems: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
-
-            if ($afterMethod === null || $afterMethod->getItemCount() > $this->getMaxItems($context)) {
+            if ($result instanceof Submission && ! $result->isAccepted()) {
                 $state = $beforeMethod;
-                $rollbackSubjects();
-                $subjectsChanged = false;
+            } else {
+                $rollbackSubjects = $writing->publishSubjects($subjectsChanged);
+                $afterMethod = $methodTree->exceedsItemLimit($state)
+                    ? null
+                    : new Tree($this->getSchema(), $context, $state, $key, maxItems: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
+
+                if ($afterMethod === null || $afterMethod->getItemCount() > $this->getMaxItems($context)) {
+                    $state = $beforeMethod;
+                    $rollbackSubjects();
+                    $subjectsChanged = false;
+
+                    if ($result instanceof Submission) {
+                        $result->reject('The change exceeds the form item limit.');
+                    }
+                }
             }
-            $methodChangedState = $state->all() !== $beforeMethod->all();
+
+            if ($state->all() !== $beforeMethod->all()) {
+                $changedComponent = $entry;
+            }
 
             if ($subjectsChanged) {
                 // Components resolved for the replaced subjects may differ, even for the same values.
@@ -730,7 +784,7 @@ class Form extends Component
             }
         }
 
-        $this->bubble($context, $state, $key, $updated, $methodChangedState ? $request['component'] : null, $memo);
+        $this->bubble($context, $state, $key, $updated, $changedComponent, $memo);
 
         // Keep writes separate from defaults: conversion can reveal fields or protect values that defaults read.
         $written = $state;
@@ -788,7 +842,7 @@ class Form extends Component
 
         // Normalize outgoing browser edits without changing the input used for validation.
         $browserState = clone $state;
-        $wireState = $request['wireState'] ?? $request['state'];
+        $wireState = (array) ($context->wireRequest->state ?? $request['state']);
 
         foreach ($afterTree->fields() as $field) {
             // Never turn malformed keys into a shorter list that would delete persisted rows.
@@ -855,11 +909,22 @@ class Form extends Component
         }
 
         if ($isForm && $request['method'] === 'submit') {
-            $errors = $this->handleSubmit($context, $state, $key, $request['state']);
+            $errors = $this->handleSubmit($context, $state, $key, $request['state'], $result, $afterSubmit);
+            $response['result'] = $isMounted ? $result : null;
 
             if ($errors === []) {
-                $rendered = $this->render($context, $key);
+                // Persistent editors need the saved record selectors before another submission.
+                $reloadAfterSubmit = ! $isMounted || $this->persistence !== null;
+                $rendered = $reloadAfterSubmit ? $this->render($context, $key) : [
+                    'props' => ['state' => (object) $afterTree->flat($context, $browserState)],
+                    'schema' => $afterTree->render($context, $browserState),
+                ];
                 $response['submitted'] = ['state' => $rendered['props']['state'], 'schema' => $rendered['schema']];
+                $surfaces = $reloadAfterSubmit ? ($rendered['surfaces'] ?? (object) []) : (object) $this->renderOwnSurfaces($context, $browserState, $afterTree);
+
+                if (get_object_vars($surfaces) !== []) {
+                    $response['surfaces'] = $surfaces;
+                }
 
                 return $response;
             }
@@ -867,14 +932,30 @@ class Form extends Component
             $response += $errors;
         }
 
-        return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $subjectsChanged)];
+        if (($surfaces = $this->renderOwnSurfaces($context, $browserState, $afterTree)) !== []) {
+            $response['surfaces'] = (object) $surfaces;
+        }
+
+        return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $subjectsChanged || $result instanceof Submission)];
+    }
+
+    protected function methodOwner(Tree $tree, Context $context, string $key, string $component): ?ResolvedComponent
+    {
+        if ($component !== $key) {
+            return $tree->find($component);
+        }
+
+        $entry = app(ResolvedComponent::class, ['component' => $this, 'key' => $key, 'parentKey' => '', 'path' => '', 'container' => '', 'ancestors' => [], 'location' => '', 'tree' => $tree]);
+        $entry->subject = $context->getSubjectScope();
+
+        return $entry;
     }
 
     /**
      * @param  list<string>  $updated
      * @param  array{array<array-key, mixed>, Tree, array<string, list<ResolvedComponent>>} | null  $memo
      */
-    protected function bubble(Context $context, State $state, string $key, array $updated, ?string $methodKey, ?array &$memo = null): void
+    protected function bubble(Context $context, State $state, string $key, array $updated, ?ResolvedComponent $changedComponent, ?array &$memo = null): void
     {
         $ran = [];
         $limit = null;
@@ -893,7 +974,7 @@ class Form extends Component
                 }
             }
 
-            if ($methodKey !== null && ($entry = $tree->find($methodKey))) {
+            if ($changedComponent !== null && ($entry = $tree->survivingOwner($changedComponent))) {
                 $chains['method'] = [...$entry->ancestors, $entry];
             }
 
@@ -941,7 +1022,7 @@ class Form extends Component
      * @param  array<string, mixed>  $input
      * @return array{errors?: object, formErrors?: list<string>}
      */
-    protected function handleSubmit(Context $context, State $state, string $key, array $input): array
+    protected function handleSubmit(Context $context, State $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit): array
     {
         $tree = $this->tree($context, $state, $key);
         $locked = array_fill_keys($this->lockedPaths($tree, $context, $state), true);
@@ -1124,17 +1205,27 @@ class Form extends Component
         }
 
         try {
+            $writing = null;
+            $submittedResult = null;
+
             if ($this->submitUsing !== null || $this->persistence !== null) {
                 $writing = $context->at($values)->writingSubjects();
 
                 if ($this->persistence !== null) {
                     $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations);
                 } else {
-                    $this->evaluate($this->submitUsing, $writing, ['data' => $values->all()]);
+                    $submittedResult = $this->evaluate($this->submitUsing, $writing, ['data' => $values->all()]);
                 }
-                $writing->publishSubjects();
                 $context->request->attributes->set('filament.savedForm', $key);
             }
+
+            if ($afterSubmit !== null) {
+                $result = $afterSubmit($values->all(), $submittedResult);
+                $context->request->attributes->set('filament.savedForm', $key);
+            } else {
+                $result = $submittedResult;
+            }
+            $writing?->publishSubjects();
         } catch (ValidationException $exception) {
             $messages = $exception->validator->errors();
             $formErrors = [];
@@ -1184,7 +1275,7 @@ class Form extends Component
      * @param  list<string>  $updated
      * @return array<string, mixed>
      */
-    protected function renderAfter(Context $context, State $state, string $key, array $updated, ?string $methodKey, bool $subjectsChanged = false): array
+    protected function renderAfter(Context $context, State $state, string $key, array $updated, ?string $methodKey, bool $forceFull): array
     {
         if ($updated === [] && $methodKey === null) {
             return [];
@@ -1195,7 +1286,7 @@ class Form extends Component
         $full = $methodKey !== null;
         $methodEntry = $methodKey === null ? null : $tree->find($methodKey);
 
-        if (! $subjectsChanged && $methodEntry?->component instanceof Field && $methodEntry->component->getItemSchema() !== null) {
+        if (! $forceFull && $methodEntry?->component instanceof Field && $methodEntry->component->getItemSchema() !== null) {
             $full = false;
             $targets[$methodEntry->key] = $methodEntry;
 

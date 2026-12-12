@@ -105,16 +105,13 @@ func (t *Text) Node() Node {
 // Render returns the text with its content for the request and the form's
 // state in ctx.
 func (t *Text) Render(ctx *Context) (Node, error) {
-	color, err := t.color.Resolve(ctx)
+	color, err := resolveColor(ctx, t.color, "text")
 	if err != nil {
 		return Node{}, err
 	}
-	if !colorName.MatchString(string(color)) {
-		return Node{}, fmt.Errorf("filament: unsupported text color [%q]", color)
-	}
 
 	props := map[string]any{
-		"content": t.content, "color": ResolvedProp(color, t.color), "size": nil, "weight": nil, "badge": t.badge,
+		"content": t.content, "color": color, "size": nil, "weight": nil, "badge": t.badge,
 	}
 	if t.size != nil {
 		size, err := t.size.Resolve(ctx)

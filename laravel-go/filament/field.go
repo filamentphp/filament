@@ -202,6 +202,8 @@ func (r ResolvedField) RequiredError(value any) string {
 // fieldSettings is what every field has, whatever its type, which
 // [FieldBase]'s setters set.
 type fieldSettings struct {
+	surfaces          surfaceSet
+	buttons           func(owner int, item string, position, count int) []Component
 	kind              string
 	name              string
 	key               string
@@ -245,6 +247,12 @@ type FieldBase[Self any] struct {
 // sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
 	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), maxItems: fixed(DefaultMaxItems)}}
+}
+
+// Surface registers separately mounted content, or removes it with nil.
+func (f *FieldBase[Self]) Surface(name string, modal *Modal) Self {
+	f.surfaces.set(name, modal)
+	return f.self
 }
 
 // Subject replaces the inherited model and record for this field and its

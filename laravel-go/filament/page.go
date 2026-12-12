@@ -59,8 +59,10 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 // methodResponse is what a component's method sends back, as
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
-	Result any            `json:"result"`
-	State  map[string]any `json:"state,omitempty"`
+	Surfaces   map[string]modalDefinition `json:"surfaces,omitempty"`
+	Completion *completion                `json:"completion,omitempty"`
+	Result     any                        `json:"result"`
+	State      map[string]any             `json:"state,omitempty"`
 	*submissionErrors
 	Submitted *submittedForm      `json:"submitted,omitempty"`
 	Schema    []wireNode          `json:"schema,omitzero"`
@@ -92,55 +94,69 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		return response, true, err
 	}
 
-	// Prefer an exact form key. A dotted field key can also start with a sibling form's key.
-	owner := -1
-	for index := range resolved.entries {
-		entry := &resolved.entries[index]
-		if entry.form() == nil || entry.key == "" {
-			continue
-		}
-		if request.Component == entry.key {
-			owner = index
+	return resolved.dispatch(ctx, request, nil)
+}
+
+func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {
+	memoOf(ctx).method = request
+
+	// Form descendants aren't in this tree. Prefer an exact component, then
+	// the closest form, regardless of their order in the schema.
+	index := t.indexOf(request.Component)
+	for key := request.Component; index < 0; {
+		separator := strings.LastIndexByte(key, '.')
+		if separator < 0 {
 			break
 		}
-		if owner < 0 && strings.HasPrefix(request.Component, entry.key+".") {
-			owner = index
+		key = key[:separator]
+		if candidate := t.indexOf(key); candidate >= 0 && t.entries[candidate].form() != nil {
+			index = candidate
 		}
 	}
-
-	if owner >= 0 {
-		entry := &resolved.entries[owner]
-		// A disabled ancestor also prevents the form's own writes, which
-		// would otherwise submit without any of its fields.
-		_, own := entry.methods()[request.Method]
-		usable, disabled, err := resolved.usable(ctx, owner, NewFormState(nil), own && request.Component == entry.key)
-		if !usable {
-			return response, err != nil, err
-		}
-
-		return entry.form().call(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, request)
-	}
-
-	index := resolved.indexOf(request.Component)
 	if index < 0 {
 		return response, false, nil
 	}
 
-	method, ok := resolved.entries[index].methods()[request.Method]
+	entry := &t.entries[index]
+	if form := entry.form(); form != nil {
+		// A disabled form can't submit: its handler would receive no fields.
+		own := request.Method == submit || request.Method == afterStateUpdated
+		usable, disabled, err := t.usable(ctx, index, NewFormState(nil), own && request.Component == entry.key)
+		if !usable {
+			return response, err != nil, err
+		}
+
+		if surface != nil {
+			applying := request.Component == entry.key && request.Method == submit && entry.key == surface.modal.applyForm
+			if applying != surface.applying {
+				return response, true, errForbiddenSurface()
+			}
+		}
+
+		return form.call(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, request, surface)
+	}
+
+	if surface != nil && surface.applying {
+		return response, true, errForbiddenSurface()
+	}
+	method, ok := entry.method(request.Method)
 	if !ok {
 		return response, false, nil
 	}
 
-	if usable, _, err := resolved.usable(ctx, index, NewFormState(nil), method.writes); !usable {
+	if usable, _, err := t.usable(ctx, index, NewFormState(nil), method.writes || method.isolated); !usable {
 		return response, err != nil, err
 	}
+	if surface != nil && surface.readOnly && (method.writes || method.isolated) {
+		return response, true, errForbiddenSurface()
+	}
 
-	called := resolved.contextFor(ctx, index, NewFormState(nil))
+	called := t.contextFor(ctx, index, NewFormState(nil))
 	if method.writes {
 		called = called.writing()
 	}
 	response.Result, err = method.call(called, request.Arguments)
-	if err == nil {
+	if nested, _ := response.Result.(*methodResponse); err == nil && (nested == nil || nested.Submitted != nil) {
 		called.publishSubjects()
 	}
 

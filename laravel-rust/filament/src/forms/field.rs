@@ -11,7 +11,7 @@ use super::{
     item_keys, non_empty, skeleton,
 };
 use crate::props::{Prop, Props};
-use crate::schema::{Component, Inner, Method, Node, Schema};
+use crate::schema::{Component, Inner, Method, Modal, Node, Schema, Surfaces};
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Context, Subject};
 
@@ -163,6 +163,11 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         BTreeMap::new()
     }
 
+    /// Extra schema nodes in the field's scope or, with an item key, that item's scope.
+    fn slots(&self, _context: &Context, _item: Option<(&str, usize, usize)>) -> Vec<Component> {
+        Vec::new()
+    }
+
     /// Each problem with the field's setup, as a sentence about the field. The panel reports
     /// these at startup. None by default.
     fn problems(&self) -> Vec<String> {
@@ -219,6 +224,7 @@ impl<F: Field> From<F> for Component {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct FieldBase {
+    pub(crate) surfaces: Surfaces,
     #[cfg(feature = "database")]
     pub(crate) attribute: Option<crate::persistence::model::ColumnBinding>,
     #[cfg(feature = "database")]
@@ -276,6 +282,11 @@ pub struct FieldBase {
 }
 
 impl FieldBase {
+    #[doc(hidden)]
+    pub fn surface(&mut self, name: String, modal: Option<Modal>) {
+        self.surfaces.set(name, modal);
+    }
+
     /// The base of a field of the React component type `kind`, such as `rating`, for the form
     /// value `name`, labelled from its name until it gets a label: `owner_id` is labelled
     /// "Owner id".
@@ -288,6 +299,7 @@ impl FieldBase {
             #[cfg(feature = "database")]
             relationship: None,
             subject: None,
+            surfaces: Surfaces::default(),
             kind: kind.into(),
             label: Prop::fixed(default_label(&name.name)),
             key: None,
@@ -439,14 +451,18 @@ impl ResolvedField {
             return attribute.clone();
         }
 
-        let mut characters = self.label.chars();
+        Self::label_for_validation(&self.label)
+    }
+
+    pub(super) fn label_for_validation(label: &str) -> String {
+        let mut characters = label.chars();
 
         match (characters.next(), characters.next()) {
             (Some(first), second) if !second.is_some_and(char::is_uppercase) => first
                 .to_lowercase()
-                .chain(self.label[first.len_utf8()..].chars())
+                .chain(label[first.len_utf8()..].chars())
                 .collect(),
-            _ => self.label.clone(),
+            _ => label.to_owned(),
         }
     }
 
@@ -717,6 +733,7 @@ impl dyn Field {
             hidden: true,
             hidden_when: None,
             props: Map::new(),
+            surfaces: Map::new(),
             expressions: Map::new(),
             schema: Vec::new(),
             schema_columns: None,
@@ -773,23 +790,8 @@ impl dyn Field {
 
         // A field is disabled while any component around it is, so its expression is any of
         // theirs.
-        if !locked {
-            let mut expressions = inherited.disabled_when.clone();
-            expressions.extend(own.disabled_when.clone());
-
-            match expressions.len() {
-                0 => {}
-                1 => {
-                    shared
-                        .expressions
-                        .insert("disabled".to_owned(), expressions.remove(0));
-                }
-                _ => {
-                    shared
-                        .expressions
-                        .insert("disabled".to_owned(), json!({ "any": expressions }));
-                }
-            }
+        if let Some(expression) = inherited.disabled_expression(own) {
+            shared.expressions.insert("disabled".to_owned(), expression);
         }
 
         props.extend(shared);

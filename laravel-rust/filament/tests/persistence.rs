@@ -21,7 +21,7 @@ use filament::forms::{
 };
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Props;
-use filament::schema::{Component, Section};
+use filament::schema::{Action, Component, Modal, Section};
 use filament::{Context, Page, Panel, Subject};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;
@@ -465,6 +465,60 @@ async fn persistence_isolates_forms_and_atomically_saves_their_owned_trees() {
             .await
             .assert_submitted();
         assert_eq!(Article::query().count().await.expect("count"), 2);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_mounted_form_reloads_new_related_record_selectors_before_the_next_save() {
+    let editor = Form::new("editor")
+        .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
+        .schema([Repeater::new("notes")
+            .relationship(Article::notes)
+            .schema([TextInput::new(Note::body)])]);
+    let action = Action::new("edit").modal(Modal::new().close_after_submit(false).schema([editor]));
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").schema([action])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let save = |state: Value| {
+            common::call(
+                "edit",
+                "surface",
+                json!({
+                    "surface":"modal", "key":"modal",
+                    "request":common::call("editor", "submit", json!({}), state)
+                }),
+                json!({}),
+            )
+        };
+        let first = app
+            .post(METHODS)
+            .json(save(json!({"notes":["new"], "notes.new.body":"Original"})))
+            .await;
+        let body = first.assert_ok().json();
+        assert_eq!(body["result"]["completion"]["close"], false);
+        let note = Note::query().first_or_fail().await.expect("saved note");
+        let mut state = body["result"]["submitted"]["state"].clone();
+        assert_eq!(state["notes.0._record"], note.id);
+        state["notes.0.body"] = json!("Edited");
+
+        let second = app.post(METHODS).json(save(state)).await;
+        assert_eq!(
+            second.assert_ok().json()["result"]["submitted"]["state"]["notes.0._record"],
+            note.id
+        );
+        assert_eq!(Note::query().count().await.expect("count"), 1);
+        assert_eq!(
+            Note::find_or_fail(note.id).await.expect("same note").body,
+            "Edited"
+        );
     })
     .await;
 }

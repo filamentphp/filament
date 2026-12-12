@@ -1,4 +1,4 @@
-import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar'
+import { Toolbar } from '@ui-sdk/react/toolbar'
 import {
     createContext,
     type ReactNode,
@@ -8,21 +8,28 @@ import {
     useState,
 } from 'react'
 
-import type { RepeaterFieldProps, RepeaterItemProps } from '../core/contract'
-import { Button } from './button'
-import { useComponentMethod, useField } from './component-methods'
+import type {
+    ActionProps,
+    MethodResponse,
+    RepeaterFieldProps,
+    RepeaterItemProps,
+} from '../core/contract'
+import { sameValue } from '../core/expression'
+import { ButtonScope } from './action'
 import { DisabledFieldsetContext } from './disclosure'
+import { type OperationOptions, OperationScopeContext } from './operation-scope'
+import { useField } from './component-methods'
 import { useFormContext } from './form'
+import type { MethodGuard } from './form-updates'
+import { Schema } from './schema'
 
-/** Where focus goes once a change to the items renders. */
-type FocusAfter =
-    /** The next item's first action, or the Add button without one. */
-    | { deleted: string }
-    /** The first field of the new item. */
-    | 'added'
+type FocusAfter = { deleted: string } | 'added'
 
 interface RepeaterContextValue {
+    componentKey: string
     label: string
+    name: string
+    itemIdentity?: string
     items: string[]
     disabled: boolean
     busy: boolean
@@ -31,28 +38,32 @@ interface RepeaterContextValue {
     addBetween: boolean
     addBetweenActionLabel: string
     simple: boolean
-    /** Runs one of the repeater's writing methods through the form. */
     run: (
-        method: string,
-        methodArguments: Record<string, unknown>,
-        focusAfter?: FocusAfter,
-    ) => void
-    /** Each item's element by key, to move focus into after a change. */
+        execute: () => Promise<MethodResponse>,
+        component: string,
+        focus?: FocusAfter,
+        options?: OperationOptions,
+    ) => Promise<MethodResponse>
     elements: Map<string, HTMLElement>
 }
 
 const RepeaterContext = createContext<RepeaterContextValue | null>(null)
-
-/** What can take focus inside an item, other than its actions. */
 const focusable =
     ':is(input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"])):not(.fi-fo-repeater-item-actions *)'
 
-/**
- * A list of items that each hold the same fields. Its value is its item keys
- * in order, and each change to them is a writing method that the form sends
- * in turn with its other changes, so the server makes new items' keys and
- * defaults and runs the hooks around the repeater.
- */
+function control(
+    slots: Record<string, ReactNode>,
+    name: string,
+    props: ActionProps,
+) {
+    return Object.hasOwn(slots, name) ? (
+        slots[name]
+    ) : (
+        <Schema schema={[{ type: 'button', key: name, props }]} />
+    )
+}
+
+/** Ordered collection fields, with their controls rendered by child schemas. */
 export function RepeaterField({
     componentKey,
     name,
@@ -68,23 +79,44 @@ export function RepeaterField({
     addBetweenActionLabel,
     addActionAlignment,
     simple,
+    itemIdentity,
     children,
-}: RepeaterFieldProps & { componentKey: string; children?: ReactNode }) {
+    slots = {},
+}: RepeaterFieldProps & {
+    componentKey: string
+    children?: ReactNode
+    slots?: Record<string, ReactNode>
+}) {
     const field = useField({ name, live })
-    const { write } = useComponentMethod(componentKey)
     const { applyingChange } = useFormContext()
     const outer = useContext(RepeaterContext)
     const inDisabledFieldset = useContext(DisabledFieldsetContext)
+    const owner = useContext(OperationScopeContext)
     const [running, setRunning] = useState(false)
-    // While a repeater around this one changes its items, such as deleting
-    // the item this one is in, this one's key may be about to go.
+    const runningNow = useRef(false)
     const busy = running || (outer?.busy ?? false)
-    const addButton = useRef<HTMLButtonElement>(null)
+    const addButton = useRef<HTMLElement>(null)
+    const [addTarget, setAddTarget] = useState<
+        'missing' | 'disabled' | 'available'
+    >('missing')
+    useLayoutEffect(() => {
+        const button = addButton.current
+        setAddTarget(
+            !button
+                ? 'missing'
+                : button.matches(':disabled')
+                  ? 'disabled'
+                  : 'available',
+        )
+    })
     const fieldset = useRef<HTMLFieldSetElement>(null)
     const elements = useRef(new Map<string, HTMLElement>()).current
-    const focusAfter = useRef<{ target: FocusAfter; from: Element } | null>(
-        null,
-    )
+    const focusAfter = useRef<{
+        component: string
+        target: FocusAfter
+        from: Element
+        options?: OperationOptions
+    } | null>(null)
     const items = Array.isArray(field.value)
         ? field.value.filter((item) => typeof item === 'string')
         : []
@@ -94,18 +126,24 @@ export function RepeaterField({
         // An earlier request, such as a save that replaces the item keys,
         // may render before this repeater's own write gets its turn.
         const change = applyingChange(name)
-        if (!focusAfter.current || change?.component !== componentKey) {
+        if (
+            !focusAfter.current ||
+            change?.component !== focusAfter.current.component
+        ) {
             return
         }
 
-        const { target, from } = focusAfter.current
+        const { target, from, options } = focusAfter.current
         focusAfter.current = null
+        if (options?.expectsItemChange && change.result === false) return
+        const confirmation = options?.confirmation
 
         // Leave focus alone if the user moved on while the write was in flight.
         // Removing the focused action itself returns focus to the body.
         const { activeElement, body } = from.ownerDocument
         if (
             activeElement !== from &&
+            activeElement !== confirmation?.trigger &&
             (from.isConnected || activeElement !== body)
         ) {
             return
@@ -124,11 +162,7 @@ export function RepeaterField({
             const action = next?.querySelector<HTMLElement>(
                 ':scope > .fi-fo-repeater-item-actions .fi-fo-repeater-item-action',
             )
-
-            const focused = action ?? addButton.current ?? fieldset.current
-
-            focused?.focus()
-
+            ;(action ?? addButton.current ?? fieldset.current)?.focus()
             return
         }
 
@@ -142,32 +176,62 @@ export function RepeaterField({
             .get(added)
             ?.querySelectorAll<HTMLElement>(focusable)
         for (const field of fields ?? []) {
+            // A still-open confirmation owns focus until its exit finishes.
+            if (confirmation && from.isConnected && activeElement === from) {
+                if (
+                    field.matches(':disabled') ||
+                    !field.getClientRects().length
+                )
+                    continue
+                confirmation.trigger = field
+                break
+            }
             field.focus()
             if (field.ownerDocument.activeElement === field) break
         }
     }, [itemKeys])
 
-    const run = (
-        method: string,
-        methodArguments: Record<string, unknown>,
+    const run = async (
+        execute: () => Promise<MethodResponse>,
+        component: string,
         focus?: FocusAfter,
+        options?: OperationOptions,
     ) => {
-        if (busy) {
-            return
-        }
-
+        if (busy || runningNow.current)
+            throw new Error('Wait for the current change to finish.')
+        runningNow.current = true
         setRunning(true)
         const from = fieldset.current?.ownerDocument.activeElement
-        focusAfter.current = focus && from ? { target: focus, from } : null
-        // The form shows a failure, and focus stays where it is.
-        void write(method, methodArguments)
-            .catch(() => {})
-            .finally(() => {
-                focusAfter.current = null
-                setRunning(false)
-            })
-    }
+        focusAfter.current =
+            focus && from
+                ? {
+                      component,
+                      target: focus,
+                      from,
+                      options,
+                  }
+                : null
+        try {
+            const response = await execute()
+            const returned = response.state?.[name]
+            const itemsChanged =
+                returned !== undefined && !sameValue(returned, items)
 
+            if (
+                options?.expectsItemChange &&
+                (response.result === false || !itemsChanged)
+            ) {
+                throw new Error(
+                    'This change could not be applied. It may no longer be available.',
+                )
+            }
+            return response
+        } finally {
+            focusAfter.current = null
+            runningNow.current = false
+            setRunning(false)
+        }
+    }
     const describedBy = [
         helperText && field.descriptionId,
         field.error && field.errorId,
@@ -181,16 +245,13 @@ export function RepeaterField({
             className="fi-fo-repeater"
             disabled={disabled}
             aria-busy={running || undefined}
-            // Without the Add button, the group carries the field's id and
-            // messages, so focusing an error still reaches the repeater.
-            {...(!addable && {
-                id: field.id,
-                tabIndex: -1,
+            tabIndex={-1}
+            {...(addTarget !== 'available' && {
+                id: addTarget === 'missing' ? field.id : undefined,
                 'aria-invalid': field.error ? true : undefined,
                 'aria-describedby': describedBy || undefined,
             })}
         >
-            {/* The same mark as other required fields' labels. */}
             <legend
                 className="fi-fo-field-label"
                 data-required={required || undefined}
@@ -207,9 +268,12 @@ export function RepeaterField({
             )}
             <RepeaterContext.Provider
                 value={{
+                    componentKey,
                     label,
+                    name,
+                    itemIdentity,
                     items,
-                    disabled,
+                    disabled: disabled || inDisabledFieldset,
                     busy,
                     addable,
                     reorderable,
@@ -228,24 +292,43 @@ export function RepeaterField({
                     </DisabledFieldsetContext.Provider>
                 )}
             </RepeaterContext.Provider>
-            {addable && (
+            {addable && slots.addButton !== null && (
                 <div
                     className="fi-fo-repeater-add"
                     data-align={addActionAlignment}
                 >
-                    {/* The repeater's focusable control, which carries its error. */}
-                    <Button
-                        ref={addButton}
-                        id={field.id}
-                        color="gray"
-                        disabled={busy}
-                        focusableWhenDisabled
-                        aria-invalid={field.error ? true : undefined}
-                        aria-describedby={describedBy || undefined}
-                        onClick={() => run('add', {}, 'added')}
+                    <ButtonScope
+                        value={{
+                            appendTo: componentKey,
+                            componentKey: Object.hasOwn(slots, 'addButton')
+                                ? `${componentKey}.@addButton.button`
+                                : 'addButton',
+                            disabled: disabled || inDisabledFieldset,
+                            busy,
+                            lifetime: owner.lifetime,
+                            isCurrent: owner.isCurrent,
+                            attributes: {
+                                ref: (element) => {
+                                    addButton.current = element
+                                },
+                                id: field.id,
+                                'aria-invalid': field.error ? true : undefined,
+                                'aria-describedby': describedBy || undefined,
+                            },
+                            run: (execute, component, options) =>
+                                run(execute, component, 'added', options),
+                        }}
                     >
-                        {addActionLabel}
-                    </Button>
+                        {control(slots, 'addButton', {
+                            label: addActionLabel,
+                            action: {
+                                component: componentKey,
+                                method: 'add',
+                                repeaterOperation: 'add',
+                                writing: true,
+                            },
+                        })}
+                    </ButtonScope>
                 </div>
             )}
             {field.error && (
@@ -257,21 +340,26 @@ export function RepeaterField({
     )
 }
 
-/** One item of a repeater, with its fields and the buttons that change it. */
+/** An item's control schemas share its identity, ordered writes and focus lifecycle. */
 export function RepeaterItem({
     item,
     deletable = true,
     duplicable = true,
     children,
-}: RepeaterItemProps & { children?: ReactNode }) {
+    slots = {},
+}: RepeaterItemProps & {
+    children?: ReactNode
+    slots?: Record<string, ReactNode>
+}) {
     const repeater = useContext(RepeaterContext)
-
-    if (!repeater) {
-        throw new Error('A repeater item must be inside a repeater.')
-    }
-
+    const owner = useContext(OperationScopeContext)
+    const form = useFormContext()
+    if (!repeater) throw new Error('A repeater item must be inside a repeater.')
     const {
+        componentKey,
         label,
+        name,
+        itemIdentity,
         items,
         disabled,
         busy,
@@ -285,69 +373,121 @@ export function RepeaterItem({
     } = repeater
     const index = items.indexOf(item)
     const position = `item ${index + 1} of ${label.toLowerCase()}`
-    const move = (offset: number) => {
-        const order = [...items]
-        order.splice(index, 1)
-        order.splice(index + offset, 0, item)
-        run('reorder', { items: order })
-    }
-
-    const actions = [
+    const identity = itemIdentity
+        ? { identity: form.values[`${name}.${item}.${itemIdentity}`] ?? null }
+        : {}
+    const lifetime = JSON.stringify([owner.lifetime, item, identity])
+    const isCurrent: MethodGuard = (values) =>
+        (owner.isCurrent?.(values) ?? true) &&
+        Array.isArray(values[name]) &&
+        values[name].includes(item) &&
+        (!itemIdentity ||
+            sameValue(
+                values[`${name}.${item}.${itemIdentity}`] ?? null,
+                identity.identity ?? null,
+            ))
+    const action = (
+        method: 'duplicate' | 'delete' | 'add',
+        methodArguments: Record<string, unknown>,
+    ): ActionProps['action'] => ({
+        component: componentKey,
+        method,
+        repeaterOperation: method === 'add' ? 'addBetween' : method,
+        arguments: methodArguments,
+        writing: true,
+    })
+    const move = (offset: number): ActionProps['action'] => ({
+        component: componentKey,
+        method: 'reorder',
+        repeaterOperation: offset < 0 ? 'moveUp' : 'moveDown',
+        writing: true,
+        get arguments() {
+            const order = [...items]
+            order.splice(index, 1)
+            order.splice(index + offset, 0, item)
+            return { items: order }
+        },
+    })
+    const controls = [
         ...(reorderable
             ? [
                   {
-                      text: 'Move up',
+                      name: 'moveUpButton',
+                      label: 'Move up',
                       unavailable: index <= 0,
-                      onClick: () => move(-1),
+                      action: move(-1),
                   },
                   {
-                      text: 'Move down',
+                      name: 'moveDownButton',
+                      label: 'Move down',
                       unavailable: index === items.length - 1,
-                      onClick: () => move(1),
+                      action: move(1),
                   },
               ]
             : []),
         ...(duplicable
             ? [
                   {
-                      text: 'Duplicate',
+                      name: 'duplicateButton',
+                      label: 'Duplicate',
                       unavailable: false,
-                      onClick: () => run('duplicate', { item }, 'added'),
+                      action: action('duplicate', { item }),
                   },
               ]
             : []),
         ...(deletable
             ? [
                   {
-                      text: 'Delete',
+                      name: 'deleteButton',
+                      label: 'Delete',
                       unavailable: false,
-                      onClick: () => run('delete', { item }, { deleted: item }),
+                      action: action('delete', { item }),
                   },
               ]
             : []),
     ]
-    const next = items[index + 1]
-    const toolbar = !disabled && actions.length > 0 && (
-        <Toolbar
-            className="fi-fo-repeater-item-actions"
-            aria-label={`Actions for ${position}`}
-        >
-            {/* The move buttons stay at the ends, so focus stays on one when
-            its item reaches the end. */}
-            {actions.map((action) => (
-                <ToolbarButton
-                    key={action.text}
-                    type="button"
-                    className="fi-fo-repeater-item-action"
-                    aria-label={`${action.text} ${position}`}
-                    disabled={busy || action.unavailable}
-                    onClick={action.onClick}
-                >
-                    {action.text}
-                </ToolbarButton>
-            ))}
-        </Toolbar>
-    )
+    const toolbar = !disabled &&
+        controls.some(
+            (entry) => !Object.hasOwn(slots, entry.name) || slots[entry.name],
+        ) && (
+            <Toolbar
+                className="fi-fo-repeater-item-actions"
+                aria-label={`Actions for ${position}`}
+            >
+                {controls.map((entry) => (
+                    <ButtonScope
+                        key={entry.name}
+                        value={{
+                            toolbar: true,
+                            className: 'fi-fo-repeater-item-action',
+                            labelSuffix: position,
+                            disabled: entry.unavailable,
+                            busy,
+                            arguments: identity,
+                            lifetime,
+                            isCurrent,
+                            run: (execute, component, options) =>
+                                run(
+                                    execute,
+                                    component,
+                                    entry.name === 'deleteButton'
+                                        ? { deleted: item }
+                                        : entry.name === 'duplicateButton'
+                                          ? 'added'
+                                          : undefined,
+                                    options,
+                                ),
+                        }}
+                    >
+                        {control(slots, entry.name, {
+                            label: entry.label,
+                            presentation: 'link',
+                            action: entry.action,
+                        })}
+                    </ButtonScope>
+                ))}
+            </Toolbar>
+        )
 
     return (
         <>
@@ -355,7 +495,6 @@ export function RepeaterItem({
                 ref={(element) => {
                     if (element) {
                         elements.set(item, element)
-
                         return () => {
                             elements.delete(item)
                         }
@@ -365,22 +504,42 @@ export function RepeaterItem({
                 data-simple={simple || undefined}
             >
                 {!simple && toolbar}
-                {children}
+                <OperationScopeContext.Provider
+                    value={{
+                        disabled,
+                        busy,
+                        arguments: identity,
+                        lifetime,
+                        isCurrent,
+                    }}
+                >
+                    {children}
+                </OperationScopeContext.Provider>
                 {simple && toolbar}
             </div>
-            {!disabled && addable && addBetween && next !== undefined && (
-                <div className="fi-fo-repeater-add-between">
-                    <Button
-                        color="gray"
-                        aria-label={`${addBetweenActionLabel} items ${index + 1} and ${index + 2} of ${label.toLowerCase()}`}
-                        disabled={busy}
-                        focusableWhenDisabled
-                        onClick={() => run('add', { after: item }, 'added')}
-                    >
-                        {addBetweenActionLabel}
-                    </Button>
-                </div>
-            )}
+            {!disabled &&
+                addable &&
+                addBetween &&
+                items[index + 1] !== undefined && (
+                    <div className="fi-fo-repeater-add-between">
+                        <ButtonScope
+                            value={{
+                                busy,
+                                arguments: identity,
+                                lifetime,
+                                isCurrent,
+                                labelSuffix: `items ${index + 1} and ${index + 2} of ${label.toLowerCase()}`,
+                                run: (execute, component, options) =>
+                                    run(execute, component, 'added', options),
+                            }}
+                        >
+                            {control(slots, 'addBetweenButton', {
+                                label: addBetweenActionLabel,
+                                action: action('add', { after: item }),
+                            })}
+                        </ButtonScope>
+                    </div>
+                )}
         </>
     )
 }

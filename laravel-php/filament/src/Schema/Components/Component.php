@@ -7,10 +7,12 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Submission;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Method;
 use Filament\Schema\Slot;
+use Filament\Schema\Surface;
 use Filament\Subject;
 use LogicException;
 
@@ -80,6 +82,60 @@ abstract class Component
 
     /** @var array<string, Method> */
     protected array $methods = [];
+
+    /** @var array<string, Surface> */
+    protected array $surfaces = [];
+
+    public function surface(string $name, ?Surface $surface): static
+    {
+        if (! preg_match('/\A[a-zA-Z][a-zA-Z0-9_-]*\z/', $name)) {
+            throw new LogicException('A surface name must start with a letter and contain only letters, digits, underscores or hyphens.');
+        }
+
+        if ($surface === null) {
+            unset($this->surfaces[$name]);
+        } else {
+            $this->surfaces[$name] = $surface;
+        }
+
+        return $this;
+    }
+
+    /** @return array<string, Surface> */
+    public function getSurfaces(): array
+    {
+        $surfaces = $this->resolveSurfaces();
+
+        if ($surfaces !== [] && $this->methods !== [] && array_intersect(['prepareSurface', 'surface', 'readSurface', 'applySurface'], array_keys($this->methods)) !== []) {
+            throw new LogicException('A surface owner cannot override the surface transport methods.');
+        }
+
+        return $surfaces;
+    }
+
+    /** @return array<string, Surface> */
+    protected function resolveSurfaces(): array
+    {
+        return $this->surfaces;
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    public function renderSurfaces(Context $context): array
+    {
+        $surfaces = $this->getSurfaces();
+
+        if ($surfaces !== [] && ($this->key === null || $this->key === '')) {
+            throw new LogicException('A surface owner needs a key.');
+        }
+
+        $definitions = [];
+
+        foreach ($surfaces as $name => $surface) {
+            $definitions[$name] = $surface->definition($context, $name, $this);
+        }
+
+        return $definitions;
+    }
 
     /**
      * Binds the type or object this component is about, without loading or saving form state.
@@ -179,7 +235,39 @@ abstract class Component
     /** @return array<string, Method> */
     public function getMethods(): array
     {
-        return $this->methods;
+        $surfaces = $this->getSurfaces();
+
+        if ($surfaces === []) {
+            return $this->methods;
+        }
+
+        $resolve = function (array $arguments) use ($surfaces): array {
+            $name = $arguments['surface'] ?? null;
+
+            if (! is_string($name) || ! isset($surfaces[$name])) {
+                abort(404);
+            }
+            $surfaces[$name]->validate($this);
+
+            return [$name, $surfaces[$name]];
+        };
+        $call = function (Context $context, array $arguments, bool $reading = false, bool $applying = false) use ($resolve): array {
+            [$name, $surface] = $resolve($arguments);
+
+            return $surface->call($context, $arguments, $this, $name, $reading, $applying);
+        };
+
+        return [...$this->methods,
+            'prepareSurface' => Method::make(function (Context $context, array $arguments) use ($resolve): array {
+                [$name, $surface] = $resolve($arguments);
+                abort_if(isset($arguments['key']) && $arguments['key'] !== ($surface->getKey() ?? $name), 404);
+
+                return $surface->prepare($context, $surface->mountArguments($arguments), $this);
+            }),
+            'surface' => Method::isolated($call),
+            'readSurface' => Method::make(static fn (Context $context, array $arguments): array => $call($context, $arguments, true)),
+            'applySurface' => Method::write(static fn (Context $context, array $arguments): Submission => new Submission($call($context, $arguments, applying: true))),
+        ];
     }
 
     public function key(?string $key): static

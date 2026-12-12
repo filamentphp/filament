@@ -1,0 +1,391 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use laravel::validation::InvalidInput;
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use super::{CustomComponent, Method, MethodMode, Modal, Schema};
+use crate::expression::Operand;
+use crate::panel::MethodRequest;
+use crate::props::Prop;
+use crate::tree::{self, Mode, Tree};
+use crate::{Context, Page};
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Surfaces(Arc<BTreeMap<String, Modal>>);
+
+impl Surfaces {
+    pub(crate) fn set(&mut self, name: String, modal: Option<Modal>) {
+        let surfaces = Arc::make_mut(&mut self.0);
+        if let Some(modal) = modal {
+            surfaces.insert(name, modal);
+        } else {
+            surfaces.remove(&name);
+        }
+    }
+
+    pub(super) fn has_modal(&self) -> bool {
+        self.0.contains_key("modal")
+    }
+
+    pub(super) fn modal(&mut self) -> &mut Modal {
+        Arc::make_mut(&mut self.0)
+            .entry("modal".to_owned())
+            .or_default()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) async fn validate(
+        &self,
+        key: Option<&str>,
+        methods: &BTreeMap<String, Method>,
+        startup: bool,
+    ) -> laravel::Result<()> {
+        if self.is_empty() {
+            return Ok(());
+        }
+        if key.is_none_or(str::is_empty) {
+            return Err(laravel::Error::msg("a surface owner needs a key"));
+        }
+        if methods.keys().any(|name| self.method(name).is_some()) {
+            return Err(laravel::Error::msg(
+                "a surface owner cannot override surface transport methods",
+            ));
+        }
+        for (name, modal) in self.0.iter() {
+            if !name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                || !name.bytes().all(|character| {
+                    character.is_ascii_alphanumeric() || matches!(character, b'-' | b'_')
+                })
+            {
+                return Err(laravel::Error::msg("invalid surface name"));
+            }
+            if modal.surface.key.as_deref() == Some("") {
+                return Err(laravel::Error::msg("a surface key cannot be empty"));
+            }
+            if startup {
+                let schema = Surface::content(
+                    modal.surface.schema.value().cloned().unwrap_or_default(),
+                    modal.footer_schema(),
+                );
+                let problems = Box::pin(Page::new(name).schema(schema).problems()).await?;
+                if !problems.is_empty() {
+                    return Err(laravel::Error::msg(format!(
+                        "surface `{name}`{}",
+                        problems.join(", ")
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn render(&self, context: &Context) -> laravel::Result<Map<String, Value>> {
+        let mut definitions = Map::new();
+        for (name, modal) in self.0.iter() {
+            definitions.insert(name.clone(), modal.definition(name, context).await?);
+        }
+        Ok(definitions)
+    }
+
+    pub(crate) fn method(&self, name: &str) -> Option<Method> {
+        if self.is_empty() {
+            return None;
+        }
+        let mode = match name {
+            "prepareSurface" | "readSurface" => MethodMode::Read,
+            "surface" => MethodMode::Isolated,
+            "applySurface" => MethodMode::Apply,
+            _ => return None,
+        };
+        let prepare = name == "prepareSurface";
+        let surfaces = Arc::clone(&self.0);
+        Some(Method {
+            mode,
+            function: Arc::new(move |context, mut arguments| {
+                let surfaces = Arc::clone(&surfaces);
+                Box::pin(async move {
+                    let name = arguments
+                        .remove("surface")
+                        .ok_or_else(|| laravel::abort(404))?;
+                    let name = name.as_str().ok_or_else(|| laravel::abort(404))?;
+                    let modal = surfaces.get(name).ok_or_else(|| laravel::abort(404))?;
+                    let surface = &modal.surface;
+                    let key = arguments.remove("key");
+                    if !prepare
+                        && key
+                            .as_ref()
+                            .and_then(Value::as_str)
+                            .is_none_or(str::is_empty)
+                    {
+                        return Err(invalid_arguments());
+                    }
+                    if key.is_some_and(|key| key != surface.key.as_deref().unwrap_or(name)) {
+                        return Err(laravel::abort(404));
+                    }
+                    let mount = match arguments.remove("mount") {
+                        None => Map::new(),
+                        Some(Value::Object(mount)) => mount,
+                        _ => return Err(invalid_arguments()),
+                    };
+                    let owner = context.with_arguments(mount);
+                    if prepare {
+                        return surface.prepare(&owner, modal.footer_schema()).await;
+                    }
+                    let request = arguments
+                        .remove("request")
+                        .filter(Value::is_object)
+                        .ok_or_else(invalid_arguments)?;
+                    let request: NestedRequest =
+                        serde_json::from_value(request).map_err(|_| invalid_arguments())?;
+                    let request = MethodRequest::from(request);
+                    request.require()?;
+                    let mut mounted = owner.mounted();
+                    let (tree, _) = surface
+                        .resolve(&owner, &mut mounted, modal.footer_schema())
+                        .await?;
+                    let dispatch = Dispatch::Mounted {
+                        mode,
+                        owner: &owner,
+                        surface,
+                    };
+                    Page::dispatch(&tree, mounted, request, dispatch)
+                        .await?
+                        .ok_or_else(|| laravel::abort(404))
+                })
+            }),
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Surface {
+    pub(super) schema: Prop<Schema>,
+    pub(super) footer: Option<Schema>,
+    pub(super) key: Option<String>,
+    pub(super) lazy: Option<bool>,
+    pub(super) close: bool,
+    pub(super) discard: bool,
+    pub(super) apply: Option<(String, Method)>,
+    pub(super) fill: BTreeMap<String, BTreeMap<String, Operand>>,
+}
+
+impl Surface {
+    pub(super) fn has_body(&self) -> bool {
+        self.schema
+            .value()
+            .is_none_or(|schema| !schema.components.is_empty())
+    }
+
+    fn content(mut schema: Schema, actions: Schema) -> Schema {
+        let footer = CustomComponent::new("slot", json!({"slot":"footer"}))
+            .key("footer")
+            .schema(actions);
+        Arc::make_mut(&mut schema.components).push(footer.into());
+        schema
+    }
+
+    async fn resolve(
+        &self,
+        owner: &Context,
+        mounted: &mut Context,
+        footer: Schema,
+    ) -> laravel::Result<(Tree, usize)> {
+        let schema = Self::content(self.schema.resolve(owner).await?, footer);
+        let tree = tree::resolve(
+            &schema.components,
+            &[],
+            &[],
+            Mode::Live {
+                context: mounted,
+                state: mounted.state(),
+                discover_hidden_schemas: false,
+                schemas_hidden: false,
+            },
+        )
+        .await?;
+        if tree.fields().next().is_some() {
+            return Err(laravel::Error::msg(
+                "surface fields must belong to an explicit form",
+            ));
+        }
+        let form = |key: &str| {
+            tree.index_of(key)
+                .filter(|index| tree.entries[*index].form().is_some())
+        };
+        if let Some((key, _)) = &self.apply
+            && form(key).is_none()
+        {
+            return Err(laravel::Error::msg(
+                "apply_using() must address a local form",
+            ));
+        }
+        for (key, fields) in &self.fill {
+            let index = form(key)
+                .ok_or_else(|| laravel::Error::msg("surface fill() must address a local form"))?;
+            if tree
+                .hidden_disabled(index, mounted, mounted.state())
+                .await?
+                .0
+            {
+                return Err(laravel::Error::msg(
+                    "surface fill() cannot address a hidden form",
+                ));
+            }
+            Arc::make_mut(&mut mounted.fill_paths)
+                .insert(key.clone(), fields.keys().cloned().collect());
+        }
+        Ok((tree, schema.columns))
+    }
+
+    pub(super) async fn prepare(&self, owner: &Context, footer: Schema) -> laravel::Result<Value> {
+        let mut mounted = owner.mounted();
+        let (tree, columns) = self.resolve(owner, &mut mounted, footer).await?;
+        let schema = tree
+            .render_all(&tree.roots, &mounted, mounted.state())
+            .await?;
+        let mut content = json!({"schema":schema, "schemaColumns":columns});
+        if !self.fill.is_empty() {
+            let mut fill = Map::new();
+            for (key, fields) in &self.fill {
+                let bindings = fields
+                    .iter()
+                    .map(|(path, value)| {
+                        (
+                            path.clone(),
+                            value.0.absolute(owner.container_levels()).to_json(),
+                        )
+                    })
+                    .collect();
+                fill.insert(key.clone(), Value::Object(bindings));
+            }
+            content["fill"] = Value::Object(fill);
+        }
+        Ok(content)
+    }
+}
+
+impl Default for Surface {
+    fn default() -> Self {
+        Self {
+            schema: Prop::fixed(Schema::default()),
+            footer: None,
+            key: None,
+            lazy: None,
+            close: true,
+            discard: false,
+            apply: None,
+            fill: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Dispatch<'a> {
+    Page,
+    Mounted {
+        mode: MethodMode,
+        owner: &'a Context,
+        surface: &'a Surface,
+    },
+}
+
+impl Dispatch<'_> {
+    pub(crate) fn check(self, mode: MethodMode) -> laravel::Result<()> {
+        if matches!(
+            self,
+            Self::Mounted {
+                mode: MethodMode::Read,
+                ..
+            }
+        ) && mode != MethodMode::Read
+        {
+            return Err(laravel::abort(403));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn target(self, submit: Option<&str>) -> laravel::Result<()> {
+        if let Self::Mounted { mode, surface, .. } = self {
+            let applying = surface
+                .apply
+                .as_ref()
+                .is_some_and(|(key, _)| Some(key.as_str()) == submit);
+            if applying != (mode == MethodMode::Apply) {
+                return Err(laravel::abort(403));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn close(self) -> Option<bool> {
+        match self {
+            Self::Page => None,
+            Self::Mounted { surface, .. } => Some(surface.close),
+        }
+    }
+
+    pub(crate) fn applies(self) -> bool {
+        matches!(
+            self,
+            Self::Mounted {
+                mode: MethodMode::Apply,
+                ..
+            }
+        )
+    }
+
+    pub(crate) async fn handoff(
+        self,
+        values: Map<String, Value>,
+        result: Value,
+    ) -> laravel::Result<Value> {
+        match self {
+            Self::Mounted {
+                mode: MethodMode::Apply,
+                owner,
+                surface,
+            } => {
+                let (_, apply) = surface.apply.as_ref().ok_or_else(|| laravel::abort(403))?;
+                apply.call(owner.with_result(result), values).await
+            }
+            Self::Page => Ok(Value::Null),
+            Self::Mounted { .. } => Ok(result),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct NestedRequest {
+    component: String,
+    method: String,
+    arguments: Map<String, Value>,
+    state: Map<String, Value>,
+    #[serde(default)]
+    updated: Vec<String>,
+    #[serde(default)]
+    old: Map<String, Value>,
+}
+
+impl From<NestedRequest> for MethodRequest {
+    fn from(request: NestedRequest) -> Self {
+        Self {
+            component: request.component,
+            method: request.method,
+            arguments: Some(request.arguments),
+            state: Some(request.state),
+            updated: Some(request.updated),
+            old: Some(request.old),
+        }
+    }
+}
+
+fn invalid_arguments() -> laravel::Error {
+    InvalidInput::new()
+        .with("arguments", "The arguments are invalid.")
+        .into()
+}

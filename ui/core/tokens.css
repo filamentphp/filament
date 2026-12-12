@@ -177,6 +177,7 @@
     --fi-color-surface: var(--fi-body-bg);
     --fi-body-bg: var(--gray-50);
     --fi-surface-bg: oklch(1 0 0);
+    --fi-backdrop-bg: oklch(0 0 0 / 0.5);
     --fi-raised-bg: oklch(1 0 0);
     --fi-surface-ring-color: oklch(0 0 0 / 0.08);
     --fi-control-bg: oklch(1 0 0);
@@ -232,6 +233,7 @@
 }
 
 :where(
+    .fi-modal,
     .fi-section:not([data-aside]),
     .fi-section[data-aside] > .fi-section-body
 ) {

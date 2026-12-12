@@ -1,5 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use laravel::http::Request;
 use serde_json::{Map, Value};
@@ -40,6 +40,12 @@ pub struct Context {
     pub(crate) item_subjects: Arc<HashMap<String, Option<Arc<Scope>>>>,
     pub(crate) replacement: Option<Replacement>,
     request: Arc<Request>,
+    arguments: Arc<Map<String, Value>>,
+    submit_result: Option<Arc<Value>>,
+    mount_depth: usize,
+    mount_owner: Option<Arc<Context>>,
+    pub(crate) saved: Arc<OnceLock<(String, usize)>>,
+    pub(crate) fill_paths: Arc<HashMap<String, BTreeSet<String>>>,
     state: FormState,
     old: Value,
     item: Option<(String, usize)>,
@@ -62,12 +68,22 @@ pub struct Context {
 
 impl Context {
     pub(crate) fn new(request: Request) -> Self {
+        Self::empty(Arc::new(request))
+    }
+
+    fn empty(request: Arc<Request>) -> Self {
         Self {
             subject: None,
             persistent: false,
             item_subjects: Arc::default(),
             replacement: None,
-            request: Arc::new(request),
+            request,
+            arguments: Arc::default(),
+            submit_result: None,
+            mount_depth: 0,
+            mount_owner: None,
+            saved: Arc::default(),
+            fill_paths: Arc::default(),
             state: FormState::default(),
             old: Value::Null,
             item: None,
@@ -78,6 +94,59 @@ impl Context {
             withheld: Arc::default(),
             field_paths: None,
         }
+    }
+
+    /// The untrusted opening arguments of the current surface, empty outside it.
+    #[must_use]
+    pub fn arguments(&self) -> &Map<String, Value> {
+        &self.arguments
+    }
+
+    /// The explicit form's result during an owner handoff, otherwise `null`.
+    #[must_use]
+    pub fn submit_result(&self) -> &Value {
+        self.submit_result.as_deref().unwrap_or(&Value::Null)
+    }
+
+    pub(crate) fn is_handoff(&self) -> bool {
+        self.submit_result.is_some()
+    }
+
+    pub(crate) fn with_arguments(&self, arguments: Map<String, Value>) -> Self {
+        Self {
+            arguments: Arc::new(arguments),
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn with_result(&self, result: Value) -> Self {
+        Self {
+            submit_result: Some(Arc::new(result)),
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn mounted(&self) -> Self {
+        Self {
+            arguments: Arc::clone(&self.arguments),
+            mount_depth: self.mount_depth + 1,
+            mount_owner: Some(Arc::new(self.clone())),
+            saved: Arc::clone(&self.saved),
+            ..Self::empty(Arc::clone(&self.request))
+        }
+    }
+
+    pub(crate) fn mount_owner(&self) -> Self {
+        let owner = self
+            .mount_owner
+            .as_deref()
+            .expect("an action form is mounted");
+        owner.with_state(owner.state.snapshot())
+    }
+
+    pub(crate) fn mark_saved(&self, key: &str) {
+        self.saved
+            .get_or_init(|| (key.to_owned(), self.mount_depth));
     }
 
     pub(crate) fn with_subject(&self, subject: Option<Arc<Scope>>) -> Self {
@@ -98,20 +167,10 @@ impl Context {
     /// The same request and container with its own copy of `values` as the form's state.
     pub(crate) fn with_state(&self, values: impl Into<Arc<Map<String, Value>>>) -> Self {
         Self {
-            subject: self.subject.clone(),
-            persistent: self.persistent,
-            item_subjects: Arc::clone(&self.item_subjects),
             replacement: None,
-            request: Arc::clone(&self.request),
             state: FormState::new(values),
             old: Value::Null,
-            item: self.item.clone(),
-            container: Arc::clone(&self.container),
-            memo: Arc::clone(&self.memo),
-            disabled: self.disabled,
-            items: Arc::clone(&self.items),
-            withheld: Arc::clone(&self.withheld),
-            field_paths: self.field_paths.clone(),
+            ..self.clone()
         }
     }
 
@@ -119,6 +178,22 @@ impl Context {
         Self {
             item: Some((key.to_owned(), index)),
             ..self.clone()
+        }
+    }
+
+    /// Capture only the collection scope, never its state or the memo holding this tree.
+    pub(crate) fn scope(&self) -> impl Fn(&Self) -> Self + Clone + Send + Sync + use<> {
+        let subject = self.subject.clone();
+        let container = Arc::clone(&self.container);
+        let item = self.item.clone();
+        move |context| {
+            let mut scoped = context.at(&container).with_subject(subject.clone());
+            scoped.item.clone_from(&item);
+            if let Some(key) = context.item_key() {
+                scoped.item_subjects =
+                    Arc::new(HashMap::from([(key.to_owned(), context.subject.clone())]));
+            }
+            scoped
         }
     }
 

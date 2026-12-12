@@ -40,3 +40,13 @@ Write expected values from the contract and the rules in `laravel-php/AGENTS.md`
 ## The contract's JSON Schema
 
 `contract.schema.json` is generated from `ui/core/contract.ts`, the one source of the props' types. After changing the contract, run `npm install` once and then `npm run schema` here, and commit the result; CI fails when it's stale (`npm run schema:check`).
+
+## Running the Teams browser integration
+
+This opt-in suite visits `/admin/teams` on three running demos without mocking HTTP. It is separate from the UI fixtures and `bin/check`. From the repository root, with the root npm dependencies installed, run `npx playwright install chromium` once. Pass the demo URLs in Laravel PHP, Laravel Rust and Laravel Go order. In an orb with all three demos running via `.agents/demo`, use Bash:
+
+```bash
+node conformance/browser/teams.mjs $(jq -r '.links[0].url' .amp/portals/laravel-{php,rust,go}-demo.json)
+```
+
+Each test uses a fresh browser context to retry a rejected nested name edit, confirm add, insert, move up, move down, duplicate and remove, then save and reload the ordered members and their roles. A second isolated context checks that another visitor still sees the defaults. No existing browser session is used or reset.

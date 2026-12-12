@@ -56,6 +56,7 @@ export interface SchemaComponentProps {
         slot: string
     }
     text: TextProps
+    button: ActionProps
     form: FormProps
     'text-input': TextInputFieldProps
     select: SelectFieldProps
@@ -91,6 +92,7 @@ export type BuiltInSchemaComponent = {
         expressions?: Record<string, Expression>
         schema?: SchemaComponent[]
         schemaColumns?: SchemaColumns
+        surfaces?: Record<string, ModalSurfaceDefinition>
     }
 }[keyof SchemaComponentProps]
 
@@ -108,6 +110,7 @@ export interface CustomSchemaComponent {
     expressions?: Record<string, Expression>
     schema?: SchemaComponent[]
     schemaColumns?: SchemaColumns
+    surfaces?: Record<string, ModalSurfaceDefinition>
 }
 
 /**
@@ -192,6 +195,8 @@ export interface MethodResponse<Result = unknown> {
     schema?: SchemaComponent[]
     /** Only some of the form's components, rendered again, by key. */
     nodes?: Record<string, SchemaComponent>
+    /** Replaces this form's own surface definitions on a processed write; omission means empty. */
+    surfaces?: Record<string, ModalSurfaceDefinition>
 }
 
 /** A semantic HTML heading level. */
@@ -229,6 +234,80 @@ export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 /** A schema text's font weight. */
 export type TextWeight = 'normal' | 'medium' | 'semibold' | 'bold'
 
+/** Prepared props, with expressions evaluated against the enclosing form. */
+export interface PreparedProps<Props> {
+    props: Props
+    expressions?: Record<string, Expression>
+}
+
+/** The presentation and default footer labels of a modal. */
+export interface ModalProps {
+    slideOver?: boolean
+    heading: string
+    description: string | null
+    submitActionLabel: string
+    cancelActionLabel: string
+}
+
+/** Separately mounted content. Explicit forms own any editable state. */
+export interface SurfaceContent {
+    schema: SchemaComponent[]
+    schemaColumns?: SchemaColumns
+    /** Opening-time browser-value overlays, by exact local form key and field state path. */
+    fill?: Record<string, Record<string, Expression>>
+}
+
+/** Application results and successful UI completion have separate meanings. */
+export interface SurfaceResponse extends MethodResponse<unknown> {
+    completion?: { close: boolean }
+}
+
+export interface ModalSurfaceDefinition extends PreparedProps<ModalProps> {
+    key: string
+    applyForm: string | null
+    unsavedChangesAlert: boolean
+    /** The opening button has an operation to run on agreement. */
+    action?: boolean
+    defaultFooter?: boolean
+    closeAfterSubmit?: boolean
+    content?: SurfaceContent
+}
+
+/** A schema button, styled independently of whether it navigates or runs a method. */
+export interface ActionProps {
+    label: string
+    /** The local key of the action opening a modal, independent of its absolute address. */
+    actionName?: string
+    modalLabel?: 'submit' | 'cancel'
+    cancelParentActions?: true | string
+    cancelParentActionsOnClose?: true | string
+    color?: Color | null
+    presentation?: 'button' | 'link' | 'icon'
+    icon?: string | null
+    url?: string | null
+    disabled?: boolean
+    action?: {
+        component?: string
+        method: string
+        arguments?: Record<string, unknown>
+        writing: boolean
+        /** Only present while the configured control retains its default operation. */
+        repeaterOperation?:
+            | 'add'
+            | 'addBetween'
+            | 'moveUp'
+            | 'moveDown'
+            | 'delete'
+            | 'duplicate'
+    } | null
+    surface?: string | null
+    /** Only simple operations may skip their confirmation. Input schemas always open. */
+    requiresConfirmation?: boolean
+    /** A local form key, or true to submit the primary form or run the opening operation. */
+    submit?: string | true | null
+    close?: boolean
+}
+
 /** The `props` of a `text` component. */
 export interface TextProps {
     content: string
@@ -242,7 +321,7 @@ export interface TextProps {
 export interface FormProps {
     /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
-    submitActionLabel: string
+    submitActionLabel: string | null
 }
 
 /**

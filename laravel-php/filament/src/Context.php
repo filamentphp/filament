@@ -9,6 +9,7 @@ use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Forms\State;
 use Filament\Schema\Components\Component;
+use Filament\Schema\ResolvedComponent;
 use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
@@ -18,6 +19,7 @@ use LogicException;
 use ReflectionAttribute;
 use ReflectionFunction;
 use ReflectionParameter;
+use stdClass;
 use WeakMap;
 
 class Context
@@ -29,7 +31,12 @@ class Context
      */
     public ArrayObject $subjects;
 
+    /** @internal */
+    public ?stdClass $wireRequest = null;
+
     protected ?SubjectScope $subject = null;
+
+    protected ?ResolvedComponent $resolvedComponent = null;
 
     /** @var array<string, SubjectScope | null> */
     protected array $itemSubjects = [];
@@ -46,6 +53,35 @@ class Context
     /** @var array<string, array<string, mixed>> */
     protected array $expressions = [];
 
+    /** @var array<string, mixed> */
+    protected array $arguments = [];
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     *
+     * @internal
+     */
+    public function withArguments(array $arguments): static
+    {
+        $context = clone $this;
+        $context->arguments = $arguments;
+
+        return $context;
+    }
+
+    /** @internal */
+    public function forSurface(): static
+    {
+        $context = app(static::class, ['request' => $this->request])->withArguments($this->arguments);
+        $arguments = $this->wireRequest->arguments ?? null;
+
+        if ($arguments instanceof stdClass && ($arguments->request ?? null) instanceof stdClass) {
+            $context->wireRequest = $arguments->request;
+        }
+
+        return $context;
+    }
+
     public function __construct(
         public Request $request,
         public State $state = new State,
@@ -60,12 +96,34 @@ class Context
         return $this->container;
     }
 
+    /** @internal */
+    public function withResolvedComponent(ResolvedComponent $component): static
+    {
+        $context = clone $this;
+        $context->resolvedComponent = $component;
+
+        return $context;
+    }
+
+    /** @internal */
+    public function forComponent(Component $component): Context
+    {
+        $entries = $this->resolvedComponent === null ? [] : [...$this->resolvedComponent->ancestors, $this->resolvedComponent];
+        $entry = array_find(array_reverse($entries), static fn (ResolvedComponent $entry): bool => $entry->component === $component);
+
+        if ($entry === null) {
+            throw new LogicException('The component does not own this context.');
+        }
+
+        return $entry->context($this, $this->state, writing: true);
+    }
+
     protected ?string $itemKey = null;
 
     protected ?int $itemIndex = null;
 
     /** @internal */
-    public function withItem(string $key, int $index): static
+    public function withItem(?string $key, ?int $index): static
     {
         $context = clone $this;
         $context->itemKey = $key;
@@ -228,6 +286,7 @@ class Context
             'subjectType' => $this->getSubjectType(),
             'subject' => $this->getSubject(),
             'parentSubject' => $this->getParentSubject(),
+            'arguments' => $this->arguments,
         ];
         $objects = [$this, $this->request, $this->state];
 

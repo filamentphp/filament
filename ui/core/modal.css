@@ -1,0 +1,84 @@
+.fi-modal {
+    @apply bg-fi-surface p-fi-section gap-fi-schema grid;
+
+    inset: 0;
+    margin: auto;
+    width: min(32rem, calc(100vw - var(--spacing, 0.25rem) * 8));
+    height: fit-content;
+    max-height: calc(100dvh - var(--spacing, 0.25rem) * 8);
+    overflow-y: auto;
+    border: 0;
+    border-radius: var(--fi-modal-radius);
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-modal-shadow);
+    color: var(--fi-text-color);
+}
+
+.fi-modal[data-fi-presentation='slideover'] {
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+    margin: 0;
+    width: min(32rem, 100vw);
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    align-content: start;
+}
+
+.fi-modal-backdrop {
+    background: var(--fi-backdrop-bg);
+}
+
+.fi-modal-header {
+    @apply grid min-w-0 gap-2 wrap-anywhere;
+}
+
+.fi-modal-heading {
+    @apply text-fi-title m-0;
+
+    font-weight: var(--font-weight-semibold, 600);
+    letter-spacing: var(--fi-letter-spacing-title);
+    text-wrap: balance;
+}
+
+.fi-modal-description {
+    @apply text-fi-muted m-0;
+
+    text-wrap: pretty;
+}
+
+.fi-modal-error {
+    @apply text-fi-tight text-fi-danger m-0 min-w-0 wrap-anywhere;
+
+    &:empty {
+        display: none;
+    }
+}
+
+.fi-modal-footer {
+    @apply gap-fi-action flex flex-wrap justify-end;
+}
+
+.fi-surface-content {
+    @apply gap-fi-schema m-0 grid min-w-0 border-0 p-0;
+}
+
+.fi-modal-footer > .fi-sc > .fi-sc {
+    @apply gap-fi-action flex flex-wrap justify-end;
+}
+
+.fi-modal .fi-sc-actions {
+    @apply flex-wrap justify-end;
+
+    & > .fi-btn {
+        @apply shrink-0;
+    }
+
+    & > :is(.fi-fo-actions-message, .fi-fo-actions-error) {
+        @apply basis-full;
+
+        &:empty {
+            display: none;
+        }
+    }
+}

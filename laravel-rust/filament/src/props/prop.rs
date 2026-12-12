@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::Context;
 use crate::expression::{Expression, Node};
-use crate::forms::{CallbackFuture, FormState};
+use crate::forms::{CallbackFuture, FormState, relative};
 use crate::schema::Component;
 
 type UsingFn<T> = Arc<dyn Fn(Context) -> CallbackFuture<T> + Send + Sync>;
@@ -102,6 +102,19 @@ impl<T: Clone + Send + 'static> Prop<T> {
 }
 
 impl Prop<String> {
+    /// Keep a label in its owner's scope when rendering it on a descendant.
+    pub(crate) async fn scoped(&self, context: &Context) -> laravel::Result<Self> {
+        match &self.0 {
+            Inner::Expression(node, decode) => {
+                let node = node.map_paths(&|path| {
+                    format!("/{}", relative(context.container_levels(), &[], path))
+                });
+                Ok(Self(Inner::Expression(node, *decode)))
+            }
+            _ => Ok(Self::fixed(self.resolve(context).await?)),
+        }
+    }
+
     /// The setting, with `fallback` when its text is blank (empty or only whitespace), for the
     /// server and the browser alike, such as a repeater's add label that falls back to one made
     /// from the field's label.

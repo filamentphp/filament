@@ -77,21 +77,30 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 // changed, or the component at an absolute key, whose writing method ran,
 // such as a repeater's add.
 type change struct {
-	path      string
-	component string
+	path       string
+	components []*entry
 }
 
 // starts returns, for each component that holds the change now, it and the
 // components around it, innermost first: those around each shown, enabled
 // field at the path, or the component at the key and those around it.
 func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
-	if c.component != "" {
-		index := resolved.indexOf(c.component)
-		if index < 0 {
-			return nil, nil
+	if len(c.components) > 0 {
+		for _, previous := range c.components {
+			index := resolved.indexOf(previous.key)
+			// A fixed layout can be reused across items. Match the same
+			// instance in the same keyed scope, not a replacement at its position.
+			if settings := settingsOf(previous.component); previous.key == "" && settings != nil {
+				index = slices.IndexFunc(resolved.entries, func(current entry) bool {
+					return settingsOf(current.component) == settings && slices.Equal(current.keys, previous.keys) && slices.Equal(current.container, previous.container)
+				})
+			}
+			if index >= 0 {
+				return [][]int{append([]int{index}, resolved.ancestors(index)...)}, nil
+			}
 		}
 
-		return [][]int{append([]int{index}, resolved.ancestors(index)...)}, nil
+		return nil, nil
 	}
 
 	var starts [][]int

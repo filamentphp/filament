@@ -9,7 +9,10 @@ use Filament\Forms\Alignment;
 use Filament\Forms\Items;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
+use Filament\Schema\Components\Action;
+use Filament\Schema\Components\Component;
 use Filament\Schema\Method;
+use Filament\Schema\Slot;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
@@ -60,6 +63,138 @@ class Repeater extends Field
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isReorderable = true;
+
+    /** @var array<string, Closure | null> */
+    protected array $actionCallbacks = [];
+
+    public function deleteActionUsing(?Closure $callback): static
+    {
+        $this->actionCallbacks['delete'] = $callback;
+
+        return $this;
+    }
+
+    public function addActionUsing(?Closure $callback): static
+    {
+        $this->actionCallbacks['add'] = $callback;
+
+        return $this;
+    }
+
+    public function addBetweenActionUsing(?Closure $callback): static
+    {
+        $this->actionCallbacks['addBetween'] = $callback;
+
+        return $this;
+    }
+
+    public function duplicateActionUsing(?Closure $callback): static
+    {
+        $this->actionCallbacks['duplicate'] = $callback;
+
+        return $this;
+    }
+
+    public function moveUpActionUsing(?Closure $callback): static
+    {
+        $this->actionCallbacks['moveUp'] = $callback;
+
+        return $this;
+    }
+
+    public function moveDownActionUsing(?Closure $callback): static
+    {
+        $this->actionCallbacks['moveDown'] = $callback;
+
+        return $this;
+    }
+
+    public function getSlots(): array
+    {
+        return [...parent::getSlots(), ...(($this->actionCallbacks['add'] ?? null) !== null ? [$this->actionSlot('add')] : [])];
+    }
+
+    public function getItemSlots(string $item, int $index): array
+    {
+        return array_map(fn (string $operation): Slot => $this->actionSlot($operation, $item, $index), array_values(array_filter(['moveUp', 'moveDown', 'duplicate', 'delete', 'addBetween'], fn (string $operation): bool => ($this->actionCallbacks[$operation] ?? null) !== null)));
+    }
+
+    protected function actionSlot(string $operation, ?string $item = null, ?int $index = null): Slot
+    {
+        return app(Slot::class, ['name' => $operation . 'Button', 'owner' => $this])
+            ->key('@' . $operation . 'Button')
+            ->statePath('')
+            ->schema(function (Context $context) use ($operation, $item, $index): array {
+                $scope = $context->forComponent($this);
+                $label = match ($operation) {
+                    'add' => $this->addActionLabel instanceof Expression
+                        ? $this->addActionLabel->scopedTo($scope->getContainer())->orIfBlank('Add to ' . $this->getValidationAttribute($scope))
+                        : $this->getLabelProp($scope, 'label', $this->addActionLabel, 'Add to ' . $this->getValidationAttribute($scope)),
+                    'addBetween' => $this->addBetweenActionLabel instanceof Expression
+                        ? $this->addBetweenActionLabel->scopedTo($scope->getContainer())->orIfBlank('Insert between')
+                        : $this->getLabelProp($scope, 'label', $this->addBetweenActionLabel, 'Insert between'),
+                    'moveUp' => 'Move up',
+                    'moveDown' => 'Move down',
+                    'duplicate' => 'Duplicate',
+                    default => 'Delete',
+                };
+                $action = Action::make('button')->label($label);
+
+                if ($item !== null && $operation !== 'addBetween') {
+                    $action->link();
+                }
+                $action
+                    ->disabled(static fn (Context $context): bool => ($operation === 'moveUp' && $index === 0)
+                        || ($operation === 'moveDown' && $index === count(Items::keyed($context->get('../'))) - 1))
+                    ->repeaterAction($operation, function (Context $context, array $arguments) use ($operation, $item): bool {
+                        $scope = $context->forComponent($this);
+                        $before = $scope->get($this->getName());
+
+                        if ($item !== null && ($identity = $this->getItemIdentity()) !== null && array_key_exists('identity', $arguments) && $context->get($identity) !== $arguments['identity']) {
+                            throw ValidationException::withMessages(['arguments' => 'The item has changed. Open the confirmation again.']);
+                        }
+
+                        $method = $operation;
+                        $methodArguments = $item === null ? [] : ['item' => $item];
+
+                        if (array_key_exists('identity', $arguments)) {
+                            $methodArguments['identity'] = $arguments['identity'];
+                        }
+
+                        if ($operation === 'addBetween') {
+                            $method = 'add';
+                            $methodArguments = ['after' => $item];
+                        } elseif (in_array($operation, ['moveUp', 'moveDown'], true)) {
+                            $method = 'reorder';
+                            $items = array_map(strval(...), array_keys(Items::keyed($scope->get($this->getName()))));
+                            $position = array_search($item, $items, true);
+                            $destination = $position === false ? -1 : $position + ($operation === 'moveUp' ? -1 : 1);
+
+                            if ($position === false || $destination < 0 || $destination >= count($items)) {
+                                return false;
+                            }
+                            [$items[$position], $items[$destination]] = [$items[$destination], $items[$position]];
+                            $methodArguments = ['items' => $items];
+                        }
+                        $this->getMethods()[$method]->call($scope, $methodArguments, $this);
+
+                        return $before !== $scope->get($this->getName());
+                    });
+
+                if (($callback = $this->actionCallbacks[$operation] ?? null) !== null) {
+                    $configured = $context->evaluate($callback, $action, ['action' => $action]);
+
+                    if ($configured !== null) {
+                        if (! $configured instanceof Component) {
+                            throw new LogicException('A button customization callback must return a schema component or null.');
+                        }
+                        $action = $configured;
+                    }
+                }
+
+                return [$action];
+            });
+    }
 
     public function getType(): string
     {
@@ -255,11 +390,22 @@ class Repeater extends Field
 
                 $items = Items::keyed($context->get($this->getName()));
 
-                if (in_array($operation, ['delete', 'duplicate'], true) && ! array_key_exists($arguments['item'], $items)) {
-                    return;
+                $itemContext = null;
+
+                if (in_array($operation, ['delete', 'duplicate'], true)) {
+                    $item = $arguments['item'];
+                    $index = array_search($item, array_map(strval(...), array_keys($items)), true);
+
+                    if ($index === false) {
+                        return;
+                    }
+
+                    $itemContext = $context->inside($this->getName() . '.' . $item)->withItem($item, $index);
                 }
-                $item = $arguments['item'] ?? $after;
-                $itemContext = is_string($item) ? $context->inside($this->getName() . '.' . $item) : null;
+
+                if ($operation === 'delete' && ($identity = $this->getItemIdentity()) !== null && array_key_exists('identity', $arguments) && ($items[$arguments['item']][$identity] ?? null) !== $arguments['identity']) {
+                    throw ValidationException::withMessages(['arguments' => 'The item has changed. Open the confirmation again.']);
+                }
 
                 if (! $this->isAllowed($operation, $context, $itemContext, $after !== null)) {
                     return;

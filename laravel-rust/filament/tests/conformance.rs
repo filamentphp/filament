@@ -1,6 +1,8 @@
 //! The shared conformance cases in `conformance/cases/`, which Laravel PHP and Laravel Go run too,
 //! against the fixture panel that `conformance/README.md` describes.
 
+#[path = "conformance/actions.rs"]
+mod actions;
 mod common;
 #[path = "conformance/fill_callbacks.rs"]
 mod fill_callbacks;
@@ -173,6 +175,7 @@ fn fixture() -> Panel {
         schema_layout(),
         dynamic_items(),
         section_slots::page(),
+        actions::page(),
         subjects::page(),
         Page::new("numbers").title("Numbers").schema([numbers()]),
         persistence::page(),

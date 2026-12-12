@@ -1,0 +1,279 @@
+package filament
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"regexp"
+	"slices"
+
+	"go.laravel.com/web"
+)
+
+// A surface is owned by one component. Its forms have local keys, not paths
+// in the owner's schema, and their caches must not be shared with the owner.
+type surfaceSet map[string]*Modal
+
+var surfaceName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
+
+func (s *surfaceSet) set(name string, modal *Modal) {
+	if !surfaceName.MatchString(name) {
+		panic("filament: invalid surface name")
+	}
+	if modal == nil {
+		delete(*s, name)
+		return
+	}
+	if *s == nil {
+		*s = surfaceSet{}
+	}
+	(*s)[name] = modal
+}
+
+func surfacesOf(component Component) (surfaceSet, error) {
+	switch owner := component.(type) {
+	case interface{ configuredSurfaces() (surfaceSet, error) }:
+		return owner.configuredSurfaces()
+	case *Form:
+		return owner.surfaces, nil
+	case Field:
+		return owner.base().surfaces, nil
+	case baseComponent:
+		return owner.componentBase().surfaces, nil
+	}
+
+	return nil, nil
+}
+
+func (s surfaceSet) render(ctx *Context) (map[string]modalDefinition, error) {
+	if len(s) == 0 {
+		return nil, nil
+	}
+	definitions := make(map[string]modalDefinition, len(s))
+	for _, name := range slices.Sorted(maps.Keys(s)) {
+		definition, err := s[name].definition(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		definitions[name] = definition
+	}
+
+	return definitions, nil
+}
+
+type surfaceContent struct {
+	Schema        []wireNode                            `json:"schema"`
+	SchemaColumns int                                   `json:"schemaColumns"`
+	Fill          map[string]map[string]*expressionNode `json:"fill,omitempty"`
+}
+
+func (m *Modal) components(schema *Schema, owner *Context) []Component {
+	footer := &slot{name: "footer"}
+	footer.ComponentBase = NewComponentBase(footer)
+	footer.Key("footer").Schema(m.footerSchema())
+
+	if action := m.actionForm; action != nil {
+		form := NewForm("form").Schema(action.actionSchema).SubmitActionLabel("")
+		if action.fillUsing != nil && owner != nil {
+			form.FillUsing(func(*Context) (any, error) {
+				return action.fillUsing(newContext(owner, owner.State))
+			})
+		}
+
+		return []Component{form, footer}
+	}
+
+	return append(slices.Clip(schema.children()), footer)
+}
+
+func (m *Modal) mount(ctx *Context, mount map[string]any) (*Context, *tree, int, error) {
+	owner := *ctx
+	owner.mount = mount
+	schema, err := m.schema.Resolve(&owner)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	local := newContext(withMemo(ctx.Context), nil)
+	memoOf(local).request = ctx.Request()
+	local.mount = mount
+	resolved, err := resolveTree(m.components(schema, &owner), nil, resolveMode{live: true, ctx: local, state: local.State})
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	if len(resolved.fields()) != 0 {
+		return nil, nil, 0, errors.New("filament: surface fields must belong to an explicit form")
+	}
+	if index := resolved.indexOf(m.applyForm); m.apply != nil && (index < 0 || resolved.entries[index].form() == nil) {
+		return nil, nil, 0, errors.New("filament: ApplyUsing must address a local form")
+	}
+
+	return local, resolved, max(1, schema.wireColumns()), nil
+}
+
+func (m *Modal) prepare(ctx *Context, mount map[string]any) (*surfaceContent, error) {
+	local, resolved, columns, err := m.mount(ctx, mount)
+	if err != nil {
+		return nil, err
+	}
+	content := &surfaceContent{SchemaColumns: columns, Fill: map[string]map[string]*expressionNode{}}
+	for _, key := range slices.Sorted(maps.Keys(m.fill)) {
+		index := resolved.indexOf(key)
+		if index < 0 || resolved.entries[index].form() == nil {
+			return nil, fmt.Errorf("filament: Fill must address a local form: %q", key)
+		}
+		hidden, _, _, err := resolved.hiddenDisabled(local, index, local.State)
+		if err != nil {
+			return nil, err
+		}
+		if hidden {
+			return nil, fmt.Errorf("filament: Fill cannot address a hidden form: %q", key)
+		}
+		fields := map[string]*expressionNode{}
+		for path, value := range m.fill[key] {
+			var node *expressionNode
+			if expression, ok := value.(interface{ binding() *expressionNode }); ok {
+				node = expression.binding()
+			} else {
+				node = literal(value)
+			}
+			if node == nil {
+				return nil, fmt.Errorf("filament: missing binding expression for %q", path)
+			}
+			fields[path] = node.absolute(ctx.where.container)
+		}
+		content.Fill[key] = fields
+	}
+	resolved.fillTargets = m.fill
+	content.Schema, err = resolved.renderRoots(local, local.State)
+
+	return content, err
+}
+
+func (t *tree) checkFill(ctx *Context, fields map[string]any) error {
+	for _, path := range slices.Sorted(maps.Keys(fields)) {
+		editable := false
+		for _, index := range t.fieldsAt(path) {
+			hidden, disabled, _, err := t.hiddenDisabled(ctx, index, ctx.State)
+			if err != nil {
+				return err
+			}
+			_, identity := t.itemIdentities(index, ctx.State)[path]
+			if !hidden && !disabled && !identity && t.entries[index].itemSchema() == nil {
+				editable = true
+				break
+			}
+		}
+		if !editable {
+			return fmt.Errorf("filament: surface fill target %q must be an existing editable leaf field", path)
+		}
+	}
+
+	return nil
+}
+
+type surfaceCall struct {
+	modal              *Modal
+	owner              *Context
+	readOnly, applying bool
+}
+
+type completion struct {
+	Close bool `json:"close"`
+}
+
+func (s surfaceSet) method(method string) (Method, bool) {
+	if len(s) == 0 {
+		return Method{}, false
+	}
+	switch method {
+	case "prepareSurface", "readSurface", "surface", "applySurface":
+	default:
+		return Method{}, false
+	}
+
+	return Method{writes: method == "applySurface", isolated: method == "surface", call: func(ctx *Context, arguments map[string]any) (any, error) {
+		name, _ := arguments["surface"].(string)
+		modal := s[name]
+		if modal == nil {
+			return nil, web.Errorf(http.StatusNotFound, "Not Found")
+		}
+		key, hasKey := arguments["key"].(string)
+		if method != "prepareSurface" && (!hasKey || key == "") {
+			return nil, badSurfaceArguments()
+		}
+		if arguments["key"] != nil && key != cmp.Or(modal.key, name) {
+			return nil, web.Errorf(http.StatusNotFound, "Not Found")
+		}
+		mount, ok := arguments["mount"].(map[string]any)
+		if !ok && arguments["mount"] != nil {
+			return nil, badSurfaceArguments()
+		}
+		if mount == nil {
+			mount = map[string]any{}
+		}
+		if method == "prepareSurface" {
+			return modal.prepare(ctx, mount)
+		}
+		request, err := nestedRequest(arguments["request"])
+		if err != nil {
+			return nil, err
+		}
+		local, resolved, _, err := modal.mount(ctx, mount)
+		if err != nil {
+			return nil, err
+		}
+		owner := *ctx
+		owner.mount = mount
+		surface := &surfaceCall{modal: modal, owner: &owner, readOnly: method == "readSurface", applying: method == "applySurface"}
+		memoOf(ctx).method.nested = request
+		response, found, err := resolved.dispatch(local, request, surface)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, web.Errorf(http.StatusNotFound, "Not Found")
+		}
+
+		return &response, nil
+	}}, true
+}
+
+func badSurfaceArguments() error { return invalidArguments("arguments", "The arguments are invalid.") }
+
+// Decode directly from the bounded request, preserving number precision and
+// rejecting nulls and case-folded aliases in protocol fields.
+func nestedRequest(value any) (*methodRequest, error) {
+	input, _ := value.(map[string]any)
+	component, _ := input["component"].(string)
+	method, _ := input["method"].(string)
+	state, _ := input["state"].(map[string]any)
+	arguments, _ := input["arguments"].(map[string]any)
+	if component == "" || len(component) > maxNameBytes || method == "" || len(method) > maxNameBytes || state == nil || arguments == nil {
+		return nil, badSurfaceArguments()
+	}
+	request := &methodRequest{Component: component, Method: method, State: state, Arguments: arguments}
+	if raw, exists := input["old"]; exists {
+		old, ok := raw.(map[string]any)
+		if !ok {
+			return nil, badSurfaceArguments()
+		}
+		request.Old = old
+	}
+	if raw, exists := input["updated"]; exists {
+		updated, ok := raw.([]any)
+		if !ok {
+			return nil, badSurfaceArguments()
+		}
+		for _, value := range updated {
+			path, ok := value.(string)
+			if !ok {
+				return nil, badSurfaceArguments()
+			}
+			request.Updated = append(request.Updated, path)
+		}
+	}
+
+	return request, nil
+}

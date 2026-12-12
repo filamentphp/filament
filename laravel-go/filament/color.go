@@ -1,6 +1,9 @@
 package filament
 
-import "regexp"
+import (
+	"fmt"
+	"regexp"
+)
 
 var colorName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
@@ -46,3 +49,15 @@ const (
 	ColorNeutral Color = "neutral"
 	ColorStone   Color = "stone"
 )
+
+func resolveColor(ctx *Context, setting Prop[Color], component string) (any, error) {
+	color, err := setting.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !colorName.MatchString(string(color)) {
+		return nil, fmt.Errorf("filament: unsupported %s color [%q]", component, color)
+	}
+
+	return ResolvedProp(color, setting), nil
+}

@@ -4,7 +4,7 @@ title: Colors
 
 ## Introduction
 
-Pass a color name to Text, Badge or Button. The server sends only the name. Filament reads the CSS variables in scope on the element, so you can change a color for one section or an entire theme without changing your schema.
+Pass a color name to Text, Badge, Button or a schema action. The server sends only the name. Filament reads the CSS variables in scope on the element, so you can change a color for one section or an entire theme without changing your schema. Dialogs render under the document body. Define shared palettes on `:root` so the same names resolve inside and outside a dialog.
 
 Use `gray`, `primary`, `success`, `info`, `warning` or `danger` for semantic colors. `gray` always uses a palette. Set numbered shades instead of `--gray`, `--gray-light` or `--gray-dark`, which Filament ignores. You can also choose Tailwind palettes directly, such as `indigo` or `emerald`.
 
@@ -49,7 +49,7 @@ Plain semantic Text uses theme CSS unless you supply an exact color, alias or ex
 
 Keep an authored sRGB base value before feature-gating newer color syntax. Selection uses browser-resolved sRGB and does not require `contrast-color()` or `color-mix()`. It does not invent a missing CSS fallback. The sRGB and enhanced definitions may resolve to slightly different colors, so test both.
 
-Declare the actual opaque surface as `--fi-color-surface` on the container where it is painted. The shared page and Section styles declare their respective body and section surfaces. On a standalone host, set it yourself, together with `--fi-color-mode: light` or `dark`:
+Declare the actual opaque surface as `--fi-color-surface` on the container where it is painted. The shared page, Section and Modal styles declare their own surfaces. On a standalone host, set it yourself, together with `--fi-color-mode: light` or `dark`:
 
 ```css
 .account-summary {

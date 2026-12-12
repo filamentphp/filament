@@ -226,6 +226,41 @@ Repeater::make('members')
 
 <DynamicSetting language="php" methods="addActionAlignment()" expressions="browser" />
 
+## Confirming removal
+
+Customize the existing delete button with `deleteActionUsing()`. Add `requiresConfirmation()` for a default confirmation or `modal()` for a custom dialog. Confirming removes the item from the form's draft; it does not submit the form or immediately delete a related database record:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
+use Filament\Schema\Components\Action;
+use Filament\Schema\Modal;
+
+Repeater::make('members')
+    ->deleteActionUsing(static fn (Action $action): Action => $action
+        ->label('Remove')
+        ->modal(Modal::make()
+            ->heading('Remove this member?')
+            ->description('Save the form to apply the change.')
+            ->submitActionLabel('Remove member')
+            ->cancelActionLabel('Keep member')))
+    ->schema([
+        TextInput::make('name')->required(),
+    ]);
+```
+
+The callback receives the default schema button with its removal behavior configured. Return it fluently or modify it without returning anything. It runs in each item's context when the server renders that item. You may inject `Get`, `Context` or application services as in field callbacks. Calling `deleteActionUsing()` again replaces the callback; passing `null` restores the default button. Use `requiresConfirmation(false)` on a button to remove its confirmation.
+
+The button's `label()` and the modal's `heading()`, `description()`, `submitActionLabel()` and `cancelActionLabel()` accept fixed text, callbacks or expressions. Callbacks run during server rendering, not when the user opens the modal. Expressions follow the current item's draft values in the browser without a request. Prepared text is already available to the browser: do not put protected information in it and rely on the closed modal to conceal it.
+
+<DynamicSetting language="php" methods="label() heading() description() submitActionLabel() cancelActionLabel()" expressions="browser" />
+
+Opening or cancelling the confirmation sends no request and creates no hidden modal content for the other items. Confirmation uses the existing ordered form-update pipeline, including pending field hooks and server-side `deletable()` checks, without validating unrelated required fields. Confirmation is an interaction safeguard, not authorization; the server does not require proof that a caller opened the dialog.
+
+While removal is pending, repeated confirmation and dismissal are blocked. Failure or a refused removal keeps the dialog open with an error so the user can retry or cancel. Reordering preserves its target; removing the target, replacing its record selector or successfully submitting the form discards its open confirmation. Cancelling before confirmation leaves the draft unchanged; dismissing UI cannot undo server work already started.
+
+All six repeater controls use `Action`. Customize the others with `addActionUsing()`, `addBetweenActionUsing()`, `moveUpActionUsing()`, `moveDownActionUsing()` and `duplicateActionUsing()`, and add `requiresConfirmation()` to any of them. You can change their presentation, icon, visibility and disabled state, or explicitly replace their operation. See [Actions](../03-schemas/03-actions.md) for standalone buttons, links, icon buttons and the shared customization API.
+
 ## Limiting processed items
 
 Each repeater processes at most 100 items, and the form at most 500 items across all nested repeaters. Set `maxItems()` on a field or form to change these processing limits. Its callback receives the request and dependency injection but no form state, so a browser cannot choose its own limit:

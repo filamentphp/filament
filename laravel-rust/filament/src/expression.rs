@@ -93,11 +93,17 @@ impl<T> fmt::Debug for Expression<T> {
 /// A value that an expression compares: the value at a state path, from [`state`], or a fixed one,
 /// from [`value`].
 #[derive(Clone, Debug)]
-pub struct Operand(Node);
+pub struct Operand(pub(crate) Node);
 
 impl<T: Serialize> From<T> for Operand {
     fn from(value: T) -> Self {
         Self(literal(value))
+    }
+}
+
+impl<T> From<Expression<T>> for Operand {
+    fn from(expression: Expression<T>) -> Self {
+        Self(expression.node)
     }
 }
 
@@ -364,10 +370,14 @@ impl Node {
     /// the state path levels `container`, so the browser reads them without knowing where the
     /// component is.
     pub(crate) fn absolute(&self, container: &[String]) -> Self {
-        let absolute = |node: &Self| Box::new(node.absolute(container));
+        self.map_paths(&|path| relative(container, &[], path))
+    }
+
+    pub(crate) fn map_paths(&self, map: &impl Fn(&str) -> String) -> Self {
+        let absolute = |node: &Self| Box::new(node.map_paths(map));
 
         match self {
-            Self::State(path) => Self::State(relative(container, &[], path)),
+            Self::State(path) => Self::State(map(path)),
             Self::Value(value) => Self::Value(value.clone()),
             Self::Eq(left, right) => Self::Eq(absolute(left), absolute(right)),
             Self::In(left, right) => Self::In(absolute(left), absolute(right)),
@@ -375,12 +385,8 @@ impl Node {
             Self::Lt(left, right) => Self::Lt(absolute(left), absolute(right)),
             Self::Filled(node) => Self::Filled(absolute(node)),
             Self::Not(node) => Self::Not(absolute(node)),
-            Self::All(nodes) => {
-                Self::All(nodes.iter().map(|node| node.absolute(container)).collect())
-            }
-            Self::Any(nodes) => {
-                Self::Any(nodes.iter().map(|node| node.absolute(container)).collect())
-            }
+            Self::All(nodes) => Self::All(nodes.iter().map(|node| node.map_paths(map)).collect()),
+            Self::Any(nodes) => Self::Any(nodes.iter().map(|node| node.map_paths(map)).collect()),
             Self::If(test, then, otherwise) => {
                 Self::If(absolute(test), absolute(then), absolute(otherwise))
             }

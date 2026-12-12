@@ -22,6 +22,13 @@ macro_rules! field_builders {
     ($field:ty) => {
         $crate::__persistence_field_builders!($field);
         impl $field {
+            /// Replaces or removes a named modal owned by the field.
+            #[must_use]
+            pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<$crate::schema::Modal>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).surface(name.into(), modal.into());
+                self
+            }
+
             /// Replaces the inherited model and record for this field and its item schema.
             #[must_use]
             pub fn subject(mut self, subject: $crate::Subject) -> Self {
@@ -371,7 +378,7 @@ pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_MAX_ITEMS, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
-pub use repeater::{Alignment, Repeater};
+pub use repeater::{Alignment, Repeater, RepeaterAction};
 pub use select::{Select, SelectDefault, SelectOption};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
@@ -424,7 +431,7 @@ pub(crate) fn non_empty(text: String) -> Option<String> {
 /// The label of a field without one: the name after its last `.`, in kebab case as
 /// `Str::kebab()` makes it, with `-` and `_` as spaces and the first letter uppercased. So
 /// `owner_id` becomes "Owner id" and `siteName` becomes "Site name".
-fn default_label(name: &str) -> String {
+pub(crate) fn default_label(name: &str) -> String {
     let name = name.rsplit('.').next().unwrap_or(name);
 
     name.kebab().replace(['-', '_'], " ").upper_first()

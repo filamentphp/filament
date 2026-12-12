@@ -17,6 +17,7 @@ func TestTheAdminPanelListsItsPages(t *testing.T) {
 		AssertProp("panel.navigation", []map[string]any{
 			{"label": "Dashboard", "url": "/admin/dashboard", "active": true},
 			{"label": "Settings", "url": "/admin/settings", "active": false},
+			{"label": "Teams", "url": "/admin/teams", "active": false},
 		})
 }
 

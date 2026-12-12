@@ -13,6 +13,7 @@ use Filament\Schema\Components\Component;
 use Filament\Subject\SubjectScope;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use stdClass;
 
 /** @internal */
 class Tree
@@ -36,10 +37,18 @@ class Tree
         return $this->itemCount;
     }
 
-    public function exceedsSharedItemLimit(string $path, State $state): bool
+    public function exceedsItemLimit(State $state): bool
     {
-        return isset($this->itemLimits[$path]) && count($this->byPath[$path]) > 1
-            && count(Items::fromState($state->get($path))) > $this->itemLimits[$path];
+        // Actions can write a collection anywhere in the form, including one shared by several fields.
+        foreach ($this->itemLimits as $path => $limit) {
+            $items = $state->get($path);
+
+            if ((is_array($items) || $items instanceof stdClass) && count((array) $items) > $limit && count(Items::fromState($items)) > $limit) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param list<Component> | Schema $components */
@@ -212,6 +221,66 @@ class Tree
         return null;
     }
 
+    public function survivingOwner(ResolvedComponent $component): ?ResolvedComponent
+    {
+        // A method can remove its own row or disappear from a dynamic schema.
+        foreach ([$component, ...array_reverse($component->ancestors)] as $owner) {
+            $entry = filled($owner->component->getKey())
+                ? $this->find($owner->key)
+                : array_find($this->entries, static fn (ResolvedComponent $entry): bool => $entry->key === $owner->key
+                    && $entry->container === $owner->container
+                    && $entry->component === $owner->component);
+
+            if ($entry !== null) {
+                return $entry;
+            }
+        }
+
+        return null;
+    }
+
+    public function formFor(string $key): ?ResolvedComponent
+    {
+        $form = null;
+
+        foreach ($this->entries as $entry) {
+            if ($entry->key === $key && filled($entry->component->getKey())) {
+                return $entry->component instanceof Form ? $entry : null;
+            }
+
+            if ($entry->component instanceof Form && str_starts_with($key, $entry->key . '.') && ($form === null || strlen($entry->key) > strlen($form->key))) {
+                $form = $entry;
+            }
+        }
+
+        return $form;
+    }
+
+    /**
+     * @param  array{component: string, method: string, arguments: array<string, mixed>}  $request
+     * @return array{result: mixed}
+     */
+    public function callComponent(Context $context, State $state, array $request, bool $readOnly = false): array
+    {
+        $entry = $this->find($request['component']);
+        $method = $entry?->component->getMethods()[$request['method']] ?? null;
+
+        if ($entry === null || $method === null || $entry->isHidden($context, $state)) {
+            abort(404);
+        }
+
+        abort_if($readOnly && ! $method->isReading(), 403, 'A reading request cannot run a writing method.');
+        abort_if(! $method->isReading() && $entry->isDisabled($context, $state), 403, 'This component is disabled.');
+
+        $here = $entry->context($context, $state);
+
+        if ($method->isWriting()) {
+            $here = $here->writingSubjects();
+        }
+
+        return ['result' => $method->call($here, $request['arguments'], $entry->component)];
+    }
+
     public function expressionValue(Context $context, State $state, string $path): mixed
     {
         foreach ($this->byPath[$path] ?? [] as $entry) {
@@ -250,20 +319,26 @@ class Tree
         return $values;
     }
 
-    /** @return list<array<string, mixed>> */
-    public function render(Context $context, State $state, ?ResolvedComponent $parent = null): array
+    /**
+     * @param  array<string, list<string>>  $formFill
+     * @return list<array<string, mixed>>
+     */
+    public function render(Context $context, State $state, ?ResolvedComponent $parent = null, array $formFill = []): array
     {
         $nodes = [];
 
         foreach ($this->children[$parent->location ?? ''] ?? [] as $entry) {
-            $nodes[] = $this->renderNode($entry, $context, $state);
+            $nodes[] = $this->renderNode($entry, $context, $state, $formFill);
         }
 
         return $nodes;
     }
 
-    /** @return array<string, mixed> */
-    public function renderNode(ResolvedComponent $entry, Context $context, State $state): array
+    /**
+     * @param  array<string, list<string>>  $formFill
+     * @return array<string, mixed>
+     */
+    public function renderNode(ResolvedComponent $entry, Context $context, State $state, array $formFill = []): array
     {
         $component = $entry->component;
         $node = ['type' => $component->getType()];
@@ -283,11 +358,11 @@ class Tree
         }
 
         if ($component instanceof Form) {
-            return [...$node, ...$component->render($context, $entry->key, $this->isDisabled || $entry->isDisabled($context, $state))];
+            return [...$node, ...$component->render($context, $entry->key, $this->isDisabled || $entry->isDisabled($context, $state), $formFill[$entry->key] ?? [])];
         }
 
         if ($component instanceof Item) {
-            $here = $here->inside((string) $component->getKey());
+            $here = $here->inside((string) $component->getKey())->withItem((string) $component->getKey(), $component->getIndex());
         }
 
         $props = $component->getProps($here);
@@ -299,10 +374,15 @@ class Tree
             if (($identity = $component->getItemIdentity()) !== null) {
                 $props['itemIdentity'] = $identity;
             }
+        }
+
+        if (array_key_exists('disabled', $props)) {
             $props['disabled'] = $this->isDisabled || $entry->isDisabled($context, $state);
 
             if ($this->isDisabled || $entry->isServerDisabled($context, $state)) {
-                $props['live'] = null;
+                if ($component instanceof Field) {
+                    $props['live'] = null;
+                }
             } else {
                 $disabled = [];
 
@@ -320,6 +400,10 @@ class Tree
 
         $node['props'] = (object) $props;
 
+        if (($surfaces = $component->renderSurfaces($here)) !== []) {
+            $node['surfaces'] = (object) $surfaces;
+        }
+
         if ($expressions !== []) {
             $node['expressions'] = (object) $expressions;
         }
@@ -327,7 +411,7 @@ class Tree
         if ($entry->schemaColumns !== 1) {
             $node['schemaColumns'] = $entry->schemaColumns;
         }
-        $children = $this->render($context, $state, $entry);
+        $children = $this->render($context, $state, $entry, $formFill);
 
         if ($children !== []) {
             $node['schema'] = $children;

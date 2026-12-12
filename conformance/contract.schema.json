@@ -137,6 +137,12 @@
                         },
                         "schemaColumns": {
                             "$ref": "#/definitions/SchemaColumns"
+                        },
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
                         }
                     },
                     "required": [
@@ -193,6 +199,12 @@
                         },
                         "schemaColumns": {
                             "$ref": "#/definitions/SchemaColumns"
+                        },
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
                         }
                     },
                     "required": [
@@ -238,6 +250,63 @@
                         },
                         "schemaColumns": {
                             "$ref": "#/definitions/SchemaColumns"
+                        },
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "button"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ActionProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        },
+                        "schemaColumns": {
+                            "$ref": "#/definitions/SchemaColumns"
+                        },
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
                         }
                     },
                     "required": [
@@ -283,6 +352,12 @@
                         },
                         "schemaColumns": {
                             "$ref": "#/definitions/SchemaColumns"
+                        },
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
                         }
                     },
                     "required": [
@@ -328,6 +403,12 @@
                         },
                         "schemaColumns": {
                             "$ref": "#/definitions/SchemaColumns"
+                        },
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
                         }
                     },
                     "required": [
@@ -373,6 +454,12 @@
                         },
                         "schemaColumns": {
                             "$ref": "#/definitions/SchemaColumns"
+                        },
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
                         }
                     },
                     "required": [
@@ -418,6 +505,12 @@
                         },
                         "schemaColumns": {
                             "$ref": "#/definitions/SchemaColumns"
+                        },
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
                         }
                     },
                     "required": [
@@ -463,6 +556,12 @@
                         },
                         "schemaColumns": {
                             "$ref": "#/definitions/SchemaColumns"
+                        },
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
                         }
                     },
                     "required": [
@@ -759,6 +858,112 @@
             ],
             "description": "A semantic HTML heading level."
         },
+        "ModalSurfaceDefinition": {
+            "type": "object",
+            "properties": {
+                "props": {
+                    "$ref": "#/definitions/ModalProps"
+                },
+                "expressions": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/Expression"
+                    }
+                },
+                "key": {
+                    "type": "string"
+                },
+                "applyForm": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "unsavedChangesAlert": {
+                    "type": "boolean"
+                },
+                "action": {
+                    "type": "boolean",
+                    "description": "The opening button has an operation to run on agreement."
+                },
+                "defaultFooter": {
+                    "type": "boolean"
+                },
+                "closeAfterSubmit": {
+                    "type": "boolean"
+                },
+                "content": {
+                    "$ref": "#/definitions/SurfaceContent"
+                }
+            },
+            "required": [
+                "applyForm",
+                "key",
+                "props",
+                "unsavedChangesAlert"
+            ],
+            "additionalProperties": false
+        },
+        "ModalProps": {
+            "type": "object",
+            "properties": {
+                "slideOver": {
+                    "type": "boolean"
+                },
+                "heading": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "submitActionLabel": {
+                    "type": "string"
+                },
+                "cancelActionLabel": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "heading",
+                "description",
+                "submitActionLabel",
+                "cancelActionLabel"
+            ],
+            "additionalProperties": false,
+            "description": "The presentation and default footer labels of a modal."
+        },
+        "SurfaceContent": {
+            "type": "object",
+            "properties": {
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "schemaColumns": {
+                    "$ref": "#/definitions/SchemaColumns"
+                },
+                "fill": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "$ref": "#/definitions/Expression"
+                        }
+                    },
+                    "description": "Opening-time browser-value overlays, by exact local form key and field state path."
+                }
+            },
+            "required": [
+                "schema"
+            ],
+            "additionalProperties": false,
+            "description": "Separately mounted content. Explicit forms own any editable state."
+        },
         "TextProps": {
             "type": "object",
             "properties": {
@@ -828,6 +1033,158 @@
             ],
             "description": "A schema text's font weight."
         },
+        "ActionProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "actionName": {
+                    "type": "string",
+                    "description": "The local key of the action opening a modal, independent of its absolute address."
+                },
+                "modalLabel": {
+                    "type": "string",
+                    "enum": [
+                        "submit",
+                        "cancel"
+                    ]
+                },
+                "cancelParentActions": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "boolean",
+                            "const": true
+                        }
+                    ]
+                },
+                "cancelParentActionsOnClose": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "boolean",
+                            "const": true
+                        }
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "presentation": {
+                    "type": "string",
+                    "enum": [
+                        "button",
+                        "link",
+                        "icon"
+                    ]
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "action": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "component": {
+                                    "type": "string"
+                                },
+                                "method": {
+                                    "type": "string"
+                                },
+                                "arguments": {
+                                    "type": "object",
+                                    "additionalProperties": {}
+                                },
+                                "writing": {
+                                    "type": "boolean"
+                                },
+                                "repeaterOperation": {
+                                    "type": "string",
+                                    "enum": [
+                                        "add",
+                                        "addBetween",
+                                        "moveUp",
+                                        "moveDown",
+                                        "delete",
+                                        "duplicate"
+                                    ],
+                                    "description": "Only present while the configured control retains its default operation."
+                                }
+                            },
+                            "required": [
+                                "method",
+                                "writing"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "surface": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "requiresConfirmation": {
+                    "type": "boolean",
+                    "description": "Only simple operations may skip their confirmation. Input schemas always open."
+                },
+                "submit": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": [
+                                "boolean",
+                                "null"
+                            ],
+                            "enum": [
+                                true,
+                                null
+                            ]
+                        }
+                    ],
+                    "description": "A local form key, or true to submit the primary form or run the opening operation."
+                },
+                "close": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label"
+            ],
+            "additionalProperties": false,
+            "description": "A schema button, styled independently of whether it navigates or runs a method."
+        },
         "FormProps": {
             "type": "object",
             "properties": {
@@ -839,7 +1196,10 @@
                     "description": "Each field's initial value, by state path, such as `address.city`."
                 },
                 "submitActionLabel": {
-                    "type": "string"
+                    "type": [
+                        "string",
+                        "null"
+                    ]
                 }
             },
             "required": [
@@ -1431,6 +1791,7 @@
                             "section",
                             "slot",
                             "text",
+                            "button",
                             "form",
                             "text-input",
                             "select",
@@ -1467,6 +1828,12 @@
                 },
                 "schemaColumns": {
                     "$ref": "#/definitions/SchemaColumns"
+                },
+                "surfaces": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ModalSurfaceDefinition"
+                    }
                 }
             },
             "required": [
@@ -1527,6 +1894,9 @@
                 "text": {
                     "$ref": "#/definitions/TextProps"
                 },
+                "button": {
+                    "$ref": "#/definitions/ActionProps"
+                },
                 "form": {
                     "$ref": "#/definitions/FormProps"
                 },
@@ -1547,6 +1917,7 @@
                 "section",
                 "slot",
                 "text",
+                "button",
                 "form",
                 "text-input",
                 "select",
@@ -1577,6 +1948,99 @@
             },
             "additionalProperties": false,
             "description": "Shared disclosure configuration for mounted, presentation-only collapsing."
+        },
+        "SurfaceResponse": {
+            "type": "object",
+            "properties": {
+                "result": {},
+                "state": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "The values the hooks changed in the form."
+                },
+                "errors": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "Validation messages by state path, from a form's `submit` that didn't save."
+                },
+                "formErrors": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Validation messages that cannot be assigned to a specific field."
+                },
+                "savedWithoutReload": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "The write succeeded, but the form couldn't reload. Stop further writes."
+                },
+                "submitted": {
+                    "type": "object",
+                    "properties": {
+                        "state": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/FormValue"
+                            }
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        }
+                    },
+                    "required": [
+                        "state",
+                        "schema"
+                    ],
+                    "additionalProperties": false,
+                    "description": "From a form's `submit` that succeeded: its values and components as they load again."
+                },
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "The form's components, rendered again after the request changed fields."
+                },
+                "nodes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "Only some of the form's components, rendered again, by key."
+                },
+                "surfaces": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ModalSurfaceDefinition"
+                    },
+                    "description": "Replaces this form's own surface definitions on a processed write; omission means empty."
+                },
+                "completion": {
+                    "type": "object",
+                    "properties": {
+                        "close": {
+                            "type": "boolean"
+                        }
+                    },
+                    "required": [
+                        "close"
+                    ],
+                    "additionalProperties": false
+                }
+            },
+            "additionalProperties": false,
+            "required": [
+                "result"
+            ],
+            "description": "Application results and successful UI completion have separate meanings."
         },
         "FieldProps": {
             "type": "object",
@@ -1712,6 +2176,13 @@
                         "$ref": "#/definitions/SchemaComponent"
                     },
                     "description": "Only some of the form's components, rendered again, by key."
+                },
+                "surfaces": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ModalSurfaceDefinition"
+                    },
+                    "description": "Replaces this form's own surface definitions on a processed write; omission means empty."
                 }
             },
             "required": [

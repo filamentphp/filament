@@ -17,7 +17,8 @@ import (
 // item's. Rendering, method calls, hooks, validation and the startup checks
 // all walk it, so they agree on where every component is.
 type tree struct {
-	entries []entry
+	entries     []entry
+	fillTargets map[string]map[string]any
 	// rootKeys is the levels of the absolute key that the tree's keys start
 	// from, which a relative key with a leading `/` starts from.
 	rootKeys []string
@@ -71,6 +72,9 @@ func (t *tree) forget() { t.stale = true }
 
 // entry is one component of a [tree], or one repeater item.
 type entry struct {
+	surfaces surfaceSet
+	buttons  []int
+	position int
 	// component is nil for a repeater item, and field is how a form uses a
 	// field, or nil.
 	component Component
@@ -144,6 +148,34 @@ func (e *entry) methods() map[string]Method {
 	}
 
 	return nil
+}
+
+func (e *entry) method(name string) (Method, bool) {
+	if method, ok := e.surfaces.method(name); ok {
+		return method, true
+	}
+	method, ok := e.methods()[name]
+
+	return method, ok
+}
+
+func (t *tree) itemIdentities(index int, state *FormState) map[string]any {
+	var identities map[string]any
+	for ancestor := t.entries[index].parent; ancestor >= 0; ancestor = t.entries[ancestor].parent {
+		item := &t.entries[ancestor]
+		if item.item == "" {
+			continue
+		}
+		if identity := t.entries[item.parent].field.ItemIdentity(); identity != "" {
+			if identities == nil {
+				identities = map[string]any{}
+			}
+			path := join(item.path, identity)
+			identities[path] = state.Get(path)
+		}
+	}
+
+	return identities
 }
 
 // kind returns the frontend type of the component, which problems name it by.
@@ -295,6 +327,18 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 		}
 
 		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent}
+		surfaces, err := surfacesOf(component)
+		if err != nil {
+			return err
+		}
+		here.surfaces = surfaces
+		if len(surfaces) > 0 {
+			for name := range here.methods() {
+				if _, reserved := surfaces.method(name); reserved {
+					return errors.New("filament: a surface owner cannot override surface transport methods")
+				}
+			}
+		}
 		var relationship *relationshipSetting
 		if field, ok := component.(Field); ok {
 			if mode.live && field.SimpleItem() != "" && field.ItemIdentity() != "" {
@@ -352,6 +396,9 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 
 		switch component := component.(type) {
 		case *Form:
+			if len(surfaces) > 0 && component.key == "" {
+				return errors.New("filament: a surface owner needs a key")
+			}
 			innerKeys := keys
 			if component.key != "" {
 				innerKeys = with(keys, component.key)
@@ -380,6 +427,15 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			here.key = strings.Join(fieldKeys, ".")
 			here.path = strings.Join(fieldState, ".")
 			index := t.push(here)
+			buttons := component.base().buttons
+			if buttons != nil {
+				if err := t.walk(buttons(index, "", -1, 0), fieldKeys, fieldState, index, mode); err != nil {
+					return err
+				}
+				// Only items belong to the persistence and collection walks.
+				t.entries[index].buttons = t.entries[index].children
+				t.entries[index].children = nil
+			}
 
 			if itemSchema == nil {
 				continue
@@ -438,6 +494,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				schema = schema.snapshot()
 				itemIndex := t.push(entry{
 					item:          item,
+					position:      position,
 					key:           strings.Join(itemKeys, "."),
 					keys:          fieldKeys,
 					container:     fieldState,
@@ -449,7 +506,11 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 					schemaColumns: schema.wireColumns(),
 				})
 
-				if err := t.walk(schema.children(), itemKeys, itemState, itemIndex, itemMode); err != nil {
+				children := schema.children()
+				if buttons != nil {
+					children = append(buttons(index, item, position, len(items)), children...)
+				}
+				if err := t.walk(children, itemKeys, itemState, itemIndex, itemMode); err != nil {
 					return err
 				}
 			}
@@ -466,6 +527,9 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			}
 
 			innerKeys := keys
+			if len(surfaces) > 0 && settings.key == "" {
+				return errors.New("filament: a surface owner needs a key")
+			}
 			if settings.key != "" {
 				innerKeys = with(keys, settings.key)
 				here.key = strings.Join(innerKeys, ".")
@@ -503,7 +567,10 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 						}
 					}
 					if !hidden {
-						resolved, err := settings.schema.resolve(at(mode.ctx, where{container: statePath}, nil), mode.state)
+						callback := t.contextFor(mode.ctx, index, nil)
+						// The field index is not available until this walk finishes.
+						callback.where.tree = nil
+						resolved, err := settings.schema.resolve(callback, mode.state)
 						if err != nil {
 							return err
 						}
@@ -584,6 +651,12 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 	here := at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: t}, state)
 	here.subject = entry.subject
 	here.itemSubjects = entry.itemSubjects
+	for parent := index; parent >= 0; parent = t.entries[parent].parent {
+		if item := &t.entries[parent]; item.item != "" {
+			here.itemKey, here.itemIndex = item.item, item.position
+			break
+		}
+	}
 
 	return here
 }

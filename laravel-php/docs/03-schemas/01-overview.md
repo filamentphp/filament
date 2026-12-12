@@ -115,7 +115,7 @@ Give sections distinct keys when they share slot names under the same keyed ance
 
 Header and footer components support the same field settings, hooks and methods as body components. The position's name adds a level to keys and state paths: the summaries above have keys `billing.header.summary` and `billing.footer.summary`. Inside a section with `statePath('billing')`, a header field named `note` has state path `billing.header.note`; its callback reads `../mode` to reach a body field named `mode`. Fields still belong to the enclosing form, including inside repeater items.
 
-Custom layout components use `slot('name', $schema)` and render named content through the [shared registry](../../../ui/docs/03-custom-components.md#rendering-named-slots). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Give body components different keys from the slot containers; duplicate absolute keys fail as usual. Built-in fields, forms and `Text` do not accept named slots. Additional section positions and actions are not included.
+Custom layout components use `slot('name', $schema)` and render named content through the [shared registry](../../../ui/docs/03-custom-components.md#rendering-named-slots). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Give body components different keys from the slot containers; duplicate absolute keys fail as usual. Built-in fields, forms and `Text` do not accept named slots. Additional section positions are not included. Use [actions](03-actions.md) to add links, buttons and modal editors to any schema.
 
 ## Coloring text
 
@@ -343,6 +343,31 @@ class StatusCard extends Component
 ```
 
 Resolve your component through Laravel's container, for example `app(StatusCard::class)->key('status')`, then add it to a schema. Register its React renderer through the [shared frontend component registry](../../../ui/docs/03-custom-components.md).
+
+### Owning separately mounted content
+
+Any keyed component can own a named surface. Use `surface()` to register a modal or slideover without a hidden button:
+
+```php
+use Filament\Schema\Components\Text;
+use Filament\Schema\Modal;
+
+app(StatusCard::class)
+    ->key('status')
+    ->surface('details', Modal::make()
+        ->heading('Deployment details')
+        ->schema([Text::make('The site is ready to publish.')]));
+```
+
+This uses the `StatusCard` class above. Its React renderer opens the content with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/03-custom-components.md#opening-owned-surfaces). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Calling `surface()` again with the same name replaces its configuration; passing `null` removes it. A surface is not an ordinary child or named slot: it has a separately mounted instance and, if it contains explicit forms, isolated form drafts.
+
+For a modal editor, use `Action::make('edit')->form([...])`. Filament creates an isolated form and passes its validated data to the action. Use `modal()` to customize the dialog.
+
+For more control, a surface accepts an array, a `Schema` or a read-only callback in the owner's context with captured mount `$arguments`. Place fields inside a form, load values with its fill callback and use `applyUsing()` to pass validated data to the immediate owner. See [editing an isolated draft](03-actions.md#editing-an-isolated-draft-in-a-modal) for callback scopes, footer actions, discard guards and persistence boundaries.
+
+Ordinary rerenders preserve open instances. Change the surface's explicit `key('version')` when replacing it must invalidate existing instances. Removing its owner also disposes its descendants, but browser cancellation cannot roll back server side effects. `lazy(false)` serializes content, including explicit forms: it exposes last-rendered snapshots in the payload and opens without a preparation request, not with a fresh server read. A modal without a body schema prepares during rendering by default; body schemas and callbacks remain lazy unless configured otherwise. Only modal and slideover presentations are implemented, not routed layers, dropdowns or a generic presentation registry.
+
+### Validating custom configuration
 
 Override `validate(): void` to reject invalid static configuration with a `LogicException`. Filament calls it at startup for fixed schemas and when resolving request-dependent children. Do not evaluate request callbacks in this method.
 

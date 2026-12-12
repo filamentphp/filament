@@ -4,6 +4,7 @@ namespace Filament\Schema;
 
 use Filament\Context;
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Item;
 use Filament\Forms\State;
 use Filament\Schema\Components\Component;
 use Filament\Subject\SubjectScope;
@@ -35,8 +36,16 @@ class ResolvedComponent
     public function context(Context $context, State $state, bool $writing = false, mixed $old = null): Context
     {
         $state = $writing ? $state : clone $state;
+        $context = $context->withItem(null, null);
+
+        foreach ([...$this->ancestors, $this] as $ancestor) {
+            if ($ancestor->component instanceof Item) {
+                $context = $context->withItem((string) $ancestor->component->getKey(), $ancestor->component->getIndex());
+            }
+        }
 
         return $context->withSubjectScope($this->subject)->at($state, $this->container, $old)
+            ->withResolvedComponent($this)
             ->withItemSubjects($this->itemSubjects)
             ->withExpressionValues(fn (string $path): mixed => $this->tree->expressionValue($context, $state, $path));
     }
@@ -44,6 +53,23 @@ class ResolvedComponent
     public function isAttributeCollection(): bool
     {
         return $this->component instanceof Field && $this->component->getItemSchema() !== null && $this->component->getRelationship() === null;
+    }
+
+    /** @return array<string, mixed> */
+    public function getItemIdentities(State $state): array
+    {
+        $identities = [];
+
+        foreach ($this->ancestors as $ancestor) {
+            if (! $ancestor->component instanceof Item || ($identity = $ancestor->component->getItemIdentity()) === null) {
+                continue;
+            }
+
+            $path = $ancestor->path . '.' . $identity;
+            $identities[$path] = $state->get($path);
+        }
+
+        return $identities;
     }
 
     public function isServerHidden(Context $context, State $state): bool

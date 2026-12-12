@@ -239,8 +239,9 @@ type methodRequest struct {
 	// it.
 	Old map[string]any `json:"old"`
 
-	// Only a successful write changes how a later render failure is reported.
-	saved bool
+	// Follow only dispatched surfaces to the form that actually saved.
+	nested *methodRequest
+	saved  bool
 }
 
 // maxMethodBody is the largest body, in bytes, of a request that calls a
@@ -295,9 +296,15 @@ func callMethod(page *Page) web.Handler {
 
 		// Even encoding the reloaded schema can fail. Never invite a retry of
 		// a successful write or return partially refreshed state.
-		if body.Method == submit {
+		if body.Method == submit || body.Method == "surface" || body.Method == "applySurface" {
 			defer func() {
-				if !body.saved {
+				depth := 0
+				request := &body
+				for request.nested != nil {
+					request = request.nested
+					depth++
+				}
+				if !request.saved {
 					return
 				}
 				var failure error
@@ -308,7 +315,11 @@ func callMethod(page *Page) web.Handler {
 				}
 				if failure != nil {
 					r.Report(web.Errorf(http.StatusInternalServerError, "filament: saved the form but could not reload it: %w", failure))
-					result = web.JSON(map[string]any{"result": nil, "savedWithoutReload": true})
+					response := map[string]any{"result": nil, "savedWithoutReload": true}
+					for range depth {
+						response = map[string]any{"result": response}
+					}
+					result = web.JSON(response)
 				}
 			}()
 		}

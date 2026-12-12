@@ -34,6 +34,8 @@ type Context struct {
 	// as one from [TextInput.AfterStateUpdated], changes in it.
 	State *FormState
 
+	mount map[string]any
+
 	// Old is, in an after-state-updated hook, the field's value before the
 	// change: the value the server last saw, or nil when the browser didn't
 	// send one. Elsewhere it's nil. Like State, it comes from the browser, so
@@ -49,11 +51,17 @@ type Context struct {
 	itemIndex    int
 }
 
-// ItemKey returns the stable key of the item whose schema is being resolved,
-// or an empty string outside an item schema callback.
+// MountArguments returns an isolated copy of the untrusted opening arguments.
+func (c *Context) MountArguments() map[string]any {
+	arguments, _ := cloneValue(c.mount).(map[string]any)
+
+	return arguments
+}
+
+// ItemKey returns the nearest item's stable key or an empty string outside an item.
 func (c *Context) ItemKey() string { return c.itemKey }
 
-// ItemIndex returns that item's zero-based position, or -1 outside an item schema callback.
+// ItemIndex returns that item's zero-based position, or -1 outside an item.
 func (c *Context) ItemIndex() int {
 	if c.itemKey == "" {
 		return -1
@@ -127,15 +135,17 @@ func newContext(ctx context.Context, state *FormState) *Context {
 // without a copy.
 func at(ctx context.Context, where where, state *FormState) *Context {
 	var subject *subjectScope
+	var mount map[string]any
 	var itemKey string
 	var itemIndex int
 	if parent, ok := ctx.(*Context); ok {
 		subject = parent.subject
+		mount = parent.mount
 		itemKey, itemIndex = parent.itemKey, parent.itemIndex
 		ctx = parent.Context
 	}
 
-	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex}
+	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, mount: mount}
 }
 
 // whereOf returns where the component that ctx is for is, or nothing when

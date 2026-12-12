@@ -16,6 +16,7 @@ type memo struct {
 	trees    map[string]*tree
 	subjects map[string]resolvedSubject
 	request  *web.Request
+	method   *methodRequest
 }
 
 type memoKey struct{}

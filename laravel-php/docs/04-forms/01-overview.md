@@ -41,7 +41,7 @@ You can use [text inputs](02-text-input.md), [selects](03-select.md) and nested 
 
 ## Filling a form
 
-`fillUsing()` returns an array, nested by state path, or `null`. Its callback may request a `Context`, the native Laravel `Request`, or other [injected arguments](#field-callbacks). It runs when the form initially renders, when protected values are needed and after a successful submission. Each request reloads the authorized values rather than trusting a browser copy.
+`fillUsing()` returns an array, nested by state path, or `null`. Its callback may request a `Context`, the native Laravel `Request`, or other [injected arguments](#field-callbacks). It runs when the form initially renders, when protected values are needed and when a page form reloads after submission. Each request reloads the authorized values rather than trusting a browser copy.
 
 <DynamicSetting language="php" methods="fillUsing()" expressions="none" />
 
@@ -53,7 +53,9 @@ Fields missing from the fill use `default()`. An explicit `null` replaces the de
 
 <DynamicSetting language="php" methods="submitUsing()" expressions="none" />
 
-The form runs pending hooks, validates fields and calls your handler. An empty text input submits `null`. Unknown browser state paths are excluded. After success, the form reloads from `fillUsing()`; without a fill, it returns to its defaults. Use `submitActionLabel('Save settings')` to change the button's label.
+The form runs pending hooks, validates fields and calls your handler. An empty text input submits `null`. Unknown browser state paths are excluded. After success, a page form reloads from `fillUsing()`; without a fill, it returns to its defaults. A [modal editor](../03-schemas/03-actions.md#editing-an-isolated-draft-in-a-modal) closes by default. If you keep it open, it retains the normalized draft unless it uses `ModelPersistence`, which reloads the saved record.
+
+Use `submitActionLabel('Save settings')` to change the button's label. Pass `null` to hide the button when a [modal footer](../03-schemas/03-actions.md#customizing-the-footer) submits the form instead.
 
 <DynamicSetting language="php" methods="submitActionLabel()" expressions="server" />
 

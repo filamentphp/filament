@@ -3,6 +3,7 @@ package filament
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -59,6 +60,19 @@ func (p *Page) check(pageAt location) ([]error, error) {
 
 	for index := range resolved.entries {
 		entry := &resolved.entries[index]
+		// The startup tree already includes form descendants. Check each
+		// surface once, including its fixed footer when the body is dynamic.
+		for _, name := range slices.Sorted(maps.Keys(entry.surfaces)) {
+			modal := entry.surfaces[name]
+			schema, _ := modal.schema.Value()
+			surface := Page{schema: modal.components(schema, nil)}
+			issues, err := surface.check(pageAt.and("component", entry.key).and("surface", name))
+			if err != nil {
+				return nil, err
+			}
+			problems = append(problems, issues...)
+		}
+
 		if form := entry.form(); form != nil {
 			formProblems, err := form.check(pageAt.and("form", entry.key), entry.key)
 			if err != nil {

@@ -95,6 +95,23 @@ CustomComponent::new("notes", ())
     .visible(state("type").is("company"))
 ```
 
+## Owning separately mounted content
+
+A keyed component can own a [modal](actions) without an action button. Unlike a slot, a surface has its own lifetime and isolated form drafts:
+
+```rust
+use filament::schema::{CustomComponent, Modal, Text};
+
+CustomComponent::new("history", ())
+    .key("history")
+    .surface("details", Modal::new()
+        .key("v2")
+        .heading("Details")
+        .schema([Text::new("Only published revisions appear here.")]))
+```
+
+Open it from React using [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/03-custom-components.md#opening-owned-surfaces). Names must start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. `surface()` replaces the configuration with the same name; pass `None` to remove it. Owners reserve `prepareSurface`, `readSurface`, `surface` and `applySurface` for transport. Form and field owners use the same API.
+
 ## Adding methods
 
 You may add a method that the React component calls on the server using the `method()` method, such as to load data as the user types. The method needs the component to have a [key](overview#setting-component-keys). It receives the `Context` and the JSON arguments the browser sent, decoded into a type, and returns a result the browser receives as JSON:

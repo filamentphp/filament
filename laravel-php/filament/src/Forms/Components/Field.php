@@ -8,6 +8,7 @@ use Filament\Expression;
 use Filament\Forms\Concerns\HasItemLimit;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
+use Filament\Schema\Slot;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
@@ -47,6 +48,12 @@ abstract class Field extends Component
      * @return array<string, mixed>
      */
     public function getItemProps(Context $context): array
+    {
+        return [];
+    }
+
+    /** @return list<Slot> */
+    public function getItemSlots(string $item, int $index): array
     {
         return [];
     }

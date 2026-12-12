@@ -1,0 +1,25 @@
+{
+    "description": "Only a validated Apply runs the form handler. Its false result is independent of success and the close policy.",
+    "steps": [
+        {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "action", "arguments": { "title": "Direct" } } },
+            "response": { "status": 404 }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "surface", "arguments": { "surface": "modal", "key": "modal", "request": { "component": "form", "method": "submit", "arguments": {}, "state": { "title": "Wrong route" } } } } },
+            "response": { "status": 403 }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "applySurface", "state": { "title": "Draft", "other": "", "members": [] }, "arguments": { "surface": "modal", "key": "modal", "request": { "component": "form", "method": "submit", "arguments": {}, "state": { "title": "" } } } } },
+            "response": { "status": 200, "json": { "schema": "$any", "result": { "result": null, "errors": { "title": "$any" } } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "applySurface", "state": { "title": "Draft", "other": "", "members": [] }, "arguments": { "surface": "modal", "key": "modal", "mount": { "title": "Opening" }, "request": { "component": "form", "method": "submit", "arguments": { "title": "Argument" }, "state": { "title": "Edited", "extra": "Discarded" } } } } },
+            "response": { "status": 200, "json": { "schema": "$any", "state": { "title": "Edited" }, "result": { "result": false, "submitted": { "state": { "title": "Edited" }, "schema": "$any" }, "completion": { "close": false } } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "applySurface", "state": { "title": "Edited", "other": "", "members": [] }, "arguments": { "surface": "modal", "key": "modal", "request": { "component": "form", "method": "submit", "arguments": {}, "state": { "title": "Edited" } } } } },
+            "response": { "status": 200, "json": { "schema": "$any", "result": { "result": false, "submitted": { "state": { "title": "Edited" }, "schema": "$any" }, "completion": { "close": false } } } }
+        }
+    ]
+}

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
@@ -157,8 +158,9 @@ impl Form {
 pub(crate) enum Changed {
     /// The value at a state path, which the user changed.
     Path(String),
-    /// The component at an absolute key, whose writing method ran, such as a repeater's `add`.
-    Component(String),
+    /// The writing component and its tree before the write. A method can
+    /// remove its own component, such as a delete button inside a repeater item.
+    Component { tree: Arc<Tree>, index: usize },
 }
 
 impl Changed {
@@ -182,8 +184,29 @@ impl Changed {
 
                 Ok(starts)
             }
-            Self::Component(key) => Ok(tree
-                .index_of(key)
+            Self::Component {
+                tree: before,
+                index,
+            } => Ok(before
+                .with_ancestors(*index)
+                .into_iter()
+                .find_map(|index| {
+                    let previous = &before.entries[index];
+                    if let Some(key) = &previous.key {
+                        return tree.index_of(key);
+                    }
+                    // A fixed unkeyed layout can survive losing a dynamic child. A
+                    // replacement at the same position or another item isn't that layout.
+                    let component = previous.component.as_ref()?;
+                    tree.entries.iter().position(|entry| {
+                        entry.keys == previous.keys
+                            && entry.container == previous.container
+                            && entry
+                                .component
+                                .as_ref()
+                                .is_some_and(|current| Arc::ptr_eq(&component.0, &current.0))
+                    })
+                })
                 .map(|index| tree.with_ancestors(index))
                 .into_iter()
                 .collect()),

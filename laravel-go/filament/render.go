@@ -3,6 +3,7 @@ package filament
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"time"
@@ -16,6 +17,7 @@ import (
 // changes the form and those of its props, by name, and the components
 // inside it.
 type wireNode struct {
+	Surfaces      map[string]modalDefinition `json:"surfaces,omitempty"`
 	Type          string                     `json:"type"`
 	Key           string                     `json:"key,omitempty"`
 	Hidden        bool                       `json:"hidden,omitzero"`
@@ -123,7 +125,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		// can't follow that.
 		disabled := here.where.disabled
 
-		return form.render(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key)
+		return form.render(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, t.fillTargets[entry.key])
 	}
 
 	var (
@@ -159,6 +161,18 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		if node, err = renderNode(component, at(here, here.where, copyState(state))); err != nil {
 			return wireNode{}, err
 		}
+		if props, ok := node.Props.(map[string]any); ok {
+			if _, hasDisabled := props["disabled"]; hasDisabled {
+				// A custom Node can return the same props on every request.
+				props = maps.Clone(props)
+				node.Props = props
+				props["disabled"] = here.where.disabled || flags.disabled
+				delete(node.Expressions, "disabled")
+				if !here.where.locked && (!flags.disabled || flags.disabledWhen != nil) {
+					node.Expressions = disabledExpressions(node.Expressions, here.where.disabledWhen, flags.disabledWhen)
+				}
+			}
+		}
 	default:
 		if node, err = renderNode(component, at(here, here.where, copyState(state))); err != nil {
 			return wireNode{}, err
@@ -177,7 +191,14 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 
 	node.SchemaColumns = entry.schemaColumns
 
-	children, err := t.renderAll(ctx, entry.children, state)
+	if node.Surfaces, err = entry.surfaces.render(here); err != nil {
+		return wireNode{}, err
+	}
+	indexes := entry.children
+	if len(entry.buttons) > 0 {
+		indexes = slices.Concat(entry.buttons, indexes)
+	}
+	children, err := t.renderAll(ctx, indexes, state)
 	if err != nil {
 		return wireNode{}, err
 	}
@@ -338,19 +359,23 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	// A field is disabled while any component around it is, so its
 	// expression is any of theirs.
 	if !locked {
-		expressions := slices.Clone(where.disabledWhen)
-		if expr := f.disabled.exprAt(where.container); expr != nil {
-			expressions = append(expressions, expr)
-		}
-
-		switch len(expressions) {
-		case 0:
-		case 1:
-			exprs = withExpr(exprs, "disabled", expressions[0])
-		default:
-			exprs = withExpr(exprs, "disabled", &expressionNode{op: "any", args: expressions})
-		}
+		exprs = disabledExpressions(exprs, where.disabledWhen, f.disabled.exprAt(where.container))
 	}
 
 	return wireNode{Type: f.kind, Props: props, Expressions: exprs, HiddenWhen: hiddenWhen}, nil
+}
+
+func disabledExpressions(exprs map[string]*expressionNode, ancestors []*expressionNode, own *expressionNode) map[string]*expressionNode {
+	expressions := slices.Clip(ancestors)
+	if own != nil {
+		expressions = append(expressions, own)
+	}
+	switch len(expressions) {
+	case 0:
+		return exprs
+	case 1:
+		return withExpr(exprs, "disabled", expressions[0])
+	default:
+		return withExpr(exprs, "disabled", &expressionNode{op: "any", args: expressions})
+	}
 }

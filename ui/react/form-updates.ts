@@ -41,6 +41,7 @@ export interface FormUpdatesOptions {
     setValues: (
         values: Record<string, FormValue>,
         schema: SchemaComponent[],
+        response: MethodResponse,
     ) => void
     /** Posts a request and resolves to the server's response. */
     send: (
@@ -54,12 +55,25 @@ export interface FormUpdatesOptions {
      * to send, so an earlier failure no longer applies.
      */
     succeeded: () => void
+    /** Locks the mounted surface and its ancestors while queued or running. */
+    beginWrite?: () => () => void
+    hasSurfaces?: () => boolean
 }
 
 /** How long an update may take before it fails, so a live field can retry. */
 const updateTimeout = 30_000
 
-class FormResponseError extends Error {}
+export class FormResponseError extends Error {}
+
+export type MethodGuard = (values: Record<string, FormValue>) => boolean
+
+export interface WriteOptions {
+    signal?: AbortSignal
+    canStart?: () => boolean
+    isCurrent?: MethodGuard
+    /** Appending depends on the owning list, not its current items. */
+    appendTo?: string
+}
 
 /**
  * Sends a form's changes to the server through its writing methods:
@@ -88,6 +102,7 @@ export class FormUpdates {
     private changes: string[] = []
     private batch = 0
     private queue: Promise<unknown> = Promise.resolve()
+    private resetVersion = 0
     private readonly destroyed = new AbortController()
     private readonly options: FormUpdatesOptions
     // The values the server last saw, which tell what changed since.
@@ -97,6 +112,7 @@ export class FormUpdates {
         sent: Record<string, FormValue>
         current: Record<string, FormValue>
         component?: string
+        result: unknown
     }
     // Whether the last request failed with a refusal, which dropped its
     // changes, and hasn't been followed by a success.
@@ -121,11 +137,12 @@ export class FormUpdates {
     applyingChange(name: string) {
         if (!this.applying) return
 
-        const { sent, current, component } = this.applying
+        const { sent, current, component, result } = this.applying
         const previous = ownValue(current, name)
 
         return {
             component,
+            result,
             previous,
             edited: !sameValue(previous, ownValue(sent, name)),
         }
@@ -137,7 +154,7 @@ export class FormUpdates {
      * 30 seconds without a response.
      */
     update(batch = this.batch): Promise<MethodResponse<unknown> | null> {
-        return this.enqueue({ method: 'afterStateUpdated' }, batch)
+        return this.enqueue({ method: 'afterStateUpdated' }, { batch })
     }
 
     /**
@@ -159,12 +176,16 @@ export class FormUpdates {
         component: string,
         method: string,
         methodArguments: Record<string, unknown>,
+        options?: WriteOptions,
     ): Promise<MethodResponse<unknown>> {
-        return this.enqueue({
-            component,
-            method,
-            arguments: methodArguments,
-        }) as Promise<MethodResponse<unknown>>
+        return this.enqueue(
+            {
+                component,
+                method,
+                arguments: methodArguments,
+            },
+            options,
+        ) as Promise<MethodResponse<unknown>>
     }
 
     /** Stops the request in flight and those waiting, when the form unmounts. */
@@ -174,48 +195,88 @@ export class FormUpdates {
 
     private enqueue(
         call: Call,
-        batch?: number,
+        {
+            batch,
+            signal,
+            canStart,
+            isCurrent,
+            appendTo,
+        }: WriteOptions & { batch?: number } = {},
     ): Promise<MethodResponse<unknown> | null> {
         const schema = call.component && this.options.schema?.()
         const values = schema && this.options.values()
+        const version = this.resetVersion
+        const release = this.options.beginWrite?.()
 
         // Another request may already have sent this batch by the time a
         // debounce or blur reaches the front of the queue. Leave newer edits alone.
-        const task = this.queue.then(() => {
-            if (batch !== undefined && batch !== this.batch) return null
+        const task = this.queue
+            .then(() => {
+                if (batch !== undefined && batch !== this.batch) return null
 
-            if (schema && values && !this.destroyed.signal.aborted) {
-                const current = this.options.values()
-                const rendered = this.options.schema!()
+                if (schema && values && !this.destroyed.signal.aborted) {
+                    const current = this.options.values()
+                    const rendered = this.options.schema!()
+                    const target = appendTo
+                        ? { component: appendTo, method: call.method }
+                        : call
 
+                    if (
+                        (current !== values || rendered !== schema) &&
+                        !sameValue(
+                            writeTarget(target, schema, values) ?? [],
+                            writeTarget(target, rendered, current) ?? [],
+                        )
+                    ) {
+                        const failure = new FormResponseError(
+                            'The list changed. Check the items and try again.',
+                        )
+                        this.options.failed(failure)
+                        throw failure
+                    }
+                }
+
+                // Only a list append has no dependency on the previous draft.
                 if (
-                    (current !== values || rendered !== schema) &&
-                    !sameValue(
-                        writeTarget(call, schema, values) ?? [],
-                        writeTarget(call, rendered, current) ?? [],
-                    )
+                    call.component &&
+                    version !== this.resetVersion &&
+                    !appendTo
                 ) {
+                    throw new DOMException(
+                        'The form has been reset.',
+                        'AbortError',
+                    )
+                }
+
+                if (canStart && !canStart()) {
                     const failure = new FormResponseError(
-                        'The list changed. Check the items and try again.',
+                        'This action changed. Check the form and try again.',
                     )
                     this.options.failed(failure)
                     throw failure
                 }
-            }
 
-            return this.send(call)
-        })
+                return this.send(call, signal, isCurrent)
+            })
+            .finally(() => release?.())
         this.queue = task.catch(() => {})
 
         return task
     }
 
-    private async send({
-        component,
-        method,
-        arguments: methodArguments,
-    }: Call): Promise<MethodResponse<unknown> | null> {
+    private async send(
+        { component, method, arguments: methodArguments }: Call,
+        signal?: AbortSignal,
+        isCurrent?: MethodGuard,
+    ): Promise<MethodResponse<unknown> | null> {
         this.destroyed.signal.throwIfAborted()
+        signal?.throwIfAborted()
+        if (isCurrent && !isCurrent(this.options.values())) {
+            throw new DOMException(
+                'The method owner has changed.',
+                'AbortError',
+            )
+        }
 
         const sent = this.options.values()
 
@@ -242,9 +303,8 @@ export class FormUpdates {
 
         this.batch++
 
-        // Only unmounting, or an update that hangs, ends it, since the server
-        // runs the hooks once it's sent. `AbortSignal.any()` is newer than the
-        // browsers the build targets, so the signals are combined by hand.
+        // Cancellation cannot undo server work, but a disposed owner must not
+        // receive the result. Combine signals without `AbortSignal.any()`.
         const controller = new AbortController()
         const abort = () => controller.abort()
         const timeout = isUpdate
@@ -260,6 +320,7 @@ export class FormUpdates {
               )
             : undefined
         this.destroyed.signal.addEventListener('abort', abort, { once: true })
+        signal?.addEventListener('abort', abort, { once: true })
 
         let response: MethodResponse<unknown>
 
@@ -282,7 +343,11 @@ export class FormUpdates {
                 controller.signal,
             )
         } catch (error) {
-            if (this.destroyed.signal.aborted) {
+            if (
+                this.destroyed.signal.aborted ||
+                signal?.aborted ||
+                (isCurrent && !isCurrent(this.options.values()))
+            ) {
                 throw error
             }
 
@@ -305,14 +370,32 @@ export class FormUpdates {
         } finally {
             clearTimeout(timeout)
             this.destroyed.signal.removeEventListener('abort', abort)
+            signal?.removeEventListener('abort', abort)
         }
 
         // The form may have unmounted while the response was read.
         this.destroyed.signal.throwIfAborted()
+        signal?.throwIfAborted()
+        if (isCurrent && !isCurrent(this.options.values())) {
+            throw new DOMException(
+                'The method owner has changed.',
+                'AbortError',
+            )
+        }
 
         if (response.savedWithoutReload) {
             // A queued write could repeat a create against the old form.
             this.destroy()
+            return response
+        }
+
+        // A recovery envelope contains no owner render. Keep the editor mounted
+        // so it can report the successful save and prevent a second submission.
+        if (
+            method === 'applySurface' &&
+            (response.result as MethodResponse | null)?.savedWithoutReload
+        ) {
+            this.serverValues = sent
             return response
         }
 
@@ -329,13 +412,20 @@ export class FormUpdates {
                     : Object.values(response.nodes ?? {}))
 
             const current = this.options.values()
-            this.applying = { sent, current, component }
+            this.applying = {
+                sent,
+                current,
+                component,
+                result: response.result,
+            }
 
             if (reloaded) {
+                this.resetVersion++
                 this.serverValues = reloaded
                 this.options.setValues(
                     mergeReloadedState(current, sent, reloaded, returnedSchema),
                     returnedSchema,
+                    response,
                 )
             } else {
                 const changes = response.state ?? {}
@@ -359,9 +449,15 @@ export class FormUpdates {
                             changedNames,
                         ),
                         returnedSchema,
+                        response,
                     )
-                } else if (schema || response.nodes) {
-                    this.options.setValues(current, returnedSchema)
+                } else if (
+                    schema ||
+                    response.nodes ||
+                    response.surfaces ||
+                    this.options.hasSurfaces?.()
+                ) {
+                    this.options.setValues(current, returnedSchema, response)
                 }
             }
 

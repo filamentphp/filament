@@ -2,6 +2,12 @@
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export type {
     Color,
+    ActionProps,
+    ModalProps,
+    ModalSurfaceDefinition,
+    SurfaceContent,
+    SurfaceResponse,
+    PreparedProps,
     Expression,
     CustomSchemaComponent,
     DisclosureProps,
@@ -37,6 +43,10 @@ export {
     DisclosureScope,
     DisclosureTrigger,
 } from './disclosure'
+export { Modal } from './modal'
+export { Action } from './action'
+export { Confirmation } from './confirmation'
+export { SurfaceOwner, useSurface } from './use-surface'
 export { Section } from './section'
 export { Text } from './text'
 export { Button, type ButtonProps } from './button'

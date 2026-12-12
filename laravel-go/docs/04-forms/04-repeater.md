@@ -108,6 +108,30 @@ filament.NewRepeater("members").
 
 <DynamicSetting language="go" methods="AddActionLabel()" expressions="browser" />
 
+## Customizing repeater buttons
+
+Use `AddActionUsing()`, `AddBetweenActionUsing()`, `MoveUpActionUsing()`, `MoveDownActionUsing()`, `DuplicateActionUsing()` or `DeleteActionUsing()` to customize an [action](../schemas/actions). You receive a fresh button with its operation configured:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewRepeater("members").
+	AddActionUsing(func(action *filament.Action) *filament.Action {
+		return action.Label("Invite member").
+			Icon("plus")
+	}).
+	DeleteActionUsing(func(ctx *filament.Context, action *filament.Action) (filament.Component, error) {
+		return action.Label("Remove").
+			Modal(filament.NewModal().
+				Heading("Remove " + ctx.String("name") + "?")), nil
+	}).
+	Schema([]filament.Component{filament.NewTextInput("name")})
+```
+
+The contextual callback reads the current item's fields, `ctx.ItemKey()` and `ctx.ItemIndex()`. The add action runs in the repeater's scope instead. Keep customization callbacks read-only: they run while resolving the schema, not just on click. Return `nil` to keep the supplied action or return another component to replace it. Replacing the component or its `Action()` also replaces the default operation. Calling a customization method again replaces its callback; pass a typed nil function to restore the default.
+
+The repeater's capability settings still control which buttons appear. Default operations check those settings and limits again on the server. Adding a confirmation or a required action form only controls that interaction. Validate the final collection when submitting or persisting the surrounding form.
+
 ## Preventing changes to the items
 
 The user adds, deletes, duplicates and reorders items until you prevent it using the `Addable()`, `Deletable()`, `Duplicable()` and `Reorderable()` methods. The fields inside the items stay editable, so a list whose items come from elsewhere can still have its values changed:

@@ -1,9 +1,13 @@
 //! Schemas: trees of components that make up a page's content.
 
+mod action;
+mod modal;
 mod section;
+mod surface;
 mod text;
 
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -18,7 +22,10 @@ use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject};
 
+pub use action::{Action, ParentActions};
+pub use modal::Modal;
 pub use section::{HeadingLevel, Section};
+pub(crate) use surface::{Dispatch, Surfaces};
 pub use text::{Text, TextSize, TextWeight};
 
 /// A reusable collection of components and its presentation, without a key or state scope.
@@ -172,6 +179,17 @@ macro_rules! component_builders {
     ($type:ty) => {
         $crate::__persistence_component_builders!($type);
         impl $type {
+            /// Replaces or removes a named modal owned by this component.
+            #[must_use]
+            pub fn surface(
+                mut self,
+                name: impl Into<String>,
+                modal: impl Into<Option<$crate::schema::Modal>>,
+            ) -> Self {
+                self.component = self.component.surface(name, modal);
+                self
+            }
+
             /// Replaces the inherited model and record for this scope.
             #[must_use]
             pub fn subject(mut self, subject: $crate::Subject) -> Self {
@@ -296,6 +314,7 @@ pub struct CustomComponent {
     pub(crate) schema: Prop<Schema>,
     pub(crate) slots: Vec<Component>,
     pub(crate) methods: BTreeMap<String, Method>,
+    pub(crate) surfaces: Surfaces,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
     /// Whether it's hidden, with everything inside it.
     pub(crate) hidden: Prop<bool>,
@@ -340,10 +359,18 @@ impl CustomComponent {
             schema: Prop::fixed(Schema::default()),
             slots: Vec::new(),
             methods: BTreeMap::new(),
+            surfaces: Surfaces::default(),
             after_state_updated: None,
             hidden: Prop::fixed(false),
             disabled: Prop::fixed(false),
         }
+    }
+
+    /// Replaces or removes a named modal owned by this keyed component.
+    #[must_use]
+    pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<Modal>>) -> Self {
+        self.surfaces.set(name.into(), modal.into());
+        self
     }
 
     /// Connects this component's state path and descendants to an owned singular relationship.
@@ -584,6 +611,22 @@ pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Props> + Send +
 pub(crate) type MethodFn =
     Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
 
+/// Distinguishes a successful write with an unusable result from a failed callback.
+#[derive(Debug)]
+pub(crate) struct ResultSerializationError(pub(crate) serde_json::Error);
+
+impl fmt::Display for ResultSerializationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the callback's result doesn't serialize to JSON: {}",
+            self.0
+        )
+    }
+}
+
+impl Error for ResultSerializationError {}
+
 /// A method of a component that its React component calls on the server, which takes its JSON
 /// arguments and returns its JSON result: one that reads, made with [`Method::new`], or one
 /// that changes the form's state, made with [`Method::write`]. Custom fields return theirs
@@ -591,7 +634,7 @@ pub(crate) type MethodFn =
 #[derive(Clone)]
 pub struct Method {
     function: MethodFn,
-    pub(crate) writes: bool,
+    pub(crate) mode: MethodMode,
 }
 
 impl Method {
@@ -605,7 +648,7 @@ impl Method {
         F: Fn(Context, A) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
-        Self::decoding(false, method)
+        Self::decoding(MethodMode::Read, method)
     }
 
     /// A method that changes the form's state, as [`CustomComponent::write_method`] describes,
@@ -617,10 +660,10 @@ impl Method {
         F: Fn(Context, A) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
-        Self::decoding(true, method)
+        Self::decoding(MethodMode::Write, method)
     }
 
-    fn decoding<A, R, F, Fut>(writes: bool, method: F) -> Self
+    fn decoding<A, R, F, Fut>(mode: MethodMode, method: F) -> Self
     where
         A: DeserializeOwned,
         R: Serialize,
@@ -647,16 +690,11 @@ impl Method {
             let future = method(context, arguments);
 
             Box::pin(async move {
-                let result = future.await?;
-                serde_json::to_value(result).map_err(|error| {
-                    laravel::Error::msg(format!(
-                        "the method's result doesn't serialize to JSON: {error}"
-                    ))
-                })
+                Ok(serde_json::to_value(future.await?).map_err(ResultSerializationError)?)
             })
         });
 
-        Self { function, writes }
+        Self { function, mode }
     }
 
     pub(crate) fn call(
@@ -671,6 +709,20 @@ impl Method {
 impl fmt::Debug for Method {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("Method").finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MethodMode {
+    Read,
+    Write,
+    Isolated,
+    Apply,
+}
+
+impl MethodMode {
+    pub(crate) fn writes(self) -> bool {
+        matches!(self, Self::Write | Self::Apply)
     }
 }
 
@@ -705,6 +757,7 @@ where
 /// A custom component's props: fixed, or rendered for each request.
 #[derive(Clone)]
 pub(crate) enum NodeProps {
+    Invalid(&'static str),
     Static(Map<String, Value>),
     Render(RenderFn),
 }
@@ -741,6 +794,7 @@ impl NodeProps {
 impl fmt::Debug for NodeProps {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            NodeProps::Invalid(error) => formatter.debug_tuple("Invalid").field(error).finish(),
             NodeProps::Static(props) => formatter.debug_tuple("Static").field(props).finish(),
             NodeProps::Render(_) => formatter.debug_struct("Render").finish_non_exhaustive(),
         }
@@ -765,6 +819,8 @@ pub(crate) struct Node {
     /// The expressions of its props, by name, which the browser follows.
     #[serde(skip_serializing_if = "Map::is_empty")]
     pub(crate) expressions: Map<String, Value>,
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub(crate) surfaces: Map<String, Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) schema: Vec<Node>,
     #[serde(rename = "schemaColumns", skip_serializing_if = "Option::is_none")]

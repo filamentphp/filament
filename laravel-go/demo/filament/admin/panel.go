@@ -11,5 +11,5 @@ func Panel() *filament.Panel {
 	return filament.NewPanel("admin").
 		BrandName("Admin").
 		ViteTheme("resources/css/filament/admin/theme.css").
-		Pages(pages.Dashboard(), pages.Settings())
+		Pages(pages.Dashboard(), pages.Settings(), pages.Teams())
 }

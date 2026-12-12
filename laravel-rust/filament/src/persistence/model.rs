@@ -1342,6 +1342,7 @@ impl Plan {
             entry
                 .children
                 .iter()
+                .filter(|index| tree.entries[**index].item.is_some())
                 .enumerate()
                 .map(|(position, index)| {
                     let item = &tree.entries[*index];

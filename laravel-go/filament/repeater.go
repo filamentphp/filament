@@ -2,6 +2,8 @@ package filament
 
 import (
 	"crypto/rand"
+	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -35,6 +37,7 @@ const (
 // [Form.FillUsing] fills them from a list.
 type Repeater struct {
 	FieldBase[*Repeater]
+	actions map[string]func(*Context, *Action) (Component, error)
 
 	schema                Prop[*Schema]
 	addActionLabel        Prop[string]
@@ -53,10 +56,13 @@ type Repeater struct {
 
 // The method names of a repeater, which change its items.
 const (
-	repeaterAdd       = "add"
-	repeaterDelete    = "delete"
-	repeaterDuplicate = "duplicate"
-	repeaterReorder   = "reorder"
+	repeaterAdd        = "add"
+	repeaterDelete     = "delete"
+	repeaterDuplicate  = "duplicate"
+	repeaterReorder    = "reorder"
+	repeaterAddBetween = "addBetween"
+	repeaterMoveUp     = "moveUp"
+	repeaterMoveDown   = "moveDown"
 )
 
 // NewRepeater returns a repeater for the form value name. Until
@@ -73,6 +79,42 @@ func NewRepeater(name string) *Repeater {
 	repeater.FieldBase = NewFieldBase(repeater, "repeater", name)
 
 	return repeater
+}
+
+// A simple customizer can chain settings. Use the contextual form to inspect
+// item state, return another component or report a configuration error.
+type actionCustomizer interface {
+	func(*Action) *Action | func(*Context, *Action) (Component, error)
+}
+
+// AddActionUsing customizes the button beneath the collection.
+func (r *Repeater) AddActionUsing[V actionCustomizer](configure V) *Repeater {
+	return configureButton(r, repeaterAdd, configure)
+}
+
+// AddBetweenActionUsing customizes insertion after the current item.
+func (r *Repeater) AddBetweenActionUsing[V actionCustomizer](configure V) *Repeater {
+	return configureButton(r, repeaterAddBetween, configure)
+}
+
+// MoveUpActionUsing customizes the move button disabled on the first item.
+func (r *Repeater) MoveUpActionUsing[V actionCustomizer](configure V) *Repeater {
+	return configureButton(r, repeaterMoveUp, configure)
+}
+
+// MoveDownActionUsing customizes the move button disabled on the last item.
+func (r *Repeater) MoveDownActionUsing[V actionCustomizer](configure V) *Repeater {
+	return configureButton(r, repeaterMoveDown, configure)
+}
+
+// DuplicateActionUsing customizes the copy button on duplicable items.
+func (r *Repeater) DuplicateActionUsing[V actionCustomizer](configure V) *Repeater {
+	return configureButton(r, repeaterDuplicate, configure)
+}
+
+// DeleteActionUsing customizes removal in each item's own state scope.
+func (r *Repeater) DeleteActionUsing[V actionCustomizer](configure V) *Repeater {
+	return configureButton(r, repeaterDelete, configure)
 }
 
 // Schema sets each item's components, fixed or resolved inside that item from
@@ -259,7 +301,10 @@ func (r *Repeater) Methods() map[string]Method {
 
 			return nil, nil
 		}),
-		repeaterDelete: NewWriteMethod(func(ctx *Context, arguments item) (any, error) {
+		repeaterDelete: NewWriteMethod(func(ctx *Context, arguments struct {
+			Item     string          `json:"item"`
+			Identity json.RawMessage `json:"identity,omitempty"`
+		}) (any, error) {
 			items := itemsAt(ctx, path(ctx))
 
 			index := itemIndex(items, arguments.Item)
@@ -267,7 +312,16 @@ func (r *Repeater) Methods() map[string]Method {
 				return nil, nil
 			}
 
-			if allowed, err := r.deletable.Resolve(inside(ctx, r.name, arguments.Item)); !allowed || err != nil {
+			if identity := r.ItemIdentity(); identity != "" && arguments.Identity != nil {
+				current, err := json.Marshal(items[index].Values[identity])
+				if err != nil {
+					return nil, err
+				}
+				if !slices.Equal(current, arguments.Identity) {
+					return nil, changedItem()
+				}
+			}
+			if allowed, err := r.deletable.Resolve(inside(ctx, r.name, arguments.Item, index)); !allowed || err != nil {
 				return nil, err
 			}
 
@@ -290,7 +344,7 @@ func (r *Repeater) Methods() map[string]Method {
 				return nil, err
 			}
 
-			if allowed, err := r.duplicable.Resolve(inside(ctx, r.name, arguments.Item)); !allowed || err != nil {
+			if allowed, err := r.duplicable.Resolve(inside(ctx, r.name, arguments.Item, index)); !allowed || err != nil {
 				return nil, err
 			}
 
@@ -369,6 +423,134 @@ func (r *Repeater) ItemProps(*Context) (map[string]any, error) {
 	return props, nil
 }
 
+func configureButton[V actionCustomizer](repeater *Repeater, operation string, configure V) *Repeater {
+	if configure == nil {
+		delete(repeater.actions, operation)
+		if len(repeater.actions) == 0 {
+			repeater.buttons = nil
+		}
+
+		return repeater
+	}
+	if repeater.actions == nil {
+		repeater.actions = map[string]func(*Context, *Action) (Component, error){}
+	}
+	repeater.buttons = repeater.actionSlots
+	switch callback := any(configure).(type) {
+	case func(*Action) *Action:
+		repeater.actions[operation] = func(_ *Context, action *Action) (Component, error) {
+			if replacement := callback(action); replacement != nil {
+				return replacement, nil
+			}
+
+			return action, nil
+		}
+	case func(*Context, *Action) (Component, error):
+		repeater.actions[operation] = callback
+	}
+
+	return repeater
+}
+
+func (r *Repeater) actionSlots(owner int, item string, position, count int) []Component {
+	operations := []string{repeaterMoveUp, repeaterMoveDown, repeaterDuplicate, repeaterDelete, repeaterAddBetween}
+	if item == "" {
+		operations = []string{repeaterAdd}
+	}
+	var slots []Component
+	for _, operation := range operations {
+		configure := r.actions[operation]
+		if configure == nil {
+			continue
+		}
+		button := &slot{name: operation + "Button"}
+		button.ComponentBase = NewComponentBase(button)
+		// A browser item can be named `addButton`, but cannot contain `@`.
+		button.Key("@" + button.name).Schema(func(ctx *Context) ([]Component, error) {
+			action := NewAction("button").Label(defaultLabel(operation))
+			if operation == repeaterAdd || operation == repeaterAddBetween {
+				action.label = buttonLabel{repeater: r, owner: owner, between: operation == repeaterAddBetween}
+			} else {
+				action.Link()
+			}
+			action.Disabled(operation == repeaterMoveUp && position == 0 || operation == repeaterMoveDown && position == count-1)
+			action.Action(Method{writes: true, repeaterOperation: operation, call: func(ctx *Context, arguments map[string]any) (any, error) {
+				if action.actionSchema != nil {
+					arguments = ctx.mount
+				}
+				if identity := r.ItemIdentity(); identity != "" && item != "" {
+					if captured, ok := arguments["identity"]; ok && !reflect.DeepEqual(captured, ctx.Get(identity)) {
+						return nil, changedItem()
+					}
+				}
+
+				return r.runButton(ctx.where.tree.contextFor(ctx, owner, ctx.State), operation, item)
+			}})
+			component, err := configure(ctx, action)
+			if component == nil {
+				component = action
+			}
+
+			return []Component{component}, err
+		})
+		slots = append(slots, button)
+	}
+
+	return slots
+}
+
+// Labels configured on a repeater read its container, not the item's.
+type buttonLabel struct {
+	repeater *Repeater
+	owner    int
+	between  bool
+}
+
+func (b buttonLabel) resolveProp(ctx *Context) (any, *expressionNode, error) {
+	scope := ctx.where.tree.contextFor(ctx, b.owner, ctx.State)
+	if b.between {
+		return OrIfBlank(b.repeater.addBetweenActionLabel, "Insert between").resolveProp(scope)
+	}
+	text, err := b.repeater.label.Resolve(scope)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return OrIfBlank(b.repeater.addActionLabel, "Add to "+validationLabel(text)).resolveProp(scope)
+}
+
+func (r *Repeater) runButton(ctx *Context, operation, item string) (bool, error) {
+	before := ctx.Get(r.name)
+	arguments := map[string]any{}
+	switch operation {
+	case repeaterDelete, repeaterDuplicate:
+		arguments["item"] = item
+	case repeaterAddBetween:
+		operation = repeaterAdd
+		arguments["after"] = item
+	case repeaterMoveUp, repeaterMoveDown:
+		keys := itemKeys(before)
+		position := slices.Index(keys, item)
+		destination := position - 1
+		if operation == repeaterMoveDown {
+			destination = position + 1
+		}
+		if position < 0 || destination < 0 || destination >= len(keys) {
+			return false, nil
+		}
+		keys[position], keys[destination] = keys[destination], keys[position]
+		operation = repeaterReorder
+		arguments["items"] = keys
+	}
+	_, err := r.Methods()[operation].call(ctx, arguments)
+
+	return !reflect.DeepEqual(before, ctx.Get(r.name)), err
+}
+
+func changedItem() error {
+	return invalidArguments("arguments", "The item has changed. Open the confirmation again.")
+}
+
 func itemsFull(ctx *Context, items Items) (bool, error) {
 	maxItems, err := ctx.where.tree.maxItemsAt(ctx, ctx.where.path)
 
@@ -383,11 +565,12 @@ func itemIndex(items Items, key string) int {
 // inside returns the context inside the item key of the repeater name in a
 // method's ctx, for its per-item settings, keeping a dotted name as one level
 // as rendering does.
-func inside(ctx *Context, name, key string) *Context {
+func inside(ctx *Context, name, key string, index int) *Context {
 	here := ctx.where
 	here.container = with(with(ctx.where.container, name), key)
 
 	inside := at(ctx, here, ctx.State)
+	inside.itemKey, inside.itemIndex = key, index
 	if subject, exists := ctx.itemSubjects[key]; exists {
 		inside.subject = subject
 	}

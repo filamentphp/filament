@@ -15,9 +15,11 @@ use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schema\Components\Action;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
 use Filament\Schema\HeadingLevel;
+use Filament\Schema\Modal;
 use Illuminate\Http\Request;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -135,7 +137,7 @@ class FilamentServiceProvider extends ServiceProvider
                                             ->email()
                                             ->label('Support email')
                                             ->helperText('Leave empty to use a support phone number.'),
-                                        Text::make(static fn (Context $context): string => 'Preview: ' . ($context->getString('site_name') ?: 'Your site')),
+                                        Text::make(static fn (Context $context): string => 'Preview: '.($context->getString('site_name') ?: 'Your site')),
                                         Text::make(Expression::when(
                                             Expression::state('support_email')->isFilled(),
                                             then: 'Customers can contact you by email.',
@@ -193,7 +195,7 @@ class FilamentServiceProvider extends ServiceProvider
                                             ->searchOptionsUsing(static fn (string $search): array => array_filter($people, static fn (string $name): bool => str_contains(strtolower($name), strtolower($search))))
                                             ->resolveOptionsUsing(static fn (array $values): array => array_filter(
                                                 $people,
-                                                static fn (int | string $id): bool => in_array((string) $id, $values, true),
+                                                static fn (int|string $id): bool => in_array((string) $id, $values, true),
                                                 ARRAY_FILTER_USE_KEY,
                                             )),
                                     ]),
@@ -253,13 +255,72 @@ class FilamentServiceProvider extends ServiceProvider
                                                 TextInput::make('name')->label('Team name')->required()->maxLength(80),
                                                 Repeater::make('members')
                                                     ->addActionLabel('Add member')
+                                                    ->addBetween()
+                                                    ->addActionUsing(static fn (Action $action): Action => $action->icon('plus')->modal(Modal::make()->heading('Add a member?')))
+                                                    ->addBetweenActionUsing(static fn (Action $action): Action => $action->label('Insert member')->icon('plus')->modal(Modal::make()->heading('Insert a member here?')))
+                                                    ->moveUpActionUsing(static fn (Action $action): Action => $action->iconButton()->icon('arrow-up')->modal(Modal::make()->heading('Move this member up?')))
+                                                    ->moveDownActionUsing(static fn (Action $action): Action => $action->iconButton()->icon('arrow-down')->modal(Modal::make()->heading('Move this member down?')))
+                                                    ->duplicateActionUsing(static fn (Action $action): Action => $action->icon('copy')->modal(Modal::make()->heading('Duplicate this member?')))
+                                                    ->deleteActionUsing(static fn (Action $action): Action => $action
+                                                        ->label('Remove')
+                                                        ->color('danger')
+                                                        ->modal(Modal::make()
+                                                            ->heading('Remove this member?')
+                                                            ->lazy(false)
+                                                            ->schema([Text::make('Only this member is removed. The rest of your unsaved team draft is kept.')])
+                                                            ->description(Expression::when(
+                                                                Expression::state('role')->is('lead'),
+                                                                then: 'This removes a team lead. Save the form to apply the change.',
+                                                                otherwise: 'Save the form to apply the change.',
+                                                            ))
+                                                            ->footer([
+                                                                Action::make('keep-member')->link()->close(),
+                                                                Action::make('remove-member')->color('danger')->submit(),
+                                                            ])))
                                                     ->maxItems(20)
                                                     ->schema(Schema::make()->columns(2)->components([
                                                         TextInput::make('name')->label('Member name')->required()->maxLength(80),
                                                         Select::make('role')->required()->default('member')->options(['member' => 'Member', 'lead' => 'Team lead']),
+                                                        Action::make('editMember')
+                                                            ->modal(Modal::make()->unsavedChangesAlert()->lazy(false))
+                                                            ->slideOver()
+                                                            ->modalDescription('Apply changes to this draft, then save the teams form.')
+                                                            ->schema([
+                                                                TextInput::make('name')->label('Member name')->required()->maxLength(80),
+                                                                Select::make('role')->required()->options(['member' => 'Member', 'lead' => 'Team lead']),
+                                                                Action::make('editNameSeparately')
+                                                                    ->modal(Modal::make()->heading('Edit member name')->lazy(false)
+                                                                        ->footer([Action::make('applyName')->submit(), Action::make('cancel')->close()]))
+                                                                    ->schema([
+                                                                        TextInput::make('name')->label('Member name')->required()->maxLength(80),
+                                                                    ])
+                                                                    ->fillForm(['name' => Expression::state('name')])
+                                                                    ->action(static function (array $data, Set $set): void {
+                                                                        $set('name', $data['name']);
+                                                                    }),
+                                                            ])
+                                                            ->fillForm(['name' => Expression::state('name'), 'role' => Expression::state('role')])
+                                                            ->action(static function (array $data, Set $set): void {
+                                                                $set('name', $data['name']);
+                                                                $set('role', $data['role']);
+                                                            }),
                                                     ])),
                                             ]),
                                     ]),
+                                Section::make('Schema buttons')->schema(Schema::make()->columns(3)->components([
+                                    Action::make('reset-teams')->label('Reset demo')
+                                        ->requiresConfirmation()
+                                        ->modalHeading('Reset the demo?')
+                                        ->modalDescription('Discard saved demo teams and reload this page to see the defaults.')
+                                        ->action(static fn (Request $request) => $request->session()->forget('workspace-teams')),
+                                    Action::make('view-projects')->link()->url('/admin/projects'),
+                                    Action::make('open-dashboard')->iconButton()->icon('arrow-right')->url('/admin/dashboard'),
+                                ])),
+                                Action::make('team-drafts-help')->label('How team drafts work')
+                                    ->modal(Modal::make()->heading('Working with team drafts')->lazy(false)->schema([
+                                        Text::make('Member editors update only your unsaved team draft. The nested name editor updates only the member editor.'),
+                                        Text::make('Apply the member changes, then choose Save teams to keep them. Cancel an editor to leave its owner draft unchanged.'),
+                                    ])),
                             ]),
                     ]),
                 Projects::class,

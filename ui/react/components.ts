@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react'
 
-import type { FormValue, SchemaComponent } from '../core/contract'
+import type {
+    FormValue,
+    ModalSurfaceDefinition,
+    SchemaComponent,
+} from '../core/contract'
 
 /**
  * Renders a schema component of one `type` from its `props`, its rendered
@@ -18,7 +22,10 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
     key: string,
     columns: number,
     slots: Record<string, ReactNode>,
+    surfaces?: Record<string, ModalSurfaceDefinition>,
 ) => ReactNode) & {
+    /** Mounts its surfaces inside its own state provider instead of the surrounding one. */
+    ownsSurfaces?: boolean
     /** Converts a surviving field's value when its effective props change, before requests read it. */
     convertValue?: (previous: Props, next: Props, value: FormValue) => FormValue
 }

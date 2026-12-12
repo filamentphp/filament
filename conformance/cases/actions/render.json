@@ -1,0 +1,82 @@
+{
+    "description": "Action presentation is independent of the operation. A confirmation and a preloaded editor include content; a lazy surface does not.",
+    "steps": [
+        {
+            "request": { "method": "GET", "path": "/admin/actions", "headers": { "X-Inertia": "true" } },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                { "$etc": true, "type": "button", "key": "viewProjects", "props": { "$etc": true, "label": "View projects", "presentation": "link", "color": "navy", "url": "/admin/projects" } },
+                                {
+                                    "$etc": true,
+                                    "key": "settings",
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "settings.reset",
+                                            "props": { "$etc": true, "actionName": "reset", "presentation": "icon", "icon": "trash", "color": "danger", "surface": "modal", "requiresConfirmation": false, "action": { "method": "action", "writing": true } },
+                                            "expressions": { "requiresConfirmation": { "eq": [{ "state": "title" }, { "value": "Draft" }] } },
+                                            "surfaces": { "modal": { "$etc": true, "props": { "$etc": true, "heading": "Reset title?" }, "action": true, "applyForm": null, "defaultFooter": true, "content": { "schemaColumns": 1, "schema": [
+                                                { "$etc": true, "type": "slot", "props": { "slot": "footer" }, "schema": [
+                                                    { "$etc": true, "key": "footer.cancel", "props": { "$etc": true, "modalLabel": "cancel", "close": true } },
+                                                    { "$etc": true, "key": "footer.delete", "props": { "$etc": true, "actionName": "delete", "surface": "modal", "cancelParentActions": "reset", "cancelParentActionsOnClose": true }, "surfaces": { "modal": { "$etc": true, "action": true } } },
+                                                    { "$etc": true, "key": "footer.submit", "props": { "$etc": true, "modalLabel": "submit", "submit": true, "presentation": "link" } }
+                                                ] }
+                                            ] } } }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "settings.editTitle",
+                                            "props": { "$etc": true, "label": "Edit title", "color": "warning", "surface": "modal", "action": null },
+                                            "expressions": { "color": { "if": [{ "eq": [{ "state": "title" }, { "value": "Draft" }] }, { "value": "success" }, { "value": "warning" }] } },
+                                            "surfaces": {
+                                                "modal": {
+                                                    "$etc": true,
+                                                    "action": false,
+                                                    "applyForm": "form",
+                                                    "unsavedChangesAlert": true,
+                                                    "closeAfterSubmit": false,
+                                                    "defaultFooter": false,
+                                                    "props": { "$etc": true, "slideOver": true, "heading": "Edit title" },
+                                                    "content": {
+                                                        "schemaColumns": 1,
+                                                        "fill": { "form": { "title": { "state": "title" } } },
+                                                        "schema": [
+                                                            { "$etc": true, "key": "form", "props": { "$etc": true, "submitActionLabel": null }, "schema": ["$any", { "$etc": true, "key": "form.rename", "surfaces": { "modal": { "$etc": true, "applyForm": "form" } } }] },
+                                                            { "$etc": true, "type": "slot", "schema": [{ "$etc": true, "key": "footer.apply", "props": { "$etc": true, "submit": true } }, { "$etc": true, "key": "footer.cancel", "props": { "$etc": true, "close": true } }] }
+                                                        ]
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "$any",
+                                        { "$etc": true, "schema": [{ "key": "settings.visit", "type": "button", "props": { "$etc": true, "disabled": true } }] },
+                                        { "$etc": true, "schema": [{ "$etc": true, "key": "settings.finish" }] }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "history",
+                                    "surfaces": { "details": { "key": "v2", "action": false, "applyForm": null, "unsavedChangesAlert": false, "defaultFooter": true, "closeAfterSubmit": true, "props": { "$etc": true, "cancelActionLabel": "Close" }, "expressions": {} } }
+                                },
+                                { "$etc": true, "key": "settings.preview", "props": { "$etc": true, "label": "Preview" } }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.reset", "method": "surface", "state": { "title": "Draft" }, "arguments": { "surface": "modal", "key": "modal", "request": { "component": "footer.delete", "method": "action", "arguments": {}, "state": {} } } } },
+            "response": { "status": 200, "json": { "result": { "result": true } } }
+        }
+    ]
+}

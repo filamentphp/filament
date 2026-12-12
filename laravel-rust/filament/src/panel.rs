@@ -434,7 +434,7 @@ pub(crate) struct MethodRequest {
 impl MethodRequest {
     /// Fails with a `422` when the component or the method is empty, or longer than
     /// [`MAX_ADDRESS_BYTES`].
-    fn require(&self) -> laravel::Result<()> {
+    pub(crate) fn require(&self) -> laravel::Result<()> {
         let mut invalid = InvalidInput::new();
 
         for (name, value) in [("component", &self.component), ("method", &self.method)] {

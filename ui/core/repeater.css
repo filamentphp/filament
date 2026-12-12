@@ -46,34 +46,14 @@
 }
 
 .fi-fo-repeater-item-actions {
-    @apply gap-fi-action flex justify-end;
-}
+    @apply gap-fi-action flex flex-wrap items-center justify-end;
 
-.fi-fo-repeater-item-action {
-    @apply p-0;
+    & > .fi-sc {
+        @apply block;
 
-    border: 0;
-    background: none;
-    color: var(--fi-muted-color);
-    font: inherit;
-    font-size: var(--fi-font-size-body);
-    font-weight: var(--font-weight-medium, 500);
-    line-height: var(--fi-line-height-tight);
-    cursor: pointer;
-
-    &:hover:not([aria-disabled='true']) {
-        color: var(--fi-text-color);
-        text-decoration: underline;
-    }
-
-    &:focus-visible {
-        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
-        outline-offset: var(--fi-focus-offset);
-    }
-
-    &[aria-disabled='true'] {
-        opacity: var(--fi-opacity-disabled);
-        cursor: default;
+        & > .fi-sc {
+            @apply block;
+        }
     }
 }
 

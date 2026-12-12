@@ -5,6 +5,7 @@ import "slices"
 // componentSettings are what every component that isn't a field or a form
 // may have, which the page reads to walk, render and address it.
 type componentSettings struct {
+	surfaces              surfaceSet
 	key                   string
 	statePath             string
 	schema                Prop[*Schema]
@@ -31,6 +32,12 @@ type ComponentBase[Self any] struct {
 // NewComponentBase returns the base of the component self.
 func NewComponentBase[Self any](self Self) ComponentBase[Self] {
 	return ComponentBase[Self]{self: self, componentSettings: componentSettings{relationshipCondition: fixed(true)}}
+}
+
+// Surface registers separately mounted content, or removes it with nil.
+func (c *ComponentBase[Self]) Surface(name string, modal *Modal) Self {
+	c.surfaces.set(name, modal)
+	return c.self
 }
 
 // Subject replaces the inherited model and record for this scope. Passing
