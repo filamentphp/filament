@@ -9,12 +9,12 @@ description: "Maintains Filament Neo's framework- and language-neutral specifica
 
 ## What belongs
 
-Add a decision only when it holds in every implementation and changes what developers or users can rely on.
+Add a decision when it changes what developers or users should be able to rely on across implementations. A capability can be agreed before all implementations ship it.
 
 - Shared Laravel PHP, Laravel Rust and Laravel Go behaviour is usually a candidate; their API names are not.
 - Leave out API names, routes, request and response shapes, status codes, timings, request ordering, libraries and code layout. Keep the guarantee instead: "outdated responses never win", not how the queue achieves it.
 - Developer tooling, such as startup configuration checks, isn't a capability.
-- Don't copy or drop something only because Classic has it. Record a deliberate difference from Classic in the README's "Relationship to Classic" tables: Direction for a Classic concept the spec changes, Decision/Reason for a new choice.
+- Don't copy or drop something only because Classic has it. Use the README's “Shared concepts” tables for a concept's role or a design decision and its reason.
 - Ignore backwards compatibility.
 - Approved later features and undecided ideas go in `future-scope.md`.
 

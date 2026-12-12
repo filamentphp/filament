@@ -13,9 +13,9 @@ Keep these; bring in only skeleton changes that still apply:
 
 - Routes are only the panels and `/up`: no welcome page, profile, error page, API or channel routes, and no route fallbacks.
 - No example commands, events, listeners, jobs, services, CORS or services config.
-- No Tailwind or `app.css`; panels load their themes from `resources/css/filament/`.
+- Keep Tailwind and `@tailwindcss/node` for the Filament Vite plugin. Don't restore the skeleton's `app.css` or a second Tailwind pipeline. Panels load themes from `resources/css/filament/`.
 - SQLite by default, with the SQLite, MySQL and PostgreSQL drivers.
-- Filament code lives in `filament/` (`src/filament/` in Laravel Rust), and the demo's README and AGENTS.md describe the demo.
+- Filament code lives in `filament/` (`src/filament/` in Laravel Rust). Keep demo-specific instructions when comparing skeleton guidance. Check for `AGENTS.md` changes before applying a range and get explicit approval before editing those files.
 - Laravel Go lints and formats with golangci-lint (`tools/go.mod`), not `go vet` and `gofmt`.
 
 ## Checking
@@ -38,8 +38,7 @@ Keep these; bring in only skeleton changes that still apply:
 
 - Laravel Rust demo: `cargo clippy --all-targets -- -D warnings` and `cargo test` in `laravel-rust/demo`.
 - Laravel Go demo: `go tool -modfile=../tools/go.mod golangci-lint run ./...` and `go test -race ./...` in `laravel-go/demo`.
-- Frontend changes: `npm run types:check`, `npm run check` and `npm run build` in each changed demo.
-- Start or restart the demos with `.agents/demo start laravel-rust laravel-go` (or `restart`) and check `/admin` in each in the browser.
-- Keep `laravel-rust/AGENTS.md`, `laravel-go/AGENTS.md` and `ui/AGENTS.md` accurate when a sync changes what they describe.
+- Frontend changes: `npm run types:check` and `npm run check` in each changed demo.
+- Run `.agents/demo restart laravel-rust laravel-go` to build and serve the demos, then check `/admin` in each in the browser. Building separately while serving can blank the page.
 
 Report what changed, what was skipped and what waits, with the skeleton commits each demo is now synced to, and ask before pushing to 5.x.
