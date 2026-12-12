@@ -702,7 +702,46 @@ fn schema_layout() -> Page {
 fn selects() -> Page {
     let portuguese = || state("mode").is("pt");
 
-    Page::new("selects").schema([accepting(
+    let tuning = accepting(
+        "tuning",
+        vec![
+            Select::new("initial")
+                .options_limit(when(state("limited").is("b"), Some(0), Some(2)))
+                .search_debounce(|context: Context| async move {
+                    context.set("limited", "debounce");
+                    Ok(Duration::from_millis(500))
+                })
+                .options(|context: Context| async move {
+                    context.set("limited", "options");
+                    Ok(vec![
+                        SelectOption::new("1", "Ada"),
+                        SelectOption::new("2", "Grace"),
+                    ])
+                })
+                .clearable(|context: Context| async move {
+                    Ok(context.get_string("limited").as_deref() == Some("b"))
+                })
+                .search_options_using(|_, search: String| async move {
+                    Ok(vec![SelectOption::new("3", format!("Match {search}"))])
+                })
+                .resolve_options_using(|_, values: Vec<String>| async move {
+                    Ok(values
+                        .into_iter()
+                        .map(|value| SelectOption::new(value.clone(), format!("User {value}")))
+                        .collect())
+                })
+                .into(),
+            Select::new("limited")
+                .searchable(true)
+                .options_limit(1)
+                .case_sensitive_search(state("initial").is("7"))
+                .options([("a", "Alpha"), ("b", "Beta")])
+                .into(),
+        ],
+    )
+    .fill_using(|_| async { Ok(json!({ "initial": "7", "limited": "b" })) });
+
+    Page::new("selects").schema([Component::from(accepting(
         "messages",
         vec![
             Component::from(TextInput::new("mode")),
@@ -754,7 +793,7 @@ fn selects() -> Page {
                 ))
                 .into(),
         ],
-    )])
+    )), Component::from(tuning)])
 }
 
 fn option_predicates() -> Page {

@@ -756,6 +756,23 @@ class ConformanceFixture
                     then: ['locale' => 'pt', 'one' => ':count resultado', 'other' => ':count resultados'],
                     otherwise: (object) [],
                 )),
+        ]), Form::make('tuning')->fillUsing(static fn (): array => ['initial' => '7', 'limited' => 'b'])->schema([
+            Select::make('initial')
+                ->optionsLimit(Expression::when(Expression::state('limited')->is('b'), then: 0, otherwise: 2))
+                ->searchDebounce(static function (Context $context): int {
+                    $context->set('limited', 'debounce');
+
+                    return 500;
+                })
+                ->options(static function (Context $context): array {
+                    $context->set('limited', 'options');
+
+                    return ['1' => 'Ada', '2' => 'Grace'];
+                })
+                ->clearable(static fn (Context $context): bool => $context->getString('limited') === 'b')
+                ->searchOptionsUsing(static fn (string $search): array => ['3' => 'Match ' . $search])
+                ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
+            Select::make('limited')->searchable()->optionsLimit(1)->caseSensitiveSearch(Expression::state('initial')->is('7'))->options(['a' => 'Alpha', 'b' => 'Beta']),
         ])]);
     }
 

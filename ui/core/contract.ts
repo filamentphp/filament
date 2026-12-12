@@ -322,9 +322,19 @@ export interface SelectFieldProps extends FieldProps {
     searchable: boolean
     /** Whether typing searches the server instead of filtering `options`. */
     searchesServer: boolean
+    /** The full local list, or the initial options shown while a server search is empty. */
     options: SelectOption[]
-    /** Labels of chosen values that aren't in `options`, such as server search results. */
+    /** Labels of chosen values, using the ID itself for unresolved remote choices. */
     optionLabels: Record<string, string>
+    /** How long typing must pause before a server search runs. */
+    searchDebounce: SelectSearchDebounce
+    /**
+     * The most matching options the list shows while the user can filter
+     * it, or `null` for every match. Chosen values keep their labels.
+     */
+    optionsLimit: SelectOptionsLimit | null
+    /** Whether filtering `options` matches letter case instead of using the default language-aware search. */
+    caseSensitiveSearch: boolean
     /**
      * Whether a single select has a button that returns it to nothing
      * chosen. Clearing a required select still fails on submit.
@@ -334,7 +344,7 @@ export interface SelectFieldProps extends FieldProps {
     noOptionsMessage: string | null
     /** Shown when no option matches the search. */
     noSearchResultsMessage: string | null
-    /** Shown before the user types in a select that searches the server. */
+    /** Shown before the user types when there are no initial options. */
     searchPrompt: string | null
     /** Shown while a server search loads. */
     searchingMessage: string | null
@@ -356,6 +366,19 @@ export interface SelectFieldProps extends FieldProps {
     /** The accessible label of a single select's clear button, in which `:label` is the field's label. */
     clearActionLabel: string | null
 }
+
+/**
+ * Milliseconds.
+ * @minimum 0
+ * @asType integer
+ */
+export type SelectSearchDebounce = number
+
+/**
+ * @minimum 1
+ * @asType integer
+ */
+export type SelectOptionsLimit = number
 
 /** Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback. */
 export type SelectPluralMessage = Partial<

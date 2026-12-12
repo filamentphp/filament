@@ -1,0 +1,112 @@
+{
+    "description": "A remote select sends initial options independently of typed search results and resolves a chosen value outside both lists. A local select's display limit leaves every option and the chosen value's label on the wire and doesn't limit what it accepts. Search defaults to a 300 millisecond debounce, every match and ignoring case.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/selects",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "key": "tuning",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "tuning.initial",
+                                            "expressions": {
+                                                "optionsLimit": {
+                                                    "if": [
+                                                        { "eq": [{ "state": "limited" }, { "value": "b" }] },
+                                                        { "value": 0 },
+                                                        { "value": 2 }
+                                                    ]
+                                                }
+                                            },
+                                            "props": {
+                                                "$etc": true,
+                                                "searchable": true,
+                                                "searchesServer": true,
+                                                "options": [
+                                                    { "value": "1", "label": "Ada" },
+                                                    { "value": "2", "label": "Grace" }
+                                                ],
+                                                "optionLabels": { "7": "User 7" },
+                                                "clearable": true,
+                                                "searchDebounce": 500,
+                                                "optionsLimit": null,
+                                                "caseSensitiveSearch": false
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "tuning.limited",
+                                            "expressions": {
+                                                "caseSensitiveSearch": {
+                                                    "eq": [{ "state": "initial" }, { "value": "7" }]
+                                                }
+                                            },
+                                            "props": {
+                                                "$etc": true,
+                                                "searchable": true,
+                                                "searchesServer": false,
+                                                "options": [
+                                                    { "value": "a", "label": "Alpha" },
+                                                    { "value": "b", "label": "Beta" }
+                                                ],
+                                                "optionLabels": { "b": "Beta" },
+                                                "searchDebounce": 300,
+                                                "optionsLimit": 1,
+                                                "caseSensitiveSearch": true
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/selects",
+                "json": {
+                    "component": "tuning.initial",
+                    "method": "search",
+                    "arguments": { "search": "Ada" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": [{ "value": "3", "label": "Match Ada" }] }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/selects",
+                "json": {
+                    "component": "tuning",
+                    "method": "submit",
+                    "state": { "initial": "3", "limited": "b" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "result": null, "submitted": "$any" }
+            }
+        }
+    ]
+}

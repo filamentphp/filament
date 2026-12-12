@@ -1,5 +1,5 @@
 {
-    "description": "A per-option predicate adds to explicit flags for fixed, callback and expression options, scoped repeater options, search results and canonical remote resolution. Source and predicate writes are isolated. Disabled selections retain labels, missing remote IDs retain state without labels, and submission rechecks current eligibility. Expressions cannot overwrite server-decorated flags. Conflicting resolver output and application errors propagate.",
+    "description": "A per-option predicate adds to explicit flags for fixed, callback and expression options, scoped repeater options, search results and canonical remote resolution. Source and predicate writes are isolated. Disabled selections retain labels, missing remote IDs display as their raw values, and submission rechecks current eligibility. Expressions cannot overwrite server-decorated flags. Conflicting resolver output and application errors propagate.",
     "steps": [
         {
             "request": {
@@ -161,7 +161,7 @@
                         },
                         {
                             "$etc": true,
-                            "props": { "$etc": true, "optionLabels": {} }
+                            "props": { "$etc": true, "optionLabels": { "missing": "missing" } }
                         },
                         {
                             "$etc": true,

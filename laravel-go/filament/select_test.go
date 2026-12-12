@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	gocmp "github.com/google/go-cmp/cmp"
 
@@ -34,6 +35,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 			"clearable": true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
 			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
 			"searchInputLabel": nil, "removeOptionActionLabel": nil, "clearActionLabel": nil,
+			"searchDebounce": 300, "optionsLimit": nil, "caseSensitiveSearch": false,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "status", "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
@@ -46,8 +48,19 @@ func TestASelectSendsItsProps(t *testing.T) {
 			"clearable":    true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
 			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
 			"searchInputLabel": nil, "removeOptionActionLabel": nil, "clearActionLabel": nil,
+			"searchDebounce": 300, "optionsLimit": nil, "caseSensitiveSearch": false,
 		}).
 		AssertProp("page.schema.0.schema.2.props.multiple", true)
+}
+
+func TestSelectRejectsInvalidSearchDebounceCallbacks(t *testing.T) {
+	for _, delay := range []time.Duration{-time.Millisecond, time.Nanosecond} {
+		field := filament.NewSelect("owner").SearchDebounce(func(*filament.Context) (time.Duration, error) {
+			return delay, nil
+		})
+		client := newPage(t, filament.NewForm("form").Schema([]filament.Component{field}))
+		client.Get(editPage).AssertInternalServerError()
+	}
 }
 
 func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
@@ -267,13 +280,17 @@ func resolvePeople(_ *filament.Context, values []string) ([]filament.SelectOptio
 }
 
 func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testing.T) {
+	initial := []filament.SelectOption{filament.NewSelectOption("1", "Ada"), filament.NewSelectOption("9", "Former reviewer")}
 	client := newPage(t, filament.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"owner": "3", "reviewers": []any{"1", "9"}}, nil
 		}).
 		Schema([]filament.Component{
 			filament.NewSelect("owner").SearchOptionsUsing(searchPeople).ResolveOptionsUsing(resolvePeople),
-			filament.NewSelect("reviewers").Multiple(true).SearchOptionsUsing(searchPeople).ResolveOptionsUsing(resolvePeople),
+			filament.NewSelect("reviewers").Multiple(true).
+				SearchOptionsUsing(searchPeople).
+				Options(filament.When(filament.State("owner").Is("3"), initial, []filament.SelectOption{})).
+				ResolveOptionsUsing(resolvePeople),
 		}))
 
 	client.Get(editPage).
@@ -282,14 +299,17 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 		AssertProp("page.schema.0.schema.0.props.searchesServer", true).
 		AssertProp("page.schema.0.schema.0.props.options", []any{}).
 		AssertProp("page.schema.0.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"}).
-		// A value without a label is left out.
-		AssertProp("page.schema.0.schema.1.props.optionLabels", map[string]any{"1": "Ada Lovelace"})
+		AssertProp("page.schema.0.schema.1.props.options", initial).
+		AssertProp("page.schema.0.schema.1.expressions.options.if.0.eq.0.state", "owner").
+		// Only the resolver can label a selection, even when it appears in the initial options.
+		AssertProp("page.schema.0.schema.1.props.optionLabels", map[string]any{"1": "Ada Lovelace", "9": "9"})
 
 	client.PostJSON(methodsURL, map[string]any{"component": "form.owner", "method": "search", "arguments": map[string]any{"search": "AL"}}).
 		AssertOK().
 		AssertJSONPath("result", []map[string]any{{"value": "2", "label": "Alan Turing"}})
 
 	assertSubmitted(t, submit(client, map[string]any{"owner": "2", "reviewers": []string{"1", "3"}}))
+	assertErrors(t, submit(client, map[string]any{"owner": "3", "reviewers": []string{"1", "9"}}), "reviewers")
 	assertErrors(t, submit(client, map[string]any{"owner": "9", "reviewers": []string{"1", "9"}}), "owner", "reviewers")
 }
 

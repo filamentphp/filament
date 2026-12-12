@@ -88,7 +88,7 @@ Select::new("city")
     })
 ```
 
-Make each field it reads [`live()`](live-updates), so the options follow it as the user changes it. When the new options don't include a chosen value, the select drops it.
+Make each field it reads [`live()`](live-updates), so the options follow it as the user changes it. When the new options don't include a chosen value, a local select drops it.
 
 > [!WARNING]
 > After the page loads, the values the closure reads come from the browser unvalidated, so authorize the user from the request before querying with them, as [authorizing users](../security/authorizing-users) explains.
@@ -117,6 +117,38 @@ Select::new("country")
     .options([("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")])
     .searchable(true)
 ```
+
+By default, matching follows the user's language, ignoring case and accents that the language treats as equivalent. Use `case_sensitive_search()` when case distinguishes options, such as codes:
+
+```rust
+use filament::forms::Select;
+
+Select::new("currency")
+    .options([("usd", "USD"), ("usd-legacy", "usd")])
+    .searchable(true)
+    .case_sensitive_search(true)
+```
+
+<DynamicSetting language="rust" methods="case_sensitive_search()" expressions="browser" />
+
+It applies to options the browser filters. A [server search](#searching-the-server) matches in its own callback, so make that query case-sensitive or not yourself.
+
+### Limiting the shown options
+
+`options_limit()` shows at most that many matching options while the user can filter the list, as a searchable or multiple select. It narrows the list as the user types, so long lists stay quick to scan:
+
+```rust
+use filament::forms::Select;
+
+Select::new("country")
+    .options([("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")])
+    .searchable(true)
+    .options_limit(20)
+```
+
+<DynamicSetting language="rust" methods="options_limit()" expressions="browser" />
+
+The limit only changes what the list shows. Every option still reaches the browser, chosen values keep their labels when they fall outside the limit, and submission accepts any enabled option. It does not limit what a search callback returns: bound that query yourself. `None` shows every match, and a closure or expression that returns `Some(0)` or `0` does the same. A fixed `0` is reported when the panel starts.
 
 ### Searching the server
 
@@ -152,10 +184,33 @@ The resolver receives exact string IDs as a vector, even for a single select. Re
 
 Return options in any order: Filament matches exact IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored; conflicting results for the same ID fail the request. Missing results display the raw ID, while disabled results keep their labels. Neither can be submitted. Callback errors fail the request rather than behaving as missing results. Keep both callbacks read-only.
 
-Remote selects always allow searching, ignore `options()` and send no initial options. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `disable_option_when()` for the shared rule.
+Remote selects always allow searching. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Flags on initial options or search results alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `disable_option_when()` for the shared rule.
 
 > [!WARNING]
 > The search and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them. Bound search queries in your application; Filament does not add a result limit.
+
+#### Showing initial options
+
+To suggest choices before the user types, add `.options([("1", "Ada Lovelace")])` to the example above. You can also pass a closure or an expression, just as for a local select. Keep the list small and use the same authorization scope as the search.
+
+Filament doesn't run `search_options_using()` to load initial options. As the user types, search results replace the initial list. `resolve_options_using()` still supplies selected labels and validates submitted values, even for IDs in the initial list.
+
+#### Changing the search debounce
+
+A select that searches the server waits until typing pauses for 300 milliseconds before it sends a search. Use `search_debounce()` to set a delay of zero or at least one millisecond:
+
+```rust
+use std::time::Duration;
+
+use filament::forms::Select;
+
+Select::new("owner")
+    .search_debounce(Duration::from_millis(500))
+```
+
+<DynamicSetting language="rust" methods="search_debounce()" expressions="none" />
+
+A longer delay sends fewer requests; a shorter one shows results sooner. `Duration::ZERO` searches after every keystroke. The browser reads the delay when the select first renders, so a closure's later results apply only after the page loads again. Each new search cancels the one still loading, and the list keeps only the latest results. A failed search shows [`search_failed_message()`](#customizing-the-messages).
 
 ## Choosing several options
 
@@ -263,12 +318,12 @@ Messages appear in the open options panel, outside the input. Each setting descr
 | --- | --- | --- |
 | `no_options_message()` | A local select has no options and no search text. | `No options available.` |
 | `no_search_results_message()` | A nonempty search has no matching options, for either local or server search. | `No options match your search.` |
-| `search_prompt()` | A select that searches the server has an empty search input, both before typing and after clearing the search. | `Start typing to search.` |
+| `search_prompt()` | A remote select has an empty search input and no initial options. | `Start typing to search.` |
 | `searching_message()` | A server search is loading. | `Searching…` |
 | `search_failed_message()` | A server search failed. | `The search failed. Try again.` |
 | `search_results_message()` | A server search has results; the status announces their count. See [counting search results](#counting-search-results). | `1 result` or `:count results` |
 
-The search prompt is a panel message for both single and multiple selects. It is independent of whether an option is chosen. An empty search does not call the server; clearing the search removes the previous results and restores the prompt without clearing the chosen value.
+Clearing the search restores the initial options or, if there are none, the search prompt. It makes no new request and keeps the chosen values in both single and multiple selects.
 
 `search_placeholder()` instead sets the hint inside a single select's empty search input, which appears in its open panel when local or server search is enabled. It defaults to `Search…` and disappears as the user types. A remote single select can show this placeholder and the search prompt at the same time. A local select does not use `search_prompt()`.
 

@@ -224,7 +224,7 @@ function LocalExample() {
 async function search(query: string, signal: AbortSignal) {
     const response = await fetch('/search', {
         method: 'POST',
-        body: JSON.stringify({ query }),
+        body: JSON.stringify({ query, startedAt: Date.now() }),
         signal,
     })
 
@@ -366,6 +366,65 @@ function RemoteExample() {
     )
 }
 
+function TuningExample() {
+    const [multiple, setMultiple] = useState(false)
+    const [remote, setRemote] = useState(true)
+    const [ownerLabel, setOwnerLabel] = useState('Ada Lovelace')
+
+    return (
+        <main
+            onKeyDown={(event) => {
+                if (event.key === 'F2') setMultiple(true)
+                if (event.key === 'F3') setRemote(!remote)
+            }}
+        >
+            <h1>Select tuning</h1>
+            <Select
+                name="country"
+                label="Country"
+                searchable
+                optionsLimit={2}
+                defaultValue="se"
+                options={[
+                    { value: 'fr', label: 'France' },
+                    { value: 'de', label: 'Germany' },
+                    { value: 'at', label: 'Österreich' },
+                    { value: 'se', label: 'Sweden' },
+                    { value: 'fo', label: 'Føroyar' },
+                ]}
+            />
+            <Select
+                name="code"
+                label="Code"
+                searchable
+                caseSensitiveSearch
+                options={[
+                    { value: 'upper', label: 'ABC' },
+                    { value: 'lower', label: 'abc' },
+                ]}
+            />
+            <Select
+                name="owner"
+                label="Owner"
+                searchable
+                search={remote ? search : undefined}
+                searchDebounce={600}
+                multiple={multiple}
+                optionsLimit={1}
+                defaultValue={multiple ? ['grace'] : 'grace'}
+                optionLabels={{ ada: ownerLabel, grace: 'Grace Hopper' }}
+                options={[
+                    { value: 'ada', label: 'Ada' },
+                    { value: 'grace', label: 'Grace' },
+                ]}
+            />
+            <button type="button" onClick={() => setOwnerLabel('ada')}>
+                Mark Ada unavailable
+            </button>
+        </main>
+    )
+}
+
 if (location.pathname === '/translated') {
     document.documentElement.lang = 'pl'
 } else if (['/fallback', '/localized'].includes(location.pathname)) {
@@ -379,6 +438,8 @@ createRoot(document.getElementById('root')!).render(
         <LocalExample />
     ) : location.pathname === '/messages' ? (
         <MessagesExample />
+    ) : location.pathname === '/tuning' ? (
+        <TuningExample />
     ) : (
         <RemoteExample />
     ),

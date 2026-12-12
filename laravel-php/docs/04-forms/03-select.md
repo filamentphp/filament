@@ -68,7 +68,7 @@ Select::make('city')
     });
 ```
 
-Make the fields the callback reads `live()` so the options follow changes. When the new options no longer include the chosen value, the browser clears it.
+Make the fields the callback reads `live()` so the options follow changes. A local select clears a chosen value when the new options no longer include it. A remote select keeps the value because its initial options are only suggestions.
 
 The form's state comes from the browser unvalidated. Authorize the user through the request before using that state to query records; another editable field is not an authorization boundary.
 
@@ -101,6 +101,38 @@ Select::make('country')
     ->searchable();
 ```
 
+By default, matching follows the user's language, ignoring case and accents that the language treats as equivalent. Use `caseSensitiveSearch()` when case distinguishes options, such as codes:
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('currency')
+    ->options(['usd' => 'USD', 'usd-legacy' => 'usd'])
+    ->searchable()
+    ->caseSensitiveSearch();
+```
+
+<DynamicSetting language="php" methods="caseSensitiveSearch()" expressions="browser" />
+
+It applies to options the browser filters. A [server search](#searching-the-server) matches in its own callback, so make that query case-sensitive or not yourself.
+
+### Limiting the shown options
+
+`optionsLimit()` shows at most that many matching options while the user can filter the list, as a searchable or multiple select. It narrows the list as the user types, so long lists stay quick to scan:
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('country')
+    ->options(['fr' => 'France', 'gb' => 'United Kingdom', 'us' => 'United States'])
+    ->searchable()
+    ->optionsLimit(20);
+```
+
+<DynamicSetting language="php" methods="optionsLimit()" expressions="browser" />
+
+The limit only changes what the list shows. Every option still reaches the browser, chosen values keep their labels when they fall outside the limit, and submission accepts any enabled option. It does not limit what a search callback returns: bound that query yourself. `null` shows every match, and a callback or expression that returns `0` does the same. A fixed limit below 1 fails when the panel registers.
+
 ### Searching the server
 
 Use `searchOptionsUsing()` to load matching options as the user types. Its `$search` argument is injected separately from the form's state. You must also provide `resolveOptionsUsing()` to return canonical options for chosen IDs, including values loaded by the form:
@@ -124,7 +156,62 @@ The resolver receives a list of exact string IDs as `$values`, even for a single
 
 Return options in any order: Filament matches exact IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored. Conflicting labels or disabled flags for the same ID raise an error. Missing results display the raw ID but fail submission; disabled results retain their labels and also fail submission. Callback errors are not treated as missing results.
 
-Both callbacks can inject the request, `Context`, `Get` and application services. Source and predicate writes are isolated from each other and the form. The search text and form state come from the browser unvalidated. Apply authorization and bound your database query in the application; Filament does not add a result limit to the search callback. Remote selects always allow searching, ignore `options()` and send no initial options. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return the canonical eligibility, or use `disableOptionWhen()` for the shared rule.
+Both callbacks can inject the request, `Context`, `Get` and application services. Source and predicate writes are isolated from each other and the form. The search text and form state come from the browser unvalidated. Apply authorization and bound your database query in the application; Filament does not add a result limit to the search callback. Remote selects always allow searching and resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return the canonical eligibility, or use `disableOptionWhen()` for the shared rule.
+
+#### Showing initial options before searching
+
+By default, a remote select shows a search prompt until the user types. Use `options()` to show an initial list instead. For example, you can show the 10 newest users first, then search all users by name:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+
+Select::make('owner')
+    ->options(static fn (): array => User::query()
+        ->latest()
+        ->limit(10)
+        ->pluck('name', 'id')
+        ->all())
+    ->searchOptionsUsing(static fn (string $search): array => User::query()
+        ->where('name', 'like', "%{$search}%")
+        ->orderBy('name')
+        ->limit(20)
+        ->pluck('name', 'id')
+        ->all())
+    ->resolveOptionsUsing(static fn (array $values): array => User::query()
+        ->whereKey($values)
+        ->pluck('name', 'id')
+        ->all());
+```
+
+Search results replace the initial list. Clearing the search restores it without another request. Filament doesn't call `searchOptionsUsing()` to build the initial list. `resolveOptionsUsing()` still supplies selected labels and validates submitted values, including those from the initial list.
+
+The `options()` callback runs on each render of the select, including live partial renders. Limit the query itself and apply the same access restrictions to all three callbacks. `disableOptionWhen()` applies to initial options as well as search results and resolved values.
+
+#### Changing the search debounce
+
+A select that searches the server waits until typing pauses for 300 milliseconds before it sends a search. Use `searchDebounce()` to change the delay:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+
+Select::make('owner')
+    ->searchOptionsUsing(static fn (string $search): array => User::query()
+        ->where('name', 'like', "%{$search}%")
+        ->limit(20)
+        ->pluck('name', 'id')
+        ->all())
+    ->resolveOptionsUsing(static fn (array $values): array => User::query()
+        ->whereKey($values)
+        ->pluck('name', 'id')
+        ->all())
+    ->searchDebounce(500);
+```
+
+<DynamicSetting language="php" methods="searchDebounce()" expressions="none" />
+
+A longer delay sends fewer requests; a shorter one shows results sooner. `0` searches after every keystroke. The browser reads the delay when the select first renders, so a callback's later results apply only after the page loads again. Each new search cancels the one still loading, and the list keeps only the latest results. A failed search shows [`searchFailedMessage()`](#customizing-the-messages).
 
 ## Choosing several options
 
@@ -209,12 +296,12 @@ Messages appear in the open options panel, outside the input. Each setting descr
 | --- | --- | --- |
 | `noOptionsMessage()` | A local select has no options and no search text. | `No options available.` |
 | `noSearchResultsMessage()` | A nonempty search has no matching options, for either local or server search. | `No options match your search.` |
-| `searchPrompt()` | A select that searches the server has an empty search input, both before typing and after clearing the search. | `Start typing to search.` |
+| `searchPrompt()` | A remote select has an empty search input and no initial options. | `Start typing to search.` |
 | `searchingMessage()` | A server search is loading. | `Searching…` |
 | `searchFailedMessage()` | A server search failed. | `The search failed. Try again.` |
 | `searchResultsMessage()` | A server search has results; the status announces their count. See [counting search results](#counting-search-results). | `1 result` or `:count results` |
 
-The search prompt is a panel message for both single and multiple selects. It is independent of whether an option is chosen. An empty search does not call the server; clearing the search removes the previous results and restores the prompt without clearing the chosen value.
+Clearing the search restores the initial options or, if there are none, the search prompt. It makes no new request and keeps the chosen values in both single and multiple selects.
 
 `searchPlaceholder()` instead sets the hint inside a single select's empty search input, which appears in its open panel when local or server search is enabled. It defaults to `Search…` and disappears as the user types. A remote single select can show this placeholder and the search prompt at the same time. A local select does not use `searchPrompt()`.
 

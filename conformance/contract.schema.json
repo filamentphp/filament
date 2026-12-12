@@ -1080,14 +1080,34 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/SelectOption"
-                    }
+                    },
+                    "description": "The full local list, or the initial options shown while a server search is empty."
                 },
                 "optionLabels": {
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
                     },
-                    "description": "Labels of chosen values that aren't in `options`, such as server search results."
+                    "description": "Labels of chosen values, using the ID itself for unresolved remote choices."
+                },
+                "searchDebounce": {
+                    "$ref": "#/definitions/SelectSearchDebounce",
+                    "description": "How long typing must pause before a server search runs."
+                },
+                "optionsLimit": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SelectOptionsLimit"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The most matching options the list shows while the user can filter it, or `null` for every match. Chosen values keep their labels."
+                },
+                "caseSensitiveSearch": {
+                    "type": "boolean",
+                    "description": "Whether filtering `options` matches letter case instead of using the default language-aware search."
                 },
                 "clearable": {
                     "type": "boolean",
@@ -1112,7 +1132,7 @@
                         "string",
                         "null"
                     ],
-                    "description": "Shown before the user types in a select that searches the server."
+                    "description": "Shown before the user types when there are no initial options."
                 },
                 "searchingMessage": {
                     "type": [
@@ -1169,6 +1189,7 @@
                 }
             },
             "required": [
+                "caseSensitiveSearch",
                 "clearActionLabel",
                 "clearable",
                 "disabled",
@@ -1181,9 +1202,11 @@
                 "noSearchResultsMessage",
                 "optionLabels",
                 "options",
+                "optionsLimit",
                 "placeholder",
                 "removeOptionActionLabel",
                 "required",
+                "searchDebounce",
                 "searchFailedMessage",
                 "searchInputLabel",
                 "searchPlaceholder",
@@ -1215,6 +1238,15 @@
             ],
             "additionalProperties": false,
             "description": "One option of a select."
+        },
+        "SelectSearchDebounce": {
+            "type": "integer",
+            "description": "Milliseconds.",
+            "minimum": 0
+        },
+        "SelectOptionsLimit": {
+            "type": "integer",
+            "minimum": 1
         },
         "SelectPluralMessage": {
             "type": "object",

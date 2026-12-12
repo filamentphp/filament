@@ -82,7 +82,7 @@ filament.NewSelect("city").
 	})
 ```
 
-Make each field it reads [`Live()`](live-updates), so the options follow it as the user changes it. When the new options don't include a chosen value, the select drops it.
+Make each field it reads [`Live()`](live-updates), so the options follow it as the user changes it. When the new options don't include a chosen value, a local select drops it. A select that searches the server can keep values outside its initial options.
 
 > [!WARNING]
 > After the page loads, the values the callback reads come from the browser unvalidated, so authorize the user from the request before querying with them, as [authorizing users](../security/authorizing-users) explains.
@@ -111,9 +111,41 @@ filament.NewSelect("country").
 	Searchable(true)
 ```
 
+By default, matching follows the user's language, ignoring case and accents that the language treats as equivalent. Use `CaseSensitiveSearch()` when case distinguishes options, such as codes:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSelect("currency").
+	Options([]filament.SelectOption{filament.NewSelectOption("usd", "USD"), filament.NewSelectOption("usd-legacy", "usd")}).
+	Searchable(true).
+	CaseSensitiveSearch(true)
+```
+
+<DynamicSetting language="go" methods="CaseSensitiveSearch()" expressions="browser" />
+
+It applies to options the browser filters. A [server search](#searching-the-server) matches in its own callback, so make that query case-sensitive or not yourself.
+
+### Limiting the shown options
+
+`OptionsLimit()` shows at most that many matching options while the user can filter the list, as a searchable or multiple select. It narrows the list as the user types, so long lists stay quick to scan:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSelect("country").
+	Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
+	Searchable(true).
+	OptionsLimit(20)
+```
+
+<DynamicSetting language="go" methods="OptionsLimit()" expressions="browser" />
+
+The limit only changes what the list shows. Every option still reaches the browser, chosen values keep their labels when they fall outside the limit, and submission accepts any enabled option. It does not limit what a search callback returns: bound that query yourself. `0`, the default, shows every match. A fixed negative limit is reported when the panel starts.
+
 ### Searching the server
 
-When there are too many options to send with the page, use `SearchOptionsUsing()` to search as the user types. You must also use `ResolveOptionsUsing()` to return canonical options for chosen IDs, including values loaded by the form:
+When there are too many options to send with the page, use `SearchOptionsUsing()` to search as the user types. You may use `Options()` to show a few initial choices before they type. You must also use `ResolveOptionsUsing()` to return canonical options for chosen IDs, including values loaded by the form:
 
 ```go
 import (
@@ -129,6 +161,7 @@ var people = []filament.SelectOption{
 }
 
 filament.NewSelect("owner").
+	Options(people[:1]).
 	SearchOptionsUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
 		var matches []filament.SelectOption
 
@@ -159,10 +192,35 @@ The resolver receives exact string IDs as a slice, even for a single select. Ret
 
 Return options in any order; Filament preserves selected order and matches exact IDs, so `"01"` differs from `"1"`. Unrequested options are ignored, identical duplicates are merged, and conflicting results for one ID fail the request. Missing options display their raw ID, and disabled options keep their label, but neither can be submitted. Callback errors fail the request rather than treating an option as missing.
 
-Remote selects always allow searching, ignore `Options()` and send no initial options. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `DisableOptionWhen()` for the shared rule.
+Remote selects always allow searching. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Neither initial options nor search results determine which values are valid: the resolver must return canonical eligibility, or use `DisableOptionWhen()` for the shared rule.
 
 > [!WARNING]
 > The search and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them. Bound search queries in your application; Filament does not add a result limit.
+
+#### Showing initial options
+
+In the example above, `Options(people[:1])` shows the first person while the search is empty. You may also use a callback or an expression, just as for local options. Keep the list small and use the same authorization scope as the search and resolver.
+
+Typing replaces the initial options with the results from `SearchOptionsUsing()`. Rendering the select and clearing the search don't call the search callback. If you omit `Options()`, the select shows the search prompt until the user types.
+
+#### Changing the search debounce
+
+A select that searches the server waits until typing pauses for 300 milliseconds before it sends a search. Use `SearchDebounce()` to set a delay of zero or at least one millisecond:
+
+```go
+import (
+	"time"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+filament.NewSelect("owner").
+	SearchDebounce(500 * time.Millisecond)
+```
+
+<DynamicSetting language="go" methods="SearchDebounce()" expressions="none" />
+
+A longer delay sends fewer requests; a shorter one shows results sooner. `0` searches after every keystroke. The browser reads the delay when the select first renders, so a callback's later results apply only after the page loads again. Each new search cancels the one still loading, and the list keeps only the latest results. A failed search shows [`SearchFailedMessage()`](#customizing-the-messages).
 
 ## Choosing several options
 
@@ -273,12 +331,12 @@ Messages appear in the open options panel, outside the input. Each setting descr
 | --- | --- | --- |
 | `NoOptionsMessage()` | A local select has no options and no search text. | `No options available.` |
 | `NoSearchResultsMessage()` | A nonempty search has no matching options, for either local or server search. | `No options match your search.` |
-| `SearchPrompt()` | A select that searches the server has an empty search input, both before typing and after clearing the search. | `Start typing to search.` |
+| `SearchPrompt()` | A remote select has an empty search input and no initial options. | `Start typing to search.` |
 | `SearchingMessage()` | A server search is loading. | `Searching…` |
 | `SearchFailedMessage()` | A server search failed. | `The search failed. Try again.` |
 | `SearchResultsMessage()` | A server search has results; the status announces their count. See [counting search results](#counting-search-results). | `1 result` or `:count results` |
 
-The search prompt is a panel message for both single and multiple selects. It is independent of whether an option is chosen. An empty search does not call the server; clearing the search removes the previous results and restores the prompt without clearing the chosen value.
+Clearing the search restores the initial options or, if there are none, the search prompt. It makes no new request and keeps the chosen values in both single and multiple selects.
 
 `SearchPlaceholder()` instead sets the hint inside a single select's empty search input, which appears in its open panel when local or server search is enabled. It defaults to `Search…` and disappears as the user types. A remote single select can show this placeholder and the search prompt at the same time. A local select does not use `SearchPrompt()`.
 
