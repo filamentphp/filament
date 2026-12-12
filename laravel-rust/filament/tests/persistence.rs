@@ -1617,6 +1617,68 @@ async fn revealing_a_nested_collection_keeps_edits_and_loads_only_missing_rows_f
 }
 
 #[laravel::test]
+async fn reopening_a_nested_collection_keeps_drafts_only_for_the_same_parent_record() {
+    let target = TextInput::new("target")
+        .integer()
+        .submitted(false)
+        .live(true)
+        .after_state_updated(|context: Context| async move {
+            context.set("mode", "show");
+            context.set("notes.mine._record", context.get("target"));
+            Ok(())
+        });
+    let notes =
+        Repeater::new("notes")
+            .relationship(Article::notes)
+            .schema(|context: Context| async move {
+                if context.get_string("/mode").as_deref() != Some("show") {
+                    return Ok(Vec::new());
+                }
+                Ok(vec![
+                    TextInput::new(Note::body).default("New").into(),
+                    Repeater::new("annotations")
+                        .relationship(Note::annotations)
+                        .schema([TextInput::new(Annotation::content)])
+                        .into(),
+                ])
+            });
+    let form = Form::new("settings")
+        .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
+        .schema([
+            Component::from(TextInput::new("mode").submitted(false)),
+            target.into(),
+            notes.into(),
+        ]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let article = Article::create().title("Original").owner("server").await.expect("article");
+        let first = article.notes().create().body("First").await.expect("first");
+        let second = article.notes().create().body("Second").await.expect("second");
+        let saved = second.annotations().create().content("Saved").await.expect("annotation");
+        let mut state = json!({
+            "mode":"hide", "target":first.id, "notes":["mine"], "notes.mine._record":first.id,
+            "notes.mine.body":"Draft", "notes.mine.annotations":["draft"],
+            "notes.mine.annotations.draft._record":null, "notes.mine.annotations.draft.content":"Draft on first"
+        });
+        for (target, expected) in [(json!(first.id), json!(["draft"])), (Value::Null, json!([])), (json!(second.id), json!(["0"]))] {
+            state["target"] = target;
+            let response = app.post(METHODS).json(common::update("target", &state)).await.assert_ok().json();
+            let held = common::holding(state.clone(), response["state"].clone());
+            assert_eq!(held["notes.mine.annotations"], expected);
+            if state["target"] == second.id {
+                assert_eq!(held["notes.mine.annotations.0._record"], saved.id);
+                assert_eq!(held["notes.mine.annotations.0.content"], "Saved");
+                app.post(METHODS).json(common::submit(held)).await.assert_submitted();
+                assert_eq!(Annotation::find_or_fail(saved.id).await.expect("annotation").content, "Saved");
+            }
+        }
+    }).await;
+}
+
+#[laravel::test]
 async fn related_dynamic_schemas_keep_root_helpers_and_original_item_contexts() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);

@@ -33,12 +33,14 @@ impl Input<'_> {
         };
         if field.base().has_relationship() {
             // A hidden helper may have placed a default at this path.
-            return !before
+            if before
                 .fields_at(path)
                 .any(|(_, field)| field.base().has_relationship())
-                && get_path(&before.values, path) == get_path(&state.snapshot(), path);
-        }
-        if !field.base().has_attribute()
+                || get_path(&before.values, path) != get_path(&state.snapshot(), path)
+            {
+                return false;
+            }
+        } else if !field.base().has_attribute()
             || field.item_schema().is_some()
             || !sent.contains_key(path)
             || get_path(&before.values, path).is_some()
