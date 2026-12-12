@@ -6,6 +6,7 @@ use Filament\Facades\Filament;
 use Filament\Models\Contracts\FilamentUser;
 use Illuminate\Auth\Middleware\Authenticate as Middleware;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
 
 class Authenticate extends Middleware
 {
@@ -37,6 +38,9 @@ class Authenticate extends Middleware
         );
     }
 
+    /**
+     * @param  Request  $request
+     */
     protected function redirectTo($request): ?string
     {
         return Filament::getLoginUrl();
