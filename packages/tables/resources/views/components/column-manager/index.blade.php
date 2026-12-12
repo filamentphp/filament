@@ -41,7 +41,7 @@
                                 'wire:loading.remove.delay.' . config('filament.livewire_loading_delay', 'default') => '',
                                 'wire:target' => 'resetTableColumnManager',
                                 'x-on:click' => 'resetDeferredColumns',
-                            ])
+                            ]),
                         )
                     "
                 >
