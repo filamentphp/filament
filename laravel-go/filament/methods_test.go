@@ -638,6 +638,12 @@ func (*shaped) Node() filament.Node {
 
 func (*shaped) Methods() map[string]filament.Method {
 	return map[string]filament.Method{
+		"pointer": filament.NewMethod(func(_ *filament.Context, arguments *shapedBase) (*shapedBase, error) {
+			return arguments, nil
+		}),
+		"map": filament.NewMethod(func(_ *filament.Context, arguments map[string]shapedBase) (map[string]shapedBase, error) {
+			return arguments, nil
+		}),
 		"aliases": filament.NewMethod(func(_ *filament.Context, arguments aliasedArguments) (aliasedArguments, error) {
 			return arguments, nil
 		}),
@@ -729,6 +735,30 @@ func TestAMethodNeedsEachRequiredArgumentAsEncodingJSONNamesIt(t *testing.T) {
 	}
 }
 
+func TestRequiredFieldsAreCheckedThroughTopLevelPointersAndMaps(t *testing.T) {
+	client := newPage(t, newShaped(), filament.NewForm("form").Schema([]filament.Component{
+		filament.NewTextInput("row.item"),
+	}).SubmitUsing(func(_ *filament.Context, values map[string]shapedBase) error {
+		if values["row"].Item != "book" {
+			t.Errorf("got %v, want a book", values)
+		}
+
+		return nil
+	}))
+	call := func(method string, arguments map[string]any) *webtest.Response {
+		return client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": method, "arguments": arguments})
+	}
+	for _, invalid := range []map[string]any{{}, {"item": nil}} {
+		call("pointer", invalid).AssertUnprocessable().AssertInvalid("arguments")
+		call("map", map[string]any{"row": invalid}).AssertUnprocessable().AssertInvalid("arguments")
+	}
+	item := map[string]any{"item": "book"}
+	call("pointer", item).AssertOK().AssertJSONPath("result.item", "book")
+	call("map", map[string]any{"row": item}).AssertOK().AssertJSONPath("result.row.item", "book")
+	submit(client, map[string]any{"row.item": ""}).AssertInternalServerError()
+	assertSubmitted(t, submit(client, map[string]any{"row.item": "book"}))
+}
+
 func TestInvalidMethodArgumentValuesStayOutOfDebugLogs(t *testing.T) {
 	client := newPage(t, newShaped())
 	var output bytes.Buffer
@@ -742,6 +772,7 @@ func TestInvalidMethodArgumentValuesStayOutOfDebugLogs(t *testing.T) {
 	}{
 		{"aliases", map[string]any{"count": 3, "names": []string{}, "since": map[string]any{"at": "private-sentinel"}}},
 		{"custom", map[string]any{"value": "private-sentinel"}},
+		{"map", map[string]any{"private-sentinel": nil}},
 	} {
 		output.Reset()
 		client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": test.method, "arguments": test.arguments}).

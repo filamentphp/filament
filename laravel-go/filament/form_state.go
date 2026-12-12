@@ -108,13 +108,7 @@ func (s *FormState) decode(dst any) error {
 		return err
 	}
 
-	// A pointer to a struct holds the struct's fields as the struct does.
-	target := reflect.TypeOf(dst).Elem()
-	for target.Kind() == reflect.Pointer {
-		target = target.Elem()
-	}
-
-	if missing := missingArgument(values, target); missing != "" {
+	if missing, invalid := missingArgument(values, reflect.TypeOf(dst).Elem()); invalid {
 		return fmt.Errorf("the field %q is missing or doesn't fit", missing)
 	}
 

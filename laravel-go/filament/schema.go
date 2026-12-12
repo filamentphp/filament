@@ -81,15 +81,9 @@ func NewMethod[Arguments, Result any](method func(ctx *Context, arguments Argume
 			return nil, err
 		}
 
-		if err := json.Unmarshal(raw, &arguments); err != nil {
-			// Native and custom decoder errors can contain browser values.
+		if err := json.Unmarshal(raw, &arguments); err != nil || !fits(input, reflect.TypeFor[Arguments]()) {
+			// Decoder errors and map keys can contain browser values.
 			slog.DebugContext(ctx, "A component method's arguments are invalid.")
-
-			return nil, invalidArguments("arguments", "The arguments are invalid.")
-		}
-
-		if missing := missingArgument(input, reflect.TypeFor[Arguments]()); missing != "" {
-			slog.DebugContext(ctx, "A component method's arguments are invalid.", "missing", missing)
 
 			return nil, invalidArguments("arguments", "The arguments are invalid.")
 		}
@@ -120,17 +114,26 @@ const (
 	submit            = "submit"
 )
 
-// missingArgument returns the JSON name of a field of the struct arguments
-// that input doesn't hold, or holds as a value that doesn't fit, or "" when it
-// holds them all, as serde requires a Laravel Rust method's fields. A pointer field,
+// missingArgument reports the JSON name of a missing or invalid field.
+// A map key can be empty even when its value doesn't fit. A pointer field,
 // or one tagged omitempty or omitzero, is optional, and an embedded struct's
 // fields count as the struct's own, as encoding/json promotes them.
-func missingArgument(input map[string]any, arguments reflect.Type) string {
-	if arguments.Kind() != reflect.Struct {
-		return ""
+func missingArgument(input map[string]any, arguments reflect.Type) (string, bool) {
+	for arguments.Kind() == reflect.Pointer {
+		arguments = arguments.Elem()
 	}
 	if arguments != reflect.TypeFor[time.Time]() && reflect.PointerTo(arguments).Implements(reflect.TypeFor[json.Unmarshaler]()) {
-		return ""
+		return "", false
+	}
+	if arguments.Kind() == reflect.Map {
+		for key, value := range input {
+			if !fits(value, arguments.Elem()) {
+				return key, true
+			}
+		}
+	}
+	if arguments.Kind() != reflect.Struct {
+		return "", false
 	}
 
 	fields := argumentFields(arguments)
@@ -156,7 +159,7 @@ func missingArgument(input map[string]any, arguments reflect.Type) string {
 
 	for index, field := range fields {
 		if invalid[index] {
-			return field.name
+			return field.name, true
 		}
 		if !given[index] {
 			_, options, _ := strings.Cut(field.field.Tag.Get("json"), ",")
@@ -166,11 +169,11 @@ func missingArgument(input map[string]any, arguments reflect.Type) string {
 				continue
 			}
 
-			return field.name
+			return field.name, true
 		}
 	}
 
-	return ""
+	return "", false
 }
 
 type argumentField struct {
@@ -275,16 +278,9 @@ func fits(value any, typ reflect.Type) bool {
 
 	switch value := value.(type) {
 	case map[string]any:
-		switch typ.Kind() {
-		case reflect.Struct:
-			return missingArgument(value, typ) == ""
-		case reflect.Map:
-			for _, element := range value {
-				if !fits(element, typ.Elem()) {
-					return false
-				}
-			}
-		}
+		_, invalid := missingArgument(value, typ)
+
+		return !invalid
 	case []any:
 		if typ.Kind() == reflect.Array && len(value) != typ.Len() {
 			return false
