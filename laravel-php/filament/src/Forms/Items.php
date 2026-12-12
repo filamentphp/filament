@@ -22,10 +22,15 @@ class Items
         return preg_match('/\A[a-zA-Z0-9_-]{1,64}\z/', $key) === 1;
     }
 
+    public static function isKeyList(mixed $value): bool
+    {
+        return is_array($value) && array_is_list($value) && array_all($value, static fn (mixed $key): bool => is_string($key));
+    }
+
     /** @return array<array-key, array<array-key, mixed>> */
     public static function fromState(mixed $value): array
     {
-        return is_array($value) && array_is_list($value) && count(array_filter($value, is_string(...))) === count($value)
+        return static::isKeyList($value)
             ? static::browser($value)
             : static::keyed($value);
     }

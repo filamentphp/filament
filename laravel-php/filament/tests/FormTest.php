@@ -794,7 +794,8 @@ it('keeps nested numeric field names distinct from a repeater list of keys', fun
             $saved = $data;
         })->schema([
             $names,
-            Repeater::make('teams')->schema([$names]),
+            Repeater::make('teams')->schema([$names])
+                ->afterStateUpdated(static fn (Set $set) => $set('teams.a.names.1', 'Sue')),
             TextInput::make('trigger')->submitted(false)->afterStateUpdated(static fn (Set $set) => $set('teams.a.names.1', 'Sue')),
         ]),
     ])])->register();
@@ -802,11 +803,14 @@ it('keeps nested numeric field names distinct from a repeater list of keys', fun
     $state = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
     expect($state)->toMatchArray(['names.0' => 'Ada', 'names.1' => 'Grace']);
 
+    $state = ['names.0' => 'Jane', 'names.1' => 'Ann', 'teams' => ['a'], 'teams.a.names.0' => 'Mary', 'teams.a.names.1' => 'Liz'];
+    $changes = $this->postJson('/admin/settings', ['component' => 'profile.teams', 'method' => 'add', 'state' => $state])
+        ->assertOk()->json('state');
+    expect($changes)->not->toHaveKey('teams.a.names.0');
+    expect($changes['teams.a.names.1'])->toBe('Sue');
+
     $this->postJson('/admin/settings', [
-        'component' => 'profile', 'method' => 'submit', 'updated' => ['trigger'], 'state' => [
-            'names.0' => 'Jane', 'names.1' => 'Ann', 'trigger' => 'go',
-            'teams' => ['a'], 'teams.a.names.0' => 'Mary', 'teams.a.names.1' => 'Liz',
-        ],
+        'component' => 'profile', 'method' => 'submit', 'updated' => ['trigger'], 'state' => [...$state, 'trigger' => 'go'],
     ])->assertOk()->assertJsonStructure(['submitted']);
     expect($saved)->toBe(['names' => ['Jane', 'Ann'], 'teams' => [['names' => ['Mary', 'Sue']]]]);
 });

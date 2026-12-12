@@ -7,7 +7,7 @@ use Illuminate\Support\Arr;
 class State
 {
     /** @var array<array-key, mixed> */
-    private array $containers = [];
+    private array $pendingKeys = [];
 
     /** @param array<array-key, mixed> $values */
     public function __construct(protected array $values = []) {}
@@ -24,30 +24,26 @@ class State
 
     public function set(string $path, mixed $value): void
     {
-        if (is_array($value) && $this->get($path) === $value) {
-            return;
-        }
+        // Only expand keys assigned directly by a hook. Numeric fields inside an item can also form a list of strings.
+        if ($this->pendingKeys !== []) {
+            $prefix = [];
 
-        $prefix = [];
+            foreach (array_slice(explode('.', $path), 0, -1) as $segment) {
+                $prefix[] = $segment;
+                $parent = implode('.', $prefix);
 
-        foreach (array_slice(explode('.', $path), 0, -1) as $segment) {
-            $prefix[] = $segment;
-            $parent = implode('.', $prefix);
-
-            // Only an assigned list can hold repeater keys. Numeric field names can make a container look like one too.
-            if (Arr::has($this->containers, $parent)) {
-                continue;
+                if (Arr::get($this->pendingKeys, $parent) === true) {
+                    Arr::set($this->values, $parent, Items::browser($this->get($parent)));
+                    Arr::forget($this->pendingKeys, $parent);
+                }
             }
 
-            Arr::set($this->containers, $parent, []);
-            $current = $this->get($parent);
-
-            if (is_array($current) && array_is_list($current) && $current !== [] && array_all($current, static fn (mixed $key): bool => is_string($key))) {
-                Arr::set($this->values, $parent, Items::browser($current));
-            }
+            Arr::forget($this->pendingKeys, $path);
         }
 
-        Arr::forget($this->containers, $path);
+        if ($value !== [] && Items::isKeyList($value)) {
+            Arr::set($this->pendingKeys, $path, true);
+        }
         Arr::set($this->values, $path, $value);
     }
 
