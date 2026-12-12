@@ -321,6 +321,25 @@ it('counts shared rows once for the form limit on browser input and add', functi
     $this->postJson('/admin/settings', [...$add, 'state' => $state])->assertOk()->assertJsonMissingPath('state');
 });
 
+it('respects the stricter item limit when adding or duplicating through a shared repeater', function (bool $strictFirst): void {
+    $names = Repeater::make('members')->key('names')->maxItems(4)->schema([TextInput::make('name')]);
+    $roles = Repeater::make('members')->key('roles')->maxItems(2)->schema([TextInput::make('role')]);
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema($strictFirst ? [$roles, $names] : [$names, $roles]),
+    ])])->register();
+
+    $state = ['members' => ['a'], 'members.a.name' => 'Ada', 'members.a.role' => 'Admin'];
+
+    foreach (['add', 'duplicate'] as $method) {
+        $call = ['component' => 'form.names', 'method' => $method, 'arguments' => ['item' => 'a']];
+        $changes = $this->postJson('/admin/settings', [...$call, 'state' => $state])->assertOk()->assertJsonCount(2, 'state.members')->json('state');
+        $this->postJson('/admin/settings', [...$call, 'state' => [...$state, ...$changes]])->assertOk()->assertJsonMissingPath('state');
+    }
+
+    $this->postJson('/admin/settings', ['component' => 'form.names', 'method' => 'add', 'state' => ['members' => ['a', 'b', 'c']]])
+        ->assertUnprocessable()->assertJsonValidationErrors('members');
+})->with(['stricter first' => true, 'stricter last' => false]);
+
 it('does not add or duplicate beyond the item limit and preserves defaults on new items', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->schema([Repeater::make('members')->maxItems(1)->schema([TextInput::make('name')->default('New')])]),

@@ -660,7 +660,8 @@ class Form extends Component
         $subjectsChanged = false;
 
         if ($method !== null) {
-            $entry = $this->resolved($context, $state, $key, $memo)[1]->find($request['component']);
+            [, $methodTree] = $this->resolved($context, $state, $key, $memo);
+            $entry = $methodTree->find($request['component']);
             $method = $entry?->component->getMethods()[$request['method']] ?? null;
 
             if ($entry === null || ! $method?->isWriting() || $entry->isHidden($context, $state)) {
@@ -671,9 +672,13 @@ class Form extends Component
             $writing = $entry->context($context, $state, true)->writingSubjects();
             $result = $method->call($writing, $request['arguments'], $entry->component);
             $rollbackSubjects = $writing->publishSubjects($subjectsChanged);
-            $afterMethod = new Tree($this->getSchema(), $context, $state, $key, maxItems: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
 
-            if ($afterMethod->getItemCount() > $this->getMaxItems($context)) {
+            // A sibling sharing this path may have a tighter limit than the component handling the write.
+            $afterMethod = $methodTree->exceedsSharedItemLimit($entry->path, $state)
+                ? null
+                : new Tree($this->getSchema(), $context, $state, $key, maxItems: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
+
+            if ($afterMethod === null || $afterMethod->getItemCount() > $this->getMaxItems($context)) {
                 $state = $beforeMethod;
                 $rollbackSubjects();
                 $subjectsChanged = false;

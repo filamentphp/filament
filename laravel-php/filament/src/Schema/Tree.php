@@ -26,14 +26,20 @@ class Tree
     /** @var array<string, list<ResolvedComponent>> */
     private array $children = [];
 
-    /** @var array<string, true> */
-    private array $countedCollections = [];
+    /** @var array<string, int> */
+    private array $itemLimits = [];
 
     protected int $itemCount = 0;
 
     public function getItemCount(): int
     {
         return $this->itemCount;
+    }
+
+    public function exceedsSharedItemLimit(string $path, State $state): bool
+    {
+        return isset($this->itemLimits[$path]) && count($this->byPath[$path]) > 1
+            && count(Items::fromState($state->get($path))) > $this->itemLimits[$path];
     }
 
     /** @param list<Component> | Schema $components */
@@ -132,12 +138,12 @@ class Tree
                 $value = $state->get($path);
                 $items = Items::fromState($value);
 
-                if (! isset($this->countedCollections[$path])) {
-                    $this->countedCollections[$path] = true;
+                if (! isset($this->itemLimits[$path])) {
                     $this->itemCount += count($items);
                 }
 
                 $limit = $component->getMaxItems($context);
+                $this->itemLimits[$path] = min($this->itemLimits[$path] ?? $limit, $limit);
                 $error = count($items) > $limit ? $path : ($this->itemCount > $this->maxItems ? 'state' : null);
 
                 if ($error !== null) {
