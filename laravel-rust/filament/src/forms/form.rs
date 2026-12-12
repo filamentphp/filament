@@ -112,7 +112,9 @@ impl Form {
             }
 
             (persistence.check)()?;
-            return persistence.subject.context(&context, key).await;
+            let mut bound = persistence.subject.context(&context, key).await?;
+            bound.persistent = true;
+            return Ok(bound);
         }
 
         match &self.subject {

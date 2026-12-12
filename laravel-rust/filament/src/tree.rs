@@ -100,6 +100,23 @@ impl Entry {
         }
     }
 
+    /// Only an owned relationship changes a persistent record's scope. A layout's
+    /// callback subject can be unrelated to the record, or explicitly cleared.
+    #[cfg(feature = "database")]
+    pub(crate) fn owner(&self, entries: &[Entry], context: &Context) -> Option<Arc<Scope>> {
+        let mut current = self.parent;
+        while let Some(index) = current {
+            let entry = &entries[index];
+            if entry.item.is_some()
+                || matches!(entry.component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.relationship.is_some())
+            {
+                return entry.subject.clone();
+            }
+            current = entry.parent;
+        }
+        context.subject.clone()
+    }
+
     async fn bind(
         &mut self,
         component: &Component,
@@ -1119,6 +1136,14 @@ fn walk<'f>(
                     || context.subject.clone(),
                     |parent| entries[parent].subject.clone(),
                 );
+                #[cfg(feature = "database")]
+                let inherited = if context.persistent
+                    && matches!(&*component.0, Inner::Node(node) if node.relationship.is_some())
+                {
+                    here.owner(entries, context)
+                } else {
+                    inherited
+                };
                 here.bind(component, context, values, inherited).await?;
             }
 
@@ -1372,13 +1397,18 @@ async fn walk_items(
             },
         ) = (&field.base().relationship, mode)
         {
+            let owner = if context.persistent {
+                entries[index].owner(entries, context)
+            } else {
+                subject
+            };
             relationship
                 .subject
                 .context(
                     &context
                         .at(&item_state)
                         .with_state(values.snapshot())
-                        .with_subject(subject),
+                        .with_subject(owner),
                     &format!("relationship/{}/{location}/{item}", keys.join(".")),
                 )
                 .await?

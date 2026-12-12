@@ -144,6 +144,8 @@ Form::new("post")
 
 When a dynamic schema reveals a relationship repeater, Filament loads its existing records through the authorized relationship. It keeps edits to collections already in the form. If the browser submits before it receives the new repeater, Filament leaves that collection unchanged.
 
+Setting `subject()` on a surrounding layout changes its callback context. The relationship still belongs to the nearest mapped parent record or, if there is none, the form's root.
+
 Ordinary owned relationships need no child `ModelPersistence` or authorizer: the authorized root owns their write boundary. Related records are always resolved through the native relationship, not a global model lookup. Related mappings cannot configure `record_using()` or `after_save()`.
 
 The root authorization and automatic writes described here apply only to forms configured with `persistence()`. Beneath an application-resolved [passive subject](subjects#inheriting-and-overriding-context), `relationship()` may instead supply scoped related callback context without filling or saving state. Your resolver and manual handlers remain responsible for root access and all writes; Filament does not implicitly authorize them.

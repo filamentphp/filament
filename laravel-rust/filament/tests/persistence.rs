@@ -19,7 +19,7 @@ use filament::forms::{
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Props;
 use filament::schema::{Component, Section};
-use filament::{Context, Page, Panel};
+use filament::{Context, Page, Panel, Subject};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;
 use laravel::http::{Next, Request, Response, middleware};
@@ -973,15 +973,18 @@ fn dynamic_notes(policy: Arc<AtomicBool>) -> Section {
             assert_eq!(items, json!([]), "only deliberate clear submits notes");
             Ok(items)
         });
-    Section::new("Editor").schema(move |context: Context| {
-        let repeater = repeater.clone();
-        async move {
-            if context.get_string("mode").as_deref() != Some("show") {
-                return Ok(Vec::new());
+    Section::new("Editor")
+        .subject(Subject::of::<Article>())
+        .schema(move |context: Context| {
+            let repeater = repeater.clone();
+            async move {
+                assert!(context.subject::<Article>()?.is_none());
+                if context.get_string("mode").as_deref() != Some("show") {
+                    return Ok(Vec::new());
+                }
+                Ok(vec![Component::from(repeater)])
             }
-            Ok(vec![Component::from(repeater)])
-        }
-    })
+        })
 }
 
 #[laravel::test]
@@ -1084,9 +1087,11 @@ async fn revealing_a_nested_collection_keeps_edits_and_loads_only_missing_rows_f
                     let mut fields = vec![Component::from(TextInput::new(Note::body).live(true))];
                     if context.get_string("body").as_deref() == Some("Edited") {
                         fields.push(
-                            Repeater::new("annotations")
-                                .relationship(Note::annotations)
-                                .schema([TextInput::new(Annotation::content)])
+                            Section::new("Notes")
+                                .subject(Subject::of::<String>())
+                                .schema([Repeater::new("annotations")
+                                    .relationship(Note::annotations)
+                                    .schema([TextInput::new(Annotation::content)])])
                                 .into(),
                         );
                     }
