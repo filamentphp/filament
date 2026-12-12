@@ -304,6 +304,23 @@ it('caps nested browser items before resolving their schemas and resolves limits
     expect($resolutions)->toBe(0);
 });
 
+it('counts shared rows once for the form limit on browser input and add', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->maxItems(1)->schema([
+            Repeater::make('members')->key('names')->schema([TextInput::make('name')]),
+            Repeater::make('members')->key('roles')->schema([TextInput::make('role')]),
+        ]),
+    ])])->register();
+
+    $update = ['component' => 'form', 'method' => 'afterStateUpdated'];
+    $this->postJson('/admin/settings', [...$update, 'state' => ['members' => ['a']]])->assertOk();
+    $this->postJson('/admin/settings', [...$update, 'state' => ['members' => ['a', 'b']]])->assertUnprocessable()->assertJsonValidationErrors('state');
+
+    $add = ['component' => 'form.names', 'method' => 'add'];
+    $state = $this->postJson('/admin/settings', [...$add, 'state' => ['members' => []]])->assertOk()->assertJsonCount(1, 'state.members')->json('state');
+    $this->postJson('/admin/settings', [...$add, 'state' => $state])->assertOk()->assertJsonMissingPath('state');
+});
+
 it('does not add or duplicate beyond the item limit and preserves defaults on new items', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->schema([Repeater::make('members')->maxItems(1)->schema([TextInput::make('name')->default('New')])]),

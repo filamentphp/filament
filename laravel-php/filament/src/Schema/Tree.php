@@ -26,6 +26,9 @@ class Tree
     /** @var array<string, list<ResolvedComponent>> */
     private array $children = [];
 
+    /** @var array<string, true> */
+    private array $countedCollections = [];
+
     protected int $itemCount = 0;
 
     public function getItemCount(): int
@@ -127,7 +130,12 @@ class Tree
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
                 $items = Items::fromState($state->get($path));
-                $this->itemCount += count($items);
+
+                if (! isset($this->countedCollections[$path])) {
+                    $this->countedCollections[$path] = true;
+                    $this->itemCount += count($items);
+                }
+
                 $limit = $component->getMaxItems($context);
                 $error = count($items) > $limit ? $path : ($this->itemCount > $this->maxItems ? 'state' : null);
 
