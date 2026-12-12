@@ -7,7 +7,7 @@ use Filament\Schema\ResolvedComponent;
 /** @internal */
 class HookState extends State
 {
-    /** @var array<string, true> */
+    /** @var array<string, bool> */
     private array $writes = [];
 
     /**
@@ -22,7 +22,27 @@ class HookState extends State
 
     public function set(string $path, mixed $value): void
     {
-        // An explicit clear can equal the hidden helper's empty default.
+        if (is_array($this->get($path))) {
+            foreach ($this->writes as $write => $_) {
+                if (str_starts_with($write, $path . '.')) {
+                    unset($this->writes[$write]);
+                }
+            }
+        }
+
+        // Creating a missing container to reach a field does not replace its stored rows.
+        $parent = $path;
+
+        while (($separator = strrpos($parent, '.')) !== false) {
+            $parent = substr($parent, 0, $separator);
+
+            if ($this->has($parent)) {
+                break;
+            }
+
+            $this->writes[$parent] = false;
+        }
+
         $this->writes[$path] = true;
         parent::set($path, $value);
     }
@@ -63,7 +83,7 @@ class HookState extends State
     public function wasWritten(string $path, array $revealed): bool
     {
         // A nearer retained list may supply the children of a partially written row.
-        while (! isset($this->writes[$path])) {
+        while (! ($this->writes[$path] ?? false)) {
             $separator = strrpos($path, '.');
 
             if ($separator === false || isset($revealed[$path])) {
@@ -79,8 +99,9 @@ class HookState extends State
     public function isRevealedRelationship(string $path, bool $wasWritten): bool
     {
         // Writing one item creates its container in state without replacing the retained list.
-        return array_all($this->fields[$path] ?? [], static fn (ResolvedComponent $entry): bool => $entry->isAttributeCollection())
-            && (! $wasWritten || ! $this->has($path));
+        return ($this->writes[$path] ?? null) === false
+            || (array_all($this->fields[$path] ?? [], static fn (ResolvedComponent $entry): bool => $entry->isAttributeCollection())
+                && (! $wasWritten || ! $this->has($path)));
     }
 
     /**

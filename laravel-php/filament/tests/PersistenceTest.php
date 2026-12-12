@@ -728,20 +728,28 @@ it('loads a newly revealed nested relationship for the selected parent without r
     expect($comment->fresh()->body)->toBe('Edited')->and($reply->fresh()->body)->toBe('Nested');
 });
 
-it('keeps nested edits and clears only for the same parent record when a hook reopens a relationship', function (): void {
+it('keeps nested edits and clears only for the same parent record when a hook reopens a relationship', function (bool $editReply): void {
     $post = PersistedPost::create(['title' => 'Parent']);
     $first = $post->comments()->create(['body' => 'First']);
     $second = $post->comments()->create(['body' => 'Second']);
     $third = $post->comments()->create(['body' => 'Third']);
     $firstReply = $first->replies()->create(['body' => 'First reply']);
     $secondReply = $second->replies()->create(['body' => 'Second reply']);
+    $sibling = $second->replies()->create(['body' => 'Sibling']);
     $thirdReply = $third->replies()->create(['body' => 'Third reply']);
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
         TextInput::make('show')->submitted(false),
-        TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set) use ($first, $second): void {
+        TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set) use ($first, $second, $editReply): void {
             $set('show', 'yes');
-            $set('comments.a._record', $second->id);
             $set('comments.b._record', $first->id);
+
+            if ($editReply) {
+                $set('comments.a.replies', []);
+                $set('comments.a', ['_record' => $second->id]);
+                $set('comments.a.replies.0.body', 'Updated');
+            } else {
+                $set('comments.a._record', $second->id);
+            }
         }),
         Repeater::make('comments')->relationship()->schema(static fn (Get $get): array => $get('/show') === 'yes' ? [
             Repeater::make('replies')->relationship()->schema([TextInput::make('body')]),
@@ -757,15 +765,16 @@ it('keeps nested edits and clears only for the same parent record when a hook re
     ]];
     $changes = $this->postJson('/admin/persistence', [...$request, 'method' => 'afterStateUpdated'])->assertOk()->json('state');
     expect([...$request['state'], ...$changes])->toMatchArray([
-        'comments.a.replies' => ['0'], 'comments.a.replies.0._record' => $secondReply->id, 'comments.a.replies.0.body' => 'Second reply',
+        'comments.a.replies' => ['0', '1'], 'comments.a.replies.0._record' => $secondReply->id, 'comments.a.replies.0.body' => $editReply ? 'Updated' : 'Second reply',
+        'comments.a.replies.1._record' => $sibling->id, 'comments.a.replies.1.body' => 'Sibling',
         'comments.b.replies' => ['0'], 'comments.b.replies.0._record' => $firstReply->id, 'comments.b.replies.0.body' => 'First reply',
         'comments.c.replies' => ['edited'], 'comments.c.replies.edited.body' => 'Edited',
     ]);
     $this->postJson('/admin/persistence', [...$request, 'method' => 'submit'])->assertOk()->assertJsonStructure(['submitted']);
     expect(PersistedReply::orderBy('id')->pluck('body', 'id')->all())->toBe([
-        $firstReply->id => 'First reply', $secondReply->id => 'Second reply', $thirdReply->id => 'Edited',
+        $firstReply->id => 'First reply', $secondReply->id => $editReply ? 'Updated' : 'Second reply', $sibling->id => 'Sibling', $thirdReply->id => 'Edited',
     ]);
-});
+})->with(['switch records' => false, 'replace an item and edit one reply' => true]);
 
 it('checks `deletable()` against the owned record rather than its parent or browser edits', function (): void {
     $post = PersistedPost::create(['title' => 'Parent']);
