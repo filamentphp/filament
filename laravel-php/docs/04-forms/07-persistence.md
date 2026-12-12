@@ -73,7 +73,7 @@ If the browser omits an editable input, Filament fills it from the authorized re
 
 The same rule applies to owned records. After a reorder, each repeater item takes its values from the record identified by its `_record` selector. Filament keeps browser edits, including an explicit `null`, unless a hook or writing method sets a new value. It applies the field's `fillUsing()` to loaded values and defaults, never to those edits or writes.
 
-Use `submitted(false)` to load a field without writing it, including helper fields that have no model attribute. The field still validates. Hidden and disabled submission rules continue to apply. Missing submitted paths leave existing attributes unchanged. A primary-key field must use `submitted(false)`; an attempted primary-key write is rejected at submission. Eloquent casts, mutators and model events apply normally.
+Use `submitted(false)` to load a field without writing it, including helper fields that have no model attribute. The field still validates. Hidden and disabled submission rules continue to apply. Attributes excluded from the validated submission stay unchanged on update. A primary-key field must use `submitted(false)`; an attempted primary-key write is rejected at submission. Eloquent casts, mutators and model events apply normally.
 
 Use `value('user_id', $callback)` for a server-owned attribute that need not appear in form state. It runs after mapped assignments, overriding input for the same attribute. An expression reading editable state does not make that state trusted.
 

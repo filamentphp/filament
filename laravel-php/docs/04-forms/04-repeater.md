@@ -47,7 +47,7 @@ Repeater::make('contacts')
 
 The callback reads state inside the item, including nested items. Use `../../` to read fields beside the repeater, or `/` for the form root. Inject `Context` to read `getItemKey()` and `getItemIndex()`: the key follows the item through reordering, while the zero-based index reflects its current position. These selectors are untrusted, not record identities or authorization checks.
 
-A newly appearing field receives its default; an edited field keeps its value. Removed fields leave state, validation and submission. Return a `Schema` to configure each item's columns as well as its components. The last `schema()` call replaces the previous configuration. Callbacks do not run during startup checks; duplicate keys and overlapping field paths fail when the schema resolves. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
+A newly appearing field uses its default if it has no value to fill. In a [relationship repeater](07-persistence.md#mapping-allowed-attributes), Filament checks the selected record's stored attribute first. Existing fields keep their values. Removed fields leave state, validation and submission. Return a `Schema` to configure each item's columns as well as its components. The last `schema()` call replaces the previous configuration. Callbacks do not run during startup checks; duplicate keys and overlapping field paths fail when the schema resolves. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
 
 ## Filling and submitting items
 
