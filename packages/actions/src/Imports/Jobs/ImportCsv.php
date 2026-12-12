@@ -113,6 +113,11 @@ class ImportCsv implements ShouldQueue
                     } catch (ValidationException $exception) {
                         $this->logFailedRow($row, collect($exception->errors())->flatten()->implode(' '));
                     } catch (Throwable $exception) {
+                        // A lost connection can prevent the savepoint rollback and end the entire transaction.
+                        if (DB::transactionLevel() === 0) {
+                            throw $exception;
+                        }
+
                         report($exception);
 
                         $this->logFailedRow($row);
