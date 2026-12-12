@@ -48,11 +48,11 @@ Custom fields may override `isLive(Context $context)`, `isLiveOnBlur(Context $co
 
 ## Running a hook when a field changes
 
-`afterStateUpdated()` runs for pending changes in their last-change order, before live rendering or submission. Non-live fields defer hooks until another live change or submission sends them. The browser supplies the changes and prior values; neither establishes authorization. Keep hooks free of external side effects because a browser can replay them.
+`afterStateUpdated()` runs for pending changes in their last-change order. A non-live field waits for the next live update, [writing method](../03-schemas/01-overview.md#adding-server-methods) or submission. Read-only methods, such as select searches, receive the current values without running hooks. The browser supplies the changes and prior values; neither establishes authorization. Keep hooks free of external side effects because a browser can replay them.
 
 <DynamicSetting language="php" methods="afterStateUpdated()" expressions="none" />
 
-Request `$old`, or use `$context->old()`, for the previous value; `null` means none was supplied. Filled old values convert as the field's fill does. Hooks run on shared state, so later hooks see earlier changes. Hidden and disabled fields' hooks do not run. One request permits at most 100 changed fields with their own or an ancestor's hook, checked before any hook runs. See [callback injection](01-overview.md#field-callbacks) for typed utilities and other available arguments.
+Request `$old`, or use `$context->old()`, for the previous value. A missing or `null` value gives you `null`. Filament converts other old values with the field's `toBrowser()` method without running `fillUsing()` again. Hooks run on shared state, so later hooks see earlier changes. Hidden and disabled fields' hooks do not run. One request permits at most 100 changed fields with their own or an ancestor's hook, checked before any hook runs. See [callback injection](01-overview.md#field-callbacks) for typed utilities and other available arguments.
 
 ### Running a hook on a component
 

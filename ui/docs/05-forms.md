@@ -8,19 +8,21 @@ A `form` node holds its fields' values by state path, such as `{ "address.city":
 
 ## Sending changes to the server
 
-A field reports each change through `useField()`. Call `setValue()` as the user types, `commit()` when they choose a value, and `blurred()` when they leave the field. The form keeps the changes until a request sends them, so the server runs their hooks in the order of their last change. A change the user undid before it was sent isn't sent.
+A field reports each change through `useField()`. The form keeps track of which fields changed so the server can run their hooks in the order of their last change. If the user undoes an edit before the request starts, that field no longer counts as changed.
 
-A field whose `live` prop isn't `null` sends the form's changes at once, and the form renders again:
+When `live` isn't `null`, the field schedules an update for the whole form:
 
-- As the user types, once they stop for `live.debounce` milliseconds, or 300 by default.
-- With `live.onBlur`, as the user types, when they leave the field instead, whatever `live.debounce` is.
-- When the user chooses a value with `commit()`, such as a select's, at once, or after `live.debounce` when it's set. A chosen value is complete, so it doesn't wait for the user to leave the field, even with `live.onBlur`.
+- Call `setValue()` as the user types. The update waits for a pause of `live.debounce` milliseconds, or 300 by default.
+- Call `blurred()` when the user leaves the field. With `live.onBlur`, typing waits for this call instead of a timer. The update then runs without a further delay.
+- Call `commit()` when the user chooses a value. The update runs immediately or after `live.debounce` if set, even with `live.onBlur`.
 
-Other fields' changes wait for the next live field, writing method or submit. The form's requests run one at a time, in order. When the server's response changes a value, the form takes it unless the user has changed that value since the request was sent. When a list, such as a repeater's, loses items, the values inside those items go too.
+Live updates, [writing methods](custom-components#changing-the-forms-state-from-a-method) and submissions run one at a time, in order. Each sends the current form state, including edits to non-live fields, and identifies pending changes for hooks. Read-only methods, such as select searches, can run alongside them. They receive current values without triggering hooks or clearing pending changes.
+
+When the server changes a value, the form takes it unless the user has edited it since the request started. When a list, such as a repeater's, loses items, the values inside those items go too.
 
 After a successful submit, the form uses the values the server reloads. Edits made while saving stay, except inside a list whose item keys changed, where a key may now belong to another item.
 
-Expressions and `hiddenWhen` read only rendered fields. A field hidden by a fixed value or a callback sends no props, so expressions read its value as `null` on both the server and the browser.
+Expressions and `hiddenWhen` can read fields hidden by expressions. A field hidden by a fixed value or a callback sends no props, so expressions read its value as `null` on both the server and the browser unless another field exposes the same state path.
 
 ### Preserving record identity
 
@@ -81,7 +83,7 @@ Select text has three roles: placeholders inside empty controls, messages in the
 | `searchFailedMessage` | In a remote select's panel when a search fails. | `The search failed. Try again.` |
 | `searchResultsMessage` | In a remote select's status when results are available, with `:count` replaced by the number of results. | `1 result` or `:count results` |
 
-`searchPrompt` is outside the input, so a remote single select can show it and `searchPlaceholder` at the same time. It applies to both single and multiple selects, regardless of whether they have chosen values. Empty remote searches do not call the server; clearing the search removes the previous results and restores the prompt without clearing the selection. Local searches do not use `searchPrompt`.
+`searchPrompt` is outside the input, so a remote single select can show it and `searchPlaceholder` at the same time. It applies to both single and multiple selects, regardless of whether they have chosen values. Clearing a remote search restores the initial options or, if there are none, the prompt. It keeps the selection and makes no request. Local searches do not use `searchPrompt`.
 
 A multiple select searches in its inline input beside the chosen options. It uses `placeholder` only while no options are chosen and the input is empty, and ignores `searchPlaceholder` and `searchInputLabel`. Its accessible name comes from the field's label.
 
@@ -133,8 +135,13 @@ The form shows a message when a request fails:
 
 - A `401` asks the user to sign in again, and a `403` says they aren't allowed to make these changes.
 - A `419`, when the session expired, asks the user to reload the page.
-- Without a response, such as when the network drops, or with a `408`, `429` or a `5xx` other than `500`, it asks the user to check their connection. The changes wait for the next request.
-- Otherwise, when the server refuses the changes or a hook fails, with any other `4xx` or a `500`, the changes are dropped, so a failing hook can't block saving, and the message shows until a later request succeeds. A writing method refused with a `403` or `404`, for a disabled component or one that's gone, keeps them instead. One refused with a `422`, such as for too many changed fields, drops them as an update does, so they can't fail every later request.
+- Without a response, such as when the network drops, or with a `408`, `429` or a `5xx` other than `500`, it asks the user to check their connection.
+- For other `4xx` responses and `500`, it asks the user to check their changes.
+
+A failed request doesn't undo the user's edits. What changes is whether the next request runs their hooks again:
+
+- After a connection failure, `408`, `429` or a `5xx` other than `500`, the edits stay pending. They also stay pending when a writing method returns `403` or `404`, since the problem may be specific to that method.
+- For other `4xx` responses and `500`, the form marks the sent values as seen so a failing hook can't block the next submit. For example, after a `422` for too many changed fields, a submit still includes the current values, but only fields edited again count as changed.
 
 A live update fails after 30 seconds without a response, so a later change can send it again. A submit and a writing method have no timeout, since the server may still be saving.
 
