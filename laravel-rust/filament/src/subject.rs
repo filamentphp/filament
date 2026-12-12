@@ -109,17 +109,18 @@ impl Subject {
                 (None, None) => true,
                 _ => false,
             };
-            // An explicit replacement remains authoritative for this request.
-            let input_same = lock(&kept.scope.instance).revision > 0
-                || kept.parent_resolution == parent_resolution
-                    && kept.state == context.state().snapshot();
             if same
                 && (self.0.resolve.is_none()
                     || parent_same
                         && kept.parent_version == parent_version
                         && kept.container == context.container())
             {
-                if self.0.resolve.is_none() || input_same {
+                // Explicit replacements survive state changes. Resolvers can depend on item order.
+                if self.0.resolve.is_none()
+                    || lock(&kept.scope.instance).revision > 0
+                    || kept.parent_resolution == parent_resolution
+                        && context.state().holds(&kept.state)
+                {
                     return Ok(context.with_subject(Some(kept.scope)));
                 }
 
