@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'column_manager' => [
@@ -92,7 +94,7 @@ return [
 
     'empty' => [
 
-        'heading' => 'S\'ka :model',
+        'heading' => "S'ka :model",
 
         'description' => 'Krijo një :model për të filluar.',
 

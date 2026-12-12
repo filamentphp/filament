@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'confirmation' => 'Bạn có chắc chắn khi thực hiện thao tác này?',

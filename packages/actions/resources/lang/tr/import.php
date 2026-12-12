@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'İçe aktar: :label',
@@ -57,7 +59,7 @@ return [
 
         'max_rows' => [
             'title' => 'Yüklenen dosya çok büyük',
-            'body' => 'Aynı anda 1\'den fazla satır içeren dosyaları içe aktaramazsınız.|Aynı anda :count satırdan fazlasını içeren dosyaları içe aktaramazsınız.',
+            'body' => "Aynı anda 1'den fazla satır içeren dosyaları içe aktaramazsınız.|Aynı anda :count satırdan fazlasını içeren dosyaları içe aktaramazsınız.",
         ],
 
         'started' => [

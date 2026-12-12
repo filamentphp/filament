@@ -106,7 +106,7 @@ describe('filtering and resetting records', function (): void {
             ->assertCanNotSeeTableRecords($posts->where('author_id', '!=', $author->getKey()));
     });
 
-    it('can persist filters in the user\'s session', function (): void {
+    it("can persist filters in the user's session", function (): void {
         $posts = Post::factory()->count(10)->create();
 
         $unpublishedPosts = $posts->where('is_published', false);

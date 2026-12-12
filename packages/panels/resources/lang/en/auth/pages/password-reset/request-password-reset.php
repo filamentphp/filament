@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Reset your password',
@@ -33,7 +35,7 @@ return [
     'notifications' => [
 
         'sent' => [
-            'body' => 'If your account doesn\'t exist, you will not receive the email.',
+            'body' => "If your account doesn't exist, you will not receive the email.",
         ],
 
         'throttled' => [

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Database\Factories;
 
 use Filament\Tests\Fixtures\Models\Post;

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'label' => 'Navigation ng mga pahina',
     'overview' => '{1} Ipinapakita ang 1 resulta|[2,*] Ipinapakita ang :first hanggang :last sa :total resulta',

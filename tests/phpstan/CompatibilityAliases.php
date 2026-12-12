@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\PHPStan;
 
 use Filament\Actions\Action;

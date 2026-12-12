@@ -1,14 +1,16 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'single' => [
 
-        'label' => 'Forçar l\'esborrat',
+        'label' => "Forçar l'esborrat",
 
         'modal' => [
 
-            'heading' => 'Forçar l\'esborrat de :label',
+            'heading' => "Forçar l'esborrat de :label",
 
             'actions' => [
 
@@ -32,11 +34,11 @@ return [
 
     'multiple' => [
 
-        'label' => 'Forçar l\'esborrat dels elements seleccionats',
+        'label' => "Forçar l'esborrat dels elements seleccionats",
 
         'modal' => [
 
-            'heading' => 'Forçar l\'esborrat dels :label seleccionats',
+            'heading' => "Forçar l'esborrat dels :label seleccionats",
 
             'actions' => [
 
@@ -57,13 +59,13 @@ return [
             'deleted_partial' => [
                 'title' => 'Esborrats :count de :total',
                 'missing_authorization_failure_message' => 'No tens permís per esborrar :count.',
-                'missing_processing_failure_message' => ':count no s\'han pogut esborrar.',
+                'missing_processing_failure_message' => ":count no s'han pogut esborrar.",
             ],
 
             'deleted_none' => [
-                'title' => 'No s\'ha pogut esborrar',
+                'title' => "No s'ha pogut esborrar",
                 'missing_authorization_failure_message' => 'No tens permís per esborrar :count.',
-                'missing_processing_failure_message' => ':count no s\'han pogut esborrar.',
+                'missing_processing_failure_message' => ":count no s'han pogut esborrar.",
             ],
 
         ],

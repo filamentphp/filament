@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'confirmation' => 'Ushbu amalni bajarishga ishonchingiz komilmi?',

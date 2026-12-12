@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'দুই-ফ্যাক্টর প্রমাণীকরণ প্রয়োজন',

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Notifications\View\Components\NotificationComponent;
 
 use Filament\Support\View\Components\Contracts\HasColor;

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
@@ -312,7 +314,7 @@ return [
         'actions' => [
 
             'add' => [
-                'label' => ':label\'e əlavə et',
+                'label' => ":label'e əlavə et",
             ],
 
             'add_between' => [

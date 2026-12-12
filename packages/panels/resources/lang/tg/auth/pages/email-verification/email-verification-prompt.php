@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Суроғаи почтаи электронии худро тасдиқ кунед',

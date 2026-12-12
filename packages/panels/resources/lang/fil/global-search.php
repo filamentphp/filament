@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'field' => [
         'label' => 'Pangkalahatang search',

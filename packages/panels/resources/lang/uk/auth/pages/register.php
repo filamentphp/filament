@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Зареєструйтеся',
@@ -22,7 +24,7 @@ return [
         ],
 
         'name' => [
-            'label' => 'Ім\'я',
+            'label' => "Ім'я",
         ],
 
         'password' => [

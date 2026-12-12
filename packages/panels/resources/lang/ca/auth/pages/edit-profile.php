@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Perfil',
@@ -47,8 +49,8 @@ return [
     'notifications' => [
 
         'email_change_verification_sent' => [
-            'title' => 'Sol·licitud de canvi d\'adreça de correu electrònica enviada',
-            'body' => 'S\'ha enviat una sol·licitud per canviar la seva adreça de correu electrònic a :email. Si us plau, revisa el correu per confirmar el canvi.',
+            'title' => "Sol·licitud de canvi d'adreça de correu electrònica enviada",
+            'body' => "S'ha enviat una sol·licitud per canviar la seva adreça de correu electrònic a :email. Si us plau, revisa el correu per confirmar el canvi.",
         ],
 
         'saved' => [

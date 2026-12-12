@@ -18,7 +18,7 @@ trait CanGeneratePanels
     public function generatePanel(?string $id = null, string $defaultId = '', string $placeholderId = '', bool $isForced = false): void
     {
         $id = Str::lcfirst($id ?? text(
-            label: 'What is the panel\'s ID?',
+            label: "What is the panel's ID?",
             placeholder: $placeholderId,
             default: $defaultId,
             required: true,

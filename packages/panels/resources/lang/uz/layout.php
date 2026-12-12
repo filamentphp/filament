@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'direction' => 'ltr',
@@ -25,7 +27,7 @@ return [
         'sidebar' => [
 
             'collapse' => [
-                'label' => 'Yon panelni yig\'ish',
+                'label' => "Yon panelni yig'ish",
             ],
 
             'expand' => [
@@ -37,7 +39,7 @@ return [
         'theme_switcher' => [
 
             'dark' => [
-                'label' => 'To\'q rejimni ishlatish',
+                'label' => "To'q rejimni ishlatish",
             ],
 
             'light' => [
