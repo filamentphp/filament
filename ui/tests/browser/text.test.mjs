@@ -6,20 +6,6 @@ import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
-import filament from '../../vite-plugin/index.js'
-
-const theme = (async () => {
-    const root = resolve('laravel-go/demo')
-    const [plugin] = filament({ path: resolve('ui') })
-    plugin.config({ root })
-    await plugin.configResolved()
-
-    return readFileSync(
-        resolve(root, 'node_modules/@filament-hq/ui/core/theme.css'),
-        'utf8',
-    )
-})()
-
 async function renderText(context) {
     const dependencies = resolve('laravel-go/demo/node_modules')
     const bundle = await build({
@@ -41,7 +27,12 @@ async function renderText(context) {
     await page.setContent(
         '<!doctype html><html lang="en"><title>Text colors</title><body><div id="root"></div></body></html>',
     )
-    await page.addStyleTag({ content: await theme })
+    await page.addStyleTag({
+        content: readFileSync(
+            resolve(dependencies, '@filament-hq/ui/core/theme.css'),
+            'utf8',
+        ),
+    })
     await page.addScriptTag({
         content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
             .text,

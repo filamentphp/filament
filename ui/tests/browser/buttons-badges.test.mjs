@@ -6,13 +6,8 @@ import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
-import filament from '../../vite-plugin/index.js'
-
 test('buttons and badges preserve authored colors, prefer complete palette treatments and retain action semantics', async (context) => {
     const dependencies = resolve('laravel-go/demo/node_modules')
-    const [plugin] = filament({ path: resolve('ui') })
-    plugin.config({ root: resolve('laravel-go/demo') })
-    await plugin.configResolved()
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/buttons-badges.tsx'],
         outfile: 'preview.js',
