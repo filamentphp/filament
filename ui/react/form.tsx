@@ -14,6 +14,7 @@ import type {
     MethodResponse,
     SchemaComponent,
 } from '../core/contract'
+import { Button } from './button'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { failureMessage, FormUpdates } from './form-updates'
 import { Schema } from './schema'
@@ -330,14 +331,13 @@ export function Form({
             >
                 <Schema schema={schema} columns={columns} />
                 <div className="fi-sc-actions">
-                    {/* Not `disabled`, which would drop focus from the button while it saves. */}
-                    <button
+                    <Button
                         type="submit"
-                        className="fi-btn"
-                        aria-disabled={blocked || undefined}
+                        disabled={blocked}
+                        focusableWhenDisabled
                     >
                         {submitActionLabel}
-                    </button>
+                    </Button>
                     {/* Always rendered, so screen readers announce the text when it appears. */}
                     <p className="fi-fo-actions-message" role="status">
                         {status === 'saved' ? 'Saved.' : ''}

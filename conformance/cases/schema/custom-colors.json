@@ -1,0 +1,169 @@
+{
+    "description": "Fixed choices, callbacks and expressions send only color names on visits and method requests. No color definitions or registrations are needed.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/custom-colors",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "title": "custom-colors",
+                            "methodsUrl": "/admin/custom-colors",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "styling",
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Fixed",
+                                                "color": "navy",
+                                                "size": "lg",
+                                                "weight": "bold",
+                                                "badge": true
+                                            }
+                                        },
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Callback",
+                                                "color": "indigo",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
+                                        },
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Expression",
+                                                "color": "navy",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            },
+                                            "expressions": {
+                                                "color": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "brand"
+                                                                }
+                                                            ]
+                                                        },
+                                                        { "value": "brand" },
+                                                        { "value": "navy" }
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Reset",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/custom-colors",
+                "json": {
+                    "component": "styling",
+                    "method": "afterStateUpdated",
+                    "state": { "mode": "brand" },
+                    "updated": ["mode"],
+                    "old": { "mode": null }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        {
+                            "type": "text",
+                            "props": {
+                                "content": "Fixed",
+                                "color": "navy",
+                                "size": "lg",
+                                "weight": "bold",
+                                "badge": true
+                            }
+                        },
+                        {
+                            "type": "text",
+                            "props": {
+                                "content": "Callback",
+                                "color": "brand",
+                                "size": null,
+                                "weight": null,
+                                "badge": false
+                            }
+                        },
+                        {
+                            "type": "text",
+                            "props": {
+                                "content": "Expression",
+                                "color": "brand",
+                                "size": null,
+                                "weight": null,
+                                "badge": false
+                            },
+                            "expressions": {
+                                "color": {
+                                    "if": [
+                                        {
+                                            "eq": [
+                                                { "state": "mode" },
+                                                { "value": "brand" }
+                                            ]
+                                        },
+                                        { "value": "brand" },
+                                        { "value": "navy" }
+                                    ]
+                                }
+                            }
+                        },
+                        {
+                            "type": "text",
+                            "props": {
+                                "content": "Reset",
+                                "color": "gray",
+                                "size": null,
+                                "weight": null,
+                                "badge": false
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

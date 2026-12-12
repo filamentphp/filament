@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Alignment;
@@ -413,7 +414,20 @@ class ConformanceFixture
             static::repeaterSimplePage(),
             static::sectionSlotsPage(),
             Page::make('text-colors')->schema([static::textColors()]),
+            static::customColors(),
         ]);
+    }
+
+    protected static function customColors(): Page
+    {
+        return Page::make('custom-colors')
+            ->schema([Form::make('styling')->schema([
+                TextInput::make('mode'),
+                Text::make('Fixed')->color('navy')->size('lg')->weight('bold')->badge(),
+                Text::make('Callback')->color(static fn (Context $context): string | Color => $context->getString('mode') === 'brand' ? 'brand' : Color::Indigo),
+                Text::make('Expression')->color(Expression::when(Expression::state('mode')->is('brand'), then: 'brand', otherwise: 'navy')),
+                Text::make('Reset')->color(static fn (): never => throw new RuntimeException('Replaced color callback ran'))->color(null)->badge()->badge(false),
+            ])]);
     }
 
     protected static function textColors(): Form

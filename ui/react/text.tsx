@@ -1,26 +1,50 @@
 import type { TextProps } from '../core/contract'
+import { semanticColors, type ColorMap } from '../core/colors'
+import { Badge } from './badge'
+import { useComponentColor } from './colors'
 
-const knownColors: string[] = [
-    'gray',
-    'primary',
-    'success',
-    'info',
-    'warning',
-    'danger',
-]
 const knownSizes: string[] = ['xs', 'sm', 'md', 'lg', 'xl']
 const knownWeights: string[] = ['normal', 'medium', 'semibold', 'bold']
 
+const textColors: ColorMap = {
+    authored: 'color',
+    light: [
+        {
+            color: {
+                shades: 'ascending',
+                against: 'surface',
+                fallback: 'neutral',
+            },
+        },
+    ],
+    dark: [
+        {
+            color: {
+                shades: 'descending',
+                against: 'surface',
+                fallback: 'neutral',
+            },
+        },
+    ],
+}
+
 export function Text({ content, color, size, weight, badge }: TextProps) {
-    color = knownColors.includes(color) ? color : 'gray'
+    // A browser expression can restore the default after the initial render.
+    color ??= 'gray'
+    const semantic = semanticColors.includes(color)
+    const reference = useComponentColor(badge ? null : color, textColors, {
+        themeDefault: semantic,
+    })
+    const semanticColor = semantic ? color : 'gray'
     size = size !== null && knownSizes.includes(size) ? size : null
     weight = weight !== null && knownWeights.includes(weight) ? weight : null
 
     return (
         <p
-            className={`fi-sc-text fi-color-${color}${size === null ? '' : ` fi-size-${size}`}${weight === null ? '' : ` fi-font-${weight}`}`}
+            ref={badge ? undefined : reference}
+            className={`fi-sc-text fi-color-${semanticColor}${size === null ? '' : ` fi-size-${size}`}${weight === null ? '' : ` fi-font-${weight}`}`}
         >
-            {badge ? <span className="fi-badge">{content}</span> : content}
+            {badge ? <Badge color={color}>{content}</Badge> : content}
         </p>
     )
 }

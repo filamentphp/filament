@@ -128,7 +128,17 @@ Text::make('Published')
     ->color('success');
 ```
 
-Choose `gray` (the default), `primary`, `success`, `info`, `warning`, or `danger`. Gray keeps the ordinary text color. The other colors use the theme's palettes in light and dark mode. Include meaningful text rather than conveying a status through color alone. If you override the palettes, preserve readable contrast against their backgrounds.
+Choose `gray` (the default), `primary`, `success`, `info`, `warning`, or `danger`. Pass `null` to restore `gray`. Include meaningful text rather than conveying a status through color alone. If you override the palettes, preserve readable contrast against their backgrounds.
+
+You can also use the `Color` enum for semantic colors and Tailwind CSS 4.1 palettes such as `Color::Indigo`. Use `Color::Gray` to reset to the theme's neutral text.
+
+```php
+use Filament\Color;
+use Filament\Schema\Components\Text;
+
+Text::make('Featured')
+    ->color(Color::Indigo);
+```
 
 <DynamicSetting language="php" methods="color()" expressions="browser" />
 
@@ -145,6 +155,25 @@ Text::make('Publication status')
         otherwise: 'warning',
     ));
 ```
+
+### Using custom colors
+
+[Define your custom colors in your stylesheet](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces), then pass a name such as `'navy'` or a case from your own string-backed enum. You don't need to register colors in PHP. Check contrast in both modes, especially when specifying exact colors.
+
+```php
+use Filament\Schema\Components\Text;
+
+enum PlanColor: string
+{
+    case Enterprise = 'navy';
+}
+
+Text::make('Enterprise')
+    ->color(PlanColor::Enterprise)
+    ->badge();
+```
+
+Callbacks and expressions can also return names or enum cases. Names must start with a lowercase ASCII letter and contain only lowercase ASCII letters, digits and hyphens. Filament checks the resolved name when rendering, not whether the stylesheet defines it.
 
 ## Sizing and weighting text
 

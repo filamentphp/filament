@@ -178,6 +178,7 @@ fn fixture() -> Panel {
         persistence::page(),
         record_items(),
         Page::new("text-colors").schema([text_colors()]),
+        Page::new("custom-colors").schema([custom_colors()]),
         selects(),
         option_predicates(),
         text_inputs(),
@@ -1352,6 +1353,42 @@ fn repeater_simple() -> Page {
                 "tags": ["red", "blue"]
             }))
         }),
+    ])
+}
+
+fn custom_colors() -> Form {
+    Form::new("styling").schema([
+        Component::from(TextInput::new("mode")),
+        Text::new("Fixed")
+            .color(Color::named("navy"))
+            .size(TextSize::Lg)
+            .weight(TextWeight::Bold)
+            .badge(true)
+            .into(),
+        Text::new("Callback")
+            .color(|context: Context| async move {
+                Ok(if context.get_string("mode").as_deref() == Some("brand") {
+                    Color::named("brand")
+                } else {
+                    Color::Indigo
+                })
+            })
+            .into(),
+        Text::new("Expression")
+            .color(when(
+                state("mode").is("brand"),
+                Color::named("brand"),
+                Color::named("navy"),
+            ))
+            .into(),
+        Text::new("Reset")
+            .color(|_: Context| async {
+                Err(laravel::Error::msg("the replaced color callback ran"))
+            })
+            .color(Color::Gray)
+            .badge(true)
+            .badge(false)
+            .into(),
     ])
 }
 

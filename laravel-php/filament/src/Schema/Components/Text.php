@@ -2,6 +2,7 @@
 
 namespace Filament\Schema\Components;
 
+use BackedEnum;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
@@ -10,8 +11,8 @@ use LogicException;
 
 class Text extends Component
 {
-    /** @var string | Expression<string> | Closure(mixed ...): string */
-    protected string | Expression | Closure $color = 'gray';
+    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
+    protected string | BackedEnum | Expression | Closure | null $color = null;
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $size = null;
@@ -39,8 +40,8 @@ class Text extends Component
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure $color */
-    public function color(string | Expression | Closure $color): static
+    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null $color */
+    public function color(string | BackedEnum | Expression | Closure | null $color): static
     {
         $this->color = $color;
 
@@ -87,11 +88,15 @@ class Text extends Component
 
     public function getProps(Context $context): array
     {
-        $color = $context->prop('color', $this->color, $this);
+        $color = $context->prop('color', $this->color, $this) ?? 'gray';
         $size = $context->prop('size', $this->size, $this);
         $weight = $context->prop('weight', $this->weight, $this);
 
-        if (! in_array($color, ['gray', 'primary', 'success', 'info', 'warning', 'danger'], true)) {
+        if ($color instanceof BackedEnum) {
+            $color = $color->value;
+        }
+
+        if (! is_string($color) || ! preg_match('/^[a-z][a-z0-9-]*$/D', $color)) {
             throw new LogicException(sprintf('Unsupported text color [%s].', var_export($color, true)));
         }
 

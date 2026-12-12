@@ -168,7 +168,8 @@
                             "type": "object",
                             "properties": {
                                 "slot": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$"
                                 }
                             },
                             "required": [
@@ -803,15 +804,8 @@
         },
         "Color": {
             "type": "string",
-            "enum": [
-                "gray",
-                "primary",
-                "success",
-                "info",
-                "warning",
-                "danger"
-            ],
-            "description": "A semantic color from the theme's palettes."
+            "description": "A semantic, Tailwind or custom stylesheet color name.",
+            "pattern": "^[a-z][a-z0-9-]*$"
         },
         "TextSize": {
             "type": "string",
@@ -889,9 +883,13 @@
                                     "type": "boolean"
                                 },
                                 "debounce": {
-                                    "type": [
-                                        "number",
-                                        "null"
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
                                     ]
                                 }
                             },
@@ -939,9 +937,13 @@
                     ]
                 },
                 "maxLength": {
-                    "type": [
-                        "number",
-                        "null"
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextInputMaxLength"
+                        },
+                        {
+                            "type": "null"
+                        }
                     ]
                 },
                 "datalist": {
@@ -983,7 +985,8 @@
                 },
                 "step": {
                     "type": "number",
-                    "description": "How far a `numeric` or `integer` input steps, counted from `minValue`, or from 0 without one. Its value must land on a step."
+                    "description": "How far a `numeric` or `integer` input steps, counted from `minValue`, or from 0 without one. Its value must land on a step.",
+                    "exclusiveMinimum": 0
                 }
             },
             "required": [
@@ -1006,6 +1009,15 @@
             ],
             "additionalProperties": false,
             "description": "The `props` of a `text-input` component."
+        },
+        "LiveDebounce": {
+            "type": "integer",
+            "description": "Milliseconds. A configured delay of zero is sent as `null`.",
+            "minimum": 1
+        },
+        "TextInputMaxLength": {
+            "type": "integer",
+            "minimum": 1
         },
         "SelectFieldProps": {
             "type": "object",
@@ -1041,9 +1053,13 @@
                                     "type": "boolean"
                                 },
                                 "debounce": {
-                                    "type": [
-                                        "number",
-                                        "null"
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
                                     ]
                                 }
                             },
@@ -1310,9 +1326,13 @@
                                     "type": "boolean"
                                 },
                                 "debounce": {
-                                    "type": [
-                                        "number",
-                                        "null"
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
                                     ]
                                 }
                             },
@@ -1383,7 +1403,8 @@
             "type": "object",
             "properties": {
                 "item": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
                 },
                 "deletable": {
                     "type": "boolean"
@@ -1493,7 +1514,8 @@
                     "type": "object",
                     "properties": {
                         "slot": {
-                            "type": "string"
+                            "type": "string",
+                            "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$"
                         }
                     },
                     "required": [
@@ -1590,9 +1612,13 @@
                                     "type": "boolean"
                                 },
                                 "debounce": {
-                                    "type": [
-                                        "number",
-                                        "null"
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
                                     ]
                                 }
                             },

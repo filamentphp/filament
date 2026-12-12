@@ -751,6 +751,44 @@ test("`RepeaterField` hides the changes it doesn't allow, keeps fields editable 
     )
 })
 
+test('form actions and field focus follow primary overrides while repeater actions keep the gray palette', async (context) => {
+    const page = await renderRepeater(context, (route) => route.abort(), {
+        component: repeater(['ada', 'grace', 'linus'], { addBetween: true }),
+    })
+    await page.evaluate(() => {
+        const { style } = document.documentElement
+        style.setProperty('--primary', '#123456')
+        style.setProperty('--primary-dark', '#abcdee')
+        style.setProperty('--gray', '#ff0000')
+        style.setProperty('--gray-dark', '#00ff00')
+        style.setProperty('--gray-900', '#172332')
+    })
+    const save = page.getByRole('button', { name: 'Save' })
+    const field = page.getByRole('textbox').first()
+    await field.focus()
+    for (const dark of [false, true]) {
+        await page.evaluate(
+            (dark) => document.documentElement.classList.toggle('dark', dark),
+            dark,
+        )
+        const primary = dark ? 'rgb(171, 205, 238)' : 'rgb(18, 52, 86)'
+        await expect(save).toHaveCSS('background-color', primary)
+        await expect(page.locator('.fi-input-wrp').first()).toHaveCSS(
+            'outline-color',
+            primary,
+        )
+        for (const name of [
+            'Add member',
+            'Insert between items 1 and 2 of members',
+        ]) {
+            await expect(page.getByRole('button', { name })).toHaveCSS(
+                'background-color',
+                dark ? 'rgb(23, 35, 50)' : 'rgb(255, 255, 255)',
+            )
+        }
+    }
+})
+
 test('`RepeaterField` inserts an item between two others, focuses it and aligns Add', async (context) => {
     const requests = []
     const options = {

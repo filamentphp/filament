@@ -52,6 +52,70 @@ Text::new("Publication status")
     .color(when(state("status").is("published"), Color::Success, Color::Warning))
 ```
 
+You can also choose a Tailwind CSS 4.1 palette directly, such as `Color::Indigo` or `Color::Emerald`. Use `Color::Gray` or `Color::default()` to reset to the theme's neutral text.
+
+### Using custom colors
+
+Use `Color::named()` with the name of a color you [define in your stylesheet](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces). You don't need to register the name on a page or panel:
+
+```rust
+use filament::Color;
+use filament::schema::Text;
+
+Text::new("Enterprise")
+    .color(Color::named("enterprise"))
+    .badge(true)
+```
+
+`Color::named()` returns the matching variant for built-in names, so `Color::named("indigo")` equals `Color::Indigo`. It panics if the name doesn't match `[a-z][a-z0-9-]*`. Filament checks the name, not whether your stylesheet defines it. Check contrast in both light and dark modes.
+
+To use your own enum, implement `From` for `Color` and `Prop<Color>`. The first conversion gives callbacks and expressions a typed `Color`. The second lets you pass your enum directly to `color()`:
+
+```rust
+use filament::{Color, Context};
+use filament::expression::{state, when};
+use filament::props::Prop;
+use filament::schema::Text;
+
+enum BrandColor {
+    Enterprise,
+    Starter,
+}
+
+impl From<BrandColor> for Color {
+    fn from(color: BrandColor) -> Self {
+        match color {
+            BrandColor::Enterprise => Color::named("enterprise"),
+            BrandColor::Starter => Color::Indigo,
+        }
+    }
+}
+
+impl From<BrandColor> for Prop<Color> {
+    fn from(color: BrandColor) -> Self {
+        Prop::fixed(color.into())
+    }
+}
+
+Text::new("Enterprise")
+    .color(BrandColor::Enterprise);
+
+Text::new("Current plan")
+    .color(|context: Context| async move {
+        Ok(match context.get_string("plan").as_deref() {
+            Some("enterprise") => BrandColor::Enterprise.into(),
+            _ => BrandColor::Starter.into(),
+        })
+    });
+
+Text::new("Selected plan")
+    .color(when(
+        state("plan").is("enterprise"),
+        Color::from(BrandColor::Enterprise),
+        Color::from(BrandColor::Starter),
+    ))
+```
+
 An application that overrides the theme's palettes must preserve readable contrast against its backgrounds. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
 
 ## Sizing and weighting text

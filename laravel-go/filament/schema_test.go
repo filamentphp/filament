@@ -248,11 +248,11 @@ func TestTextRejectsUnsupportedStylingWithTheValueInTheError(t *testing.T) {
 		texts []*filament.Text
 	}{
 		{
-			name: "color", want: `filament: unsupported text color ["brand"]`,
+			name: "color", want: `filament: unsupported text color ["bad; color:red"]`,
 			texts: []*filament.Text{
-				filament.NewText("Invalid").Color(filament.Color("brand")),
-				filament.NewText("Invalid").Color(func(*filament.Context) (filament.Color, error) { return filament.Color("brand"), nil }),
-				filament.NewText("Invalid").Color(filament.When(filament.Value(true).Is(true), filament.Color("brand"), filament.ColorSuccess)),
+				filament.NewText("Invalid").Color(filament.Color("bad; color:red")),
+				filament.NewText("Invalid").Color(func(*filament.Context) (filament.Color, error) { return filament.Color("bad; color:red"), nil }),
+				filament.NewText("Invalid").Color(filament.When(filament.Value(true).Is(true), filament.Color("bad; color:red"), filament.ColorSuccess)),
 			},
 		},
 		{

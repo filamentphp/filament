@@ -64,7 +64,7 @@ func (t *Text) Content[V string | func(ctx *Context) (string, error) | Expressio
 	return t
 }
 
-// Color sets the semantic color: a Color, a callback that works it out from
+// Color sets the text color: a Color, a callback that works it out from
 // ctx, or an Expression the browser follows. Defaults to ColorGray.
 func (t *Text) Color[V Color | func(ctx *Context) (Color, error) | Expression[Color]](color V) *Text {
 	t.color = NewProp[Color](color)
@@ -109,9 +109,7 @@ func (t *Text) Render(ctx *Context) (Node, error) {
 	if err != nil {
 		return Node{}, err
 	}
-	switch color {
-	case ColorGray, ColorPrimary, ColorSuccess, ColorInfo, ColorWarning, ColorDanger:
-	default:
+	if !colorName.MatchString(string(color)) {
 		return Node{}, fmt.Errorf("filament: unsupported text color [%q]", color)
 	}
 

@@ -2610,11 +2610,11 @@ describe('browser rendering', function (): void {
         $field = '[data-testid="attachment-upload"]';
 
         $page = visit('/file-upload-browser-test')
-            ->assertPresent("{$field} .filepond--root");
+            ->assertVisible("{$field} [data-testid=\"filepond\"]");
 
-        $page->script(<<<'JS'
+        $page->page()->evaluate(<<<'JS'
             (() => {
-                const field = document.querySelector('[data-testid="attachment-upload"] .filepond--root')
+                const field = document.querySelector('[data-testid="attachment-upload"] [data-testid="filepond"]')
                 const { left, top, width, height } = field.getBoundingClientRect()
                 const position = { clientX: left + (width / 2), clientY: top + (height / 2) }
                 const target = document.elementFromPoint(position.clientX, position.clientY)
@@ -2655,11 +2655,10 @@ describe('browser rendering', function (): void {
         $attachments = '[data-testid="attachments-upload"]';
         $cover = '[data-testid="cover-upload"]';
 
-        $page = visit('/file-upload-paste-browser-test');
-        $page->waitForEvent('networkidle');
-        $page->page()->locator("{$cover} .filepond--root")->waitFor();
+        $page = visit('/file-upload-paste-browser-test')
+            ->assertVisible("{$cover} [data-testid=\"filepond\"]");
 
-        $page->script(<<<'JS'
+        $page->page()->evaluate(<<<'JS'
             window.pasteFiles = (...names) => {
                 const clipboardData = new DataTransfer()
 
@@ -2671,19 +2670,20 @@ describe('browser rendering', function (): void {
             }
             JS);
 
-        $page->hover("{$attachments} .filepond--root");
-        $page->script("pasteFiles('pointed.txt')");
+        $attachmentsPond = $page->page()->locator("{$attachments} [data-testid=\"filepond\"]");
+        $attachmentsPond->hover();
+        $page->page()->evaluate("pasteFiles('pointed.txt')");
         $page->page()->locator("{$attachments} fieldset:has(legend:text-is(\"pointed.txt\"))")->waitFor();
         $page->assertNotPresent("{$cover} fieldset:has(legend:text-is(\"pointed.txt\"))");
 
         $page->page()->locator('[data-testid="caption-input"]')->focus();
-        $page->script("pasteFiles('typing.txt')");
+        $page->page()->evaluate("pasteFiles('typing.txt')");
 
         $page->page()->locator('.fi-header-heading')->click();
-        $page->script("pasteFiles('elsewhere.txt')");
+        $page->page()->evaluate("pasteFiles('elsewhere.txt')");
 
         $page->page()->locator("{$cover} .filepond--browser")->focus();
-        $page->script("pasteFiles('focused.txt')");
+        $page->page()->evaluate("pasteFiles('focused.txt')");
         $page->page()->locator("{$cover} fieldset:has(legend:text-is(\"focused.txt\"))")->waitFor();
 
         $page
@@ -2692,7 +2692,7 @@ describe('browser rendering', function (): void {
             ->assertNotPresent('fieldset:has(legend:text-is("elsewhere.txt"))');
 
         $page->page()->locator("{$cover} .filepond--browser")->focus();
-        $page->script(<<<'JS'
+        $page->page()->evaluate(<<<'JS'
             (async () => {
                 const canvas = document.createElement('canvas')
                 canvas.width = 20
@@ -2705,18 +2705,19 @@ describe('browser rendering', function (): void {
                 document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
             })()
             JS);
-        $page->page()->locator("{$cover} fieldset:has(legend:text-is(\"photo.png\")) .filepond--action-edit-item")->click();
+        $editButton = "{$cover} fieldset:has(legend:text-is(\"photo.png\")) .filepond--action-edit-item";
+        $page->page()->locator($editButton)->click();
         $editor = $page->page()->locator("{$cover} [role=\"dialog\"]");
-        // The editor is ready once it shows the pasted image.
         $editor->locator('img[src^="data:"]')->first()->waitFor(['state' => 'attached']);
-        $editor->getByRole('button')->first()->focus();
-        $page->script("pasteFiles('while-editing.txt')");
+        $page->assertPresent("{$cover} [role=\"dialog\"]:focus-within");
+        $page->page()->evaluate("pasteFiles('while-editing.txt')");
         $editor->getByRole('button', ['name' => 'Cancel', 'exact' => true])->click();
-        // Closing the editor returns focus to the field after a moment.
-        $page->page()->waitForFunction("document.activeElement.closest('[data-testid=\"cover-upload\"]') && ! document.activeElement.closest('[role=\"dialog\"]')");
+        $editor->waitFor(['state' => 'hidden']);
+        $page->assertPresent("{$editButton}:focus");
 
         $page->page()->locator("{$attachments} .filepond--browser")->focus();
-        $page->script("pasteFiles('after-editing.txt')");
+        $page->assertPresent("{$attachments}:focus-within");
+        $page->page()->evaluate("pasteFiles('after-editing.txt')");
         $page->page()->locator("{$attachments} fieldset:has(legend:text-is(\"after-editing.txt\"))")->waitFor();
 
         $page
@@ -2724,9 +2725,9 @@ describe('browser rendering', function (): void {
             ->assertNotPresent('fieldset:has(legend:text-is("while-editing.txt"))');
 
         $page->page()->locator('.fi-header-heading')->click();
-        $page->hover("{$attachments} .filepond--root");
-        $page->script("pasteFiles('over-limit.txt', 'also-over-limit.txt')");
-        $page->script("pasteFiles('fits.txt')");
+        $attachmentsPond->hover();
+        $page->page()->evaluate("pasteFiles('over-limit.txt', 'also-over-limit.txt')");
+        $page->page()->evaluate("pasteFiles('fits.txt')");
         $page->page()->locator("{$attachments} fieldset:has(legend:text-is(\"fits.txt\"))")->waitFor();
 
         $page
@@ -2734,8 +2735,8 @@ describe('browser rendering', function (): void {
             ->assertNotPresent('fieldset:has(legend:text-is("also-over-limit.txt"))');
 
         $page->page()->locator('.fi-header-heading')->click();
-        $page->script("document.querySelector('[data-testid=\"attachments-upload\"]').style.display = 'none'");
-        $page->script("pasteFiles('only-shown.txt')");
+        $page->page()->evaluate("document.querySelector('[data-testid=\"attachments-upload\"]').style.display = 'none'");
+        $page->page()->evaluate("pasteFiles('only-shown.txt')");
         $page->page()->locator("{$cover} fieldset:has(legend:text-is(\"only-shown.txt\"))")->waitFor();
 
         $page->assertNoSmoke();

@@ -86,7 +86,7 @@ impl Text {
         self
     }
 
-    /// Sets the semantic color: a [`Color`], a closure that works it out from the [`Context`],
+    /// Sets the color: a [`Color`], a closure that works it out from the [`Context`],
     /// or an [`Expression`](crate::expression::Expression) that the browser follows. Defaults to [`Color::Gray`].
     #[must_use]
     pub fn color(mut self, color: impl Into<Prop<Color>>) -> Self {
@@ -147,7 +147,7 @@ impl From<Text> for Component {
         {
             component.props(TextProps {
                 content: content.clone(),
-                color: *color,
+                color: color.clone(),
                 size: size.as_ref().and_then(Prop::value).copied(),
                 weight: weight.as_ref().and_then(Prop::value).copied(),
                 badge: *badge,
