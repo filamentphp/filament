@@ -1313,6 +1313,67 @@ async fn a_hook_can_reveal_stored_rows_or_supply_its_own_in_place_of_a_hidden_he
 }
 
 #[laravel::test]
+async fn a_hook_reopening_a_collection_keeps_the_browsers_edits_and_explicit_clear() {
+    for helper_first in [true, false] {
+        let app = hidden_helper_app(helper_first);
+        app.scope(async || {
+            let article = Article::create()
+                .title("Original")
+                .owner("server")
+                .await
+                .expect("article");
+            let note = article.notes().create().body("Saved").await.expect("note");
+            let state = json!({"mode":"hide", "trigger":"reveal"});
+            let response = app
+                .post(METHODS)
+                .json(common::update("trigger", &state))
+                .await
+                .assert_ok()
+                .json();
+            let mut state = common::holding(state, response["state"].clone());
+            assert_eq!(state["notes.0._record"], note.id);
+
+            state["notes.0.body"] = json!("Edited");
+            for clear in [false, true] {
+                if clear {
+                    state["notes"] = json!([]);
+                }
+                state["mode"] = json!("hide");
+                let hidden = app
+                    .post(METHODS)
+                    .json(common::update("mode", &state))
+                    .await
+                    .assert_ok()
+                    .json();
+                assert!(hidden.get("state").is_none(), "{hidden}");
+                state["trigger"] = json!(if clear { "again" } else { "reopen" });
+                let response = app
+                    .post(METHODS)
+                    .json(common::update("trigger", &state))
+                    .await
+                    .assert_ok()
+                    .json();
+                assert_eq!(response["state"], json!({"mode":"show"}));
+                state = common::holding(state, response["state"].clone());
+                app.post(METHODS)
+                    .json(common::submit(state.clone()))
+                    .await
+                    .assert_submitted();
+                if clear {
+                    assert_eq!(article.notes().count().await.expect("notes"), 0);
+                } else {
+                    assert_eq!(
+                        Note::find_or_fail(note.id).await.expect("same note").body,
+                        "Edited"
+                    );
+                }
+            }
+        })
+        .await;
+    }
+}
+
+#[laravel::test]
 async fn adding_a_row_shared_with_a_hidden_helper_counts_once_towards_the_form_limit() {
     let app = hidden_helper_app(true);
     app.scope(async || {

@@ -9,27 +9,37 @@ use crate::Context;
 use crate::forms::{Field, FormState, get_path, item_keys, set_path, skeleton, valid_item_key};
 use crate::tree::Tree;
 
+#[derive(Clone, Copy)]
 pub(super) enum Input<'a> {
     Flat(&'a Map<String, Value>),
-    State(&'a FormState, &'a HashSet<&'a str>),
+    State {
+        state: &'a FormState,
+        before: &'a Tree,
+        sent: &'a Map<String, Value>,
+    },
 }
 
 impl Input<'_> {
+    fn for_path(self, path: &str, reopened: &HashSet<String>) -> Self {
+        if let Self::State { sent, .. } = self
+            && !reopened.is_empty()
+            && within(path, reopened)
+        {
+            return Self::Flat(sent);
+        }
+        self
+    }
+
     fn contains(&self, path: &str) -> bool {
         match self {
             Self::Flat(input) => input.contains_key(path),
-            Self::State(state, _) => get_path(&state.snapshot(), path).is_some(),
+            Self::State { state, .. } => get_path(&state.snapshot(), path).is_some(),
         }
     }
 
     fn value(&self, field: &dyn Field, path: &str) -> Option<Value> {
         match self {
-            Self::State(_, defaults)
-                if field.base().has_relationship() && defaults.contains(path) =>
-            {
-                None
-            }
-            Self::State(state, _) => {
+            Self::State { state, .. } => {
                 let value = get_path(&state.snapshot(), path)?.clone();
                 if field.item_schema().is_none() {
                     return Some(value);
@@ -300,6 +310,7 @@ impl Form {
 
         for _ in 0..RESOLVE_LIMIT {
             let mut values = Map::new();
+            let mut reopened = HashSet::new();
 
             // A repeater's item keys become the items its fields' values nest under. A locked
             // field takes its initial value, so a locked repeater's items come from the server,
@@ -319,10 +330,23 @@ impl Form {
                             return Some(value.clone());
                         }
 
+                        // A hidden helper may have masked the browser's retained rows.
+                        // Read the whole collection from the request when a hook reveals
+                        // its mapping, unless the hook supplied its own rows.
+                        if self.persistence.is_some()
+                            && field.base().has_relationship()
+                            && let Input::State { state, before, .. } = input
+                            && !before
+                                .fields_at(path)
+                                .any(|(_, field)| field.base().has_relationship())
+                            && get_path(&before.values, path) == get_path(&state.snapshot(), path)
+                        {
+                            reopened.insert(path.to_owned());
+                        }
                         locked
                             .get(path)
                             .cloned()
-                            .or_else(|| input.value(field, path))
+                            .or_else(|| input.for_path(path, &reopened).value(field, path))
                     },
                     Some(&originals),
                 )
@@ -418,7 +442,9 @@ impl Form {
             } else {
                 // The pass defaulted the values the browser omitted before restoring the server's,
                 // so only sent and restored values are reused; the rest are defaulted again.
-                let reused = |path: &str| input.contains(path) || within(path, &restored_roots);
+                let reused = |path: &str| {
+                    input.for_path(path, &reopened).contains(path) || within(path, &restored_roots)
+                };
                 let defaults = self
                     .fill_protected_defaults(
                         context,

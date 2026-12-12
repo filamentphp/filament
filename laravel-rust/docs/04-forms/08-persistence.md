@@ -146,7 +146,7 @@ For a mapped collection, the browser must send a list of distinct, valid item ke
 
 When a dynamic schema reveals a relationship repeater, Filament loads its existing records through the authorized relationship. It keeps edits to collections already in the form. If the browser submits before it receives the new repeater, Filament leaves that collection unchanged.
 
-If a hidden helper repeater with `submitted(false)` shares the same state path, revealing the relationship repeater loads its rows and record selectors regardless of declaration order. This also applies when `after_state_updated()` reveals the relationship, unless the hook supplies its own rows. Shared rows count once toward the form's `max_items()` limit.
+If a hidden helper repeater with `submitted(false)` shares the same state path, revealing the relationship repeater loads its rows and record selectors regardless of declaration order. When `after_state_updated()` reveals the relationship again, Filament keeps any edits or empty list the browser retained, unless the hook supplies its own rows. Shared rows count once toward the form's `max_items()` limit.
 
 Give a visible helper a separate path if it can appear before the relationship repeater. The browser sends its current list, and submitting `[]` clears the relationship even when the empty list came from the helper.
 

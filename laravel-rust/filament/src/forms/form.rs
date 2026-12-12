@@ -900,30 +900,18 @@ impl Form {
         input: &Map<String, Value>,
         written: &FormState,
     ) -> laravel::Result<FormState> {
-        let written = written.snapshot();
-        // A hook can reveal a mapping at an existing helper's path. Only a browser
-        // value or a hook's own write should take precedence over its stored rows.
-        let mut helper_defaults = HashSet::new();
-        if self.persistence.is_some() {
-            for (_, field, path) in before.state_fields() {
-                if field.item_schema().is_some()
-                    && !field.base().has_relationship()
-                    && !input.contains_key(path)
-                    && get_path(&before.values, path) == get_path(&written, path)
-                {
-                    helper_defaults.insert(path);
-                }
-            }
-        }
-        let held = FormState::new(written);
+        let held = FormState::new(written.snapshot());
 
         // Keep each write's source: a later sibling may change its conversion settings.
         let mut originals = HashMap::new();
 
         for _ in 0..RESOLVE_LIMIT {
-            let after = self
-                .submitted_state(context, key, Input::State(&held, &helper_defaults), false)
-                .await?;
+            let source = Input::State {
+                state: &held,
+                before,
+                sent: input,
+            };
+            let after = self.submitted_state(context, key, source, false).await?;
             let tree = self.tree(context, key, &after).await?;
             let mut converted = false;
             let mut seen = HashSet::new();
