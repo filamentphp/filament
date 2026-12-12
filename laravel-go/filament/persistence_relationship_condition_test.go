@@ -857,8 +857,11 @@ func TestRevealingAnOwnedCollectionLoadsAuthorizedRowsAndOnlyWritesSubmittedColl
 	state := map[string]any{"title": "Edited", "show": "all"}
 	assertSubmitted(t, submitWith(client, state, "show"))
 	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Edited"}).AssertDatabaseCount("persisted_notes", 1).AssertDatabaseCount("persisted_annotations", 1)
-	for _, malformed := range []any{nil, "", map[string]any{}} {
-		assertSubmitted(t, submit(client, map[string]any{"title": "Edited", "show": "all", "notes": malformed}))
+	for _, malformed := range []any{nil, "", map[string]any{}, []any{nil}, []string{"bad.key"}, []string{"kept", "kept"}, []any{"kept", nil}} {
+		input := map[string]any{"title": "Invalid", "show": "all", "notes": malformed, "notes.kept._record": note.ID}
+		client.PostJSON(methodsURL, update("show", input)).AssertUnprocessable().AssertInvalid("notes")
+		submit(client, input).AssertUnprocessable().AssertInvalid("notes")
+		client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Edited"})
 		client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseCount("persisted_annotations", 1)
 	}
 	if writes != 0 {

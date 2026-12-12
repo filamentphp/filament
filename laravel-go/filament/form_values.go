@@ -16,6 +16,8 @@ import (
 // as their values fill in.
 const resolveLimit = 32
 
+type fieldSource func(*formField, string) (any, bool, error)
+
 func (f *Form) unstable(key string) error {
 	return fmt.Errorf("filament: the components of the form %q kept changing as their values filled in", key)
 }
@@ -31,7 +33,7 @@ func (f *Form) unstable(key string) error {
 // source is the browser's input, and the items it places add to that running
 // total across calls, so a request's passes share the form's limit. It
 // returns the form's components for the final values.
-func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, convert bool, browser *int, source func(*formField, string) (any, bool), convertProtected func(*Context, *formField, string, any) (any, error)) (*tree, error) {
+func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, convert bool, browser *int, source fieldSource, convertProtected func(*Context, *formField, string, any) (any, error)) (*tree, error) {
 	formMax, err := f.maxItems.resolve(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -87,7 +89,10 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 				return strings.HasPrefix(entry.path, path+".")
 			}) {
 				if source != nil {
-					value, ok = source(entry.field, entry.path)
+					value, ok, err = source(entry.field, entry.path)
+					if err != nil {
+						return nil, err
+					}
 				}
 				// A dynamic schema can introduce a collection after the initial
 				// fill. Load it under its current owner before assigning item keys.
@@ -232,7 +237,7 @@ func collect(resolved *tree, from *FormState, except string) *FormState {
 // repeater filled with a list gets the keys `0`, `1` and so on, so its items
 // have the same keys each time the form fills.
 func (f *Form) initialState(ctx context.Context, key string) (*FormState, error) {
-	var source func(*formField, string) (any, bool)
+	var source fieldSource
 	if f.persistence != nil {
 		if err := f.persistence.read(newContext(ctx, nil)); err != nil {
 			return nil, err
@@ -242,7 +247,11 @@ func (f *Form) initialState(ctx context.Context, key string) (*FormState, error)
 		if err != nil {
 			return nil, err
 		}
-		source = func(_ *formField, path string) (any, bool) { return getPath(filled, path) }
+		source = func(_ *formField, path string) (any, bool, error) {
+			value, ok := getPath(filled, path)
+
+			return value, ok, nil
+		}
 	}
 
 	values := NewFormState(nil)
@@ -339,25 +348,31 @@ func setItems(value any) (Items, bool) {
 // field that a value from the browser locked is unlocked again once that
 // value resets.
 func (f *Form) submittedState(ctx context.Context, key string, input map[string]any, browser bool) (*FormState, error) {
-	return f.restoreState(ctx, key, browser, func(field *formField, path string) (any, bool) {
+	return f.restoreState(ctx, key, browser, func(field *formField, path string) (any, bool, error) {
 		value, ok := input[path]
-		if identity := field.ItemIdentity(); identity != "" {
-			if _, isList := value.([]any); isList {
-				items, _ := browserItems(value).(Items)
-				for index := range items {
-					items[index].Values[identity] = cloneValue(input[path+"."+items[index].Key+"."+identity])
-				}
-				value = items
-			} else if f.persistence != nil && field.relationship != nil {
-				return nil, false
-			}
+		identity := field.ItemIdentity()
+		if !ok || identity == "" {
+			return value, ok, nil
+		}
+		keys, isList := value.([]any)
+		items, _ := browserItems(keys).(Items)
+		// Dropping invalid or repeated keys from an owned list could turn
+		// malformed input into a request to delete the omitted records.
+		if browser && f.persistence != nil && field.relationship != nil && (!isList || len(items) != len(keys)) {
+			return nil, false, invalidArguments(path, "The collection must be a list of distinct, valid item keys.")
+		}
+		if !isList {
+			return value, true, nil
+		}
+		for index := range items {
+			items[index].Values[identity] = cloneValue(input[path+"."+items[index].Key+"."+identity])
 		}
 
-		return value, ok
+		return items, true, nil
 	})
 }
 
-func (f *Form) restoreState(ctx context.Context, key string, browser bool, source func(*formField, string) (any, bool)) (*FormState, error) {
+func (f *Form) restoreState(ctx context.Context, key string, browser bool, source fieldSource) (*FormState, error) {
 	var (
 		initial *FormState
 		// locked are the locked fields' state paths, in the order the form
@@ -386,21 +401,21 @@ func (f *Form) restoreState(ctx context.Context, key string, browser bool, sourc
 		// repeater's items are placed before their fields'.
 		converted := false
 		nextProjected := NewFormState(nil)
-		resolved, err := f.fillMissing(ctx, key, values, false, total, func(field *formField, path string) (any, bool) {
+		resolved, err := f.fillMissing(ctx, key, values, false, total, func(field *formField, path string) (any, bool, error) {
 			if at, isLocked := lockedAt[path]; isLocked {
 				// Defaults must read this pass's earlier fields, including
 				// omitted editable defaults that depend on restored values.
 				if at.defaulted {
-					return nil, false
+					return nil, false, nil
 				}
 
 				if field.ItemSchema() == nil {
 					if value, ok := getPath(projected, path); ok {
-						return cloneValue(value), true
+						return cloneValue(value), true, nil
 					}
 				}
 
-				return cloneValue(at.value), true
+				return cloneValue(at.value), true, nil
 			}
 
 			return source(field, path)

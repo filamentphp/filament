@@ -777,7 +777,7 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after *FormState) (*FormState, error) {
 	// A sibling's default may reveal a field a hook already set. Look up its
 	// value when the field appears, keeping repeater rows keyed for their children.
-	source := func(field *formField, path string) (any, bool) {
+	source := func(field *formField, path string) (any, bool, error) {
 		value, ok := getPath(after, path)
 		if ok && field.ItemSchema() != nil {
 			if items, keyed := setItems(value); keyed {
@@ -785,13 +785,13 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after 
 				value = items
 			}
 			if field.ItemIdentity() != "" {
-				return field.itemSkeleton(value), true
+				return field.itemSkeleton(value), true, nil
 			}
 
-			return field.flat(value), true
+			return field.flat(value), true, nil
 		}
 
-		return value, ok
+		return value, ok, nil
 	}
 
 	// Keep each write's source: a later sibling may change its conversion settings.
