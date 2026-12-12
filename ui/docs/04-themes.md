@@ -264,11 +264,28 @@ To keep different shades for each role, override the numbered shades on `:root` 
 }
 ```
 
+### Using a monochrome primary color
+
+To use near-black in light mode and white in dark mode without changing other semantic colors, set a pair for `primary`:
+
+```css
+:root {
+    --primary-light: var(--gray-950);
+    --primary-dark: white;
+}
+
+:root.dark {
+    --fi-button-color: var(--gray-950);
+}
+```
+
+Once JavaScript runs, solid primary buttons and primary badges use the pair for their backgrounds and choose contrasting labels. Outlined primary buttons use the pair for their text and border instead. The `--fi-button-color` fallback keeps the label readable on a white button before JavaScript runs or when it's disabled.
+
 ### Setting the button's colors
 
 Form submit buttons use `primary`. Repeater buttons that add or insert an item use `gray`. You can override these palettes in your theme. Both use the same [color rules as standalone buttons](06-colors.md#coloring-standalone-buttons-and-badges).
 
-The base CSS uses `--fi-button-bg`, `--fi-button-hover-bg` and `--fi-button-color` as fallbacks. Change the palette itself to customize the colors that Button selects at runtime.
+The base CSS uses `--fi-button-bg`, `--fi-button-hover-bg` and `--fi-button-color` as fallbacks. To customize the colors that Button selects at runtime, set a single color, a light/dark pair or a palette for `primary`, or change the numbered shades for `gray`.
 
 ## Supporting dark mode
 
