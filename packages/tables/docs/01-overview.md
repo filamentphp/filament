@@ -504,7 +504,7 @@ public function table(Table $table): Table
 }
 ```
 
-When the table is paginated, filtered or searched while reordering, the records that are shown swap the positions that they already have. The positions of the other records do not change, unless some of the records that are shown do not have their own position yet. In that case, all records of the table are given a new position.
+When the table is paginated, filtered or searched while reordering, the records that are shown swap their existing positions. Give each record a unique integer position to keep the positions of other records unchanged. If any shown position is `null`, is not an integer, or is shared by multiple shown records, Filament assigns new positions to all records in the table's base query, including records on other pages or hidden by filters or search. Relationship constraints and base query scopes still apply.
 
 ### Customizing the reordering trigger action
 

@@ -5,6 +5,7 @@ namespace Filament\Tables\Concerns;
 use Filament\Support\Components\Attributes\Exposed;
 use Filament\Support\Components\Attributes\Unexposed;
 use Illuminate\Database\Connection;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -66,11 +67,15 @@ trait CanReorderRecords
                         ->all();
                 }
 
-                [$order, $positions] = $this->getTableReorderPositions(
+                [$order, $positions] = $this->getTableReorderKeysAndPositions(
                     $order,
                     $relationship->qualifyPivotColumn($keyColumn),
                     $relationship->qualifyPivotColumn($orderColumn),
                 );
+
+                if ($order === []) {
+                    return;
+                }
 
                 $pivotQuery = $relationship->newPivotQuery()->whereIn($keyColumn, $order);
                 $pivotKeyName = app($relationship->getPivotClass())->getKeyName();
@@ -79,7 +84,7 @@ trait CanReorderRecords
                     : $keyColumn;
                 $qualifiedPivotConstraintKeyName = $relationship->qualifyPivotColumn($pivotConstraintKeyName);
 
-                $admittedPivotKeys = $this->getTable()->getQuery()
+                $admittedPivotKeys = $this->getTableReorderQuery()
                     ->whereIn($relationship->qualifyPivotColumn($keyColumn), $order)
                     ->toBase()
                     ->addSelect("{$qualifiedPivotConstraintKeyName} as filament_pivot_key")
@@ -113,10 +118,13 @@ trait CanReorderRecords
                 return;
             }
 
-            [$order, $positions] = $this->getTableReorderPositions($order, $modelKeyName, $model->qualifyColumn($orderColumn));
+            [$order, $positions] = $this->getTableReorderKeysAndPositions($order, $modelKeyName, $model->qualifyColumn($orderColumn));
 
-            $this->getTable()
-                ->getQuery()
+            if ($order === []) {
+                return;
+            }
+
+            $this->getTableReorderQuery()
                 ->whereIn($modelKeyName, $order)
                 ->update([
                     $orderColumn => $this->makeTableReorderColumnExpression($order, $connection->getQueryGrammar()->wrap($modelKeyName), $connection, $positions),
@@ -157,6 +165,13 @@ trait CanReorderRecords
         $this->reorderTable($order, $recordKey);
     }
 
+    protected function getTableReorderQuery(): Builder
+    {
+        return $this->getTable()->withAppliedFiltersFormState(
+            fn (): Builder => $this->applyBaseFiltersToTableQuery($this->getTable()->getQuery()),
+        );
+    }
+
     /**
      * The table only shows some of its records when it is filtered, searched or paginated. They
      * swap the positions that they already have, so that they do not take the positions of the
@@ -165,20 +180,22 @@ trait CanReorderRecords
      * @param  array<int | string>  $order
      * @return array{array<int | string>, array<int> | null}
      */
-    protected function getTableReorderPositions(array $order, string $qualifiedKeyColumn, string $qualifiedOrderColumn): array
+    protected function getTableReorderKeysAndPositions(array $order, string $qualifiedKeyColumn, string $qualifiedOrderColumn): array
     {
-        $getQuery = fn (): QueryBuilder => $this->getTable()->getQuery()->toBase()->reorder();
+        $getQuery = fn (): QueryBuilder => $this->getTableReorderQuery()->toBase()->reorder();
 
-        if ($getQuery()->whereNotIn($qualifiedKeyColumn, $order)->doesntExist()) {
-            return [$order, null];
-        }
-
-        $positions = $getQuery()
+        $positions = $this->getFilteredTableQuery()
+            ->toBase()
+            ->reorder()
             ->whereIn($qualifiedKeyColumn, $order)
             ->addSelect(["{$qualifiedKeyColumn} as filament_record_key", "{$qualifiedOrderColumn} as filament_record_position"])
             ->pluck('filament_record_position', 'filament_record_key');
 
-        $order = array_values(array_filter($order, $positions->has(...)));
+        $order = array_values(array_unique(array_filter($order, $positions->has(...))));
+
+        if (($order === []) || $getQuery()->whereNotIn($qualifiedKeyColumn, $order)->doesntExist()) {
+            return [$order, null];
+        }
 
         $positions = $positions
             ->map(static fn (mixed $position): int | false => filter_var($position, FILTER_VALIDATE_INT))
@@ -198,10 +215,17 @@ trait CanReorderRecords
             ->orderBy($qualifiedKeyColumn)
             ->pluck('filament_record_key');
 
-        $shownKeys = array_flip($order);
-        $shownKeyIndexes = $allKeys->filter(static fn (int | string $key): bool => array_key_exists($key, $shownKeys))->keys();
+        $existingKeys = array_flip($allKeys->all());
+        $order = array_values(array_filter($order, static fn (int | string $key): bool => array_key_exists($key, $existingKeys)));
 
-        return [$allKeys->replace($shownKeyIndexes->combine($order))->all(), null];
+        if ($order === []) {
+            return [[], null];
+        }
+
+        $submittedKeys = array_flip($order);
+        $submittedKeyIndexes = $allKeys->filter(static fn (int | string $key): bool => array_key_exists($key, $submittedKeys))->keys();
+
+        return [$allKeys->replace($submittedKeyIndexes->combine($order))->all(), null];
     }
 
     /**

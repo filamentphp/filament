@@ -6,6 +6,7 @@ use Filament\Actions\DetachBulkAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\TextInputColumn;
+use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Livewire\PaginatedPostsReorderableTable;
 use Filament\Tests\Fixtures\Livewire\PostsReorderableTable;
@@ -547,13 +548,17 @@ describe('reordering', function (): void {
         expect(pivotSortKeyedByDepartment($otherTicket))->toEqual($otherSortBefore);
     });
 
-    it('reorders `BelongsToMany` pivot records in a constant number of queries regardless of record count', function (): void {
-        $measure = function (int $recordCount): int {
+    it('reorders `BelongsToMany` pivot records in a constant number of queries regardless of record count', function (string $mode): void {
+        $measure = function (int $recordCount) use ($mode): int {
             $ticket = Ticket::factory()->create();
             $departments = Department::factory()->count($recordCount)->create();
-            attachDepartmentsWithSort($ticket, $departments);
+            attachDepartmentsWithSort($ticket, $departments, extraPivotData: $mode === 'initialization' ? ['sort' => 0] : []);
 
             $order = $departments->pluck('id')->reverse()->values()->all();
+
+            if ($mode !== 'full') {
+                $order = array_slice($order, 0, 2);
+            }
 
             $component = livewire(TicketDepartmentsReorderableTable::class, ['ticketKey' => $ticket->getKey()]);
             $component->instance()->getTable();
@@ -571,7 +576,7 @@ describe('reordering', function (): void {
         };
 
         expect($measure(20))->toBe($measure(3));
-    });
+    })->with(['full', 'partial', 'initialization']);
 
     it('reorders `HasManyThrough` records without ambiguous key columns', function (): void {
         $team = Team::factory()->create();
@@ -626,10 +631,10 @@ describe('reordering', function (): void {
             ->and(Post::query()->orderBy('sort')->pluck('sort')->all())->toEqual([10, 20, 30, 40, 50, 60, 70, 80]);
     })->with(['asc', 'desc'])->with(['filtered', 'paginated']);
 
-    it('gives every record a position when the records that are shown do not have one', function (?int $position): void {
+    it('gives every record a position when the records that are shown do not have one', function (?int $position, string $direction): void {
         $posts = Post::factory()->count(5)->create(['sort' => $position]);
 
-        $component = livewire(PaginatedPostsReorderableTable::class)
+        $component = livewire(PaginatedPostsReorderableTable::class, ['direction' => $direction])
             ->call('toggleTableReordering')
             ->call('gotoPage', 2);
 
@@ -637,14 +642,14 @@ describe('reordering', function (): void {
 
         $component->call('moveTableRecord', (string) $posts[4]->getKey(), 'up');
 
-        expect(Post::query()->orderBy('sort')->pluck('id')->all())->toBe([
+        expect(Post::query()->orderBy('sort', $direction)->pluck('id')->all())->toBe([
             $posts[0]->getKey(),
             $posts[1]->getKey(),
             $posts[2]->getKey(),
             $posts[4]->getKey(),
             $posts[3]->getKey(),
         ])->and(Post::query()->orderBy('sort')->pluck('sort')->all())->toEqual([1, 2, 3, 4, 5]);
-    })->with(['null' => null, 'same position' => 0]);
+    })->with(['null' => null, 'same position' => 0])->with(['asc', 'desc']);
 
     it('only moves the `BelongsToMany` pivot records that are shown', function (bool $duplicates, bool $hasPositions): void {
         $ticket = Ticket::factory()->create();
@@ -666,6 +671,87 @@ describe('reordering', function (): void {
             $hasPositions ? [30, 20, 10, 40] : [3, 2, 1, 4],
         ));
     })->with([false, true])->with([false, true]);
+
+    it('ignores submitted `BelongsToMany` keys excluded by the active search', function (bool $duplicates): void {
+        $ticket = Ticket::factory()->create();
+        $departments = collect(['Sales A', 'Support', 'Sales B'])
+            ->map(static fn (string $name): Department => Department::factory()->create(['name' => $name]));
+        Ticket::factory()->create()->departments()->attach($departments[0]);
+
+        foreach ($departments as $index => $department) {
+            $ticket->departments()->attach($department, ['sort' => ($index + 1) * 10]);
+        }
+
+        $keys = $duplicates
+            ? DB::table('department_ticket')->where('ticket_id', $ticket->getKey())->orderBy('id')->pluck('id')->all()
+            : $departments->map->getKey()->all();
+
+        livewire(TicketDepartmentsReorderableTable::class, ['ticketKey' => $ticket->getKey(), 'duplicates' => $duplicates])
+            ->searchTableColumns(['name' => 'Sales'])
+            ->call('reorderTable', [$keys[2], $keys[1], $keys[0]])
+            ->assertHasNoErrors();
+
+        expect(pivotSortKeyedByDepartment($ticket))->toEqual(array_combine($departments->map->getKey()->all(), [30, 20, 10]));
+    })->with([false, true]);
+
+    it('ignores empty excluded missing and repeated keys in a subset reorder payload', function (string $payload): void {
+        $posts = Post::factory()->count(3)->sequence(
+            ['sort' => 10, 'rating' => 2],
+            ['sort' => 20, 'rating' => 1],
+            ['sort' => 30, 'rating' => 2],
+        )->create();
+
+        $order = match ($payload) {
+            'empty' => [],
+            'excluded' => [$posts[1]->getKey()],
+            'missing' => [PHP_INT_MAX],
+            'repeated' => [$posts[0]->getKey(), (string) $posts[0]->getKey()],
+        };
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->modifyQueryUsing(static fn (Builder $query): Builder => $query->where('rating', 2)),
+            during: static fn () => livewire(PostsReorderableTable::class)->call('reorderTable', $order)->assertHasNoErrors(),
+        );
+
+        expect($posts->map(static fn (Post $post): ?int => postSort($post->getKey()))->all())->toBe([10, 20, 30]);
+    })->with(['empty', 'excluded', 'missing', 'repeated']);
+
+    it('preserves the base query changes of `TrashedFilter` when reordering', function (string $source, bool $hasPositions): void {
+        $ticket = Ticket::factory()->create();
+        $records = ($source === 'model' ? Post::factory() : Department::factory())->count(5)->create();
+
+        foreach ($records as $index => $record) {
+            $position = $hasPositions ? (($index + 1) * 10) : 0;
+
+            if ($source === 'model') {
+                $record->update(['sort' => $position]);
+            } else {
+                $ticket->departments()->attach($record, ['sort' => $position]);
+            }
+
+            if (($index % 2) === 0) {
+                $record->delete();
+            }
+        }
+
+        $keys = $source === 'duplicate pivot'
+            ? DB::table('department_ticket')->where('ticket_id', $ticket->getKey())->orderBy('id')->pluck('id')->all()
+            : $records->modelKeys();
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->filters([TrashedFilter::make()]),
+            during: static fn () => livewire(
+                $source === 'model' ? PostsReorderableTable::class : TicketDepartmentsReorderableTable::class,
+                $source === 'model' ? [] : ['ticketKey' => $ticket->getKey(), 'duplicates' => $source === 'duplicate pivot'],
+            )->filterTable('trashed', false)->call('reorderTable', [$keys[4], $keys[0]])->assertHasNoErrors(),
+        );
+
+        $positions = $source === 'model'
+            ? DB::table('posts')->orderBy('id')->pluck('sort')->all()
+            : DB::table('department_ticket')->where('ticket_id', $ticket->getKey())->orderBy('id')->pluck('sort')->all();
+
+        expect($positions)->toEqual($hasPositions ? [50, 20, 30, 40, 10] : [5, 2, 3, 4, 1]);
+    })->with(['model', 'pivot', 'duplicate pivot'])->with([false, true]);
 
     it('normalizes associative reorder payloads before assigning positions', function (): void {
         $posts = Post::factory()->count(2)->create();
@@ -694,13 +780,17 @@ describe('reordering', function (): void {
         }
     });
 
-    it('reorders records in a constant number of queries regardless of record count', function (): void {
-        $measure = function (int $recordCount): int {
+    it('reorders records in a constant number of queries regardless of record count', function (string $mode): void {
+        $measure = function (int $recordCount) use ($mode): int {
             Post::query()->forceDelete();
 
-            $posts = Post::factory()->count($recordCount)->create();
+            $posts = Post::factory()->count($recordCount)->sequence(static fn ($sequence): array => ['sort' => $mode === 'initialization' ? 0 : $sequence->index + 1])->create();
 
             $order = $posts->pluck('id')->reverse()->values()->all();
+
+            if ($mode !== 'full') {
+                $order = array_slice($order, 0, 2);
+            }
 
             $component = livewire(PostsReorderableTable::class);
             $component->instance()->getTable();
@@ -718,7 +808,7 @@ describe('reordering', function (): void {
         };
 
         expect($measure(20))->toBe($measure(3));
-    });
+    })->with(['full', 'partial', 'initialization']);
 
     it('does not reorder records when the table is not reorderable', function (): void {
         $posts = Post::factory()->count(3)->create();
@@ -771,7 +861,7 @@ describe('configured pivot identity', function (): void {
         if ($operation === 'detach') {
             expect(DB::table('department_ticket')->where('id', $admitted->id)->exists())->toBeFalse();
         } elseif ($operation === 'reorder') {
-            expect(DB::table('department_ticket')->where('id', $admitted->id)->value('sort'))->toEqual($duplicates ? 2 : 1);
+            expect(DB::table('department_ticket')->where('id', $admitted->id)->value('sort'))->toEqual(1);
         } else {
             expect(DB::table('department_ticket')->where('id', $admitted->id)->value('price'))->toEqual(99);
         }

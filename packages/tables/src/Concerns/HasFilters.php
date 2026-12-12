@@ -218,12 +218,7 @@ trait HasFilters
         $table = $this->getTable();
 
         return $table->withAppliedFiltersFormState(function () use ($query, $table, $isResolvingRecord): Builder {
-            foreach ($table->getFilters() as $filter) {
-                $filter->applyToBaseQuery(
-                    $query,
-                    $this->getTableFilterState($filter->getName()) ?? [],
-                );
-            }
+            $this->applyBaseFiltersToTableQuery($query);
 
             return $query->where(function (Builder $query) use ($table, $isResolvingRecord): void {
                 foreach ($table->getFilters() as $filter) {
@@ -238,6 +233,18 @@ trait HasFilters
                 }
             });
         });
+    }
+
+    protected function applyBaseFiltersToTableQuery(Builder $query): Builder
+    {
+        foreach ($this->getTable()->getFilters() as $filter) {
+            $filter->applyToBaseQuery(
+                $query,
+                $this->getTableFilterState($filter->getName()) ?? [],
+            );
+        }
+
+        return $query;
     }
 
     #[Unexposed]
