@@ -36,6 +36,19 @@ function BoundExample() {
         props: { name, label: 'Topics', options, placeholder: 'Choose topics' },
         expressions: {
             multiple: { eq: [{ state: 'mode' }, { value: 'multiple' }] },
+            disabled: { eq: [{ state: 'display' }, { value: 'locked' }] },
+            options: {
+                if: [
+                    {
+                        in: [
+                            { state: 'display' },
+                            { value: ['locked', 'drafts'] },
+                        ],
+                    },
+                    { value: [options[0]] },
+                    { value: options },
+                ],
+            },
         },
     }
     const header: SchemaComponent = {
@@ -76,7 +89,14 @@ function BoundExample() {
         ...['Mode', 'Display'].map((label) => ({
             type: 'text-input',
             key: `form.${label.toLowerCase()}`,
-            props: { name: label.toLowerCase(), label, type: 'text' },
+            props: {
+                name: label.toLowerCase(),
+                label,
+                type: 'text',
+                live: query.has('live')
+                    ? { onBlur: true, debounce: null }
+                    : null,
+            },
         })),
         inHeader ? header : topics,
         ...(aliases ? [layout] : []),

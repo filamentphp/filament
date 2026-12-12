@@ -35,7 +35,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@ui-sdk/react/select'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type {
     FormValue,
@@ -568,16 +568,13 @@ export function SelectField({
           : props.multiple
             ? []
             : null
-    // The value when new options arrive, which the user may have changed since.
-    const currentValue = useRef(value)
-    currentValue.current = value
     const optionValues = JSON.stringify(options.map((option) => option.value))
     const renderedOptions = useRef(optionValues)
 
     // When the form renders again with other options, drop chosen values that
     // they don't include, as the user's own change, so the server hears of it.
     // Initial remote options aren't exhaustive, and a disabled field keeps its value.
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (
             optionValues === renderedOptions.current ||
             searchesServer ||
@@ -587,7 +584,7 @@ export function SelectField({
         }
 
         renderedOptions.current = optionValues
-        const chosen = [currentValue.current]
+        const chosen = [value]
             .flat()
             .filter((value): value is string => value !== null)
         const kept = chosen.filter((value) =>
@@ -599,7 +596,7 @@ export function SelectField({
         }
 
         field.commit(props.multiple ? kept : (kept[0] ?? null))
-    }, [optionValues])
+    }, [optionValues, searchesServer, props.disabled])
 
     return (
         <Select

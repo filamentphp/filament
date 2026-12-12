@@ -6,6 +6,7 @@ import {
     useRef,
     useState,
 } from 'react'
+import { flushSync } from 'react-dom'
 
 import type {
     FormProps,
@@ -15,7 +16,6 @@ import type {
 } from '../core/contract'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { failureMessage, FormUpdates } from './form-updates'
-import { replaceNodes } from './replace-nodes'
 import { Schema } from './schema'
 import { fieldNames, reconcileValues, shownValues } from './schema-values'
 
@@ -130,7 +130,10 @@ export function Form({
             {
                 values: () => latestValues.current,
                 schema: () => latestSchema.current,
-                setValues,
+                // Apply field corrections, such as clearing removed options,
+                // before a queued submit reads the values.
+                setValues: (next, schema) =>
+                    flushSync(() => setValues(next, schema)),
                 send: (request, signal) =>
                     callMethod(
                         methodsUrl,
@@ -144,18 +147,6 @@ export function Form({
                         },
                         signal,
                     ),
-                render: (rendered) => {
-                    // Queued requests can finish before React renders again.
-                    setValues(
-                        latestValues.current,
-                        'schema' in rendered
-                            ? rendered.schema
-                            : replaceNodes(
-                                  latestSchema.current,
-                                  rendered.nodes,
-                              ),
-                    )
-                },
                 failed: (error) => setFailure(failureMessage(error)),
                 succeeded: () => setFailure(null),
             },

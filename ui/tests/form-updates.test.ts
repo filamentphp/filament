@@ -36,7 +36,6 @@ const {
     withoutRemovedItems,
 } = await import('../react/form-updates.ts')
 const { MethodError } = await import('../react/method-error.ts')
-const { replaceNodes } = await import('../react/replace-nodes.ts')
 
 test('`mergeReturnedState()` takes the returned values except for fields edited while the request ran', () => {
     const submitted = {
@@ -252,17 +251,17 @@ function harness(
         resolve: (response: MethodResponse<unknown>) => void
         reject: (error: unknown) => void
     }[] = []
-    const renders: unknown[] = []
+    const renders: SchemaComponent[][] = []
     // Each failure's error, and `'succeeded'` for each success.
     const reports: unknown[] = []
-    let valuesSet = 0
     const updates = new FormUpdates(
         {
             values: () => values,
             ...(initialSchema ? { schema: () => schema } : {}),
-            setValues: (next) => {
-                valuesSet++
+            setValues: (next, nextSchema) => {
                 values = next
+                schema = nextSchema
+                renders.push(schema)
             },
             // Like `fetch()`, the request rejects with the signal's reason
             // when it aborts.
@@ -273,13 +272,6 @@ function harness(
                     )
                     requests.push({ request, signal, resolve, reject })
                 }),
-            render: (rendered) => {
-                schema =
-                    'schema' in rendered
-                        ? rendered.schema
-                        : replaceNodes(schema, rendered.nodes)
-                renders.push(rendered)
-            },
             failed: (error) => reports.push(error),
             succeeded: () => reports.push('succeeded'),
         },
@@ -293,7 +285,6 @@ function harness(
         renders,
         reports,
         values: () => values,
-        valuesSet: () => valuesSet,
         set: (name: string, value: FormValue) => {
             values = { ...values, [name]: value }
             updates.changed(name)
@@ -396,7 +387,7 @@ test('`FormUpdates` runs one request at a time, and a later one sends only what 
     assert.equal(await second, null)
     assert.equal(form.requests.length, 1)
     assert.deepEqual(form.values(), { country: 'uk', city: null })
-    assert.deepEqual(form.renders, [{ schema: [] }])
+    assert.deepEqual(form.renders, [[]])
 })
 
 test('`FormUpdates` keeps what the user changed while a request ran', async () => {
@@ -630,7 +621,7 @@ test('`FormUpdates` renders the whole `schema` when a response has both it and `
     })
     await update
 
-    assert.deepEqual(form.renders, [{ schema }])
+    assert.deepEqual(form.renders, [schema])
 })
 
 test("`FormUpdates.submit()` renders `submitted.schema` before the response's own", async () => {
@@ -647,7 +638,7 @@ test("`FormUpdates.submit()` renders `submitted.schema` before the response's ow
     })
     await submit
 
-    assert.deepEqual(form.renders, [{ schema: submitted }])
+    assert.deepEqual(form.renders, [submitted])
 })
 
 test('`FormUpdates.submit()` sends the pending changes after the updates before it, even with none', async () => {
@@ -711,7 +702,7 @@ test('`FormUpdates.submit()` loads the returned values, except fields edited whi
 
     // The server trimmed the title, and the notes typed meanwhile wait.
     assert.deepEqual(form.values(), { title: 'b', notes: 'typed' })
-    assert.deepEqual(form.renders, [{ schema: [] }])
+    assert.deepEqual(form.renders, [[]])
 
     form.set('title', 'c')
     void form.updates.update()
@@ -759,13 +750,16 @@ test('`FormUpdates.destroy()` aborts the request in flight, and applies and repo
 
     for (const destroyed of [form, other]) {
         assert.deepEqual(destroyed.reports, [])
-        assert.equal(destroyed.valuesSet(), 0)
+        assert.deepEqual(destroyed.values(), { title: 'b' })
         assert.deepEqual(destroyed.renders, [])
     }
 })
 
 test("`FormUpdates.write()` runs a component's writing method in turn, with the pending changes, and applies its values and render", async () => {
-    const form = harness({ title: 'a', members: ['x'], 'members.x.name': '' })
+    const summary = { type: 'text', key: 'summary', props: { content: 'One' } }
+    const form = harness({ title: 'a', members: ['x'], 'members.x.name': '' }, [
+        summary,
+    ])
 
     form.set('title', 'b')
     const update = form.updates.update()
@@ -787,10 +781,11 @@ test("`FormUpdates.write()` runs a component's writing method in turn, with the 
         updated: [],
         old: {},
     })
+    const updated = { ...summary, props: { content: 'Two' } }
     form.requests[1].resolve({
         result: null,
         state: { members: ['x', 'y'], 'members.y.name': '' },
-        nodes: {},
+        nodes: { summary: updated },
     })
     await write
 
@@ -800,7 +795,7 @@ test("`FormUpdates.write()` runs a component's writing method in turn, with the 
         'members.x.name': '',
         'members.y.name': '',
     })
-    assert.deepEqual(form.renders.at(-1), { nodes: {} })
+    assert.deepEqual(form.renders, [[updated]])
 })
 
 test('`FormUpdates.write()` runs writes queued back to back in turn, each with the values before it applied', async () => {

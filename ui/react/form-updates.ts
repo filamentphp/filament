@@ -47,12 +47,6 @@ export interface FormUpdatesOptions {
         request: WriteRequest,
         signal: AbortSignal,
     ) => Promise<MethodResponse<unknown>>
-    /** Shows the form the server rendered again: all of it, or some nodes. */
-    render: (
-        rendered:
-            | { schema: SchemaComponent[] }
-            | { nodes: Record<string, SchemaComponent> },
-    ) => void
     /** Reports a failed request. */
     failed: (error: unknown) => void
     /**
@@ -322,13 +316,12 @@ export class FormUpdates {
                         ),
                         returnedSchema,
                     )
+                } else if (schema || response.nodes) {
+                    this.options.setValues(
+                        this.options.values(),
+                        returnedSchema,
+                    )
                 }
-            }
-
-            if (schema) {
-                this.options.render({ schema })
-            } else if (response.nodes) {
-                this.options.render({ nodes: response.nodes })
             }
 
             this.showsRefusal = false
