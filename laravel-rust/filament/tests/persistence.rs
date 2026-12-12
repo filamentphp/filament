@@ -1114,6 +1114,67 @@ async fn revealing_an_owned_collection_loads_stored_rows_and_only_an_explicit_li
 }
 
 #[laravel::test]
+async fn a_helper_sharing_a_repeater_path_keeps_the_owned_rows_in_either_order() {
+    for (helper_first, submit_helper) in
+        [(true, false), (false, false), (true, true), (false, true)]
+    {
+        let editor = Section::new("Editor").schema(move |context: Context| async move {
+            if context.get_string("mode").as_deref() != Some("show") {
+                return Ok(Vec::new());
+            }
+            let mapped = Component::from(
+                Repeater::new("notes")
+                    .key("mapped")
+                    .relationship(Article::notes)
+                    .schema([TextInput::new(Note::body)]),
+            );
+            let helper = Component::from(
+                Repeater::new("notes")
+                    .key("helper")
+                    .submitted(submit_helper)
+                    .schema([TextInput::new("body").submitted(false)]),
+            );
+            Ok(if helper_first {
+                vec![helper, mapped]
+            } else {
+                vec![mapped, helper]
+            })
+        });
+        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+            Form::new("settings")
+                .persistence(
+                    mapping().record_using(|_| async { Article::query().first_or_fail().await }),
+                )
+                .schema([
+                    Component::from(TextInput::new("mode").live(true).submitted(false)),
+                    editor.into(),
+                ]),
+        ])])])
+        .with_migrations(migrations())
+        .create();
+        app.scope(async || {
+            let article = Article::create().title("Original").owner("server").await.expect("article");
+            let note = article.notes().create().body("Saved").await.expect("note");
+            app.post(METHODS)
+                .json(common::update("mode", &json!({"mode":"show"})))
+                .await
+                .assert_ok()
+                .assert_json_path("state", json!({
+                    "notes":["0"], "notes.0._record":note.id, "notes.0.body":"Saved"
+                }));
+            app.post(METHODS)
+                .json(common::submit(json!({
+                    "mode":"show", "notes":["edited"], "notes.edited._record":note.id, "notes.edited.body":"Edited"
+                })))
+                .await
+                .assert_submitted();
+            assert_eq!(article.notes().count().await.expect("notes"), 1);
+            assert_eq!(Note::find_or_fail(note.id).await.expect("same note").body, "Edited");
+        }).await;
+    }
+}
+
+#[laravel::test]
 async fn protected_attributes_use_the_owned_record_even_when_a_layout_changes_the_callback_subject()
 {
     let other = Subject::of::<Note>().resolve_using(|_| async {

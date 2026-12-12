@@ -105,10 +105,9 @@ impl Form {
             // default, reads the earlier ones as converted or defaulted, and the later ones as
             // the source has them.
             let mut missing = Vec::new();
-            let mut seen = HashSet::new();
 
-            for (index, field, path) in tree.fields() {
-                if get_path(values, path).is_none() && seen.insert(path) {
+            for (index, field, path) in tree.state_fields() {
+                if get_path(values, path).is_none() {
                     let from_fill = filled_items.iter().any(|parent| inside(path, parent));
                     let value = if from_fill {
                         get_path(&filled, path).cloned()
@@ -483,7 +482,7 @@ impl Form {
         let mut sources = BTreeMap::new();
         let state = FormState::new(restored.clone());
 
-        for (_, field, path) in tree.fields() {
+        for (_, field, path) in tree.state_fields() {
             if within(path, missing) || !reused(path) {
                 continue;
             }
@@ -932,10 +931,7 @@ fn initial_value<'a>(
 fn collect(tree: &Tree, from: &Map<String, Value>) -> Map<String, Value> {
     let mut values = Map::new();
 
-    for (_, field, path) in tree.fields() {
-        if field.item_schema().is_some() && get_path(&values, path).is_some() {
-            continue;
-        }
+    for (_, field, path) in tree.state_fields() {
         let value = get_path(from, path).cloned().unwrap_or(Value::Null);
         let value = if field.item_schema().is_some() {
             field.item_skeleton(&value)

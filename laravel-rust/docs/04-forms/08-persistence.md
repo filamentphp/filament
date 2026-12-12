@@ -146,6 +146,8 @@ For a mapped collection, the browser must send a list of distinct, valid item ke
 
 When a dynamic schema reveals a relationship repeater, Filament loads its existing records through the authorized relationship. It keeps edits to collections already in the form. If the browser submits before it receives the new repeater, Filament leaves that collection unchanged.
 
+If a helper repeater with `submitted(false)` shares the same state path, the relationship repeater supplies the rows and record selectors regardless of declaration order.
+
 Setting `subject()` on a surrounding layout changes its callback context. Filament still reads mapped attributes and relationships from the nearest mapped parent record or, if there is none, the form's root.
 
 Ordinary owned relationships need no child `ModelPersistence` or authorizer: the authorized root owns their write boundary. Related records are always resolved through the native relationship, not a global model lookup. Related mappings cannot configure `record_using()` or `after_save()`.

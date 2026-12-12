@@ -400,6 +400,25 @@ impl Tree {
             .filter_map(|(index, entry)| Some((index, entry.field()?, entry.path.as_deref()?)))
     }
 
+    /// Place each path once, before its children. A mapped collection supplies the
+    /// rows and their record selectors even if a plain repeater appears first.
+    pub(crate) fn state_fields(&self) -> impl Iterator<Item = (usize, &dyn Field, &str)> {
+        self.fields().filter_map(|(index, field, path)| {
+            let indexes = &self.by_path[path];
+            if indexes[0] != index {
+                return None;
+            }
+            if indexes.len() > 1
+                && let Some((index, field)) = self
+                    .fields_at(path)
+                    .find(|(_, field)| field.base().has_relationship())
+            {
+                return Some((index, field, path));
+            }
+            Some((index, field, path))
+        })
+    }
+
     /// The fields at the state path `path`, with their indexes.
     pub(crate) fn fields_at<'a>(
         &'a self,

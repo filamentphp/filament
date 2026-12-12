@@ -392,6 +392,17 @@ impl Form {
                 if get_path(&values, path).is_none() {
                     set_path(&mut values, path, field.item_skeleton(&value));
                     repeaters.push((field, path));
+                } else if field.base().has_relationship()
+                    && let (Some(identity), Value::Object(rows)) = (field.item_identity(), &value)
+                {
+                    // A plain repeater may have placed the rows without their selectors.
+                    for (key, row) in rows {
+                        set_path(
+                            &mut values,
+                            &format!("{path}.{key}.{identity}"),
+                            row[identity].clone(),
+                        );
+                    }
                 }
             } else {
                 set_path(&mut values, path, value);
