@@ -273,6 +273,10 @@ func hasOpaqueStateType(valueType reflect.Type, visited map[reflect.Type]bool) b
 	visited[valueType] = true
 
 	switch valueType.Kind() {
+	case reflect.Interface:
+		// Unlike `any`, an interface with methods cannot hold arbitrary JSON
+		// after detaching its concrete value. Normalize its container instead.
+		return valueType.NumMethod() > 0
 	case reflect.Pointer, reflect.Array, reflect.Slice:
 		return hasOpaqueStateType(valueType.Elem(), visited)
 	case reflect.Map:
