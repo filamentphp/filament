@@ -188,7 +188,12 @@ function checkTokenPolicy(files, guide) {
             const semantic = names.some((name) => name.startsWith('--fi-'))
             const reset =
                 /^(?:inherit|initial|unset|revert|revert-layer)$/.test(value)
-            const zero = /^(?:0(?:\.0+)?(?:[a-z]+|%)?\s*)+$/.test(value)
+            const zero = value
+                .trim()
+                .split(/\s+/)
+                .every((part) =>
+                    /^0+(?:\.0+)?(?:e0+)?(?:[a-z]+|%)?$/.test(part),
+                )
             const typography =
                 /^(?:font(?:-(?:size|weight|family))?|line-height|letter-spacing)$/.test(
                     prop,
@@ -706,8 +711,11 @@ test('the checker accepts shared typography, shape and spacing plus optical geom
                 border-inline: none;
                 outline-width: 0;
                 outline-offset: 0px;
+                outline-offset: 0.0e00rem;
                 padding: 0 0px 0rem;
+                padding-inline: 0e0px;
                 gap: 0;
+                gap: 0e0;
                 column-gap: normal;
             }`,
             },
