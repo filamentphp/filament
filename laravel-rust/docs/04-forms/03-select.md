@@ -175,7 +175,7 @@ A multiple select that is filled with `null` holds no options, and submits an em
 
 ## Setting the default value
 
-You may set the value the select starts with when the form has none using the `default()` method. A multiple select can't have one:
+Use `default("draft")` for one choice:
 
 ```rust
 use filament::forms::Select;
@@ -185,9 +185,30 @@ Select::new("status")
     .default("draft")
 ```
 
+For a multiple select, pass an ordered list of option values:
+
+```rust
+use filament::forms::Select;
+
+Select::new("tags")
+    .multiple(true)
+    .options([("news", "News"), ("guides", "Guides")])
+    .default(["guides", "news"])
+```
+
 <DynamicSetting language="rust" methods="default()" expressions="server" />
 
-Multiple selects start empty and ignore default closures and expressions. Fill the form to supply initial multiple values.
+Use `String` or `&str` values. A closure can return `Ok(vec!["guides", "news"])` for several choices. For one, return `Ok("draft")` or `Ok("draft".to_owned())`. Rust can't infer the type of `Ok("draft".into())` from `default()` alone.
+
+Fixed arrays can be any length. For more than 32 choices in a closure, `Prop` or expression, use a `Vec`.
+
+Filament applies defaults only to missing values, including in new repeater items and fields added by a schema callback. Fill with `null` or an empty list to start empty.
+
+A single select takes the first choice. A multiple select wraps a single value in a list and keeps the first occurrence of each choice. Re-rendering or switching modes won't restore choices the user removed.
+
+An empty string default selects nothing. `fill_using()` receives the raw default or loaded value, including `""` or `null`. With neither, a multiple select passes an empty list.
+
+Submitted defaults must match enabled options, including those returned by `resolve_options_using()`.
 
 ## Setting a placeholder
 

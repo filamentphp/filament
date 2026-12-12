@@ -15,7 +15,7 @@ import { Form, FormContext } from './form'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
-import { SelectField } from './select'
+import { convertSelectValue, SelectField } from './select'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
 
@@ -54,12 +54,15 @@ registerBuiltIns({
         ),
         { convertValue: convertTextInputValue },
     ),
-    select: (
-        props: SchemaComponentProps['select'],
-        _children,
-        _schema,
-        key,
-    ) => <SelectField {...props} componentKey={key} />,
+    select: Object.assign(
+        (
+            props: SchemaComponentProps['select'],
+            _children: ReactNode,
+            _schema: SchemaComponent[],
+            key: string,
+        ) => <SelectField {...props} componentKey={key} />,
+        { convertValue: convertSelectValue },
+    ),
     repeater: (
         props: SchemaComponentProps['repeater'],
         children,

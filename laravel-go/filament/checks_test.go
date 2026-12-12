@@ -62,7 +62,6 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 	want := wantStartupError(
 		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "city": RendersOnly names "region", which isn't a component in the form`,
-		`panel "admin", page "settings", form "settings", field "tags": it has Default, which a multiple select doesn't support`,
 		`panel "admin", page "settings", form "settings", field "status": it has ResolveOptionsUsing without SearchOptionsUsing, which is the only kind of select that uses it`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "lots", which isn't one of zero, one, two, few, many, other`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "plenty", which isn't one of zero, one, two, few, many, other`,
@@ -108,7 +107,6 @@ func TestASelectsProblemsAreListedInOrder(t *testing.T) {
 
 	want := wantStartupError(
 		`panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values`,
-		`panel "admin", page "settings", form "settings", field "tags": it has Default, which a multiple select doesn't support`,
 		`panel "admin", page "settings", form "settings", field "tags": RendersOnly names "country", which isn't a component in the form`,
 	)
 

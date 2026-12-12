@@ -205,7 +205,7 @@ class ConformanceFixture
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
-            static::selectsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            static::selectsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
@@ -471,6 +471,66 @@ class ConformanceFixture
             TextInput::make('pin')->submitted(false)->rules(['min:4']),
             TextInput::make('lead')->rules(['same:members.k1.email'])->validationMessages(['same' => 'The lead must match the first member.']),
         ])]);
+    }
+
+    protected static function selectDefaultsPage(): Page
+    {
+        $options = ['a' => 'A', 'b' => 'B'];
+        $form = static::recordingForm('form', [
+            Select::make('fixed')->multiple()->options($options)
+                ->default(static fn (): never => throw new RuntimeException('Replaced default ran'))
+                ->default(['b', 'a', 'b'])
+                ->fillUsing(static function (mixed $value): mixed {
+                    if ($value !== ['b', 'a', 'b']) {
+                        throw new RuntimeException('Expected raw default choices');
+                    }
+
+                    return $value;
+                }),
+            Select::make('single')->options($options)->default(['b', 'a']),
+            Select::make('derived')->multiple()->default(['b'])
+                ->default(static fn (Context $context): array => ['a', $context->getString('single')])
+                ->searchOptionsUsing(static fn (): array => [])->resolveOptionsUsing(static fn (): array => $options),
+        ]);
+
+        $fillEmptyList = static fn (mixed $value): mixed => $value === [] ? ['b'] : $value;
+        $fill = Form::make('fill')->fillUsing(static fn (): array => [
+            'null' => null, 'empty' => [], 'filled' => ['a'],
+            'rows' => [['tags' => null], [], ['tags' => []]],
+        ])->schema([
+            Select::make('implicit')->multiple()->fillUsing($fillEmptyList),
+            Select::make('null')->multiple()->default(['b'])->fillUsing($fillEmptyList),
+            Select::make('empty')->multiple()->default(['b']),
+            Select::make('filled')->multiple()->default(['b']),
+            Select::make('blank')->default(['', 'b']),
+            Select::make('scalar')->multiple()->default('b'),
+            Repeater::make('rows')->schema([
+                TextInput::make('name')->default('b'),
+                Select::make('tags')->multiple()->options($options)
+                    ->default(static fn (Context $context): array => [$context->getString('name'), 'a']),
+            ]),
+        ]);
+
+        $multiple = Expression::state('mode')->is('multiple');
+        $reactive = Form::make('reactive')->schema([
+            TextInput::make('mode')->default('multiple')->live(),
+            Select::make('first')->options($options)->default(Expression::when($multiple, then: 'b', otherwise: 'a')),
+            Select::make('choice')->options($options)->multiple(Expression::state('mode')->isNot('single'))
+                ->default(Expression::when($multiple, then: ['b', 'a'], otherwise: ['b'])),
+            Section::make('Extra')->key('extra')->schema(static fn (Context $context): array => $context->getString('mode') === 'extra'
+                ? [Select::make('introduced')->multiple()->options($options)
+                    ->default(static fn (Context $context): array => [$context->getString('first'), 'b'])]
+                : []),
+        ]);
+
+        return Page::make('select-defaults')->schema([
+            $form, $fill, $reactive,
+            Form::make('invalid')->schema([
+                Select::make('disabled')->multiple()->default(['blocked'])->options([SelectOption::make('blocked', 'Blocked')->disabled()]),
+                Select::make('unknown')->multiple()->default(static fn (): array => ['missing'])->options($options),
+                Select::make('remote')->multiple()->default(['missing'])->searchOptionsUsing(static fn (): array => [])->resolveOptionsUsing(static fn (): array => []),
+            ]),
+        ]);
     }
 
     protected static function regressionsPage(): Page

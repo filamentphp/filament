@@ -1,13 +1,102 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
+import type { SchemaComponent } from '../../../core/contract'
+import { MethodsUrlContext } from '../../../react/call-method'
+import { registerComponents } from '../../../react/components'
+import { Schema } from '../../../react/schema'
 import { Select } from '../../../react/select'
+
+registerComponents({
+    'custom-layout': (_props, _children, schema, _key, columns) => (
+        <Schema schema={schema} columns={columns} />
+    ),
+})
 
 const options = [
     { value: 'draft', label: 'Draft' },
     { value: 'review', label: 'In review', disabled: true },
     { value: 'published', label: 'Published' },
 ]
+
+function BoundExample() {
+    const query = new URLSearchParams(location.search)
+    const aliases = query.has('aliases')
+    const inHeader = query.has('header')
+    const name = inHeader ? 'header.topics' : 'topics'
+    const state = {
+        mode: query.has('blank') ? 'single' : 'multiple',
+        display: aliases ? 'closed' : 'shown',
+        [name]: inHeader ? ['published', 'draft'] : aliases ? [] : '',
+    }
+    const topics: SchemaComponent = {
+        type: 'select',
+        key: inHeader ? 'form.section.header.topics' : 'form.topics',
+        hiddenWhen: { in: [{ state: 'display' }, { value: ['off', 'away'] }] },
+        props: { name, label: 'Topics', options, placeholder: 'Choose topics' },
+        expressions: {
+            multiple: { eq: [{ state: 'mode' }, { value: 'multiple' }] },
+        },
+    }
+    const header: SchemaComponent = {
+        type: 'section',
+        key: 'form.section',
+        props: { heading: '', description: null },
+        schema: [
+            {
+                type: 'slot',
+                key: 'form.section.header',
+                props: { slot: 'header' },
+                schema: [topics],
+            },
+        ],
+    }
+    const layout: SchemaComponent = {
+        type: 'custom-layout',
+        props: {},
+        hiddenWhen: { eq: [{ state: 'display' }, { value: 'closed' }] },
+        schema: ['topics', 'mode'].map((name) => ({
+            type: 'select',
+            key: `form.alternate.${name}`,
+            props: { ...topics.props, name, label: `Alternate ${name}` },
+            hiddenWhen: {
+                in: [{ state: 'display' }, { value: ['shown', 'away'] }],
+            },
+            expressions: {
+                multiple: {
+                    eq: [
+                        { state: 'display' },
+                        { value: name === 'topics' ? 'closed' : 'shown' },
+                    ],
+                },
+            },
+        })),
+    }
+    const fields: SchemaComponent[] = [
+        ...['Mode', 'Display'].map((label) => ({
+            type: 'text-input',
+            key: `form.${label.toLowerCase()}`,
+            props: { name: label.toLowerCase(), label, type: 'text' },
+        })),
+        inHeader ? header : topics,
+        ...(aliases ? [layout] : []),
+    ]
+
+    return (
+        <MethodsUrlContext.Provider value="/bound">
+            <Schema
+                schema={[
+                    {
+                        type: 'form',
+                        key: 'form',
+                        props: { state, submitActionLabel: 'Save' },
+                        schema: fields,
+                    },
+                ]}
+            />
+        </MethodsUrlContext.Provider>
+    )
+}
 
 function LocalExample() {
     const initiallyEmpty = new URLSearchParams(location.search).has('empty')
@@ -284,7 +373,9 @@ if (location.pathname === '/translated') {
 }
 
 createRoot(document.getElementById('root')!).render(
-    location.pathname === '/local' ? (
+    location.pathname === '/bound' ? (
+        <BoundExample />
+    ) : location.pathname === '/local' ? (
         <LocalExample />
     ) : location.pathname === '/messages' ? (
         <MessagesExample />

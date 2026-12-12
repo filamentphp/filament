@@ -186,7 +186,7 @@ A multiple select that is filled with `nil` holds no options, and submits an emp
 
 ## Setting the default value
 
-You may set the value the select starts with when the form has none using the `Default()` method. A multiple select can't have one:
+Use `Default("draft")` for one choice:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -196,9 +196,29 @@ filament.NewSelect("status").
 	Default("draft")
 ```
 
+For a multiple select, pass an ordered slice of option values:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSelect("tags").
+	Multiple(true).
+	Options([]filament.SelectOption{
+		filament.NewSelectOption("news", "News"),
+		filament.NewSelectOption("guides", "Guides"),
+	}).
+	Default([]string{"guides", "news"})
+```
+
 <DynamicSetting language="go" methods="Default()" expressions="server" />
 
-Multiple selects start empty and ignore default callbacks and expressions. Fill the form to supply initial multiple values.
+A callback can return `([]string, error)`. Filament applies defaults only to missing values, including in new repeater items and fields added by a schema callback. Fill with `nil` or an empty slice to start empty.
+
+A single select takes the first choice. A multiple select wraps a single value in a list and keeps the first occurrence of each choice. Re-rendering or switching modes won't restore choices the user removed.
+
+An empty string default selects nothing. `FillUsing()` receives the raw default or loaded value, including `""` or `nil`. With neither, a multiple select passes an empty list.
+
+Submitted defaults must match enabled options, including those returned by `ResolveOptionsUsing()`.
 
 ## Setting a placeholder
 

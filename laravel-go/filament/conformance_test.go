@@ -540,6 +540,7 @@ func conformanceFixture() *filament.Panel {
 		}),
 		conformanceCombinations(),
 		subjectConformancePage(),
+		selectDefaultsConformancePage(),
 		persistenceConformancePage(),
 		conformanceSelects(),
 		conformanceSections(),

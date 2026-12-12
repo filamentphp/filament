@@ -258,7 +258,6 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         [
             r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values"#,
             r#"panel "admin", page "settings", form "settings", field "city": renders_only() names "region", which isn't a component in the form"#,
-            r#"panel "admin", page "settings", form "settings", field "tags": it has default(), which a multiple select doesn't support"#,
             r#"panel "admin", page "settings", form "settings", field "status": it has resolve_options_using() without search_options_using(), which is the only kind of select that uses it"#,
             r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has the form "lots", which isn't one of zero, one, two, few, many, other"#,
             r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has the form "plenty", which isn't one of zero, one, two, few, many, other"#,
@@ -285,7 +284,6 @@ async fn a_selects_problems_are_listed_in_order() {
         error,
         [
             r#"panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values"#,
-            r#"panel "admin", page "settings", form "settings", field "tags": it has default(), which a multiple select doesn't support"#,
             r#"panel "admin", page "settings", form "settings", field "tags": renders_only() names "country", which isn't a component in the form"#,
         ]
         .join("\n"),

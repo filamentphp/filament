@@ -37,6 +37,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 
 import type {
+    FormValue,
     SelectFieldProps,
     SelectOption,
     SelectPluralMessage,
@@ -135,12 +136,10 @@ export function Select({
     const [chosenLabels, setChosenLabels] = useState<Record<string, string>>({})
     // Whether an uncontrolled multiple select has chosen values, to hide the placeholder.
     const [hasDefaultChoices, setHasDefaultChoices] = useState(
-        [defaultValue ?? []].flat().length > 0,
+        Boolean(toList(defaultValue)?.length),
     )
     const hasChoices =
-        value === undefined
-            ? hasDefaultChoices
-            : [value ?? []].flat().length > 0
+        value === undefined ? hasDefaultChoices : Boolean(toList(value)?.length)
     const items = search ? results.items : options
     // The server's labels come last, so they replace remembered ones when it sends new ones.
     const labels: Record<string, string> = {
@@ -422,12 +421,32 @@ function countMessage(
 
 /** A multiple select's value: `undefined` stays uncontrolled. */
 function toList(value: string | string[] | null | undefined) {
-    return value === undefined ? undefined : [value ?? []].flat()
+    if (value === undefined || Array.isArray(value)) {
+        return value
+    }
+
+    return value ? [value] : []
 }
 
 /** A single select's value: `undefined` stays uncontrolled. */
 function toSingle(value: string | string[] | null | undefined) {
     return Array.isArray(value) ? (value[0] ?? null) : value
+}
+
+/** A newly visible select may inherit another field's representation. */
+export function convertSelectValue(
+    _previous: SelectFieldProps,
+    next: SelectFieldProps,
+    value: FormValue,
+): FormValue {
+    if (next.multiple && (typeof value === 'string' || value === null)) {
+        return toList(value)!
+    }
+    if (!next.multiple && Array.isArray(value)) {
+        return value[0] ?? null
+    }
+
+    return value
 }
 
 /**
