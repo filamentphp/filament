@@ -168,7 +168,7 @@ class Form extends Component
     }
 
     /**
-     * @param  array<array-key, mixed> | Closure(string, ?Field=): array{bool, mixed}  $source
+     * @param  array<array-key, mixed> | Closure(string, ?Field=, bool=): array{bool, mixed}  $source
      * @param  array<string, mixed>  $defaults
      * @param  array<string, true>  $restore
      */
@@ -211,8 +211,15 @@ class Form extends Component
                     $has = false;
                     $value = null;
                 } elseif ($fromFill) {
-                    $has = $itemSources->has($entry->path);
-                    $value = $itemSources->get($entry->path);
+                    // A hook can write one field before the browser has ever seen its row.
+                    [$has, $value] = $isBrowserInput && $source instanceof Closure ? $source($entry->path, $field, true) : [false, null];
+
+                    if ($has) {
+                        $filling = false;
+                    } else {
+                        $has = $itemSources->has($entry->path);
+                        $value = $itemSources->get($entry->path);
+                    }
                 } elseif ($source instanceof Closure) {
                     [$has, $value] = $source($entry->path, $field);
                 } else {
@@ -289,6 +296,17 @@ class Form extends Component
                         $defaultCollections[$entry->path] = $entry->path;
                     }
                     $items = Items::keyed($value);
+
+                    if ($isBrowserInput && $source instanceof Closure && $field->getRelationship() !== null && ($identity = $field->getItemIdentity()) !== null) {
+                        foreach ($items as $itemKey => $item) {
+                            [$written, $selector] = $source("{$entry->path}.{$itemKey}.{$identity}", null, true);
+
+                            if ($written && $selector !== ($item[$identity] ?? null)) {
+                                $items[$itemKey] = [$identity => $selector];
+                            }
+                        }
+                    }
+
                     $itemSources->set($entry->path, $items);
                     $value = Items::skeleton($items, $field->getItemIdentity());
                 }
@@ -358,24 +376,31 @@ class Form extends Component
         $previousPaths = [];
 
         for ($pass = 0; $pass < 32; $pass++) {
-            $retained = [];
+            $revealed = [];
+            $state = new State;
 
             // Read a field only when the schema declares it. A sibling's default may reveal a field a hook already set.
-            $source = function (string $path, ?Field $field = null) use ($input, $locked, $restored, $projected, $loadedRoots, &$retained): array {
+            $source = function (string $path, ?Field $field = null, bool $onlyWrites = false) use ($input, $locked, $restored, $projected, $loadedRoots, &$revealed, $state): array {
                 $isLocked = isset($locked[$path]) || $this->hasAncestorPath($locked, $path);
                 $values = $isLocked ? $restored : $input;
+                $inRevealedList = $revealed !== [] && $this->hasAncestorPath($revealed, $path);
+                $wasWritten = $values instanceof HookState && $values->wasWritten($path, $revealed);
+
+                if ($onlyWrites && (! $inRevealedList || ! $wasWritten || ! $values->has($path))) {
+                    return [false, null];
+                }
+
+                $items = $values instanceof State && $field?->getItemSchema() !== null ? Items::normalize($values, $path) : null;
 
                 if ($values instanceof HookState) {
-                    if ($retained !== [] && $this->hasAncestorPath($retained, $path)) {
-                        $values = $values->getBrowserInput();
-                    } elseif ($field?->getItemSchema() !== null && $field->getRelationship() !== null && $values->isRevealedRelationship($path)) {
-                        [$has, $value] = $values->retainedValue($path);
+                    if ($inRevealedList && ! $wasWritten) {
+                        return $values->retainedValue($path, $state);
+                    }
 
-                        if ($has) {
-                            $retained[$path] = true;
-                        }
+                    if ($items !== null && $field->getRelationship() !== null && $values->isRevealedRelationship($path, $wasWritten)) {
+                        $revealed[$path] = true;
 
-                        return [$has, $value];
+                        return $values->retainedValue($path, $state);
                     }
                 }
 
@@ -390,28 +415,15 @@ class Form extends Component
 
                 if (! $values->has($path)) {
                     if ($values instanceof HookState && $field !== null && $field->getItemSchema() === null) {
-                        return $values->retainedValue($path);
+                        return $values->retainedValue($path, $state);
                     }
 
                     return [false, null];
                 }
 
-                $value = $values->get($path);
-
-                if ($field?->getItemSchema() !== null) {
-                    $items = Items::fromState($value);
-
-                    if ($items !== $value) {
-                        $values->set($path, $items);
-                    }
-
-                    $value = array_map(strval(...), array_keys($items));
-                }
-
-                return [true, $value];
+                return [true, $items === null ? $values->get($path) : array_map(strval(...), array_keys($items))];
             };
 
-            $state = new State;
             $passDefaults = [];
             $converted = false;
             $nextProjected = new State;
@@ -655,7 +667,7 @@ class Form extends Component
         }
 
         if ($this->persistence !== null && ($hooked > 0 || $method !== null)) {
-            $state = new HookState($before, $fields, $request['state']);
+            $state = new HookState($state->all(), $fields, $request['state']);
         }
 
         foreach ($hooked > 0 ? $updated : [] as $path) {

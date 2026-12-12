@@ -135,8 +135,7 @@ class Tree
             $this->resolve($component->getSlots(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
-                $value = $state->get($path);
-                $items = Items::fromState($value);
+                $items = Items::normalize($state, $path);
 
                 if (! isset($this->itemLimits[$path])) {
                     $this->itemCount += count($items);
@@ -156,9 +155,6 @@ class Tree
                     throw new LogicException($message);
                 }
 
-                if ($value !== $items && $state->has($path)) {
-                    $state->set($path, $items);
-                }
                 $children = [];
 
                 foreach (array_keys($items) as $itemIndex => $item) {

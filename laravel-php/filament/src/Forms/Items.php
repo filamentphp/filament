@@ -28,6 +28,23 @@ class Items
     }
 
     /** @return array<array-key, array<array-key, mixed>> */
+    public static function normalize(State $state, string $path): array
+    {
+        $value = $state->get($path);
+        $items = static::fromState($value);
+
+        if ($value !== $items && $state->has($path)) {
+            if ($state instanceof HookState) {
+                $state->setNormalizedItems($path, $items);
+            } else {
+                $state->set($path, $items);
+            }
+        }
+
+        return $items;
+    }
+
+    /** @return array<array-key, array<array-key, mixed>> */
     public static function fromState(mixed $value): array
     {
         return static::isKeyList($value)
