@@ -487,7 +487,12 @@ func TestRelationshipConditionsUseGenericPropsAndLeaveExcludedPathsUnchanged(t *
 				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 					record, err := model.Find[persistedArticle](ctx, selected)
 					return &record, err
-				})).Schema([]filament.Component{filament.NewTextInput("mode").Submitted(false), section}))
+				})).Schema([]filament.Component{
+				filament.NewTextInput("mode").Submitted(false),
+				// A sibling writing under the same path does not submit the relationship.
+				filament.NewSection("Article").StatePath("details").Schema([]filament.Component{filament.NewTextInput("title")}),
+				section,
+			}))
 			record := persistedArticle{Title: "Article", Owner: "Owner"}
 			if err := model.Create(client.Context(), &record); err != nil {
 				t.Fatal(err)
@@ -497,7 +502,8 @@ func TestRelationshipConditionsUseGenericPropsAndLeaveExcludedPathsUnchanged(t *
 			if err := model.CreateRelated(client.Context(), &record, "details", &details); err != nil {
 				t.Fatal(err)
 			}
-			assertSubmitted(t, submit(client, map[string]any{"mode": "on", "details.summary": "Submitted"}))
+			assertSubmitted(t, submit(client, map[string]any{"mode": "on", "details.title": "Edited", "details.summary": "Submitted"}))
+			client.AssertDatabaseHas("persisted_articles", db.Values{"id": selected, "title": "Edited"})
 			count := 0
 			if test.summary != "" {
 				count = 1

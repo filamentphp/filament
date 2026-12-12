@@ -905,6 +905,18 @@ func (t *tree) mayBeDynamic(key string) bool {
 	return false
 }
 
+// A sibling can submit under the same state path without participating in
+// this relationship. Only fields inside the relationship count.
+func (t *tree) hasSubmittedField(index int, submitted map[int]bool) bool {
+	for _, child := range t.entries[index].children {
+		if submitted[child] || t.hasSubmittedField(child, submitted) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // Snapshot the schema that was validated, before projection or transformations
 // can remove a helper value or change a dynamic branch. Each item has its own
 // snapshot; the original item schema remains available for recursive deletion.
@@ -954,17 +966,11 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 				relationship := *local.relationship
 				relationship.source = t.contextFor(ctx, index, copyState(state))
 				local.relationship = &relationship
-				relationship.excluded = true
-				for fieldIndex := range submitted {
-					if path := t.entries[fieldIndex].path; path == entry.path || strings.HasPrefix(path, entry.path+".") {
-						relationship.excluded = false
-						var err error
-						condition, err = local.relationshipCondition.resolve(relationship.source, state)
-						if err != nil {
-							return nil, err
-						}
-
-						break
+				relationship.excluded = !t.hasSubmittedField(index, submitted)
+				if !relationship.excluded {
+					condition, err = local.relationshipCondition.resolve(relationship.source, state)
+					if err != nil {
+						return nil, err
 					}
 				}
 				local.relationshipCondition = fixed(condition)
