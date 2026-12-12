@@ -16,7 +16,7 @@ class SelectValue implements ValidationRule
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         $multiple = $this->select->isMultiple($this->context);
-        $invalid = static fn () => $fail('validation.in')->translate();
+        $invalid = fn () => $fail($this->select->getValidationMessages($this->context)['in'] ?? 'validation.in')->translate();
 
         if ($value === null || ($multiple && $value === [])) {
             return;
@@ -41,7 +41,7 @@ class SelectValue implements ValidationRule
         }
 
         if ($this->select->searchesServer() && count($values) > Select::MAX_LABELS) {
-            $fail('validation.max.array')->translate(['max' => Select::MAX_LABELS]);
+            $fail($this->select->getValidationMessages($this->context)['max'] ?? 'validation.max.array')->translate(['max' => Select::MAX_LABELS]);
 
             return;
         }
