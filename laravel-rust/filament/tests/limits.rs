@@ -8,7 +8,7 @@ use filament::schema::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submitted};
+use common::{METHODS, PAGE, Submission, Submitted};
 
 fn limited() -> Application {
     common::form_app(
@@ -137,6 +137,38 @@ async fn repeaters_sharing_a_path_enforce_the_lower_limit_in_either_order() {
         .await
         .assert_status(500);
     }
+}
+
+#[laravel::test]
+async fn submitting_a_mode_that_adds_a_stricter_repeater_limits_the_shared_rows() {
+    let submitted = Submitted::default();
+    let strict = Section::new("Limits").schema(|context: Context| async move {
+        Ok(if context.get_string("mode").as_deref() == Some("strict") {
+            vec![Repeater::new("members").key("strict").max_items(2).into()]
+        } else {
+            Vec::new()
+        })
+    });
+    let app = common::form_app(submitted.form().schema([
+        Component::from(TextInput::new("mode")),
+        Repeater::new("members").key("wide").max_items(4).into(),
+        strict.into(),
+    ]));
+    let submit = |mode: &str| common::submit(json!({ "mode": mode, "members": ["a", "b", "c"] }));
+
+    app.post(METHODS)
+        .json(submit("wide"))
+        .await
+        .assert_submitted();
+    app.post(METHODS)
+        .json(submit("strict"))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["members"]);
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "mode": "wide", "members": [{}, {}, {}] }))
+    );
 }
 
 #[laravel::test]

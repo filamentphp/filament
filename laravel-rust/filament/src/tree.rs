@@ -431,6 +431,13 @@ impl Tree {
             .filter_map(|index| Some((*index, self.entries[*index].field()?)))
     }
 
+    pub(crate) fn shared_item_paths(&self) -> impl Iterator<Item = &str> {
+        self.items
+            .iter()
+            .map(String::as_str)
+            .filter(|path| self.by_path[*path].len() > 1)
+    }
+
     /// Every field sharing the rows must be able to hold them.
     pub(crate) async fn max_items_at(
         &self,

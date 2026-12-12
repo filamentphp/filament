@@ -172,6 +172,7 @@ impl Form {
             }
 
             if missing.is_empty() {
+                check_shared_items(&tree, context, key, total, form_max, browser).await?;
                 return Ok(tree);
             }
 
@@ -716,6 +717,25 @@ async fn fill_value(
     } else {
         Ok(value)
     }
+}
+
+/// A stricter sibling may have appeared since the rows were counted. Recheck the
+/// settled schema without counting the same rows toward the form's limit twice.
+async fn check_shared_items(
+    tree: &Tree,
+    context: &Context,
+    key: &str,
+    total: usize,
+    form_max: usize,
+    browser: bool,
+) -> laravel::Result<()> {
+    for path in tree.shared_item_paths() {
+        if let Some(Value::Object(items)) = get_path(&tree.values, path) {
+            let max = tree.max_items_at(context, path).await?;
+            check_items(path, key, items.len(), max, total, form_max, browser)?;
+        }
+    }
+    Ok(())
 }
 
 /// Checks that the field with items at `path`, which holds `count` items, holds at most `max`,
