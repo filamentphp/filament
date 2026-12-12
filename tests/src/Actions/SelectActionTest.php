@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Actions\SelectAction;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\TestCase;

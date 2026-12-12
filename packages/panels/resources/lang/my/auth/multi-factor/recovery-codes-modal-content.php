@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'actions' => [
         0 => 'ဤနေရာကို နှိပ်၍',

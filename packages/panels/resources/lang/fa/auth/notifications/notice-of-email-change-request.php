@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'subject' => 'در حال تغییر آدرس ایمیل شما',

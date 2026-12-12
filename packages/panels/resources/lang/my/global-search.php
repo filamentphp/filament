@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'field' => [
         'label' => 'ကမ္ဘာလုံးဆိုင်ရာ ရှာဖွေမှု',

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Tests\TestCase;
 

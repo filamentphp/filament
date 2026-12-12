@@ -181,7 +181,7 @@ it('redirects guests to the panel when unauthenticated', function (): void {
         ->assertRedirect($panel?->getUrl());
 });
 
-it('redirects Livewire requests to the prompt page once the user\'s email address is no longer verified', function (): void {
+it("redirects Livewire requests to the prompt page once the user's email address is no longer verified", function (): void {
     $user = User::factory()->create();
 
     $this->actingAs($user);

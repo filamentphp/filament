@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
@@ -153,7 +155,7 @@ return [
                 ],
 
                 'move_left' => [
-                    'label' => 'Mou la imatge cap a l\'esquerra',
+                    'label' => "Mou la imatge cap a l'esquerra",
                 ],
 
                 'move_right' => [
@@ -169,7 +171,7 @@ return [
                 ],
 
                 'rotate_left' => [
-                    'label' => 'Rota la imatge cap a l\'esquerra',
+                    'label' => "Rota la imatge cap a l'esquerra",
                 ],
 
                 'rotate_right' => [
@@ -177,7 +179,7 @@ return [
                 ],
 
                 'set_aspect_ratio' => [
-                    'label' => 'Estableix la relació d\'aspecte a :ratio',
+                    'label' => "Estableix la relació d'aspecte a :ratio",
                 ],
 
                 'save' => [
@@ -229,7 +231,7 @@ return [
 
             'aspect_ratios' => [
 
-                'label' => 'Relacions d\'aspecte',
+                'label' => "Relacions d'aspecte",
 
                 'no_fixed' => [
                     'label' => 'Lliure',
@@ -241,7 +243,7 @@ return [
 
                 'messages' => [
                     'confirmation' => 'No es recomana editar fitxers SVG ja que pot provocar una pèrdua de qualitat en escalar-los.\n Esteu segur que voleu continuar?',
-                    'disabled' => 'L\'edició de fitxers SVG està desactivada ja que pot provocar una pèrdua de qualitat en escalar-los.',
+                    'disabled' => "L'edició de fitxers SVG està desactivada ja que pot provocar una pèrdua de qualitat en escalar-los.",
                 ],
 
             ],
@@ -566,7 +568,7 @@ return [
 
         'file_attachments_max_size_message' => 'Els fitxers pujats no poden superar els :max kilobytes.',
 
-        'no_merge_tag_search_results_message' => 'No s\'han trobat resultats d\'etiquetes de combinació.',
+        'no_merge_tag_search_results_message' => "No s'han trobat resultats d'etiquetes de combinació.",
 
         'mentions' => [
             'no_options_message' => 'No hi ha opcions disponibles.',
@@ -579,7 +581,7 @@ return [
             'align_center' => 'Alinear al centre',
             'align_end' => 'Alinear al final',
             'align_justify' => 'Justificar',
-            'align_start' => 'Alinear a l\'inici',
+            'align_start' => "Alinear a l'inici",
             'attach_files' => 'Adjuntar fitxers',
             'blockquote' => 'Bloc de cita',
             'bold' => 'Negreta',
@@ -692,7 +694,7 @@ return [
 
         'no_options_message' => 'No hi ha opcions disponibles.',
 
-        'no_search_results_message' => 'No s\'ha trobat cap opció que coincideixi amb la vostra cerca.',
+        'no_search_results_message' => "No s'ha trobat cap opció que coincideixi amb la vostra cerca.",
 
         'placeholder' => 'Trieu una opció',
 

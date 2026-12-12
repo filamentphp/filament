@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'subject' => 'ඔබගේ විද්‍යුත් තැපැල් ලිපිනය වෙනස් කෙරේ',

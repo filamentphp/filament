@@ -488,8 +488,8 @@ trait HasRecords
                 ...$this->getRecordClasses($record),
             ]); ?>"
             x-bind:class="{
-                <?= e($hasCollapsibleColumnsLayout ? '\'fi-ta-record-collapsed\': isCollapsed,' : ''); ?>
-                <?= e($this->getGrouping()?->isCollapsible() ? '\'fi-collapsed\': isGroupCollapsed(' . Js::from($recordGroupTitle) . '),' : ''); ?>
+                <?= e($hasCollapsibleColumnsLayout ? "'fi-ta-record-collapsed': isCollapsed," : ''); ?>
+                <?= e($this->getGrouping()?->isCollapsible() ? "'fi-collapsed': isGroupCollapsed(" . Js::from($recordGroupTitle) . '),' : ''); ?>
                 'fi-selected': <?= Js::from($recordIsSelectable)->toHtml() ?> && isRecordSelected(<?= Js::from($recordKey)->toHtml() ?>),
             }"
         >
@@ -843,7 +843,7 @@ trait HasRecords
                 <?= e($isReordering ? 'x-sortable-handle' : null); ?>
                 <?= $isReordering ? 'x-sortable-item="' . e($recordKey) . '"' : null; ?>
                 x-bind:class="{
-                    <?= e($isGroupCollapsible ? '\'fi-collapsed\': isGroupCollapsed(' . Js::from($recordGroupTitle) . '),' : ''); ?>
+                    <?= e($isGroupCollapsible ? "'fi-collapsed': isGroupCollapsed(" . Js::from($recordGroupTitle) . '),' : ''); ?>
                     'fi-selected': <?= Js::from($recordIsSelectable)->toHtml() ?> && isRecordSelected(<?= Js::from($recordKey)->toHtml() ?>),
                 }"
                 class="<?= Arr::toCssClasses([

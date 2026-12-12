@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
@@ -11,16 +13,16 @@ return [
             ],
 
             'add' => [
-                'label' => ':labelga qo\'shish',
+                'label' => ":labelga qo'shish",
 
                 'modal' => [
 
-                    'heading' => ':labelga qo\'shish',
+                    'heading' => ":labelga qo'shish",
 
                     'actions' => [
 
                         'add' => [
-                            'label' => 'Qo\'shish',
+                            'label' => "Qo'shish",
                         ],
 
                     ],
@@ -33,12 +35,12 @@ return [
 
                 'modal' => [
 
-                    'heading' => ':labelga qo\'shish',
+                    'heading' => ":labelga qo'shish",
 
                     'actions' => [
 
                         'add' => [
-                            'label' => 'Qo\'shish',
+                            'label' => "Qo'shish",
                         ],
 
                     ],
@@ -47,21 +49,21 @@ return [
             ],
 
             'delete' => [
-                'label' => 'O\'chirish',
+                'label' => "O'chirish",
             ],
 
             'edit' => [
 
-                'label' => 'O\'zgartirish',
+                'label' => "O'zgartirish",
 
                 'modal' => [
 
-                    'heading' => 'O\'zgartirish',
+                    'heading' => "O'zgartirish",
 
                     'actions' => [
 
                         'save' => [
-                            'label' => 'O\'zgarishlarni saqlash',
+                            'label' => "O'zgarishlarni saqlash",
                         ],
 
                     ],
@@ -71,19 +73,19 @@ return [
             ],
 
             'reorder' => [
-                'label' => 'Ko\'chirish',
+                'label' => "Ko'chirish",
             ],
 
             'move_down' => [
-                'label' => 'Pastga ko\'chirish',
+                'label' => "Pastga ko'chirish",
             ],
 
             'move_up' => [
-                'label' => 'Yuqoriga ko\'chirish',
+                'label' => "Yuqoriga ko'chirish",
             ],
 
             'collapse' => [
-                'label' => 'Yig\'ish',
+                'label' => "Yig'ish",
             ],
 
             'expand' => [
@@ -91,7 +93,7 @@ return [
             ],
 
             'collapse_all' => [
-                'label' => 'Barchasini yig\'ish',
+                'label' => "Barchasini yig'ish",
             ],
 
             'expand_all' => [
@@ -133,7 +135,7 @@ return [
                 ],
 
                 'drag_move' => [
-                    'label' => 'Ko\'chirish rejimi',
+                    'label' => "Ko'chirish rejimi",
                 ],
 
                 'flip_horizontal' => [
@@ -145,23 +147,23 @@ return [
                 ],
 
                 'move_down' => [
-                    'label' => 'Pastga ko\'chirish',
+                    'label' => "Pastga ko'chirish",
                 ],
 
                 'move_left' => [
-                    'label' => 'Chapga ko\'chirish',
+                    'label' => "Chapga ko'chirish",
                 ],
 
                 'move_right' => [
-                    'label' => 'O\'ngga ko\'chirish',
+                    'label' => "O'ngga ko'chirish",
                 ],
 
                 'move_up' => [
-                    'label' => 'Yuqoriga ko\'chirish',
+                    'label' => "Yuqoriga ko'chirish",
                 ],
 
                 'reset' => [
-                    'label' => 'Qayta o\'rnatish',
+                    'label' => "Qayta o'rnatish",
                 ],
 
                 'rotate_left' => [
@@ -169,7 +171,7 @@ return [
                 ],
 
                 'rotate_right' => [
-                    'label' => 'O\'ngga burish',
+                    'label' => "O'ngga burish",
                 ],
 
                 'set_aspect_ratio' => [
@@ -251,14 +253,14 @@ return [
         'actions' => [
 
             'add' => [
-                'label' => 'Qator qo\'shish',
+                'label' => "Qator qo'shish",
             ],
 
             'delete' => [
-                'label' => 'Qatorni o\'chirish',
+                'label' => "Qatorni o'chirish",
             ],
             'reorder' => [
-                'label' => 'Qatorni ko\'chirish',
+                'label' => "Qatorni ko'chirish",
             ],
 
         ],
@@ -266,7 +268,7 @@ return [
         'fields' => [
 
             'key' => [
-                'label' => 'Kalit so\'z',
+                'label' => "Kalit so'z",
             ],
 
             'value' => [
@@ -282,12 +284,12 @@ return [
             'attach_files' => 'Fayl biriktirish',
             'blockquote' => 'Iqtibos',
             'bold' => 'Qalin',
-            'bullet_list' => 'Nuqtalangan ro\'yxat',
+            'bullet_list' => "Nuqtalangan ro'yxat",
             'code_block' => 'Kod',
             'heading' => 'Sarlavha',
             'italic' => 'Burilgan',
             'link' => 'Havola',
-            'ordered_list' => 'Raqamli ro\'yxat',
+            'ordered_list' => "Raqamli ro'yxat",
             'redo' => 'Qaytarish',
             'strike' => 'Chizilgan',
             'table' => 'Jadval',
@@ -301,15 +303,15 @@ return [
         'actions' => [
 
             'add' => [
-                'label' => ':label qo\'shish',
+                'label' => ":label qo'shish",
             ],
 
             'add_between' => [
-                'label' => 'Orasiga qo\'shish',
+                'label' => "Orasiga qo'shish",
             ],
 
             'delete' => [
-                'label' => 'O\'chirish',
+                'label' => "O'chirish",
             ],
 
             'clone' => [
@@ -317,19 +319,19 @@ return [
             ],
 
             'reorder' => [
-                'label' => 'Ko\'chirish',
+                'label' => "Ko'chirish",
             ],
 
             'move_down' => [
-                'label' => 'Pastga ko\'chirish',
+                'label' => "Pastga ko'chirish",
             ],
 
             'move_up' => [
-                'label' => 'Yuqoriga ko\'chirish',
+                'label' => "Yuqoriga ko'chirish",
             ],
 
             'collapse' => [
-                'label' => 'Yig\'ish',
+                'label' => "Yig'ish",
             ],
 
             'expand' => [
@@ -337,7 +339,7 @@ return [
             ],
 
             'collapse_all' => [
-                'label' => 'Barchasini yig\'ish',
+                'label' => "Barchasini yig'ish",
             ],
 
             'expand_all' => [
@@ -356,7 +358,7 @@ return [
 
                 'actions' => [
                     'link' => 'Havola',
-                    'unlink' => 'Havolani o\'chirish',
+                    'unlink' => "Havolani o'chirish",
                 ],
 
                 'label' => 'URL',
@@ -371,14 +373,14 @@ return [
             'attach_files' => 'Fayl biriktirish',
             'blockquote' => 'Iqtibos',
             'bold' => 'Qalin',
-            'bullet_list' => 'Nuqtalangan ro\'yxat',
+            'bullet_list' => "Nuqtalangan ro'yxat",
             'code_block' => 'Kod',
             'h1' => 'Nomi',
             'h2' => 'Sarlavha',
             'h3' => 'Subtitr',
             'italic' => 'Burilgan',
             'link' => 'Havola',
-            'ordered_list' => 'Raqamli ro\'yxat',
+            'ordered_list' => "Raqamli ro'yxat",
             'redo' => 'Qaytarish',
             'strike' => 'Chizilgan',
             'underline' => 'Pastki chiziq',
@@ -441,7 +443,7 @@ return [
 
         'max_items_message' => 'Faqat :countta tanlash mumkin.',
 
-        'no_search_results_message' => 'So\'rovingizga mos keladigan natijalar yo\'q.',
+        'no_search_results_message' => "So'rovingizga mos keladigan natijalar yo'q.",
 
         'placeholder' => 'Variant tanlash',
 
@@ -463,7 +465,7 @@ return [
             ],
 
             'show_password' => [
-                'label' => 'Parolni ko\'rsatish',
+                'label' => "Parolni ko'rsatish",
             ],
 
         ],
@@ -474,7 +476,7 @@ return [
 
         'boolean' => [
             'true' => 'Ha',
-            'false' => 'Yo\'q',
+            'false' => "Yo'q",
         ],
 
     ],

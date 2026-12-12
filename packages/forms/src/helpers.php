@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Forms;
 
 if (! function_exists('Filament\Forms\array_move_after')) {

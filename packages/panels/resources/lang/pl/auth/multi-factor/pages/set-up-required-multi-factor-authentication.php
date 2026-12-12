@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Skonfiguruj uwierzytelnianie dwuskładnikowe (2FA)',

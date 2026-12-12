@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Cài đặt Bảo mật 2 bước (2FA)',

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'មានបញ្ហាក្នុងការផ្ទុកទំព័រ',

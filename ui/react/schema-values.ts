@@ -30,19 +30,36 @@ export function reconcileValues(
         values: Record<string, FormValue>,
     ) => {
         const shown = shownValues(values, fieldNames(schema))
+        const fieldCounts = new Map<string, number>()
         const found = new Map<
             string,
             {
                 type: string
                 props: Record<string, unknown>
+                hidden: boolean
                 convert: NonNullable<ComponentRenderer['convertValue']>
             }
         >()
-        const collect = (schema: SchemaComponent[], parent: string[]) => {
+        const collect = (
+            schema: SchemaComponent[],
+            parent: string[],
+            parentHidden: boolean,
+        ) => {
             const keys = renderKeys(schema)
             schema.forEach((component, index) => {
                 if (component.hidden) {
                     return
+                }
+                const hidden =
+                    parentHidden ||
+                    (component.hiddenWhen !== undefined &&
+                        evaluate(component.hiddenWhen, shown) === true)
+                if (
+                    'name' in component.props &&
+                    typeof component.props.name === 'string'
+                ) {
+                    const name = component.props.name
+                    fieldCounts.set(name, (fieldCounts.get(name) ?? 0) + 1)
                 }
                 const identity = [...parent, keys[index]!]
                 const convert = (
@@ -55,37 +72,49 @@ export function reconcileValues(
                         found.set(JSON.stringify(identity), {
                             type: component.type,
                             props,
+                            hidden,
                             convert,
                         })
                     }
                 }
-                collect(component.schema ?? [], identity)
+                collect(component.schema ?? [], identity, hidden)
             })
         }
-        collect(schema, [])
+        collect(schema, [], false)
 
-        return found
+        return { found, fieldCounts }
     }
     let previous = fields(previousSchema, previousValues)
     let current = fields(schema, values)
     const changed = new Set<string>()
-    const limit = Math.max(100, previous.size + current.size + 1)
+    const limit = Math.max(100, previous.found.size + current.found.size + 1)
 
     for (let iteration = 0; iteration < limit; iteration++) {
-        let converted = values
-        for (const [identity, field] of current) {
-            const before = previous.get(identity)
+        const conversions = new Map<string, FormValue>()
+        for (const [identity, field] of current.found) {
+            const before = previous.found.get(identity)
+            const name = field.props.name as string
             if (
                 !before ||
                 before.type !== field.type ||
-                before.props.name !== field.props.name
+                before.props.name !== name ||
+                (field.hidden && (current.fieldCounts.get(name) ?? 0) > 1)
             ) {
                 continue
             }
-            const name = field.props.name as string
             const value = ownValue(values, name) ?? null
             const next = field.convert(before.props, field.props, value)
-            if (sameValue(value, next)) {
+            // Visible variants must agree before either can replace the shared value.
+            const other = conversions.get(name)
+            conversions.set(
+                name,
+                other === undefined || sameValue(other, next) ? next : value,
+            )
+        }
+
+        let converted = values
+        for (const [name, next] of conversions) {
+            if (sameValue(ownValue(values, name) ?? null, next)) {
                 continue
             }
             if (converted === values) {

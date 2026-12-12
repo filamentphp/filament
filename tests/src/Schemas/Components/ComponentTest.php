@@ -108,7 +108,7 @@ it('invalidates cached repeater ancestry when an ancestor is attached to a diffe
         ->toBe($secondRepeater);
 });
 
-it('can access container\'s Livewire component', function (): void {
+it("can access container's Livewire component", function (): void {
     $component = (new Component)
         ->container(Schema::make($livewire = Livewire::make()));
 

@@ -101,7 +101,7 @@ describe('attaching records', function (): void {
             ->assertCanSeeTableRecords([$department]);
     });
 
-    it('can attach records by the relationship\'s related key when it is not the primary key', function (bool $isMultiple): void {
+    it("can attach records by the relationship's related key when it is not the primary key", function (bool $isMultiple): void {
         Schema::create('department_name_ticket', static function (Blueprint $table): void {
             $table->unsignedBigInteger('ticket_id');
             $table->string('department_name');
@@ -454,7 +454,7 @@ describe('option labels', function (): void {
             });
     });
 
-    it('returns `null` from `getOptionLabel()` for a value that only matches a record\'s key in the database', function (): void {
+    it("returns `null` from `getOptionLabel()` for a value that only matches a record's key in the database", function (): void {
         $ticket = Ticket::factory()->create();
         $department = Department::factory()->create();
 

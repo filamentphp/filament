@@ -261,7 +261,7 @@ describe('action lifecycle and configuration', function (): void {
             ]);
     });
 
-    it('can validate a bulk action\'s data', function (): void {
+    it("can validate a bulk action's data", function (): void {
         $posts = Post::factory()->count(10)->create();
 
         livewire(PostsTable::class)

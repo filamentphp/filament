@@ -490,7 +490,7 @@ it('requires installed Vite before selecting renderer dependencies', function (b
         '--skip-build' => true,
         '--no-interaction' => true,
     ])
-        ->expectsOutputToContain('Install your application\'s existing JavaScript dependencies, including Vite, before generating a JavaScript renderer.')
+        ->expectsOutputToContain("Install your application's existing JavaScript dependencies, including Vite, before generating a JavaScript renderer.")
         ->assertFailed();
 
     expect(File::exists($fieldPath))->toBeFalse();

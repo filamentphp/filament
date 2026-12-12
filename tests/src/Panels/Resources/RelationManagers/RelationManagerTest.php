@@ -1509,7 +1509,7 @@ it('resolves pivot columns and `modifyQueryUsing()` virtual columns across multi
         ->assertTableColumnStateSet('virtual_label', 'preserved', $departments[1]->getKey());
 });
 
-it('resolves a `BelongsToMany` record with the related model\'s primary key when `modifyQueryUsing()` adds a subquery via `addSelect()`', function (): void {
+it("resolves a `BelongsToMany` record with the related model's primary key when `modifyQueryUsing()` adds a subquery via `addSelect()`", function (): void {
     Department::factory()->count(2)->create();
     $department = Department::factory()->create();
     $ticket = Ticket::factory()->create();

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\FontProviders;
 
 use Illuminate\Contracts\Support\Htmlable;

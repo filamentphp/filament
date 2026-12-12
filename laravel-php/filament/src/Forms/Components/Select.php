@@ -62,11 +62,21 @@ class Select extends Field
     /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $placeholder = null;
 
+    protected int | Closure $searchDebounce = 300;
+
+    /** @var int | Expression<int> | Closure | null */
+    protected int | Expression | Closure | null $optionsLimit = null;
+
+    /** @var bool | Expression<bool> | Closure */
+    protected bool | Expression | Closure $isSearchCaseSensitive = false;
+
     protected ?Closure $searchOptionsUsing = null;
 
     protected ?Closure $resolveOptionsUsing = null;
 
     protected ?Closure $disableOptionWhen = null;
+
+    protected bool $hasDefault = false;
 
     public function getType(): string
     {
@@ -103,10 +113,58 @@ class Select extends Field
         return $this->evaluateBoolean($this->isMultiple, $context);
     }
 
+    public function default(mixed $value): static
+    {
+        $this->hasDefault = true;
+
+        return parent::default($value);
+    }
+
+    public function getDefault(Context $context): mixed
+    {
+        return (! $this->hasDefault && $this->isMultiple($context))
+            ? $this->fillValue($context, [])
+            : parent::getDefault($context);
+    }
+
     /** @param bool | Expression<bool> | Closure $condition */
     public function searchable(bool | Expression | Closure $condition = true): static
     {
         $this->isSearchable = $condition;
+
+        return $this;
+    }
+
+    public function searchDebounce(int | Closure $milliseconds): static
+    {
+        $this->searchDebounce = $milliseconds;
+
+        return $this;
+    }
+
+    public function getSearchDebounce(Context $context): int
+    {
+        $milliseconds = $context->prop('searchDebounce', $this->searchDebounce, $this);
+
+        if (! is_int($milliseconds) || $milliseconds < 0) {
+            throw new LogicException('searchDebounce() must be a non-negative integer number of milliseconds.');
+        }
+
+        return $milliseconds;
+    }
+
+    /** @param int | Expression<int> | Closure | null $limit */
+    public function optionsLimit(int | Expression | Closure | null $limit): static
+    {
+        $this->optionsLimit = $limit;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function caseSensitiveSearch(bool | Expression | Closure $condition = true): static
+    {
+        $this->isSearchCaseSensitive = $condition;
 
         return $this;
     }
@@ -239,8 +297,12 @@ class Select extends Field
             throw new LogicException('A select must configure searchOptionsUsing() and resolveOptionsUsing() together; the resolver validates chosen values.');
         }
 
-        if ($this->isMultiple === true && $this->default !== null && ! ($this->default instanceof Closure) && ! ($this->default instanceof Expression) && $this->default !== '') {
-            throw new LogicException('A multiple select does not support default(); fill the form instead.');
+        if (is_int($this->searchDebounce) && $this->searchDebounce < 0) {
+            throw new LogicException('searchDebounce() must be a non-negative integer number of milliseconds.');
+        }
+
+        if (is_int($this->optionsLimit) && $this->optionsLimit < 1) {
+            throw new LogicException('optionsLimit() must be a positive integer, or null for every match.');
         }
 
         if (is_array($this->searchResultsMessage) && $this->searchResultsMessage !== []) {
@@ -254,18 +316,13 @@ class Select extends Field
         }
     }
 
-    public function getDefault(Context $context): mixed
-    {
-        return $this->isMultiple($context) ? $this->fillValue($context, []) : parent::getDefault($context);
-    }
-
     /** @return list<array{value: string, label: string, disabled?: bool}> */
     public function getOptions(Context $context): array
     {
         $isolated = clone $context;
         $isolated->state = clone $context->state;
 
-        return $this->searchesServer() ? [] : $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->options, $isolated)));
+        return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->options, $isolated)));
     }
 
     /**
@@ -442,10 +499,22 @@ class Select extends Field
         foreach ($values as $value) {
             if (isset($labels[$value])) {
                 $optionLabels[$value] = $labels[$value];
+            } elseif ($this->searchesServer()) {
+                // Override any label remembered from an earlier search.
+                $optionLabels[$value] = $value;
             }
         }
 
-        if (! $this->searchesServer() && $this->disableOptionWhen === null && $this->options instanceof Expression) {
+        $optionsLimit = $context->prop('optionsLimit', $this->optionsLimit, $this);
+
+        if ($optionsLimit !== null && ! is_int($optionsLimit)) {
+            throw new LogicException('optionsLimit() must be a positive integer, or null for every match.');
+        }
+
+        // A callback or expression without a positive limit shows every match, as `null` does.
+        $optionsLimit = $optionsLimit !== null && $optionsLimit > 0 ? $optionsLimit : null;
+
+        if ($this->disableOptionWhen === null && $this->options instanceof Expression) {
             $context->prop('options', $this->options, $this);
         }
 
@@ -467,6 +536,9 @@ class Select extends Field
             'searchesServer' => $this->searchesServer(),
             'options' => $options,
             'optionLabels' => (object) $optionLabels,
+            'searchDebounce' => $this->getSearchDebounce($context),
+            'optionsLimit' => $optionsLimit,
+            'caseSensitiveSearch' => $this->evaluateBoolean($this->isSearchCaseSensitive, $context, 'caseSensitiveSearch'),
             'clearable' => $this->evaluateBoolean($this->isClearable, $context, 'clearable'),
             'noOptionsMessage' => $this->evaluateText($this->noOptionsMessage, $context, 'noOptionsMessage'),
             'noSearchResultsMessage' => $this->evaluateText($this->noSearchResultsMessage, $context, 'noSearchResultsMessage'),

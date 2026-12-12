@@ -135,7 +135,7 @@ class ActionsDemo extends Component implements HasActions, HasSchemas
             ->color('danger')
             ->requiresConfirmation()
             ->modalHeading('Delete post')
-            ->modalDescription('Are you sure you\'d like to delete this post? This cannot be undone.')
+            ->modalDescription("Are you sure you'd like to delete this post? This cannot be undone.")
             ->modalSubmitActionLabel('Yes, delete it')
             ->action(fn () => null);
     }

@@ -1,14 +1,16 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Désactiver',
 
     'modal' => [
 
-        'heading' => 'Désactiver l\'application d\'authentification',
+        'heading' => "Désactiver l'application d'authentification",
 
-        'description' => 'Êtes-vous sûr de vouloir arrêter d\'utiliser l\'application d\'authentification ? Désactiver cela supprimera une couche de sécurité supplémentaire de votre compte.',
+        'description' => "Êtes-vous sûr de vouloir arrêter d'utiliser l'application d'authentification ? Désactiver cela supprimera une couche de sécurité supplémentaire de votre compte.",
 
         'form' => [
             'password' => [
@@ -18,7 +20,7 @@ return [
 
             'code' => [
 
-                'label' => 'Entrez le code à 6 chiffres de l\'application d\'authentification',
+                'label' => "Entrez le code à 6 chiffres de l'application d'authentification",
 
                 'validation_attribute' => 'code',
 
@@ -57,7 +59,7 @@ return [
         'actions' => [
 
             'submit' => [
-                'label' => 'Désactiver l\'application d\'authentification',
+                'label' => "Désactiver l'application d'authentification",
             ],
 
         ],
@@ -67,7 +69,7 @@ return [
     'notifications' => [
 
         'disabled' => [
-            'title' => 'L\'application d\'authentification a été désactivée',
+            'title' => "L'application d'authentification a été désactivée",
         ],
 
     ],

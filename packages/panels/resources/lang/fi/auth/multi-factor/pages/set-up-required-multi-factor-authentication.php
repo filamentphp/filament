@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Ota kaksivaiheinen tunnistautuminen käyttöön (2FA)',

@@ -192,8 +192,18 @@ export interface MethodResponse<Result = unknown> {
 /** A semantic HTML heading level. */
 export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
 
+/** Shared disclosure configuration for mounted, presentation-only collapsing. */
+export interface DisclosureProps {
+    /** Enables a disclosure control. Defaults to false. */
+    collapsible?: boolean
+    /** Initial collapsed state, used until a user choice or stored preference exists. Defaults to false. */
+    collapsed?: boolean
+    /** Explicit, stable identity for opt-in collapse persistence; null or empty disables storage. */
+    collapsePersistenceKey?: string | null
+}
+
 /** The `props` of a `section` component. */
-export interface SectionProps {
+export interface SectionProps extends DisclosureProps {
     heading: string
     description: string | null
     /** The semantic heading element, independent of its appearance. Defaults to `h2`. */
@@ -286,6 +296,12 @@ export interface TextInputFieldProps extends FieldProps {
      * user types, which a disabled field disables.
      */
     revealable: boolean
+    /** Enables copying the displayed text, excluding affixes; concealed passwords cannot be copied. */
+    copyable?: boolean
+    /** Local success feedback, `Copied!` by default. */
+    copyMessage?: string
+    /** Success feedback duration in milliseconds, 2000 by default; nonpositive values use the default. */
+    copyMessageDuration?: number
     /** The lowest number a `numeric` or `integer` input accepts, or `null` for none. */
     minValue: number | null
     /** The highest number a `numeric` or `integer` input accepts, or `null` for none. */
@@ -312,9 +328,19 @@ export interface SelectFieldProps extends FieldProps {
     searchable: boolean
     /** Whether typing searches the server instead of filtering `options`. */
     searchesServer: boolean
+    /** The full local list, or the initial options shown while a server search is empty. */
     options: SelectOption[]
-    /** Labels of chosen values that aren't in `options`, such as server search results. */
+    /** Labels of chosen values, using the ID itself for unresolved remote choices. */
     optionLabels: Record<string, string>
+    /** How long typing must pause before a server search runs. */
+    searchDebounce: SelectSearchDebounce
+    /**
+     * The most matching options the list shows while the user can filter
+     * it, or `null` for every match. Chosen values keep their labels.
+     */
+    optionsLimit: SelectOptionsLimit | null
+    /** Whether filtering `options` matches letter case instead of using the default language-aware search. */
+    caseSensitiveSearch: boolean
     /**
      * Whether a single select has a button that returns it to nothing
      * chosen. Clearing a required select still fails on submit.
@@ -324,7 +350,7 @@ export interface SelectFieldProps extends FieldProps {
     noOptionsMessage: string | null
     /** Shown when no option matches the search. */
     noSearchResultsMessage: string | null
-    /** Shown before the user types in a select that searches the server. */
+    /** Shown before the user types when there are no initial options. */
     searchPrompt: string | null
     /** Shown while a server search loads. */
     searchingMessage: string | null
@@ -346,6 +372,19 @@ export interface SelectFieldProps extends FieldProps {
     /** The accessible label of a single select's clear button, in which `:label` is the field's label. */
     clearActionLabel: string | null
 }
+
+/**
+ * Milliseconds.
+ * @minimum 0
+ * @asType integer
+ */
+export type SelectSearchDebounce = number
+
+/**
+ * @minimum 1
+ * @asType integer
+ */
+export type SelectOptionsLimit = number
 
 /** Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback. */
 export type SelectPluralMessage = Partial<

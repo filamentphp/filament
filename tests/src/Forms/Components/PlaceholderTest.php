@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Forms\Components;
 
 use Filament\Forms\Components\Placeholder;

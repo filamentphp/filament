@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'single' => [
@@ -56,14 +58,14 @@ return [
 
             'deleted_partial' => [
                 'title' => 'Supprimé :count sur :total',
-                'missing_authorization_failure_message' => 'Vous n\'avez pas la permission de supprimer :count.',
-                'missing_processing_failure_message' => ':count n\'ont pas pu être supprimés.',
+                'missing_authorization_failure_message' => "Vous n'avez pas la permission de supprimer :count.",
+                'missing_processing_failure_message' => ":count n'ont pas pu être supprimés.",
             ],
 
             'deleted_none' => [
                 'title' => 'Échec de la suppression',
-                'missing_authorization_failure_message' => 'Vous n\'avez pas la permission de supprimer :count.',
-                'missing_processing_failure_message' => ':count n\'ont pas pu être supprimés.',
+                'missing_authorization_failure_message' => "Vous n'avez pas la permission de supprimer :count.",
+                'missing_processing_failure_message' => ":count n'ont pas pu être supprimés.",
             ],
 
         ],

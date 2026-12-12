@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Inici de sessió',
@@ -30,7 +32,7 @@ return [
         ],
 
         'remember' => [
-            'label' => 'Recorda\'m',
+            'label' => "Recorda'm",
         ],
 
         'actions' => [
@@ -47,7 +49,7 @@ return [
 
         'heading' => 'Verifica la teva identitat',
 
-        'subheading' => 'Per continuar amb l\'inici de sessió, has de verificar la teva identitat.',
+        'subheading' => "Per continuar amb l'inici de sessió, has de verificar la teva identitat.",
 
         'form' => [
 

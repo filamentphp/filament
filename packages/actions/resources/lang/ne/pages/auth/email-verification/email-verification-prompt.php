@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'तपाईंको ईमेल ठेगाना प्रमाणित गर्नुहोस्',

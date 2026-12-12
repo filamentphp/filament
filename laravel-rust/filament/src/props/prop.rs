@@ -230,6 +230,24 @@ impl From<&str> for Prop<String> {
     }
 }
 
+impl From<&str> for Prop<Option<String>> {
+    fn from(value: &str) -> Self {
+        Self::fixed(Some(value.to_owned()))
+    }
+}
+
+impl From<String> for Prop<Option<String>> {
+    fn from(value: String) -> Self {
+        Self::fixed(Some(value))
+    }
+}
+
+impl From<Option<String>> for Prop<Option<String>> {
+    fn from(value: Option<String>) -> Self {
+        Self::fixed(value)
+    }
+}
+
 impl<C: Into<Component>> From<Vec<C>> for Prop<Vec<Component>> {
     fn from(components: Vec<C>) -> Self {
         Self::fixed(components.into_iter().map(Into::into).collect())

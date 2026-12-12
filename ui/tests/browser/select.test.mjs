@@ -107,6 +107,110 @@ test('a searchable `Select` filters local options, handles no matches, and prese
     await expect(control).toHaveText('Published')
 })
 
+test('a `Select` limits matches, preserves labels and restores initial options after searching', async (context) => {
+    const queries = []
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const page = await renderSelect(
+        context,
+        async (route) => {
+            const { query, startedAt } = route.request().postDataJSON()
+            queries.push({ query, startedAt })
+            if (query === 'slow') {
+                await release.promise
+            }
+
+            return route.fulfill({
+                json: [{ value: query, label: `Person ${query}` }],
+            })
+        },
+        '/tuning',
+    )
+    const country = page.getByRole('combobox', { name: 'Country', exact: true })
+
+    await expect(country).toHaveText('Sweden')
+    await country.click()
+    await expect(page.getByRole('option')).toHaveText(['France', 'Germany'])
+    const countrySearch = page.getByLabel('Search country', { exact: true })
+    await countrySearch.fill('swe')
+    await expect(page.getByRole('option')).toHaveText([/^Sweden/])
+    await expect(page.getByRole('option')).toHaveAttribute(
+        'aria-selected',
+        'true',
+    )
+    await countrySearch.fill('osterr')
+    await expect(page.getByRole('option')).toHaveText(['Österreich'])
+    await countrySearch.fill('foroyar')
+    await expect(page.getByRole('option')).toHaveText(['Føroyar'])
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('combobox', { name: 'Code', exact: true }).click()
+    await page.getByLabel('Search code', { exact: true }).fill('abc')
+    await expect(page.getByRole('option')).toHaveText(['abc'])
+    await page.keyboard.press('Escape')
+
+    const owner = page.getByRole('combobox', { name: 'Owner', exact: true })
+    await expect(owner).toHaveText('Grace Hopper')
+    await owner.click()
+    await expect(page.getByRole('option')).toHaveText(['Ada'])
+    await expect(page.getByText('Start typing to search.')).toHaveCount(0)
+    const input = page.getByLabel('Search owner', { exact: true })
+    const start = await page.evaluate(() => Date.now() + 1000)
+    await page.clock.pauseAt(start)
+    await input.fill('Gr')
+    await page.clock.runFor(600)
+    await expect(page.getByRole('option')).toHaveText(['Person Gr'])
+    assert.deepEqual(queries, [{ query: 'Gr', startedAt: start + 600 }])
+    for (const action of ['clear', 'switch to local']) {
+        const pending = page.waitForRequest('**/search')
+        await input.fill('slow')
+        await page.clock.runFor(600)
+        const request = await pending
+        const aborted = page.waitForEvent(
+            'requestfailed',
+            (failed) => failed === request,
+        )
+        if (action === 'clear') {
+            await input.clear()
+            await expect(page.getByRole('option')).toHaveText(['Ada'])
+            await page.clock.runFor(600)
+            assert.deepEqual(
+                queries.map(({ query }) => query),
+                ['Gr', 'slow'],
+            )
+        } else {
+            await input.press('F3')
+        }
+        await aborted
+    }
+    release.resolve()
+
+    await input.fill('Ad')
+    await expect(page.getByRole('option')).toHaveText(['Ada'])
+    await input.press('F3')
+    await page.clock.runFor(600)
+    await expect(page.getByRole('option')).toHaveText(['Person Ad'])
+    await input.press('F2')
+    await expect(
+        page.getByRole('button', { name: 'Remove Grace Hopper' }),
+    ).toBeVisible()
+    await owner.click()
+    await expect(owner).toHaveValue('')
+    await expect(page.getByRole('option')).toHaveText(['Ada'])
+    await page.getByRole('option', { name: 'Ada' }).click()
+    await expect(
+        page.getByRole('button', { name: 'Remove Ada Lovelace' }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Mark Ada unavailable' }).click()
+    await expect(
+        page.getByRole('group', { name: 'ada', exact: true }),
+    ).toHaveText('ada')
+    await expect(
+        page.getByRole('button', { name: 'Remove ada', exact: true }),
+    ).toBeVisible()
+})
+
 test('a multiple `Select` filters, adds and removes chips, restores its placeholder, and resets', async (context) => {
     const page = await renderSelect(context, undefined, '/local')
     const control = page.getByRole('combobox', { name: 'Topics', exact: true })
@@ -190,6 +294,110 @@ test('selected options that become disabled retain labels and can be cleared or 
     await expect(page.getByLabel('Controlled values')).toHaveText(
         JSON.stringify({ single: null, multiple: [] }),
     )
+})
+
+async function renderBoundSelect(context, example) {
+    const page = await renderSelect(context, undefined, `/bound?${example}`)
+    const url = 'http://select.test/bound'
+    await page.route(url, (route) => route.fulfill({ json: { result: null } }))
+    const button = page.getByRole('button', { name: 'Save', exact: true })
+    async function save() {
+        const response = page.waitForResponse(url)
+        await button.click()
+        const request = (await response).request().postDataJSON()
+        await expect(button).toBeEnabled()
+        return request.state
+    }
+
+    return { page, save }
+}
+
+test('a `Select` in a section header submits the new mode even while the header is hidden', async (context) => {
+    const { page, save } = await renderBoundSelect(context, 'header')
+    const mode = page.getByRole('textbox', { name: 'Mode' })
+    const display = page.getByRole('textbox', { name: 'Display' })
+    const header = page.locator('section header')
+    const control = header.getByRole('combobox', { name: 'Topics' })
+    const choices = header.getByRole('button', { name: /^Remove / })
+
+    await expect(choices.nth(0)).toHaveAccessibleName('Remove Published')
+    await expect(choices.nth(1)).toHaveAccessibleName('Remove Draft')
+    await display.fill('off')
+    await expect(header).toHaveCount(0)
+    await mode.fill('single')
+    assert.equal((await save())['header.topics'], 'published')
+    await display.fill('shown')
+    await expect(control).toHaveText('Published')
+
+    await display.fill('off')
+    await expect(header).toHaveCount(0)
+    await mode.fill('multiple')
+    assert.deepEqual((await save())['header.topics'], ['published'])
+    await display.fill('shown')
+    await expect(choices).toHaveCount(1)
+
+    await choices.click()
+    await mode.fill('single')
+    await expect(control).toHaveText('Choose topics')
+    assert.equal((await save())['header.topics'], null)
+    await mode.fill('multiple')
+    await expect(choices).toHaveCount(0)
+    assert.deepEqual((await save())['header.topics'], [])
+})
+
+test('hidden selects inside a custom layout leave visible fields at the same paths alone', async (context) => {
+    const { page, save } = await renderBoundSelect(context, 'aliases')
+    const topics = page.getByRole('combobox', { name: 'Topics', exact: true })
+    for (const label of ['Published', 'Draft']) {
+        await topics.fill(label)
+        await page.getByRole('option', { name: label, exact: true }).click()
+        await topics.press('Escape')
+    }
+    const display = page.getByRole('textbox', { name: 'Display' })
+    await display.fill('shown')
+
+    const state = await save()
+    assert.deepEqual(state.topics, ['published', 'draft'])
+    assert.equal(state.mode, 'multiple')
+
+    await display.fill('closed')
+    await display.fill('away')
+    await expect(page.getByRole('combobox')).toHaveCount(0)
+    await display.fill('shown')
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(2)
+    assert.deepEqual((await save()).topics, ['published', 'draft'])
+
+    await display.fill('both')
+    await expect(
+        page.getByRole('combobox', { name: 'Alternate topics' }),
+    ).toBeVisible()
+    assert.deepEqual((await save()).topics, ['published', 'draft'])
+    await page
+        .getByRole('textbox', { name: 'Mode', exact: true })
+        .fill('single')
+    assert.equal((await save()).topics, 'published')
+    await display.fill('shown')
+    await page
+        .getByRole('textbox', { name: 'Mode', exact: true })
+        .fill('multiple')
+
+    await display.fill('off')
+    await expect(
+        page.getByRole('combobox', { name: 'Alternate topics' }),
+    ).toHaveText('Published')
+    assert.equal((await save()).topics, 'published')
+    await display.fill('shown')
+    assert.deepEqual((await save()).topics, ['published'])
+})
+
+test('switching an empty scalar `Select` to multiple submits no blank option', async (context) => {
+    const { page, save } = await renderBoundSelect(context, 'blank')
+    await page.getByRole('textbox', { name: 'Mode' }).fill('multiple')
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0)
+    await expect(
+        page.getByRole('combobox', { name: 'Topics' }),
+    ).toHaveAttribute('placeholder', 'Choose topics')
+    assert.deepEqual((await save()).topics, [])
 })
 
 test('controlled `Select` values follow user changes, replacement, and clearing for both selection modes', async (context) => {

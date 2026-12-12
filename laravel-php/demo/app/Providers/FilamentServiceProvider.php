@@ -156,7 +156,7 @@ class FilamentServiceProvider extends ServiceProvider
                                 Form::make('publishing')
                                     ->submitActionLabel('Save publication')
                                     ->fillUsing(static fn (Request $request) => $request->session()->get('publication', [
-                                        'status' => 'draft', 'country' => 'gb', 'city' => 'london', 'topics' => ['guides'], 'reviewer' => '1',
+                                        'status' => 'draft', 'country' => 'gb', 'city' => 'london', 'reviewer' => '1',
                                     ]))
                                     ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('publication', $data))
                                     ->schema([
@@ -181,6 +181,7 @@ class FilamentServiceProvider extends ServiceProvider
                                             )),
                                         Select::make('topics')
                                             ->multiple()
+                                            ->default(['guides'])
                                             ->searchable()
                                             ->placeholder('Choose topics')
                                             ->options(['guides' => 'Guides', 'news' => 'News', 'releases' => 'Releases'])

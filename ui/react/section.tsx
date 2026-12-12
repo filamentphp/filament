@@ -1,16 +1,27 @@
-import { type ReactNode, useId } from 'react'
+import { type ReactNode, useContext, useId } from 'react'
 
 import type { SectionProps } from '../core/contract'
+import {
+    DisabledFieldsetContext,
+    Disclosure,
+    DisclosurePanel,
+    DisclosureTrigger,
+} from './disclosure'
 
 export function Section({
     heading,
     description,
     headingLevel = 'h2',
     aside = false,
+    collapsible = false,
+    collapsed = false,
+    collapsePersistenceKey,
+    componentKey,
     children,
     header,
     footer,
 }: SectionProps & {
+    componentKey?: string
     children?: ReactNode
     header?: ReactNode
     footer?: ReactNode
@@ -19,18 +30,32 @@ export function Section({
     const descriptionId = useId()
     const hasHeading = Boolean(heading?.trim())
     const hasDescription = Boolean(description?.trim())
-    const hasHeader = hasHeading || hasDescription || Boolean(header)
+    const inDisabledFieldset = useContext(DisabledFieldsetContext)
+    const canCollapse =
+        collapsible && !inDisabledFieldset && Boolean(children || footer)
+    const hasHeader =
+        hasHeading || hasDescription || Boolean(header) || canCollapse
     // Expressions can change props in the browser. Never use an arbitrary element name.
     const Heading = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(headingLevel)
         ? headingLevel
         : 'h2'
 
     return (
-        <section
+        <Disclosure
             className="fi-section"
-            data-aside={aside && hasHeader ? '' : undefined}
-            aria-labelledby={hasHeading ? headingId : undefined}
-            aria-describedby={hasDescription ? descriptionId : undefined}
+            collapsible={canCollapse}
+            collapsed={collapsed}
+            collapsePersistenceKey={collapsePersistenceKey}
+            componentKey={componentKey}
+            render={
+                <section
+                    data-aside={aside && hasHeader ? '' : undefined}
+                    aria-labelledby={hasHeading ? headingId : undefined}
+                    aria-describedby={
+                        hasDescription ? descriptionId : undefined
+                    }
+                />
+            }
         >
             {hasHeader && (
                 <header className="fi-section-header">
@@ -50,6 +75,29 @@ export function Section({
                             {description}
                         </p>
                     )}
+                    {canCollapse && (
+                        <DisclosureTrigger
+                            className="fi-section-toggle"
+                            aria-labelledby={hasHeading ? headingId : undefined}
+                            aria-label={
+                                hasHeading ? undefined : 'Toggle section'
+                            }
+                        >
+                            <svg
+                                viewBox="0 0 20 20"
+                                fill="none"
+                                aria-hidden="true"
+                            >
+                                <path
+                                    d="m6 8 4 4 4-4"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                />
+                            </svg>
+                        </DisclosureTrigger>
+                    )}
                     {header && (
                         <div className="fi-section-header-content">
                             {header}
@@ -58,15 +106,15 @@ export function Section({
                 </header>
             )}
             {(children || footer) && (
-                <div className="fi-section-body">
+                <DisclosurePanel className="fi-section-body">
                     {children && (
                         <div className="fi-section-content">{children}</div>
                     )}
                     {footer && (
                         <div className="fi-section-footer">{footer}</div>
                     )}
-                </div>
+                </DisclosurePanel>
             )}
-        </section>
+        </Disclosure>
     )
 }

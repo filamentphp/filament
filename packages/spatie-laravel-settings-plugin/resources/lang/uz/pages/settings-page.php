@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'form' => [
@@ -7,7 +9,7 @@ return [
         'actions' => [
 
             'save' => [
-                'label' => 'O\'zgarishlarni saqlash',
+                'label' => "O'zgarishlarni saqlash",
             ],
 
         ],

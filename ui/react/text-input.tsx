@@ -17,9 +17,10 @@ import {
     NumberInputGroup,
     NumberInputIncrement,
 } from '@ui-sdk/react/number-input'
-import { useId, useState, type KeyboardEventHandler } from 'react'
+import { useId, useRef, useState, type KeyboardEventHandler } from 'react'
 
 import type { FormValue, TextInputFieldProps } from '../core/contract'
+import { useClipboard } from './clipboard'
 import { useField } from './component-methods'
 
 /** The input types the server validates; an expression may work out another, which shows as text, as the server treats it. */
@@ -54,8 +55,67 @@ export interface TextInputProps {
     suffix?: string
     /** Whether a password input has a button that reveals and hides what the user types. */
     revealable?: boolean
+    /** Copies the displayed value, without affixes. Passwords must first be revealed. */
+    copyable?: boolean
+    /** Local success feedback. Defaults to `Copied!`. */
+    copyMessage?: string
+    /** Success feedback duration in milliseconds. Defaults to 2000. */
+    copyMessageDuration?: number
     /** Values the browser suggests as the user types, which don't limit the value. */
     datalist?: string[]
+}
+
+function useInputClipboard({
+    label,
+    disabled,
+    copyable,
+    copyMessage,
+    copyMessageDuration,
+}: Pick<
+    TextInputProps,
+    'label' | 'disabled' | 'copyable' | 'copyMessage' | 'copyMessageDuration'
+>) {
+    const inputRef = useRef<HTMLInputElement>(null)
+    const { copy, feedback, pending } = useClipboard({
+        disabled: disabled || !copyable,
+        copyMessage,
+        copyMessageDuration,
+    })
+
+    return {
+        inputRef,
+        copyButton: copyable && (
+            <button
+                type="button"
+                className="fi-input-wrp-copy-btn"
+                aria-label={`Copy ${label}`}
+                disabled={disabled}
+                aria-disabled={pending || undefined}
+                onPointerDown={(event) => {
+                    // Blurring before the click can round a number or send a live update.
+                    if (
+                        event.button === 0 &&
+                        inputRef.current?.matches(':focus')
+                    ) {
+                        event.preventDefault()
+                    }
+                }}
+                onClick={() => copy(inputRef.current?.value ?? '')}
+            >
+                Copy
+            </button>
+        ),
+        copyFeedback: copyable && (
+            <span
+                role="status"
+                aria-atomic="true"
+                dir="auto"
+                className="fi-clipboard-feedback"
+            >
+                {feedback}
+            </span>
+        ),
+    }
 }
 
 export function TextInput({
@@ -82,6 +142,9 @@ export function TextInput({
     suffix,
     revealable,
     datalist,
+    copyable,
+    copyMessage,
+    copyMessageDuration,
 }: TextInputProps) {
     const datalistId = useId()
     // An expression may work out `null`, and repeated values would share a React key.
@@ -104,6 +167,14 @@ export function TextInput({
     }
     const isRevealable = type === 'password' && revealable === true
     const [revealed, setRevealed] = useState(false)
+    const { inputRef, copyButton, copyFeedback } = useInputClipboard({
+        label,
+        disabled,
+        copyable:
+            copyable && (type !== 'password' || (isRevealable && revealed)),
+        copyMessage,
+        copyMessageDuration,
+    })
 
     // A disabled input disables its toggle, and a type that changes away from a password may
     // change back, so either hides the password rather than leave it shown.
@@ -144,6 +215,7 @@ export function TextInput({
                 >
                     {prefixText}
                     <PasswordInputControl
+                        ref={inputRef}
                         id={id}
                         className="fi-input"
                         onBlur={onBlur}
@@ -164,11 +236,13 @@ export function TextInput({
                         />
                     </PasswordInputToggle>
                     {suffixText}
+                    {copyButton}
                 </PasswordInput>
             ) : (
                 <InputGroup className="fi-input-wrp">
                     {prefixText}
                     <Input
+                        ref={inputRef}
                         id={id}
                         className="fi-input"
                         type={knownTypes.includes(type) ? type : 'text'}
@@ -188,8 +262,10 @@ export function TextInput({
                         )}
                     />
                     {suffixText}
+                    {copyButton}
                 </InputGroup>
             )}
+            {copyFeedback}
             {hasDatalist && (
                 <datalist id={datalistId}>
                     {suggestions.map((suggestion) => (
@@ -237,7 +313,18 @@ function NumberInputField({
     step,
     required,
     disabled,
+    copyable,
+    copyMessage,
+    copyMessageDuration,
 }: TextInputFieldProps & { field: ReturnType<typeof useField> }) {
+    const { inputRef, copyButton, copyFeedback } = useInputClipboard({
+        label,
+        disabled,
+        copyable,
+        copyMessage,
+        copyMessageDuration,
+    })
+
     return (
         <Field
             name={name}
@@ -262,6 +349,7 @@ function NumberInputField({
                         <span className="fi-input-wrp-prefix">{prefix}</span>
                     )}
                     <NumberInputControl
+                        ref={inputRef}
                         id={field.id}
                         className="fi-input"
                         placeholder={placeholder || undefined}
@@ -282,8 +370,10 @@ function NumberInputField({
                     >
                         <span aria-hidden="true">+</span>
                     </NumberInputIncrement>
+                    {copyButton}
                 </NumberInputGroup>
             </NumberInput>
+            {copyFeedback}
             {helperText && (
                 <FieldDescription
                     id={field.descriptionId}

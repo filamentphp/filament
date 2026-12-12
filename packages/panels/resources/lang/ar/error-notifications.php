@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'حدث خطأ أثناء تحميل الصفحة',

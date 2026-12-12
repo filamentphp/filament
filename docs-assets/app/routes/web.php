@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use App\Livewire\ActionsCrudDemo;
 use App\Livewire\ActionsDemo;
 use App\Livewire\ComponentsDemo;

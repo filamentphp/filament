@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'راه‌اندازی تأیید هویت دو مرحله‌ای (2FA)',

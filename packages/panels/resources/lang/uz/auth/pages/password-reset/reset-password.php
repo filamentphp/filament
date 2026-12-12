@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
-    'title' => 'Parolni qayta o\'rnatish',
+    'title' => "Parolni qayta o'rnatish",
 
-    'heading' => 'Parolni qayta o\'rnatish',
+    'heading' => "Parolni qayta o'rnatish",
 
     'form' => [
 
@@ -24,7 +26,7 @@ return [
         'actions' => [
 
             'reset' => [
-                'label' => 'Parolni qayta o\'rnatish',
+                'label' => "Parolni qayta o'rnatish",
             ],
 
         ],
@@ -34,8 +36,8 @@ return [
     'notifications' => [
 
         'throttled' => [
-            'title' => 'Urinishlar juda ko\'p',
-            'body' => 'Iltimos, :seconds soniyadan so\'ng qayta urinib ko\'ring.',
+            'title' => "Urinishlar juda ko'p",
+            'body' => "Iltimos, :seconds soniyadan so'ng qayta urinib ko'ring.",
         ],
 
     ],

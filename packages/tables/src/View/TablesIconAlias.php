@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tables\View;
 
 use Filament\QueryBuilder\View\QueryBuilderIconAlias;

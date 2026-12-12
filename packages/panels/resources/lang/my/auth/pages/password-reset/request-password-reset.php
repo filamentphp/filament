@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'title' => 'သင့်စကားဝှက်ကို ပြန်လည်သတ်မှတ်ပါ',
     'heading' => 'စကားဝှက် မေ့နေပါသလား။',

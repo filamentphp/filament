@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'label' => 'မေးမြန်းချက် တည်ဆောက်ကိရိယာ',
     'form' => [

@@ -146,6 +146,25 @@ A typed number snaps to the nearest step when the user leaves the input. A step 
 
 <DynamicSetting language="go" methods="Step()" expressions="browser" />
 
+## Copying the input value
+
+Use `Copyable(true)` to show a copy button. Copying requires a secure context, such as HTTPS, a user gesture and browser Clipboard API support. Enable it only for values the user may copy. The button copies the displayed text, including unsaved edits, without the prefix or suffix. Disabled inputs cannot be copied. Users must first reveal a password using the toggle enabled by `Revealable(true)`.
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewTextInput("reference").
+	Copyable(true).
+	CopyMessage("Reference copied").
+	CopyMessageDuration(3000)
+```
+
+Copying is off by default. The success message defaults to `Copied!` and remains visible for `2000` milliseconds. It is announced politely to assistive technology. If copying is unavailable or fails, the field shows guidance to copy manually; it does not report success. Copying does not call a server action, retrieve another value or send a notification.
+
+<DynamicSetting language="go" methods="Copyable() CopyMessage() CopyMessageDuration()" expressions="browser" />
+
+Each setter replaces only its own setting. For example, `Copyable(false)` disables copying without resetting the message or duration; a later `Copyable(true)` uses those settings again. Replaced callbacks do not run. Duration callbacks and expressions return `float64` milliseconds.
+
 ## Setting the default value
 
 You may set the value the input starts with when the form has none, using the `Default()` method:

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Weka uthibitishaji wa hatua mbili (2FA)',

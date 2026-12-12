@@ -19,7 +19,7 @@ trait HasCacheStore
         $cache = Cache::store();
 
         if (! ($cache instanceof Repository)) {
-            throw new LogicException('The cache store must use Laravel\'s cache repository to use multi-factor authentication.');
+            throw new LogicException("The cache store must use Laravel's cache repository to use multi-factor authentication.");
         }
 
         return $cache;

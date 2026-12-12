@@ -96,7 +96,7 @@ describe('registering and calling actions', function (): void {
             ->assertFormComponentActionHalted('textInput', 'halt');
     });
 
-    it('can validate an action\'s data', function (): void {
+    it("can validate an action's data", function (): void {
         livewire(Actions::class)
             ->callAction(TestAction::make('setValue')->schemaComponent('textInput'), data: [
                 'value' => null,
@@ -262,7 +262,7 @@ describe('state access', function (): void {
 });
 
 describe('mounting the same action more than once', function (): void {
-    it('keeps the open modal\'s arguments when mounting the action again is refused', function (): void {
+    it("keeps the open modal's arguments when mounting the action again is refused", function (): void {
         $component = livewire(TestComponentWithArgumentDependentAction::class)
             ->call('mountAction', 'preview', ['item' => 'published'], ['schemaComponent' => 'form.name'])
             ->assertMountedActionModalSee('Previewing published')

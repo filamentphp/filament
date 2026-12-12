@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Constructor de consultes',
@@ -135,8 +137,8 @@ return [
             'is_year' => [
 
                 'label' => [
-                    'direct' => 'És a l\'any',
-                    'inverse' => 'No és a l\'any',
+                    'direct' => "És a l'any",
+                    'inverse' => "No és a l'any",
                 ],
 
                 'summary' => [

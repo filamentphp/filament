@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'সম্পর্কিত রেকর্ড পরিচালনা করুন',

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'ද්වි-පියවර සත්‍යාපනය (2FA) පිහිටුවන්න',

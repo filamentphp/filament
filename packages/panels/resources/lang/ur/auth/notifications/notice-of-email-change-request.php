@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'subject' => 'آپ کا ای میل ایڈریس تبدیل کیا جا رہا ہے',

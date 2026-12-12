@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Конструктор запитів',
@@ -15,7 +17,7 @@ return [
             'label' => 'Групи',
 
             'block' => [
-                'label' => 'Дизґ\'юнкція (OR)',
+                'label' => "Дизґ'юнкція (OR)",
                 'or' => 'АБО',
             ],
 

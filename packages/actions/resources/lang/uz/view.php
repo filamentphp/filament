@@ -1,14 +1,16 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'single' => [
 
-        'label' => 'Ko\'rish',
+        'label' => "Ko'rish",
 
         'modal' => [
 
-            'heading' => ':labelni ko\'rish',
+            'heading' => ":labelni ko'rish",
 
             'actions' => [
 

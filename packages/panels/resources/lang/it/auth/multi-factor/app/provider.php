@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'management_schema' => [
@@ -8,7 +10,7 @@ return [
 
             'label' => 'App di autenticazione',
 
-            'below_content' => 'Utilizza un\'app sicura per generare un codice temporaneo per la verifica dell\'accesso.',
+            'below_content' => "Utilizza un'app sicura per generare un codice temporaneo per la verifica dell'accesso.",
 
             'messages' => [
                 'enabled' => 'Abilitato',
@@ -25,7 +27,7 @@ return [
 
         'code' => [
 
-            'label' => 'Inserisci il codice di 6 cifre dall\'app di autenticazione',
+            'label' => "Inserisci il codice di 6 cifre dall'app di autenticazione",
 
             'validation_attribute' => 'code',
 

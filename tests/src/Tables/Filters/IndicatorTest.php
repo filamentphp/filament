@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Tables\Filters\Indicator;
 use Filament\Tests\Tables\TestCase;
 

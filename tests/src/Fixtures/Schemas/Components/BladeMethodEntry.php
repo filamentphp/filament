@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Fixtures\Schemas\Components;
 
 use Filament\Infolists\Components\Entry;

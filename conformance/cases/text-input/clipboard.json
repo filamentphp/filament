@@ -1,0 +1,168 @@
+{
+    "description": "Clipboard settings are opt-in, with fixed, callback and browser-expression props. Replacing settings discards old callbacks. PHP's grouped declaration restores omitted defaults; Rust and Go replace each setting independently, retaining other settings when toggling copyability. Configuration does not retrieve a server value or invoke an action.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "clipboard",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "old": { "mode": "" },
+                    "state": { "mode": "enabled" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": "$any",
+                    "schema": [
+                        { "$etc": true, "key": "clipboard.mode" },
+                        {
+                            "$etc": true,
+                            "key": "clipboard.defaults",
+                            "props": {
+                                "$etc": true,
+                                "copyable": false,
+                                "copyMessage": "Copied!",
+                                "copyMessageDuration": 2000
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "clipboard.fixed",
+                            "props": {
+                                "$etc": true,
+                                "copyable": true,
+                                "copyMessage": "Reference copied",
+                                "copyMessageDuration": 3500.5
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "clipboard.callback",
+                            "props": {
+                                "$etc": true,
+                                "copyable": true,
+                                "copyMessage": "Ready",
+                                "copyMessageDuration": 3000
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "clipboard.expression",
+                            "props": {
+                                "$etc": true,
+                                "copyable": true,
+                                "copyMessage": "Ready",
+                                "copyMessageDuration": 3000
+                            },
+                            "expressions": {
+                                "copyable": {
+                                    "eq": [
+                                        { "state": "mode" },
+                                        { "value": "enabled" }
+                                    ]
+                                },
+                                "copyMessage": {
+                                    "if": [
+                                        {
+                                            "eq": [
+                                                { "state": "mode" },
+                                                { "value": "enabled" }
+                                            ]
+                                        },
+                                        { "value": "Ready" },
+                                        { "value": "Waiting" }
+                                    ]
+                                },
+                                "copyMessageDuration": {
+                                    "if": [
+                                        {
+                                            "eq": [
+                                                { "state": "mode" },
+                                                { "value": "enabled" }
+                                            ]
+                                        },
+                                        { "value": 3000 },
+                                        { "value": 1000 }
+                                    ]
+                                }
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "clipboard.reset",
+                            "props": {
+                                "$etc": true,
+                                "copyable": true,
+                                "copyMessage": "Copied!",
+                                "copyMessageDuration": 2000
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "clipboard.disabled",
+                            "props": {
+                                "$etc": true,
+                                "disabled": true,
+                                "copyable": false,
+                                "copyMessage": "Kept",
+                                "copyMessageDuration": 4000
+                            }
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "clipboard",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "old": { "mode": "enabled" },
+                    "state": { "mode": "disabled" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": "$any",
+                    "schema": [
+                        "$any",
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "key": "clipboard.callback",
+                            "props": {
+                                "$etc": true,
+                                "copyable": false,
+                                "copyMessage": "Waiting",
+                                "copyMessageDuration": 1000
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "clipboard.expression",
+                            "props": {
+                                "$etc": true,
+                                "copyable": false,
+                                "copyMessage": "Waiting",
+                                "copyMessageDuration": 1000
+                            }
+                        },
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        }
+    ]
+}

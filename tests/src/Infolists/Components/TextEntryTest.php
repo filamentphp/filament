@@ -669,7 +669,7 @@ it('renders labels and wrapper URLs', function (): void {
         ->assertCount('[data-testid="linked-entry"] a', 1);
 });
 
-it('renders an `action()` shared by several entries with each entry\'s own key', function (): void {
+it("renders an `action()` shared by several entries with each entry's own key", function (): void {
     livewire(TestComponentWithSharedActionTextEntries::class)
         ->assertSeeHtml('\\u0022schemaComponent\\u0022:\\u0022infolist.first\\u0022')
         ->assertSeeHtml('\\u0022schemaComponent\\u0022:\\u0022infolist.second\\u0022')

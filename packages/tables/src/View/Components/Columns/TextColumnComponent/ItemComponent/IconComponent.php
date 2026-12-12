@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tables\View\Components\Columns\TextColumnComponent\ItemComponent;
 
 use Filament\Support\View\Components\Contracts\HasColor;

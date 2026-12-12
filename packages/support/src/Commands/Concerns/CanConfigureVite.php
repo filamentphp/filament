@@ -122,7 +122,7 @@ trait CanConfigureVite
         $path = base_path('node_modules/vite/package.json');
 
         if (! $this->filesystem->exists($path)) {
-            $this->components->error('Install your application\'s existing JavaScript dependencies, including Vite, before generating a JavaScript renderer.');
+            $this->components->error("Install your application's existing JavaScript dependencies, including Vite, before generating a JavaScript renderer.");
 
             throw new FailureCommandOutput;
         }

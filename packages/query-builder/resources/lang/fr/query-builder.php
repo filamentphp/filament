@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Query builder',
@@ -80,12 +82,12 @@ return [
 
                 'label' => [
                     'direct' => 'Est après le',
-                    'inverse' => 'N\'est pas après le',
+                    'inverse' => "N'est pas après le",
                 ],
 
                 'summary' => [
                     'direct' => ':attribute est après le :date',
-                    'inverse' => ':attribute n\'est pas après le :date',
+                    'inverse' => ":attribute n'est pas après le :date",
                 ],
 
             ],
@@ -94,12 +96,12 @@ return [
 
                 'label' => [
                     'direct' => 'Est avant le',
-                    'inverse' => 'N\'est pas avant le',
+                    'inverse' => "N'est pas avant le",
                 ],
 
                 'summary' => [
                     'direct' => ':attribute est avant le :date',
-                    'inverse' => ':attribute n\'est pas avant le :date',
+                    'inverse' => ":attribute n'est pas avant le :date",
                 ],
 
             ],
@@ -108,12 +110,12 @@ return [
 
                 'label' => [
                     'direct' => 'Est le (date)',
-                    'inverse' => 'N\'est pas le (date)',
+                    'inverse' => "N'est pas le (date)",
                 ],
 
                 'summary' => [
                     'direct' => ':attribute est le :date',
-                    'inverse' => ':attribute n\'est pas le :date',
+                    'inverse' => ":attribute n'est pas le :date",
                 ],
 
             ],
@@ -122,12 +124,12 @@ return [
 
                 'label' => [
                     'direct' => 'Est durant le mois de',
-                    'inverse' => 'N\'est pas durant le mois de',
+                    'inverse' => "N'est pas durant le mois de",
                 ],
 
                 'summary' => [
                     'direct' => ':attribute est en :month',
-                    'inverse' => ':attribute n\'est pas en :month',
+                    'inverse' => ":attribute n'est pas en :month",
                 ],
 
             ],
@@ -135,13 +137,13 @@ return [
             'is_year' => [
 
                 'label' => [
-                    'direct' => 'Est durant l\'année',
-                    'inverse' => 'N\'est pas durant l\'année',
+                    'direct' => "Est durant l'année",
+                    'inverse' => "N'est pas durant l'année",
                 ],
 
                 'summary' => [
                     'direct' => ':attribute est en :year',
-                    'inverse' => ':attribute n\'est pas en :year',
+                    'inverse' => ":attribute n'est pas en :year",
                 ],
 
             ],
@@ -170,12 +172,12 @@ return [
 
                 'label' => [
                     'direct' => 'Egal',
-                    'inverse' => 'N\'est pas égal',
+                    'inverse' => "N'est pas égal",
                 ],
 
                 'summary' => [
                     'direct' => ':attribute égal :number',
-                    'inverse' => ':attribute n\'est pas égal :number',
+                    'inverse' => ":attribute n'est pas égal :number",
                 ],
 
             ],
@@ -252,12 +254,12 @@ return [
 
                 'label' => [
                     'direct' => 'A',
-                    'inverse' => 'N\'a pas',
+                    'inverse' => "N'a pas",
                 ],
 
                 'summary' => [
                     'direct' => 'A :count :relationship',
-                    'inverse' => 'N\'a pas :count :relationship',
+                    'inverse' => "N'a pas :count :relationship",
                 ],
 
             ],
@@ -294,12 +296,12 @@ return [
 
                 'label' => [
                     'direct' => 'Est vide',
-                    'inverse' => 'N\'est pas vide',
+                    'inverse' => "N'est pas vide",
                 ],
 
                 'summary' => [
                     'direct' => ':relationship est vide',
-                    'inverse' => ':relationship n\'est pas vide',
+                    'inverse' => ":relationship n'est pas vide",
                 ],
 
             ],
@@ -310,7 +312,7 @@ return [
 
                     'single' => [
                         'direct' => 'Est',
-                        'inverse' => 'N\'est pas',
+                        'inverse' => "N'est pas",
                     ],
 
                     'multiple' => [
@@ -324,7 +326,7 @@ return [
 
                     'single' => [
                         'direct' => ':relationship est :values',
-                        'inverse' => ':relationship n\'est pas :values',
+                        'inverse' => ":relationship n'est pas :values",
                     ],
 
                     'multiple' => [
@@ -369,12 +371,12 @@ return [
 
                 'label' => [
                     'direct' => 'Est',
-                    'inverse' => 'N\'est pas',
+                    'inverse' => "N'est pas",
                 ],
 
                 'summary' => [
                     'direct' => ':attribute est :values',
-                    'inverse' => ':attribute n\'est pas :values',
+                    'inverse' => ":attribute n'est pas :values",
                     'values_glue' => [
                         ', ',
                         'final' => ' ou ',
@@ -431,12 +433,12 @@ return [
 
                 'label' => [
                     'direct' => 'Egal',
-                    'inverse' => 'N\'est pas égal',
+                    'inverse' => "N'est pas égal",
                 ],
 
                 'summary' => [
                     'direct' => ':attribute égal :text',
-                    'inverse' => ':attribute n\'est pas égal :text',
+                    'inverse' => ":attribute n'est pas égal :text",
                 ],
 
             ],

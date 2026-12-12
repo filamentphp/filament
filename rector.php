@@ -13,6 +13,7 @@ use Rector\CodeQuality\Rector\FunctionLike\SimplifyUselessVariableRector;
 use Rector\CodeQuality\Rector\If_\ExplicitNullableObjectInstanceRector;
 use Rector\CodeQuality\Rector\If_\SimplifyIfReturnBoolRector;
 use Rector\CodingStyle\Rector\Assign\SplitDoubleAssignRector;
+use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
 use Rector\Config\RectorConfig;
 use Rector\DeadCode\Rector\Concat\RemoveConcatAutocastRector;
 use Rector\DeadCode\Rector\MethodCall\RemoveNullNamedArgOnNullDefaultParamRector;
@@ -31,6 +32,7 @@ use Rector\TypeDeclaration\Rector\FuncCall\AddArrayAnyAllClosureParamTypeRector;
 use Rector\TypeDeclaration\Rector\FuncCall\AddArrayFunctionClosureParamTypeRector;
 use Rector\TypeDeclaration\Rector\FunctionLike\AddClosureParamTypeForArrayMapRector;
 use Rector\TypeDeclaration\Rector\FunctionLike\AddClosureParamTypeForArrayReduceRector;
+use Rector\TypeDeclaration\Rector\StmtsAwareInterface\SafeDeclareStrictTypesRector;
 
 return RectorConfig::configure()
     ->withPaths([
@@ -58,6 +60,7 @@ return RectorConfig::configure()
     ->withRules([
         ScopePestTestHelpersRector::class,
         MovePestTestClassesToEndRector::class,
+        SafeDeclareStrictTypesRector::class,
         CombinedAssignRector::class,
         SimplifyEmptyCheckOnEmptyArrayRector::class,
         InlineIfToExplicitIfRector::class,
@@ -79,6 +82,7 @@ return RectorConfig::configure()
         AddArrayFunctionClosureParamTypeRector::class,
         AddClosureParamTypeForArrayMapRector::class,
         AddClosureParamTypeForArrayReduceRector::class,
+        SimplifyQuoteEscapeRector::class,
     ])
     ->withSkip([
         // Testing macros accept parameters on their returned closures.
@@ -95,6 +99,10 @@ return RectorConfig::configure()
         // Resolved from the container with the `char` argument name.
         ClassPropertyAssignToConstructorPromotionRector::class => [
             __DIR__ . '/packages/forms/src/Components/RichEditor/MentionProvider.php',
+        ],
+        // IDE stubs, never loaded at runtime.
+        SafeDeclareStrictTypesRector::class => [
+            __DIR__ . '/packages/*/.stubs.php',
         ],
         // Kept uninitialized on purpose to test unset properties.
         RestoreDefaultNullToNullableTypePropertyRector::class => [

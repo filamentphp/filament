@@ -69,6 +69,9 @@ pub struct TextInput {
     pub(super) max_length: Prop<usize>,
     pub(super) datalist: Prop<Vec<String>>,
     pub(super) revealable: Prop<bool>,
+    pub(super) copyable: Prop<bool>,
+    pub(super) copy_message: Prop<String>,
+    pub(super) copy_message_duration: Prop<f64>,
     pub(super) min_value: Prop<Option<f64>>,
     pub(super) max_value: Prop<Option<f64>>,
     pub(super) step: Prop<f64>,
@@ -91,6 +94,9 @@ impl TextInput {
             max_length: Prop::fixed(0),
             datalist: Prop::fixed(Vec::new()),
             revealable: Prop::fixed(false),
+            copyable: Prop::fixed(false),
+            copy_message: Prop::fixed("Copied!".to_owned()),
+            copy_message_duration: Prop::fixed(2000.0),
             min_value: Prop::fixed(None),
             max_value: Prop::fixed(None),
             step: Prop::fixed(1.0),
@@ -141,6 +147,28 @@ impl TextInput {
     #[must_use]
     pub fn revealable(mut self, revealable: impl Into<Prop<bool>>) -> Self {
         self.revealable = revealable.into();
+        self
+    }
+
+    /// Enables copying the displayed input text, excluding affixes. Disabled inputs and
+    /// concealed passwords cannot be copied; read-only inputs can.
+    #[must_use]
+    pub fn copyable(mut self, copyable: impl Into<Prop<bool>>) -> Self {
+        self.copyable = copyable.into();
+        self
+    }
+
+    /// Sets the visible, politely announced success message, `Copied!` by default.
+    #[must_use]
+    pub fn copy_message(mut self, message: impl Into<Prop<String>>) -> Self {
+        self.copy_message = message.into();
+        self
+    }
+
+    /// Sets how long the success message remains visible in milliseconds, `2000` by default.
+    #[must_use]
+    pub fn copy_message_duration(mut self, duration: impl Into<Prop<f64>>) -> Self {
+        self.copy_message_duration = duration.into();
         self
     }
 
@@ -274,6 +302,12 @@ impl Field for TextInput {
                 .prop("datalist", &self.datalist, context)
                 .await?
                 .prop("revealable", &self.revealable, context)
+                .await?
+                .prop("copyable", &self.copyable, context)
+                .await?
+                .prop("copyMessage", &self.copy_message, context)
+                .await?
+                .prop("copyMessageDuration", &self.copy_message_duration, context)
                 .await?
                 .prop("minValue", &self.min_value, context)
                 .await?

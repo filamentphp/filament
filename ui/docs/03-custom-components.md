@@ -239,6 +239,8 @@ Filament converts values before queued requests read them and marks the converte
 
 Only fields with the same component type, key and name are converted. Initial values and newly added fields keep the representation supplied by the backend. A replacement renderer owns its conversion function too. See [handling failed requests](forms#handling-failed-requests) when a server response cannot be applied.
 
+In the browser, a field hidden by an expression can still convert its value, for example when a select switches between one choice and a list. When fields share a state path, only visible fields can convert the shared value. If their converters disagree or all the fields are hidden, the browser leaves the value alone.
+
 ## Shipping components in a package
 
 A Filament package, such as a Composer package, Rust crate or Go module with a custom field, ships the field's React half in a `ui` directory beside its code. The directory is an npm package that the app's Vite plugin copies, so its `package.json` needs:

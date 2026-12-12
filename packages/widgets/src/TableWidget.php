@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Widgets;
 
 use Filament\Actions\Concerns\InteractsWithActions;

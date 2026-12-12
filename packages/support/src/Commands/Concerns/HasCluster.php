@@ -74,7 +74,7 @@ trait HasCluster
                     }
 
                     return match (true) {
-                        ! class_exists($value) => 'The cluster class doesn\'t exist, please use the fully-qualified class name.',
+                        ! class_exists($value) => "The cluster class doesn't exist, please use the fully-qualified class name.",
                         ! is_subclass_of($value, Cluster::class) => 'The cluster class or one of its parents must extend [' . Cluster::class . '].',
                         default => null,
                     };

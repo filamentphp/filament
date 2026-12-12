@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'আপনার পাসওয়ার্ড রিসেট করুন',

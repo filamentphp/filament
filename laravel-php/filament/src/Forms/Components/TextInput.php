@@ -34,6 +34,15 @@ class TextInput extends Field
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isRevealable = false;
 
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isCopyable = false;
+
+    /** @var string | Expression<string> | Closure(mixed ...): string */
+    protected string | Expression | Closure $copyMessage = 'Copied!';
+
+    /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float) */
+    protected int | float | Expression | Closure $copyMessageDuration = 2000;
+
     /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float | null) | null */
     protected int | float | Expression | Closure | null $minValue = null;
 
@@ -205,6 +214,23 @@ class TextInput extends Field
         return $this;
     }
 
+    /**
+     * @param  bool | Expression<bool> | Closure  $condition
+     * @param  string | Expression<string> | Closure  $copyMessage
+     * @param  int | float | Expression<int | float> | Closure  $copyMessageDuration
+     */
+    public function copyable(
+        bool | Expression | Closure $condition = true,
+        string | Expression | Closure $copyMessage = 'Copied!',
+        int | float | Expression | Closure $copyMessageDuration = 2000,
+    ): static {
+        $this->isCopyable = $condition;
+        $this->copyMessage = $copyMessage;
+        $this->copyMessageDuration = $copyMessageDuration;
+
+        return $this;
+    }
+
     public function toBrowser(Context $context, mixed $value): mixed
     {
         if ($this->isNumber($context)) {
@@ -288,6 +314,9 @@ class TextInput extends Field
             'maxLength' => max(0, $context->prop('maxLength', $this->maxLength, $this)) ?: null,
             'datalist' => array_map(strval(...), array_values($context->prop('datalist', $this->datalist, $this) ?? [])),
             'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),
+            'copyable' => $this->evaluateBoolean($this->isCopyable, $context, 'copyable'),
+            'copyMessage' => $context->prop('copyMessage', $this->copyMessage, $this),
+            'copyMessageDuration' => $context->prop('copyMessageDuration', $this->copyMessageDuration, $this),
             'minValue' => $context->prop('minValue', $this->minValue, $this),
             'maxValue' => $context->prop('maxValue', $this->maxValue, $this),
             'step' => static::positiveStep($context->prop('step', $this->step, $this)),

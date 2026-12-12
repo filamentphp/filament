@@ -11,6 +11,7 @@ import {
 import type { RepeaterFieldProps, RepeaterItemProps } from '../core/contract'
 import { sameValue } from '../core/expression'
 import { useComponentMethod, useField } from './component-methods'
+import { DisabledFieldsetContext } from './disclosure'
 
 /** Where focus goes once a change to the items renders. */
 type FocusAfter =
@@ -71,6 +72,7 @@ export function RepeaterField({
     const field = useField({ name, live })
     const { write } = useComponentMethod(componentKey)
     const outer = useContext(RepeaterContext)
+    const inDisabledFieldset = useContext(DisabledFieldsetContext)
     const [running, setRunning] = useState(false)
     // While a repeater around this one changes its items, such as deleting
     // the item this one is in, this one's key may be about to go.
@@ -205,7 +207,11 @@ export function RepeaterField({
                 }}
             >
                 {items.length > 0 && (
-                    <div className="fi-fo-repeater-items">{children}</div>
+                    <DisabledFieldsetContext.Provider
+                        value={inDisabledFieldset || disabled}
+                    >
+                        <div className="fi-fo-repeater-items">{children}</div>
+                    </DisabledFieldsetContext.Provider>
                 )}
             </RepeaterContext.Provider>
             {addable && (

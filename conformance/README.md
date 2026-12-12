@@ -10,6 +10,7 @@ Shared HTTP cases keep Filament's implementations aligned with each other and wi
 - The apps have no middleware that trims text or turns empty text into `null`, so cases see Filament's own handling.
 - The `validation` page holds one form, `validation`, whose fields attach application rules, a validation attribute, built-in message overrides, a rules callback, a rule inside repeater items, a rule reading an item by its key and `validated(false)`, with `received` last.
 - The `lock-resolution` page exercises cyclic protection and a hidden controlling value. All three implementations reject unresolved protected state with `422`, while retaining browser edits when restoring the controlling value unlocks a field.
+- The `section-collapse` page exercises independent fixed, callback and expression collapse settings, default omission and replacement. Its collapsed section retains body, header and footer fields through fill, validation and submission; browser storage and interaction are covered by the shared UI tests.
 
 ## A case
 

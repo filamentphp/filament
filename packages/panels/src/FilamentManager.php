@@ -1194,7 +1194,7 @@ class FilamentManager
         }
 
         if (app()->runningInConsole()) {
-            throw new LogicException('The current domain is not set, but multiple domains are registered for the panel. Please use [Filament::setCurrentDomain(\'example.com\')] to set the current domain to ensure that panel URLs are generated correctly.');
+            throw new LogicException("The current domain is not set, but multiple domains are registered for the panel. Please use [Filament::setCurrentDomain('example.com')] to set the current domain to ensure that panel URLs are generated correctly.");
         }
 
         return request()->getHost();

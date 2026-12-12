@@ -1,0 +1,306 @@
+{
+    "description": "Section collapse settings are independent, replaceable fixed/callback/expression props; collapsed body and slot fields still fill, validate and submit.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/section-collapse",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "collapse",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "mode": "closed",
+                                            "name": "Filled Ada",
+                                            "header.note": "Header",
+                                            "footer.note": "Footer"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "collapse.mode"
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "collapse.fixed",
+                                            "props": {
+                                                "heading": "Fixed",
+                                                "description": null,
+                                                "collapsible": true,
+                                                "collapsed": true,
+                                                "collapsePersistenceKey": "billing"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "collapse.fixed.header",
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "collapse.fixed.header.note"
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "key": "collapse.fixed.footer",
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "collapse.fixed.footer.note"
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "key": "collapse.fixed.name"
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "section",
+                                            "props": {
+                                                "heading": "Initial only",
+                                                "description": null,
+                                                "collapsed": true
+                                            }
+                                        },
+                                        {
+                                            "type": "section",
+                                            "props": {
+                                                "heading": "Toggle only",
+                                                "description": null,
+                                                "collapsible": true
+                                            }
+                                        },
+                                        {
+                                            "type": "section",
+                                            "props": {
+                                                "heading": "Reset",
+                                                "description": null
+                                            }
+                                        },
+                                        {
+                                            "type": "section",
+                                            "props": {
+                                                "heading": "Empty",
+                                                "description": null,
+                                                "collapsePersistenceKey": ""
+                                            }
+                                        },
+                                        {
+                                            "type": "section",
+                                            "key": "collapse.expression",
+                                            "props": {
+                                                "heading": "Expression",
+                                                "description": null,
+                                                "collapsible": true,
+                                                "collapsed": true,
+                                                "collapsePersistenceKey": "dynamic"
+                                            },
+                                            "expressions": {
+                                                "collapsible": {
+                                                    "eq": [
+                                                        { "state": "mode" },
+                                                        { "value": "closed" }
+                                                    ]
+                                                },
+                                                "collapsed": {
+                                                    "eq": [
+                                                        { "state": "mode" },
+                                                        { "value": "closed" }
+                                                    ]
+                                                },
+                                                "collapsePersistenceKey": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "closed"
+                                                                }
+                                                            ]
+                                                        },
+                                                        { "value": "dynamic" },
+                                                        { "value": null }
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "type": "section",
+                                            "key": "collapse.callback",
+                                            "props": {
+                                                "heading": "Callback",
+                                                "description": null,
+                                                "collapsible": true,
+                                                "collapsed": true,
+                                                "collapsePersistenceKey": "dynamic"
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "collapse.received",
+                                            "props": {
+                                                "$etc": true,
+                                                "content": "Nothing received"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-collapse",
+                "json": {
+                    "component": "collapse",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "old": { "mode": "closed" },
+                    "state": {
+                        "mode": "open",
+                        "name": "Grace",
+                        "header.note": "Header edit",
+                        "footer.note": "Footer edit"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "key": "collapse.expression",
+                            "props": {
+                                "heading": "Expression",
+                                "description": null,
+                                "collapsible": false,
+                                "collapsed": false,
+                                "collapsePersistenceKey": null
+                            }
+                        },
+                        {
+                            "type": "section",
+                            "key": "collapse.callback",
+                            "props": {
+                                "heading": "Callback",
+                                "description": null,
+                                "collapsible": false,
+                                "collapsed": false,
+                                "collapsePersistenceKey": null
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "collapse.received",
+                            "props": {
+                                "$etc": true,
+                                "content": "Nothing received"
+                            }
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-collapse",
+                "json": {
+                    "component": "collapse",
+                    "method": "submit",
+                    "state": {
+                        "mode": "closed",
+                        "name": "",
+                        "header.note": "",
+                        "footer.note": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "name": "$any",
+                        "header.note": "$any",
+                        "footer.note": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-collapse",
+                "json": {
+                    "component": "collapse",
+                    "method": "submit",
+                    "state": {
+                        "mode": "closed",
+                        "name": "Grace",
+                        "header.note": "Header edit",
+                        "footer.note": "Footer edit"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "key": "collapse.received",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "footer.note: \"Footer edit\", header.note: \"Header edit\", mode: \"closed\", name: \"Grace\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -401,7 +401,7 @@ describe('integration', function (): void {
         expect($record->getMedia('avatars')->first()->file_name)->toEndWith('.jpg');
     });
 
-    it('does not reject the record\'s own media when `preventFilePathTampering()` is enabled globally', function (): void {
+    it("does not reject the record's own media when `preventFilePathTampering()` is enabled globally", function (): void {
         FileUpload::configureUsing(fn (FileUpload $component): FileUpload => $component->preventFilePathTampering());
 
         $record = MediaPost::factory()->create();
@@ -687,7 +687,7 @@ describe('integration', function (): void {
         expect($secondDocument->fresh()->order_column)->toBe($originalDocumentsOrder[$secondDocument->uuid]);
     });
 
-    it('does not attach another record\'s media when its UUID is submitted', function (): void {
+    it("does not attach another record's media when its UUID is submitted", function (): void {
         FileUpload::configureUsing(fn (FileUpload $component): FileUpload => $component->preventFilePathTampering());
 
         $recordA = MediaPost::factory()->create();
@@ -708,7 +708,7 @@ describe('integration', function (): void {
         expect($recordB->fresh()->getMedia('avatars')->pluck('uuid')->all())->toBe([$otherRecordMedia->fresh()->uuid]);
     });
 
-    it('does not expose another record\'s media through the field when its UUID is submitted', function (): void {
+    it("does not expose another record's media through the field when its UUID is submitted", function (): void {
         FileUpload::configureUsing(fn (FileUpload $component): FileUpload => $component->preventFilePathTampering());
 
         $recordA = MediaPost::factory()->create();

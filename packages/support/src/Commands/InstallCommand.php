@@ -118,7 +118,7 @@ class InstallCommand extends Command
         ) {
             $layout = $filesystem->get(resource_path('views/layouts/app.blade.php'));
             $layout = (string) str($layout)
-                ->replace('{{ $slot }}', '{{ $slot }}' . PHP_EOL . PHP_EOL . '        @livewire(\'notifications\')');
+                ->replace('{{ $slot }}', '{{ $slot }}' . PHP_EOL . PHP_EOL . "        @livewire('notifications')");
             $filesystem->put(resource_path('views/layouts/app.blade.php'), $layout);
 
             $hasNotifications = true;

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'ตั้งค่าการยืนยันตัวตนสองขั้นตอน (2FA)',

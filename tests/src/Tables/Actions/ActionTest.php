@@ -116,7 +116,7 @@ describe('calling actions', function (): void {
         expect($otherTicket->departments()->pluck('quantity')->all())->toEqual([99]);
     });
 
-    it('can validate an action\'s data', function (): void {
+    it("can validate an action's data", function (): void {
         livewire(PostsTable::class)
             ->callAction(TestAction::make('data')->table(), data: [
                 'payload' => null,

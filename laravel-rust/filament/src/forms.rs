@@ -372,7 +372,7 @@ pub use form::{DEFAULT_FORM_MAX_ITEMS, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
 pub use repeater::{Alignment, Repeater};
-pub use select::{Select, SelectOption};
+pub use select::{Select, SelectDefault, SelectOption};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
 pub use text_input::{InputType, TextInput};

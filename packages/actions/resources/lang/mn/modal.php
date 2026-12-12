@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'confirmation' => 'Та үүнийг устгахдаа итгэлтэй байна уу?',

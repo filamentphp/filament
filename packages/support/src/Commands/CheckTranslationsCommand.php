@@ -49,7 +49,7 @@ class CheckTranslationsCommand extends Command implements PromptsForMissingInput
             new InputOption(
                 name: 'source',
                 mode: InputOption::VALUE_REQUIRED,
-                description: 'The directory containing the translations to check - either \'vendor\' or \'app\'',
+                description: "The directory containing the translations to check - either 'vendor' or 'app'",
                 default: 'vendor',
             ),
         ];

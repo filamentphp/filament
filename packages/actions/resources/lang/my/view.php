@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'single' => [
         'label' => 'ကြည့်ရှုရန်',

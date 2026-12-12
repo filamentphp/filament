@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Actions\Exports\Enums\Contracts;
 
 use Filament\Actions\Action;

@@ -240,14 +240,14 @@ if ($incompatiblePlugins) {
     render('<p class="text-red font-bold mt-1">Incompatible plugins found!</p>');
     render('<p>The following plugins are incompatible with Filament v5 and need to be removed before upgrading:</p>');
     render("<p class=\"text-red\">{$pluginList}</p>");
-    render('<p>You could temporarily remove them from your composer.json file until they\'ve been upgraded, replace them with a similar plugin that is compatible with v5, wait for the plugins to be upgraded before upgrading your app, or even write PRs to help the authors upgrade them.</p>');
+    render("<p>You could temporarily remove them from your composer.json file until they've been upgraded, replace them with a similar plugin that is compatible with v5, wait for the plugins to be upgraded before upgrading your app, or even write PRs to help the authors upgrade them.</p>");
 
     $continue = confirm(
         label: 'Do you want to continue even though there are incompatible plugins?',
         default: false,
         yes: 'Yes - Continue anyway',
         no: 'No - Abort upgrade',
-        hint: 'You\'ll need to manually remove / fix the listed plugins.',
+        hint: "You'll need to manually remove / fix the listed plugins.",
     );
 
     if (! $continue) {

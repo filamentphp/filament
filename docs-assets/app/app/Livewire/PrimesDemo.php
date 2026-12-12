@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire;
 
 use Filament\Schemas\Components\Flex;
@@ -46,7 +48,7 @@ class PrimesDemo extends Component implements HasSchemas
                             ->alignCenter(),
                         Section::make()
                             ->schema([
-                                Text::make('Please save the following recovery codes in a safe place. They will only be shown once, but you\'ll need them if you lose access to your authenticator app:')
+                                Text::make("Please save the following recovery codes in a safe place. They will only be shown once, but you'll need them if you lose access to your authenticator app:")
                                     ->weight(FontWeight::Bold)
                                     ->color('neutral'),
                                 UnorderedList::make(fn (): array => array_map(

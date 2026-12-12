@@ -35,6 +35,9 @@
                                                 "multiple": false,
                                                 "searchable": false,
                                                 "searchesServer": false,
+                                                "searchDebounce": 300,
+                                                "optionsLimit": null,
+                                                "caseSensitiveSearch": false,
                                                 "options": [
                                                     {
                                                         "value": "a",
@@ -150,7 +153,8 @@
                                             }
                                         }
                                     ]
-                                }
+                                },
+                                "$any"
                             ]
                         }
                     }

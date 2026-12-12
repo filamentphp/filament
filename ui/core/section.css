@@ -46,6 +46,53 @@
     @apply px-fi-section grid gap-1;
 
     padding-block: calc(var(--fi-section-padding) * 2 / 3);
+
+    &:has(> .fi-section-toggle) {
+        grid-template-columns: minmax(0, 1fr) auto;
+
+        & > .fi-section-header-heading,
+        & > .fi-section-header-description {
+            grid-column: 1;
+        }
+    }
+}
+
+.fi-section-toggle {
+    @apply rounded-fi inline-flex items-center justify-center;
+
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    min-height: var(--fi-control-min-height);
+    min-width: var(--fi-control-min-height);
+    border: 0;
+    background: transparent;
+    color: var(--fi-muted-color);
+    cursor: pointer;
+
+    &:hover {
+        background: var(--fi-hover-fill);
+        color: var(--fi-text-color);
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+
+    & > svg {
+        @apply size-5;
+
+        transition: transform var(--fi-motion-duration) var(--fi-motion-easing);
+    }
+
+    &[data-closed] > svg {
+        transform: rotate(-90deg);
+
+        &:dir(rtl) {
+            transform: rotate(90deg);
+        }
+    }
 }
 
 .fi-section-header-heading {
@@ -73,6 +120,8 @@
 }
 
 .fi-section-header-content {
+    grid-column: 1 / -1;
+
     &:not(:first-child) {
         @apply mt-fi-field;
     }

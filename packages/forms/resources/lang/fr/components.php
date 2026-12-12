@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
@@ -241,7 +243,7 @@ return [
 
                 'messages' => [
                     'confirmation' => 'La modification des fichiers SVG n\'est pas recommandée car elle peut entraîner une perte de qualité lors de la mise à l\'échelle.\n Êtes-vous sûr de vouloir continuer ?',
-                    'disabled' => 'La modification des fichiers SVG est désactivée car elle peut entraîner une perte de qualité lors de la mise à l\'échelle.',
+                    'disabled' => "La modification des fichiers SVG est désactivée car elle peut entraîner une perte de qualité lors de la mise à l'échelle.",
                 ],
 
             ],
@@ -649,8 +651,8 @@ return [
             'table_delete_row' => 'Supprimer la ligne',
             'table_merge_cells' => 'Fusionner les cellules',
             'table_split_cell' => 'Diviser la cellule',
-            'table_toggle_header_row' => 'Basculer la ligne d\'en-tête',
-            'table_toggle_header_cell' => 'Basculer la cellule d\'en-tête',
+            'table_toggle_header_row' => "Basculer la ligne d'en-tête",
+            'table_toggle_header_cell' => "Basculer la cellule d'en-tête",
             'text_color' => 'Couleur du texte',
             'underline' => 'Souligné',
             'undo' => 'Annuler',

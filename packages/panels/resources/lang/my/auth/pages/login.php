@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'title' => 'အကောင့်ဝင်ရန်',
     'heading' => 'အကောင့်ဝင်ပါ',

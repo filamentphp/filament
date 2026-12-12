@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'title' => 'I-edit ang :label',
     'breadcrumb' => 'I-edit',

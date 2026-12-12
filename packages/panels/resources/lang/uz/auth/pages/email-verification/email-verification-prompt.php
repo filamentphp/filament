@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Elektron pochta manzilingizni tasdiqlang',
@@ -16,7 +18,7 @@ return [
 
     'messages' => [
         'notification_not_received' => 'Biz yuborgan xatni olmadingizmi?',
-        'notification_sent' => 'Biz :email manziliga elektron pochta manzilingizni tekshirish bo\'yicha ko\'rsatmalar bilan xat yubordik. Elektron pochtangizni tekshiring',
+        'notification_sent' => "Biz :email manziliga elektron pochta manzilingizni tekshirish bo'yicha ko'rsatmalar bilan xat yubordik. Elektron pochtangizni tekshiring",
     ],
 
     'notifications' => [
@@ -27,7 +29,7 @@ return [
 
         'notification_resend_throttled' => [
             'title' => 'Qayta yuborishlar soni juda koʻp',
-            'body' => 'Iltimos, :seconds soniyadan keyin qayta urinib ko\'ring.',
+            'body' => "Iltimos, :seconds soniyadan keyin qayta urinib ko'ring.",
         ],
 
     ],

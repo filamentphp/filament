@@ -365,14 +365,14 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                 ->iconAlias(FormsIconAlias::COMPONENTS_RICH_EDITOR_TOOLBAR_ATTACH_FILES),
             RichEditorTool::make('customBlocks')
                 ->label(__('filament-forms::components.rich_editor.tools.custom_blocks'))
-                ->jsHandler('togglePanel(\'customBlocks\')')
-                ->activeJsExpression('isPanelActive(\'customBlocks\')')
+                ->jsHandler("togglePanel('customBlocks')")
+                ->activeJsExpression("isPanelActive('customBlocks')")
                 ->icon(Heroicon::SquaresPlus)
                 ->iconAlias(FormsIconAlias::COMPONENTS_RICH_EDITOR_TOOLBAR_CUSTOM_BLOCKS),
             RichEditorTool::make('mergeTags')
                 ->label(__('filament-forms::components.rich_editor.tools.merge_tags'))
-                ->jsHandler('togglePanel(\'mergeTags\')')
-                ->activeJsExpression('isPanelActive(\'mergeTags\')')
+                ->jsHandler("togglePanel('mergeTags')")
+                ->activeJsExpression("isPanelActive('mergeTags')")
                 ->icon('fi-o-merge-tag')
                 ->iconAlias(FormsIconAlias::COMPONENTS_RICH_EDITOR_TOOLBAR_MERGE_TAGS),
             RichEditorTool::make('horizontalRule')

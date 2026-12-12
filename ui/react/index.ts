@@ -5,6 +5,7 @@ export type {
     ColorRegistration,
     Expression,
     CustomSchemaComponent,
+    DisclosureProps,
     FieldProps,
     FormProps,
     FormValue,
@@ -27,9 +28,16 @@ export type {
 } from '../core/contract'
 export { Select, type SelectProps } from './select'
 export { useComponentMethod, useField } from './component-methods'
+export { useClipboard } from './clipboard'
 export { type ComponentRenderer, registerComponents } from './components'
 export { evaluate } from '../core/expression'
 export { Schema } from './schema'
+export {
+    Disclosure,
+    DisclosurePanel,
+    DisclosureScope,
+    DisclosureTrigger,
+} from './disclosure'
 export { Section } from './section'
 export { Text } from './text'
 export { Colors } from './colors'

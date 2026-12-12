@@ -56,7 +56,7 @@ filament.NewSection("").
 	Schema([]filament.Component{filament.NewTextInput("reference")})
 ```
 
-A description can appear without a heading. When heading, description and header schema content are all empty, the entire header is omitted. The card and its fields remain visible and participate in the form normally.
+A description can appear without a heading. When heading, description and header schema content are all empty, the entire header is omitted unless the section is collapsible and needs a disclosure button. The card and its fields participate in the form normally.
 
 ## Placing the heading beside the content
 
@@ -76,7 +76,36 @@ filament.NewSection("Billing").
 
 <DynamicSetting language="go" methods="Aside()" expressions="browser" />
 
-Use `Aside(false)` to restore the standard card. Without header content, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
+Use `Aside(false)` to restore the standard card. Without header content or a disclosure button, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
+
+## Collapsing sections
+
+Use `Collapsible(true)` to let the user expand and collapse a section, and `Collapsed(true)` to start it collapsed:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSection("Billing").
+    Key("billing").
+    Collapsible(true).
+    Collapsed(true).
+    CollapsePersistenceKey("billing-preferences").
+    Schema([]filament.Component{filament.NewTextInput("billing_email").Email()})
+```
+
+Both flags default to `false`. Each setter replaces only its own setting: `Collapsed(true)` does not enable `Collapsible()`, and `Collapsible(false)` does not reset the initial collapsed state. `Collapsed()` is an initial presentation default, not a command that overrides the user's browser choice on every server response.
+
+<DynamicSetting language="go" methods="Collapsible() Collapsed() CollapsePersistenceKey()" expressions="browser" />
+
+The persistence setting takes a `string`, a `*string`, a callback returning `(*string, error)`, or an `Expression[*string]`. Plain strings configure a fixed key without a pointer wrapper. Use `(*string)(nil)` or an empty string to clear it.
+
+Persistence is opt-in. Give the section an explicit, stable `Key()` and a nonempty `CollapsePersistenceKey()`. The browser scopes that identity by panel ID, page URL pathname and the section's absolute component key; headings never provide identity. Changing the heading does not reset the preference. Use distinct keys for distinct sections, and change the persistence identity when you intentionally want a fresh preference. A `nil` (the default) or empty persistence key means no browser storage.
+
+Inside a repeater, the absolute component key includes the item key. If item keys come from list positions, a different record may inherit the preference after you reorder and reload the list. Only persist a per-record preference when the item key stays with the record.
+
+The browser remembers the user's expansion choice in `localStorage` on a best-effort basis. Storage can be unavailable or cleared; it is not server-side or cross-device state. A remembered choice takes precedence over the initial collapsed default. Do not put secrets in persistence identities.
+
+Collapsing is presentation only, not authorization or lazy loading. The server still builds the children, including header and footer schemas, and their fields still fill, validate and submit. Protect sensitive data with server authorization rather than collapsing it.
 
 ## Composing headers and footers
 

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Resources\Resource\Concerns;
 
 use Filament\Clusters\Cluster;

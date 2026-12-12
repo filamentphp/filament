@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Bi faktoreko autentifikazioa (2FA) konfiguratu',

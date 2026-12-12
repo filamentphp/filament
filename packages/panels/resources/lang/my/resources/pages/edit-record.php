@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'title' => ':label ပြင်ဆင်ရန်',
     'breadcrumb' => 'ပြင်ဆင်ရန်',

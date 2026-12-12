@@ -389,7 +389,7 @@ describe('option labels', function (): void {
             });
     });
 
-    it('returns `null` from `getOptionLabel()` for a value that only matches a record\'s key in the database', function (): void {
+    it("returns `null` from `getOptionLabel()` for a value that only matches a record's key in the database", function (): void {
         $user = User::factory()->create();
         $post = Post::factory()->create(['author_id' => null]);
 

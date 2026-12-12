@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
+use std::marker::PhantomData;
 use std::sync::Arc;
+use std::time::Duration;
 
 use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
@@ -9,6 +11,7 @@ use serde_json::{Map, Value};
 
 use super::{BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, non_empty, to_text};
 use crate::Context;
+use crate::expression::Expression;
 use crate::props::{Prop, Props};
 use crate::schema::Method;
 
@@ -82,6 +85,24 @@ impl<O: Into<SelectOption>, const N: usize> From<[O; N]> for Prop<Vec<SelectOpti
     }
 }
 
+impl From<u32> for Prop<Option<u32>> {
+    fn from(limit: u32) -> Self {
+        Self::fixed(Some(limit))
+    }
+}
+
+impl From<Option<u32>> for Prop<Option<u32>> {
+    fn from(limit: Option<u32>) -> Self {
+        Self::fixed(limit)
+    }
+}
+
+impl From<Duration> for Prop<Duration> {
+    fn from(debounce: Duration) -> Self {
+        Self::fixed(debounce)
+    }
+}
+
 /// A field for choosing one option, or several with [`Select::multiple`].
 ///
 /// Options can be fixed, depend on other fields' values, or come from a server search as the
@@ -90,7 +111,7 @@ impl<O: Into<SelectOption>, const N: usize> From<[O; N]> for Prop<Vec<SelectOpti
 #[derive(Clone)]
 pub struct Select {
     pub(super) field: FieldBase,
-    pub(super) default: Prop<String>,
+    pub(super) default: Option<Prop<Value>>,
     pub(super) placeholder: Prop<String>,
     pub(super) multiple: Prop<bool>,
     pub(super) searchable: Prop<bool>,
@@ -98,6 +119,9 @@ pub struct Select {
     pub(super) search: Option<SearchFn>,
     resolve_options: Option<ResolveFn>,
     disable_option: Option<DisableOptionFn>,
+    search_debounce: Prop<Duration>,
+    options_limit: Prop<Option<u32>>,
+    case_sensitive_search: Prop<bool>,
     pub(super) clearable: Prop<bool>,
     pub(super) messages: Messages,
 }
@@ -148,7 +172,7 @@ impl Select {
     pub fn new(name: impl Into<super::FieldName>) -> Self {
         Self {
             field: FieldBase::new("select", name),
-            default: Prop::fixed(String::new()),
+            default: None,
             placeholder: Prop::fixed(String::new()),
             multiple: Prop::fixed(false),
             searchable: Prop::fixed(false),
@@ -156,6 +180,9 @@ impl Select {
             search: None,
             resolve_options: None,
             disable_option: None,
+            search_debounce: Prop::fixed(Duration::from_millis(300)),
+            options_limit: Prop::fixed(None),
+            case_sensitive_search: Prop::fixed(false),
             clearable: Prop::fixed(true),
             messages: Messages::default(),
         }
@@ -259,7 +286,9 @@ impl Select {
     /// Sets the options: a list, such as `[("draft", "Draft"), ("published", "Published")]`, a
     /// closure that loads them from the [`Context`] each time the form renders, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows as the user changes the form, such
-    /// as a list for each country. A submitted value must be one of them.
+    /// as a list for each country. A local select accepts only enabled options from this list.
+    /// With [`Select::search_options_using`], this list appears when the search is empty and
+    /// [`Select::resolve_options_using`] supplies selected labels and validates submitted values.
     ///
     /// A closure runs again only when a [`live()`](Select::live) field changes, so make each
     /// field it reads live. It reads the values from [`Context::state`]; after the page loads,
@@ -294,6 +323,33 @@ impl Select {
         self.search = Some(Arc::new(move |context, query| {
             Box::pin(search(context, query))
         }));
+        self
+    }
+
+    /// Sets how long typing must pause before a server search runs, 300 milliseconds until you
+    /// set it: a [`Duration`] or a closure. The browser reads it when the select first renders.
+    #[must_use]
+    pub fn search_debounce(mut self, debounce: impl Into<Prop<Duration>>) -> Self {
+        self.search_debounce = debounce.into();
+        self
+    }
+
+    /// Sets the most matching options the list shows while the user can filter it, such as
+    /// `20`, `None` for every match, a closure, or an [`Expression`](crate::expression::Expression).
+    /// It limits what the browser shows, not what a search callback returns, and chosen values
+    /// keep their labels. A closure's `Some(0)` shows every match.
+    #[must_use]
+    pub fn options_limit(mut self, limit: impl Into<Prop<Option<u32>>>) -> Self {
+        self.options_limit = limit.into();
+        self
+    }
+
+    /// Sets whether filtering loaded options matches letter case, which it doesn't until this
+    /// is `true`: a `bool`, a closure, or an [`Expression`](crate::expression::Expression). Default
+    /// matching follows the user's language. A server search matches in its own callback.
+    #[must_use]
+    pub fn case_sensitive_search(mut self, case_sensitive: impl Into<Prop<bool>>) -> Self {
+        self.case_sensitive_search = case_sensitive.into();
         self
     }
 
@@ -338,13 +394,12 @@ impl Select {
         self
     }
 
-    /// Sets the value the select starts with when the form has none: text, or a closure that
-    /// works it out from the [`Context`], such as from the user's settings. An empty text chooses
-    /// none. A multiple select starts with no values, ignores a closure's, and can't have a fixed
-    /// one.
+    /// Sets the initial choice or ordered choices: text, a list of text, a closure, or an
+    /// expression. Only a missing value uses the default; explicit null and empty lists don't.
+    /// The current selection mode converts a list to its first choice or text to a one-item list.
     #[must_use]
-    pub fn default(mut self, value: impl Into<Prop<String>>) -> Self {
-        self.default = value.into();
+    pub fn default<Kind>(mut self, value: impl Into<SelectDefault<Kind>>) -> Self {
+        self.default = Some(value.into().0);
         self
     }
 
@@ -356,13 +411,7 @@ impl Select {
         self
     }
 
-    /// The options the page shows: none for a select that searches the server, since they come
-    /// from each search.
     async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
-        if self.search.is_some() {
-            return Ok(Vec::new());
-        }
-
         self.apply_option_disabling(context, self.options.resolve(context).await?)
             .await
     }
@@ -462,6 +511,9 @@ impl Select {
         for value in values {
             if let Some(label) = labels.get(value) {
                 option_labels.insert(value.to_owned(), Value::String((*label).to_owned()));
+            } else if self.search.is_some() {
+                // Override any label remembered from an earlier search.
+                option_labels.insert(value.to_owned(), Value::String(value.to_owned()));
             }
         }
 
@@ -504,6 +556,12 @@ impl Field for Select {
 
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
+            let debounce = self.search_debounce.resolve(context).await?;
+            if !debounce.is_zero() && debounce < Duration::from_millis(1) {
+                return Err(laravel::Error::msg(
+                    "search debounce must be zero or at least one millisecond",
+                ));
+            }
             let options = self.loaded_options(context).await?;
             let option_labels = self.option_labels(context, field, &options).await?;
             let messages = &self.messages;
@@ -570,15 +628,24 @@ impl Field for Select {
                 .prop("multiple", &self.multiple, context)
                 .await?
                 .insert("searchesServer", self.search.is_some())
-                .insert("optionLabels", option_labels);
+                .insert("optionLabels", option_labels)
+                .insert(
+                    "searchDebounce",
+                    u32::try_from(debounce.as_millis()).unwrap_or(u32::MAX),
+                )
+                .prop_map("optionsLimit", &self.options_limit, context, |limit| {
+                    limit.filter(|limit| *limit > 0)
+                })
+                .await?
+                .prop("caseSensitiveSearch", &self.case_sensitive_search, context)
+                .await?;
 
-            // A select that searches the server always filters, and its options come from each
-            // search.
-            if self.search.is_some() {
-                return Ok(props.insert("searchable", true).insert("options", options));
-            }
+            let props = if self.search.is_some() {
+                props.insert("searchable", true)
+            } else {
+                props.prop("searchable", &self.searchable, context).await?
+            };
 
-            let props = props.prop("searchable", &self.searchable, context).await?;
             Ok(if self.disable_option.is_some() {
                 props.insert("options", options)
             } else {
@@ -589,11 +656,17 @@ impl Field for Select {
 
     fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            if self.multiple.resolve(context).await? {
-                return Ok(Value::Array(Vec::new()));
+            if let Some(default) = &self.default {
+                let value = default.resolve(context).await?;
+                if self.field.fill_using.is_some() {
+                    return Ok(value);
+                }
+                if value != "" {
+                    return self.browser_state(context, value).await;
+                }
             }
 
-            Ok(non_empty(self.default.resolve(context).await?).map_or(Value::Null, Value::String))
+            self.browser_state(context, Value::Null).await
         })
     }
 
@@ -768,10 +841,14 @@ impl Field for Select {
             _ => {}
         }
 
-        if self.multiple.value() == Some(&true)
-            && self.default.value().is_some_and(|value| !value.is_empty())
-        {
-            problems.push("it has default(), which a multiple select doesn't support".to_owned());
+        if self.options_limit.value() == Some(&Some(0)) {
+            problems.push("its options_limit() is 0; use None to show every match".to_owned());
+        }
+
+        if self.search_debounce.is_expression() {
+            problems.push(
+                "search_debounce() takes a duration or a closure, not an expression".to_owned(),
+            );
         }
 
         if let Some(forms) = self
@@ -798,6 +875,119 @@ impl Field for Select {
         }
 
         problems
+    }
+}
+
+/// A scalar or ordered list accepted by [`Select::default`], directly, from an expression,
+/// or from a callback. `Kind` distinguishes callbacks and is inferred at the call site.
+///
+/// Option definitions are not selected values:
+/// ```compile_fail
+/// use filament::forms::Select;
+/// Select::new("tags").default([("b", "B")]);
+/// ```
+///
+/// Convert application types to option-value strings before configuring a default:
+/// ```compile_fail
+/// use filament::forms::Select;
+/// #[derive(Clone, serde::Serialize)]
+/// enum Topic { News }
+/// impl From<Topic> for String {
+///     fn from(_: Topic) -> Self { "news".to_owned() }
+/// }
+/// Select::new("tags").default([Topic::News]);
+/// ```
+pub struct SelectDefault<Kind>(Prop<Value>, PhantomData<fn() -> Kind>);
+
+impl<Kind> fmt::Debug for SelectDefault<Kind> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl From<String> for SelectDefault<()> {
+    fn from(value: String) -> Self {
+        Self(Prop::fixed(Value::String(value)), PhantomData)
+    }
+}
+
+impl From<&str> for SelectDefault<()> {
+    fn from(value: &str) -> Self {
+        value.to_owned().into()
+    }
+}
+
+impl From<Vec<String>> for SelectDefault<()> {
+    fn from(values: Vec<String>) -> Self {
+        Self(
+            Prop::fixed(Value::Array(
+                values.into_iter().map(Value::String).collect(),
+            )),
+            PhantomData,
+        )
+    }
+}
+
+impl From<Vec<&str>> for SelectDefault<()> {
+    fn from(values: Vec<&str>) -> Self {
+        values
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+            .into()
+    }
+}
+
+impl<S, const N: usize> From<[S; N]> for SelectDefault<()>
+where
+    Vec<S>: Into<SelectDefault<()>>,
+{
+    fn from(values: [S; N]) -> Self {
+        Vec::from(values).into()
+    }
+}
+
+impl<T: Into<SelectDefault<()>>> From<Expression<T>> for SelectDefault<()> {
+    fn from(expression: Expression<T>) -> Self {
+        Self(
+            Prop::from(move |context: Context| {
+                let node = expression.node.clone();
+                async move { Ok(node.evaluate(&context)) }
+            }),
+            PhantomData,
+        )
+    }
+}
+
+impl<T, F, Fut> From<F> for SelectDefault<(T, Fut)>
+where
+    T: Into<SelectDefault<()>> + Serialize,
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<T>> + Send + 'static,
+{
+    fn from(callback: F) -> Self {
+        Self(
+            Prop::from(move |context: Context| {
+                let value = callback(context);
+                async move { Ok(serde_json::to_value(value.await?)?) }
+            }),
+            PhantomData,
+        )
+    }
+}
+
+impl<T> From<Prop<T>> for SelectDefault<()>
+where
+    T: Into<SelectDefault<()>> + Clone + Serialize + Send + Sync + 'static,
+{
+    fn from(value: Prop<T>) -> Self {
+        Self(
+            Prop::from(move |context: Context| {
+                let value = value.clone();
+                async move { Ok(serde_json::to_value(value.resolve(&context).await?)?) }
+            }),
+            PhantomData,
+        )
     }
 }
 

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'आफ्नो पासवर्ड रिसेट गर्नुहोस्',

@@ -1,18 +1,20 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'single' => [
 
-        'label' => 'Majburiy o\'chirish',
+        'label' => "Majburiy o'chirish",
 
         'modal' => [
 
-            'heading' => ':labelni majburiy o\'chirish',
+            'heading' => ":labelni majburiy o'chirish",
 
             'actions' => [
                 'delete' => [
-                    'label' => 'O\'chirish',
+                    'label' => "O'chirish",
                 ],
 
             ],
@@ -22,7 +24,7 @@ return [
         'notifications' => [
 
             'deleted' => [
-                'title' => 'O\'chirildi',
+                'title' => "O'chirildi",
             ],
 
         ],
@@ -31,16 +33,16 @@ return [
 
     'multiple' => [
 
-        'label' => 'Tanlanganlarni majburiy o\'chirish',
+        'label' => "Tanlanganlarni majburiy o'chirish",
 
         'modal' => [
 
-            'heading' => ':labelni majburiy o\'chirish',
+            'heading' => ":labelni majburiy o'chirish",
 
             'actions' => [
 
                 'delete' => [
-                    'label' => 'O\'chirish',
+                    'label' => "O'chirish",
                 ],
 
             ],
@@ -50,7 +52,7 @@ return [
         'notifications' => [
 
             'deleted' => [
-                'title' => 'O\'chirildi',
+                'title' => "O'chirildi",
             ],
 
         ],

@@ -8,6 +8,8 @@ mod fill_callbacks;
 mod persistence;
 #[path = "conformance/section_slots.rs"]
 mod section_slots;
+#[path = "conformance/select_defaults.rs"]
+mod select_defaults;
 #[path = "conformance/subjects.rs"]
 mod subjects;
 
@@ -183,6 +185,7 @@ fn fixture() -> Panel {
         repeater_operations(),
         repeater_simple(),
         sections(),
+        section_collapse(),
         Page::new("repeater-simple-invalid").schema([Form::new("form").schema([Section::new(
             "Dynamic",
         )
@@ -200,6 +203,7 @@ fn fixture() -> Panel {
         Page::new("validation").schema([validation()]),
         expression_reads(),
         regressions_page(),
+        select_defaults::page(),
         Page::new("protected-defaults").schema([
             Component::from(recording(
                 "form",
@@ -699,59 +703,101 @@ fn schema_layout() -> Page {
 fn selects() -> Page {
     let portuguese = || state("mode").is("pt");
 
-    Page::new("selects").schema([accepting(
-        "messages",
+    let tuning = accepting(
+        "tuning",
         vec![
-            Component::from(TextInput::new("mode")),
-            Select::new("plain").options([("a", "A")]).into(),
-            Select::new("worded")
-                .clearable(false)
-                .no_options_message("No statuses yet.")
-                .no_search_results_message("No matching statuses.")
-                .search_prompt("Type a status.")
-                .searching_message("Looking for statuses…")
-                .search_failed_message("The statuses didn't load.")
-                .search_results_message([
-                    ("locale", "en"),
-                    ("one", ":count status"),
-                    ("other", ":count statuses"),
-                ])
-                .search_placeholder("Find a status")
-                .search_input_label("Find :label")
-                .remove_option_action_label("Drop :label")
-                .clear_action_label("Empty :label")
-                .into(),
-            Select::new("computed")
+            Select::new("initial")
+                .options_limit(when(state("limited").is("b"), Some(0), Some(2)))
+                .search_debounce(|context: Context| async move {
+                    context.set("limited", "debounce");
+                    Ok(Duration::from_millis(500))
+                })
+                .options(|context: Context| async move {
+                    context.set("limited", "options");
+                    Ok(vec![
+                        SelectOption::new("1", "Ada"),
+                        SelectOption::new("2", "Grace"),
+                    ])
+                })
                 .clearable(|context: Context| async move {
-                    Ok(context.get_string("mode").as_deref() != Some("pt"))
+                    Ok(context.get_string("limited").as_deref() == Some("b"))
                 })
-                .no_options_message(|context: Context| async move {
-                    Ok(if context.get_string("mode").as_deref() == Some("pt") {
-                        "Sem opções."
-                    } else {
-                        "No options."
-                    }
-                    .to_owned())
+                .search_options_using(|_, search: String| async move {
+                    Ok(vec![SelectOption::new("3", format!("Match {search}"))])
                 })
-                .search_results_message(|context: Context| async move {
-                    Ok(if context.get_string("mode").as_deref() == Some("pt") {
-                        plural("pt", ":count resultado", ":count resultados")
-                    } else {
-                        plural("en", ":count result", ":count results")
-                    })
+                .resolve_options_using(|_, values: Vec<String>| async move {
+                    Ok(values
+                        .into_iter()
+                        .map(|value| SelectOption::new(value.clone(), format!("User {value}")))
+                        .collect())
                 })
                 .into(),
-            Select::new("following")
-                .clearable(portuguese())
-                .no_search_results_message(when(portuguese(), "Nenhuma opção.", ""))
-                .search_results_message(when(
-                    portuguese(),
-                    plural("pt", ":count resultado", ":count resultados"),
-                    BTreeMap::new(),
-                ))
+            Select::new("limited")
+                .searchable(true)
+                .options_limit(1)
+                .case_sensitive_search(state("initial").is("7"))
+                .options([("a", "Alpha"), ("b", "Beta")])
                 .into(),
         ],
-    )])
+    )
+    .fill_using(|_| async { Ok(json!({ "initial": "7", "limited": "b" })) });
+
+    Page::new("selects").schema([
+        Component::from(accepting(
+            "messages",
+            vec![
+                Component::from(TextInput::new("mode")),
+                Select::new("plain").options([("a", "A")]).into(),
+                Select::new("worded")
+                    .clearable(false)
+                    .no_options_message("No statuses yet.")
+                    .no_search_results_message("No matching statuses.")
+                    .search_prompt("Type a status.")
+                    .searching_message("Looking for statuses…")
+                    .search_failed_message("The statuses didn't load.")
+                    .search_results_message([
+                        ("locale", "en"),
+                        ("one", ":count status"),
+                        ("other", ":count statuses"),
+                    ])
+                    .search_placeholder("Find a status")
+                    .search_input_label("Find :label")
+                    .remove_option_action_label("Drop :label")
+                    .clear_action_label("Empty :label")
+                    .into(),
+                Select::new("computed")
+                    .clearable(|context: Context| async move {
+                        Ok(context.get_string("mode").as_deref() != Some("pt"))
+                    })
+                    .no_options_message(|context: Context| async move {
+                        Ok(if context.get_string("mode").as_deref() == Some("pt") {
+                            "Sem opções."
+                        } else {
+                            "No options."
+                        }
+                        .to_owned())
+                    })
+                    .search_results_message(|context: Context| async move {
+                        Ok(if context.get_string("mode").as_deref() == Some("pt") {
+                            plural("pt", ":count resultado", ":count resultados")
+                        } else {
+                            plural("en", ":count result", ":count results")
+                        })
+                    })
+                    .into(),
+                Select::new("following")
+                    .clearable(portuguese())
+                    .no_search_results_message(when(portuguese(), "Nenhuma opção.", ""))
+                    .search_results_message(when(
+                        portuguese(),
+                        plural("pt", ":count resultado", ":count resultados"),
+                        BTreeMap::new(),
+                    ))
+                    .into(),
+            ],
+        )),
+        Component::from(tuning),
+    ])
 }
 
 fn option_predicates() -> Page {
@@ -1032,6 +1078,67 @@ fn text_inputs() -> Page {
     };
 
     Page::new("text-inputs").schema([
+        Form::new("clipboard")
+            .schema([
+                Component::from(TextInput::new("mode").live(true)),
+                TextInput::new("defaults").into(),
+                TextInput::new("fixed")
+                    .copyable(true)
+                    .copy_message("Reference copied")
+                    .copy_message_duration(3500.5)
+                    .into(),
+                TextInput::new("callback")
+                    .copyable(|context: Context| async move {
+                        Ok(context.get_string("mode").as_deref() == Some("enabled"))
+                    })
+                    .copy_message(|context: Context| async move {
+                        Ok(
+                            if context.get_string("mode").as_deref() == Some("enabled") {
+                                "Ready"
+                            } else {
+                                "Waiting"
+                            }
+                            .to_owned(),
+                        )
+                    })
+                    .copy_message_duration(|context: Context| async move {
+                        Ok(
+                            if context.get_string("mode").as_deref() == Some("enabled") {
+                                3000.0
+                            } else {
+                                1000.0
+                            },
+                        )
+                    })
+                    .into(),
+                TextInput::new("expression")
+                    .copyable(state("mode").is("enabled"))
+                    .copy_message(when(state("mode").is("enabled"), "Ready", "Waiting"))
+                    .copy_message_duration(when(state("mode").is("enabled"), 3000.0, 1000.0))
+                    .into(),
+                TextInput::new("reset")
+                    .copyable(|_: Context| async {
+                        Err(laravel::Error::msg("replaced clipboard callback ran"))
+                    })
+                    .copy_message(|_: Context| async {
+                        Err(laravel::Error::msg("replaced message callback ran"))
+                    })
+                    .copy_message_duration(|_: Context| async {
+                        Err(laravel::Error::msg("replaced duration callback ran"))
+                    })
+                    .copyable(true)
+                    .copy_message("Copied!")
+                    .copy_message_duration(2000)
+                    .into(),
+                TextInput::new("disabled")
+                    .copyable(true)
+                    .copy_message("Kept")
+                    .copy_message_duration(4000)
+                    .copyable(false)
+                    .disabled(true)
+                    .into(),
+            ])
+            .into(),
         Component::from(recording(
             "suggestions",
             vec![
@@ -1706,6 +1813,76 @@ fn sections() -> Page {
             ])
             .into(),
     ])
+}
+
+fn section_collapse() -> Page {
+    Page::new("section-collapse").schema([recording(
+        "collapse",
+        vec![
+            TextInput::new("mode").default("closed").live(true).into(),
+            Section::new("Fixed")
+                .key("fixed")
+                .collapsible(true)
+                .collapsed(true)
+                .collapse_persistence_key("billing")
+                .header([TextInput::new("note").default("Header").required(true)])
+                .schema([TextInput::new("name")
+                    .default("Ada")
+                    .fill_using(|_, value: Value| async move {
+                        Ok(json!(format!(
+                            "Filled {}",
+                            value.as_str().unwrap_or_default()
+                        )))
+                    })
+                    .required(true)])
+                .footer([TextInput::new("note").default("Footer").required(true)])
+                .into(),
+            Section::new("Initial only")
+                .collapsed(true)
+                .collapsible(false)
+                .into(),
+            Section::new("Toggle only")
+                .collapsible(true)
+                .collapsed(false)
+                .into(),
+            Section::new("Reset")
+                .collapsible(|_| async { Err(laravel::Error::msg("replaced collapsible ran")) })
+                .collapsible(false)
+                .collapsed(|_| async { Err(laravel::Error::msg("replaced collapsed ran")) })
+                .collapsed(false)
+                .collapse_persistence_key(|_| async {
+                    Err(laravel::Error::msg("replaced persistence key ran"))
+                })
+                .collapse_persistence_key(None)
+                .into(),
+            Section::new("Empty")
+                .collapse_persistence_key(String::new())
+                .into(),
+            Section::new("Expression")
+                .key("expression")
+                .collapsible(state("mode").is("closed"))
+                .collapsed(state("mode").is("closed"))
+                .collapse_persistence_key(when(
+                    state("mode").is("closed"),
+                    Some("dynamic".to_owned()),
+                    None,
+                ))
+                .into(),
+            Section::new("Callback")
+                .key("callback")
+                .collapsible(|context: Context| async move {
+                    Ok(context.get_string("mode").as_deref() == Some("closed"))
+                })
+                .collapsed(|context: Context| async move {
+                    Ok(context.get_string("mode").as_deref() == Some("closed"))
+                })
+                .collapse_persistence_key(|context: Context| async move {
+                    Ok((context.get_string("mode").as_deref() == Some("closed"))
+                        .then(|| "dynamic".to_owned()))
+                })
+                .into(),
+        ],
+    )])
 }
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text

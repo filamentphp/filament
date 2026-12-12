@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'הגדרת אימות דו-שלבי (2FA)',
