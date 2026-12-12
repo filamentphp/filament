@@ -847,8 +847,14 @@ class ImportColumn extends Component
             $state = preg_replace('/[^0-9.-]/', '', $state);
         }
 
+        $isIntegerString = ($decimalPlaces === 0) && is_string($state) && preg_match('/^[+-]?[0-9]+$/D', $state);
+
         // Large integers would lose precision as a float.
-        if (($decimalPlaces === 0) && (($integer = filter_var($state, FILTER_VALIDATE_INT)) !== false)) {
+        if (
+            ($decimalPlaces === 0) &&
+            (is_int($state) || $isIntegerString) &&
+            (($integer = filter_var(preg_replace('/^([+-]?)0+(?=[0-9])/', '$1', $state), FILTER_VALIDATE_INT)) !== false)
+        ) {
             return $integer;
         }
 
@@ -858,11 +864,17 @@ class ImportColumn extends Component
             throw new RowImportFailedException(__('validation.numeric', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
         }
 
-        if ($decimalPlaces === null) {
-            return $state;
+        if ($decimalPlaces !== null) {
+            $state = round($state, $decimalPlaces);
         }
 
-        return round($state, $decimalPlaces);
+        // An out-of-range integer string must not become valid through float rounding.
+        if (($decimalPlaces === 0) && (! $isIntegerString) && ($state >= PHP_INT_MIN) && ($state < (PHP_INT_MAX + 1))) {
+            return (int) $state;
+        }
+
+        // Normalize negative zero, as in `NumberStateCast`.
+        return $state + 0.0;
     }
 
     protected function resolveDefaultClosureDependencyForEvaluationByName(string $parameterName): array

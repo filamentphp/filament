@@ -191,13 +191,11 @@ Before [validation](#validating-csv-data), data from the CSV can be cast. This i
 use Filament\Actions\Imports\ImportColumn;
 
 ImportColumn::make('price')
-    ->castStateUsing(function (?string $state): ?float {
+    ->numeric()
+    ->castStateUsing(function (?float $state): ?float {
         if (blank($state)) {
             return null;
         }
-        
-        $state = preg_replace('/[^0-9.]/', '', $state);
-        $state = floatval($state);
     
         return round($state, precision: 2);
     })
@@ -205,7 +203,7 @@ ImportColumn::make('price')
 
 <UtilityInjection set="importColumns" extras="State;;mixed;;$state;;The state to cast, after it has been processed by other casting methods.||Original state;;mixed;;$originalState;;The state to cast, before it was processed by other casting methods.">As well as `$state`, the `castStateUsing()` method allows you to inject various utilities into the function as parameters.</UtilityInjection>
 
-In this example, we pass in a function that is used to cast the `$state`. This function removes any non-numeric characters from the string, casts it to a float, and rounds it to two decimal places.
+In this example, `numeric()` converts the `$state` to a float before passing it to the function, which rounds it to two decimal places. Using the built-in cast also preserves scientific notation, such as `1.5e2`, and rejects values that overflow to infinity.
 
 > [!NOTE]
 > An empty cell is passed to the function as `null`, so the function must accept `null`. Built-in casting methods such as `numeric()` and `boolean()` also leave an empty cell as `null`. If the column [handles multiple values](#handling-multiple-values-in-a-single-column), empty items are removed, so an empty cell is passed as an empty array.
@@ -227,6 +225,11 @@ ImportColumn::make('quantity')
 ImportColumn::make('is_visible')
     ->boolean() // Casts the state to a boolean.
 ```
+
+`integer()` rounds decimal values to the nearest integer, with halfway values rounded away from zero. Plain integer strings, including those with leading zeros or thousands separators, retain their exact value within PHP's native integer range. Finite values from out-of-range plain integer strings remain floats.
+
+> [!WARNING]
+> `numeric()` uses floating-point numbers, which can lose precision for large values. Decimal and scientific notation also pass through a float when using `integer()`. For identifiers that must remain exact, leave the column as a string instead of using either numeric cast. Casting cannot recover digits already rounded by spreadsheet software.
 
 #### Mutating the state after it has been cast
 

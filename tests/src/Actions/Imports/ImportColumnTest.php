@@ -621,25 +621,76 @@ class ImportColumnTeamImporter extends Importer
     }
 }
 
-it('fails the row when a numeric value is too large for a float', function (): void {
-    expect(fn () => ImportColumn::make('price')->numeric()->castState(str_repeat('9', 400)))
-        ->toThrow(RowImportFailedException::class);
+it('fails the row when a numeric value is too large for a float', function (string $state): void {
+    expect(fn () => ImportColumn::make('price')->numeric()->castState($state))->toThrow(RowImportFailedException::class)
+        ->and(fn () => ImportColumn::make('price')->integer()->castState($state))->toThrow(RowImportFailedException::class);
 
     expect(ImportColumn::make('price')->numeric()->castState('1,250.50'))->toBe(1250.5);
-});
+})->with([str_repeat('9', 400), '1e999', '-1e999']);
 
-it('keeps the value of numbers in scientific notation and of large integers', function (string $state, float $expectedNumber, int | float $expectedInteger): void {
+it('keeps the value of numbers in scientific notation and of large integers', function (string | int | float $state, float $expectedNumber, int | float $expectedInteger): void {
+    $integerColumn = ImportColumn::make('number')->integer()->rules(['integer']);
+    $integerState = $integerColumn->castState($state);
+
     expect(ImportColumn::make('number')->numeric()->castState($state))->toBe($expectedNumber)
-        ->and(ImportColumn::make('number')->integer()->castState($state))->toBe($expectedInteger);
+        ->and($integerState)->toBe($expectedInteger)
+        ->and(Validator::make(['number' => $integerState], ['number' => $integerColumn->getDataValidationRules()])->passes())->toBe(is_int($expectedInteger));
 })->with([
-    'spreadsheet notation' => ['1.23457E+12', 1234570000000.0, 1234570000000.0],
-    'negative exponent' => ['2.5e-3', 0.0025, 0.0],
-    'negative number' => ['-1e3', -1000.0, -1000.0],
+    'spreadsheet notation' => ['1.23457E+12', 1234570000000.0, 1234570000000],
+    'scientific integer requiring native integer validation' => ['1e15', 1e15, 1000000000000000],
+    'negative exponent' => ['2.5e-3', 0.0025, 0],
+    'negative number' => ['-1e3', -1000.0, -1000],
     'integer' => ['1234', 1234.0, 1234],
+    'signed integer' => ['+5', 5.0, 5],
+    'zero-padded integer' => ['007', 7.0, 7],
+    'decimal integer' => ['1.0', 1.0, 1],
     'integer with a thousands separator' => ['1,234', 1234.0, 1234],
     'integer that a float cannot represent' => ['9007199254740993', 9007199254740992.0, 9007199254740993],
-    'decimal number' => ['$1,234.56', 1234.56, 1235.0],
+    'zero-padded large integer' => ['09007199254740993', 9007199254740992.0, 9007199254740993],
+    'negative zero-padded large integer' => ['-09007199254740993', -9007199254740992.0, -9007199254740993],
+    'maximum integer' => [(string) PHP_INT_MAX, (float) PHP_INT_MAX, PHP_INT_MAX],
+    'minimum integer' => [(string) PHP_INT_MIN, (float) PHP_INT_MIN, PHP_INT_MIN],
+    'decimal number' => ['$1,234.56', 1234.56, 1235],
+    'negative decimal number' => ['-$1,234.50', -1234.5, -1235],
+    'native integer' => [PHP_INT_MAX, (float) PHP_INT_MAX, PHP_INT_MAX],
+    'native float' => [1.5e17, 1.5e17, 150000000000000000],
 ]);
+
+it('does not wrap numeric values outside the integer range', function (string $state, float $expected): void {
+    $column = ImportColumn::make('number')->integer()->rules(['integer']);
+    $state = $column->castState($state);
+
+    expect($state)->toBe($expected)
+        ->and(Validator::make(['number' => $state], ['number' => $column->getDataValidationRules()])->fails())->toBeTrue();
+})->with([
+    'above the maximum' => ['1e20', 1e20],
+    'below the minimum' => ['-1e20', -1e20],
+    'maximum rounded up to a float' => [sprintf('%.0f', PHP_INT_MAX + 1), PHP_INT_MAX + 1],
+    'decimal at the exclusive upper boundary' => [sprintf('%.0f', PHP_INT_MAX + 1) . '.0', PHP_INT_MAX + 1],
+    'integer immediately below the minimum' => ['-9223372036854775809', -9223372036854775808.0],
+]);
+
+it('normalizes negative zero after numeric casting and rounding', function (?int $decimalPlaces, string $state): void {
+    $state = ImportColumn::make('number')->numeric(decimalPlaces: $decimalPlaces)->castState($state);
+
+    expect($state)->toBe(0.0)
+        ->and(fdiv(1, $state))->toBe(INF);
+})->with([
+    [null, '-0'],
+    [null, '-1e-999'],
+    [2, '-0.001'],
+]);
+
+it('casts multiple integers before calling `castStateUsing()` and preserves the original state', function (): void {
+    $originalState = ' 007;1.5e2;9007199254740993;;-$1,234.50 ';
+
+    expect(ImportColumn::make('numbers')
+        ->multiple(';')
+        ->integer()
+        ->castStateUsing(static fn (array $state, mixed $originalState): array => [$state, $originalState])
+        ->castState($originalState))
+        ->toBe([[7, 150, 9007199254740993, -1235], $originalState]);
+});
 
 it('removes empty items from multiple values without leaving gaps in the keys', function (): void {
     expect(ImportColumn::make('documentation_urls')->multiple(',')->castState('https://a.test,,https://b.test'))
