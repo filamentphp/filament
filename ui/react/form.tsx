@@ -27,6 +27,7 @@ interface FormContextValue {
      * `null`.
      */
     shownValues: Record<string, FormValue>
+    applyingChange: FormUpdates['applyingChange']
     /** Sets a field and returns the live update for this batch of changes. */
     setValue: (name: string, value: FormValue) => (() => void) | undefined
     errors: Partial<Record<string, string>>
@@ -232,6 +233,7 @@ export function Form({
                 values,
                 shownValues: shown,
                 errors,
+                applyingChange: (name) => updates.current?.applyingChange(name),
                 setValue: (name, value) => {
                     setValues({ ...latestValues.current, [name]: value })
                     const pending = updates.current

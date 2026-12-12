@@ -92,6 +92,12 @@ export class FormUpdates {
     private readonly options: FormUpdatesOptions
     // The values the server last saw, which tell what changed since.
     private serverValues: Record<string, FormValue>
+    // Only set while rendering a response, before the next write can run.
+    private applying?: {
+        sent: Record<string, FormValue>
+        current: Record<string, FormValue>
+        component?: string
+    }
     // Whether the last request failed with a refusal, which dropped its
     // changes, and hasn't been followed by a success.
     private showsRefusal = false
@@ -109,6 +115,20 @@ export class FormUpdates {
         this.changes = [...this.changes.filter((other) => other !== name), name]
 
         return this.batch
+    }
+
+    /** The field just before the response being applied, for layout effects. */
+    applyingChange(name: string) {
+        if (!this.applying) return
+
+        const { sent, current, component } = this.applying
+        const previous = ownValue(current, name)
+
+        return {
+            component,
+            previous,
+            edited: !sameValue(previous, ownValue(sent, name)),
+        }
     }
 
     /**
@@ -280,15 +300,13 @@ export class FormUpdates {
                     ? replaceNodes(this.options.schema(), response.nodes ?? {})
                     : Object.values(response.nodes ?? {}))
 
+            const current = this.options.values()
+            this.applying = { sent, current, component }
+
             if (reloaded) {
                 this.serverValues = reloaded
                 this.options.setValues(
-                    mergeReloadedState(
-                        this.options.values(),
-                        sent,
-                        reloaded,
-                        returnedSchema,
-                    ),
+                    mergeReloadedState(current, sent, reloaded, returnedSchema),
                     returnedSchema,
                 )
             } else {
@@ -301,8 +319,6 @@ export class FormUpdates {
                 )
 
                 if (changedNames.length > 0) {
-                    const current = this.options.values()
-
                     this.options.setValues(
                         withoutRemovedItems(
                             mergeReturnedState(
@@ -317,10 +333,7 @@ export class FormUpdates {
                         returnedSchema,
                     )
                 } else if (schema || response.nodes) {
-                    this.options.setValues(
-                        this.options.values(),
-                        returnedSchema,
-                    )
+                    this.options.setValues(current, returnedSchema)
                 }
             }
 
@@ -338,6 +351,8 @@ export class FormUpdates {
             this.destroyed.abort(failure)
             this.options.failed(failure)
             throw failure
+        } finally {
+            this.applying = undefined
         }
     }
 }

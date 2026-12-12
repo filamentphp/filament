@@ -45,6 +45,7 @@ import type {
 } from '../core/contract'
 import { ownValue } from '../core/object'
 import { useComponentMethod, useField } from './component-methods'
+import { useFormContext } from './form'
 
 export interface SelectProps {
     name: string
@@ -573,6 +574,7 @@ export function SelectField({
     ...props
 }: SelectFieldProps & { componentKey: string }) {
     const field = useField({ name, live })
+    const { applyingChange } = useFormContext()
     const { call } = useComponentMethod(componentKey)
     const held = field.value
     // A select holds text, or a list of it when it's multiple.
@@ -585,12 +587,22 @@ export function SelectField({
             : null
     const optionValues = JSON.stringify(options.map((option) => option.value))
     const renderedOptions = useRef(optionValues)
+    const staleOptions = useRef<SelectOption[] | undefined>(undefined)
 
     // When the form renders again with other options, drop chosen values that
     // they don't include, as the user's own change, so the server hears of it.
     // Initial remote options aren't exhaustive, and a disabled field keeps its value.
     useLayoutEffect(() => {
+        // An older response can't invalidate a choice the user made after send.
+        // Check again when fresh options arrive, even if their values are identical.
+        if (applyingChange(name)?.edited) {
+            staleOptions.current = options
+        } else if (options !== staleOptions.current) {
+            staleOptions.current = undefined
+        }
+
         if (
+            options === staleOptions.current ||
             optionValues === renderedOptions.current ||
             searchesServer ||
             props.disabled
@@ -611,7 +623,7 @@ export function SelectField({
         }
 
         field.commit(props.multiple ? kept : (kept[0] ?? null))
-    }, [optionValues, searchesServer, props.disabled])
+    }, [options, optionValues, searchesServer, props.disabled])
 
     return (
         <Select

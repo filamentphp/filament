@@ -401,6 +401,61 @@ test('a queued submit drops choices removed by a live `Select` render', async (c
     assert.deepEqual(requests[1].old['header.topics'], ['published', 'draft'])
 })
 
+test('a queued submit keeps a `Select` choice made after a live request was sent', async (context) => {
+    const page = await renderSelect(
+        context,
+        undefined,
+        '/bound?blank&debounced',
+    )
+    await page.clock.install()
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const requests = []
+    await page.route('http://select.test/bound', async (route) => {
+        const request = route.request().postDataJSON()
+        requests.push(request)
+        if (requests.length > 1) {
+            return route.fulfill({ json: { result: null } })
+        }
+
+        await release.promise
+        const topics = {
+            type: 'select',
+            key: 'form.topics',
+            props: {
+                name: 'topics',
+                label: 'Topics',
+                options: [{ value: 'draft', label: 'Draft' }],
+            },
+        }
+        return route.fulfill({
+            json: { result: null, nodes: { 'form.topics': topics } },
+        })
+    })
+
+    const display = page.getByRole('textbox', { name: 'Display' })
+    await display.fill('restricted')
+    await page.clock.fastForward(60_000)
+    await expect.poll(() => requests.length).toBe(1)
+    await display.fill('shown')
+    const topics = page.getByRole('combobox', { name: 'Topics' })
+    await topics.click()
+    await page.getByRole('option', { name: 'Published' }).click()
+    const save = page.getByRole('button', { name: 'Save' })
+    await save.click()
+    await expect(save).toBeDisabled()
+    release.resolve()
+    await expect(save).toBeEnabled()
+    assert.deepEqual(
+        requests.map((request) => request.method),
+        ['afterStateUpdated', 'submit'],
+    )
+    assert.equal(requests[1].state.display, 'shown')
+    assert.equal(requests[1].state.topics, 'published')
+    assert.deepEqual(requests[1].updated, ['display', 'topics'])
+    await expect(topics).toHaveText('Published')
+})
+
 test('hidden selects inside a custom layout leave visible fields at the same paths alone', async (context) => {
     const { page, save } = await renderBoundSelect(context, 'aliases')
     const topics = page.getByRole('combobox', { name: 'Topics', exact: true })

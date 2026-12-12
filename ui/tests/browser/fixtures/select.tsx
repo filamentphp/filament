@@ -95,7 +95,9 @@ function BoundExample() {
                 type: 'text',
                 live: query.has('live')
                     ? { onBlur: true, debounce: null }
-                    : null,
+                    : query.has('debounced')
+                      ? { onBlur: false, debounce: 60_000 }
+                      : null,
             },
         })),
         inHeader ? header : topics,
