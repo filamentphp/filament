@@ -588,6 +588,7 @@ impl<M: Model> ModelPersistence<M> {
                         Some(name) => db::connection(name)?,
                         None => db::default_connection()?,
                     };
+                    let mut written = false;
                     let record = connection
                         .transaction(async |transaction| {
                             let saved = mapping
@@ -598,22 +599,53 @@ impl<M: Model> ModelPersistence<M> {
                                     CreateBuilder::new(),
                                 )
                                 .await?;
-                            if let Some(after_save) = &mapping.after_save {
-                                let after_save = Arc::clone(after_save);
-                                let context =
-                                    context.with_subject(None).for_record(Some(saved.clone()));
-                                transaction
-                                    .after_commit(move || after_save(context))
-                                    .await?;
-                            }
+                            mapping
+                                .register_after_save(transaction, &context, &saved)
+                                .await?;
+                            written = true;
                             Ok(saved)
                         })
-                        .await?;
+                        .await;
+                    // A callback inside `write` may itself have run an unrelated transaction.
+                    let record = match record {
+                        Ok(record) => record,
+                        Err(error) if written && error.is::<db::AfterCommitError>() => {
+                            return Ok(Some(error));
+                        }
+                        Err(error) => return Err(error),
+                    };
                     context.replace_subject(record)?;
-                    Ok(())
+                    Ok(None)
                 })
             }),
         }
+    }
+
+    async fn register_after_save(
+        &self,
+        transaction: &db::AnyTransaction<'_>,
+        context: &Context,
+        saved: &M,
+    ) -> laravel::Result<()> {
+        let Some(after_save) = &self.after_save else {
+            return Ok(());
+        };
+        let after_save = Arc::clone(after_save);
+        let context = context.with_subject(None).for_record(Some(saved.clone()));
+        let deferred = transaction.level() > 1;
+        transaction
+            .after_commit(move || async move {
+                match after_save(context).await {
+                    // The outer transaction commits after the form built its response.
+                    // Report the failure without turning that response into a retry.
+                    Err(error) if deferred => {
+                        laravel::report(error);
+                        Ok(())
+                    }
+                    result => result,
+                }
+            })
+            .await
     }
 
     fn check(&self) -> laravel::Result<()> {

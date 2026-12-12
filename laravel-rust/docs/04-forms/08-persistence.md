@@ -275,9 +275,9 @@ Filament replaces the subject of the saved root and refills the form after a suc
 To keep editing a newly created record, open an edit URL that identifies it. On each request, use `record_using()` on the root `ModelPersistence` to look up the record within the user's allowed records and authorize it again. If you use `after_save()` to store the ID in the session instead, remember that tabs share a session. A single selection per user is only suitable when all tabs should edit the same record.
 
 > [!WARNING]
-> If the write succeeds but the form can't reload, Filament confirms the save without returning the record. For example, the user may be allowed to create a record but not read it. Reload the page before making more changes. Retrying a create operation could insert a second record.
+> If the write commits but `after_save()` fails or the form can't reload, Filament confirms the save without returning the record. For example, the user may be allowed to create a record but not read it. Reload the page before making more changes. Retrying a create operation could insert a second record.
 
-Inside an enclosing transaction, `after_save()` waits for the outermost commit; rolling back discards it. An error in the hook cannot roll back committed data and follows native Laravel after-commit error handling. Do not use it for database work that must be atomic with the mapped writes.
+Inside an enclosing transaction, `after_save()` waits for the outermost commit; rolling back discards it. If the hook returns an error after Filament has already built the response, Filament reports the error and keeps the successful response. Do not use the hook for database work that must be atomic with the mapped writes.
 
 ## Replacing the native write
 

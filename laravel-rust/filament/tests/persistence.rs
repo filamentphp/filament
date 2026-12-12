@@ -9,6 +9,7 @@ mod conditions;
 #[path = "persistence/recovery.rs"]
 mod recovery;
 
+use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -695,6 +696,43 @@ async fn enclosing_transaction(request: Request, next: Next) -> laravel::Result<
             Ok(response)
         })
         .await
+}
+
+#[laravel::test]
+async fn a_failed_after_save_hook_does_not_invite_another_insert() {
+    for deferred in [false, true] {
+        let mut panel =
+            Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+                .persistence(mapping().after_save(|_| async {
+                    Err(io::Error::other("private continuation failure").into())
+                }))
+                .schema([TextInput::new(Article::title)])])]);
+        if deferred {
+            panel = panel.middleware(enclosing_transaction);
+        }
+        let app = common::configure([panel])
+            .with_migrations(migrations())
+            .create();
+        app.scope(async || {
+            let response = app
+                .post(METHODS)
+                .json(common::submit(json!({"title":"Saved"})))
+                .await;
+            assert_eq!(
+                Article::query().count().await.expect("committed article"),
+                1
+            );
+            if deferred {
+                response.assert_submitted().assert_reported::<io::Error>();
+            } else {
+                response
+                    .assert_ok()
+                    .assert_exact_json(json!({"result":null,"savedWithoutReload":true}))
+                    .assert_reported::<db::AfterCommitError>();
+            }
+        })
+        .await;
+    }
 }
 
 #[laravel::test]

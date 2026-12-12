@@ -278,8 +278,7 @@ impl Form {
 
     /// Validates `state` and passes the values of the enabled, visible fields that are submitted,
     /// and of the hidden or disabled ones that opt in, to the submit handler, each after its
-    /// `submit_using()` callback, and each repeater's as a list of its items. Returns
-    /// field and form validation messages, or `None` once the handler succeeded.
+    /// `submit_using()` callback, and each repeater's as a list of its items.
     #[expect(
         clippy::too_many_lines,
         reason = "one pass over the fields decides, in order, what each validates and submits"
@@ -290,7 +289,7 @@ impl Form {
         key: &str,
         state: &FormState,
         input: &Map<String, Value>,
-    ) -> laravel::Result<Option<SubmissionErrors>> {
+    ) -> laravel::Result<Submission> {
         let tree = self.tree(context, key, state).await?;
         let mut invalid = SubmissionErrors::default();
         let mut values = Map::new();
@@ -426,7 +425,7 @@ impl Form {
         }
 
         if !invalid.fields.is_empty() {
-            return Ok(Some(invalid));
+            return Ok(Submission::Invalid(invalid));
         }
 
         let conditions = HashMap::new();
@@ -503,9 +502,13 @@ impl Form {
             (Some(persistence), _) => {
                 (persistence.save)(writing.clone(), Arc::clone(&tree), submitted, conditions).await
             }
-            (_, Some(submit)) => submit(writing.clone(), values).await,
-            _ => Ok(()),
+            (_, Some(submit)) => submit(writing.clone(), values).await.map(|()| None),
+            _ => Ok(None),
         };
+
+        if let Ok(Some(error)) = result {
+            return Ok(Submission::AfterCommitFailed(error));
+        }
 
         if let Err(error) = result {
             let Some(handler_invalid) = error
@@ -536,11 +539,11 @@ impl Form {
                 }
             }
 
-            return Ok(Some(invalid));
+            return Ok(Submission::Invalid(invalid));
         }
 
         let _ = writing.publish_subject();
-        Ok(None)
+        Ok(Submission::Accepted)
     }
 
     /// Validates `fields` against their `rules()`, adding the first message of each
@@ -950,18 +953,21 @@ impl Form {
         after: &FormState,
         input: &Map<String, Value>,
     ) -> laravel::Result<bool> {
-        if let Some(errors) = self.handle_submit(context, key, after, input).await? {
-            if !errors.fields.is_empty() {
-                response["errors"] = Value::Object(errors.fields);
+        let reloaded = match self.handle_submit(context, key, after, input).await? {
+            Submission::Invalid(errors) => {
+                if !errors.fields.is_empty() {
+                    response["errors"] = Value::Object(errors.fields);
+                }
+                if !errors.form.is_empty() {
+                    response["formErrors"] = json!(errors.form);
+                }
+                return Ok(false);
             }
-            if !errors.form.is_empty() {
-                response["formErrors"] = json!(errors.form);
-            }
+            Submission::AfterCommitFailed(error) => Err(error),
+            Submission::Accepted => self.reload(context, key).await,
+        };
 
-            return Ok(false);
-        }
-
-        match self.reload(context, key).await {
+        match reloaded {
             Ok(submitted) => response["submitted"] = submitted,
             Err(error) if self.submit_using.is_some() || self.persistence.is_some() => {
                 // A retry could repeat the write. Discard even the pending hooks' state.
@@ -1094,6 +1100,12 @@ impl From<Form> for Component {
     fn from(form: Form) -> Self {
         Component(Arc::new(Inner::Form(form)))
     }
+}
+
+enum Submission {
+    Invalid(SubmissionErrors),
+    AfterCommitFailed(laravel::Error),
+    Accepted,
 }
 
 #[derive(Default)]
