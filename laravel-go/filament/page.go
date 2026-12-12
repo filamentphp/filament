@@ -87,16 +87,19 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		return response, true, err
 	}
 
-	// Sibling forms can have keys like `account` and `account.profile`.
-	// The longest matching key owns the method, regardless of schema order.
-	owner, longest := -1, 0
+	// Prefer an exact form key. A dotted field key can also start with a sibling form's key.
+	owner := -1
 	for index := range resolved.entries {
 		entry := &resolved.entries[index]
-		if entry.form() == nil || len(entry.key) <= longest {
+		if entry.form() == nil || entry.key == "" {
 			continue
 		}
-		if rest, matches := strings.CutPrefix(request.Component, entry.key); matches && (rest == "" || strings.HasPrefix(rest, ".")) {
-			owner, longest = index, len(entry.key)
+		if request.Component == entry.key {
+			owner = index
+			break
+		}
+		if owner < 0 && strings.HasPrefix(request.Component, entry.key+".") {
+			owner = index
 		}
 	}
 

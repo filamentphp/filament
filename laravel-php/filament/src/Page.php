@@ -66,15 +66,21 @@ class Page
         $state = new State;
         $tree = new Tree($this->getSchema(), $context, $state);
 
-        // Sibling forms can have keys such as `account` and `account.profile`.
+        // Prefer an exact form key. A dotted field key can also start with a sibling form's key.
         $form = null;
 
         foreach ($tree->entries as $entry) {
-            if (! $entry->component instanceof Form || ($form !== null && strlen($entry->key) <= strlen($form->key))) {
+            if (! $entry->component instanceof Form) {
                 continue;
             }
 
-            if ($request['component'] === $entry->key || str_starts_with($request['component'], $entry->key . '.')) {
+            if ($request['component'] === $entry->key) {
+                $form = $entry;
+
+                break;
+            }
+
+            if ($form === null && str_starts_with($request['component'], $entry->key . '.')) {
                 $form = $entry;
             }
         }

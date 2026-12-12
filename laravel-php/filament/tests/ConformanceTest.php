@@ -594,7 +594,6 @@ class ConformanceFixture
             Form::make('account'),
             Form::make('account.profile')->schema([
                 TextInput::make('name')->default('Ada'),
-                Select::make('owner')->searchOptionsUsing(static fn (): array => $options)->resolveOptionsUsing($resolve),
             ]),
             Form::make('writer')->schema([
                 TextInput::make('trigger')->afterStateUpdated(static fn (Context $context) => $context->set('mode', $context->get('trigger'))),

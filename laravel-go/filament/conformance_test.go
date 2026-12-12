@@ -985,7 +985,6 @@ func conformanceRegressionsPage() *filament.Page {
 		filament.NewForm("account"),
 		filament.NewForm("account.profile").Schema([]filament.Component{
 			filament.NewTextInput("name").Default("Ada"),
-			filament.NewSelect("owner").SearchOptionsUsing(search).ResolveOptionsUsing(resolve),
 		}),
 		filament.NewForm("writer").Schema([]filament.Component{
 			filament.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {

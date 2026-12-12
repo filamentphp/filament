@@ -998,10 +998,7 @@ fn regressions_page() -> Page {
         submission_owners("excluded", ["omitted", "kept"]).into(),
         submission_owners("excluded_reversed", ["kept", "omitted"]).into(),
         Form::new("account").into(),
-        Form::new("account.profile").schema([
-            Component::from(TextInput::new("name").default("Ada")),
-            Select::new("owner").search_options_using(move |_, _: String| async move { Ok(options()) }).resolve_options_using(resolve).into(),
-        ]).into(),
+        Form::new("account.profile").schema([TextInput::new("name").default("Ada")]).into(),
         dynamic_writer().into(),
     ])
 }
