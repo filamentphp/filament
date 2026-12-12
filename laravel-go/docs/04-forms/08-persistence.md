@@ -134,7 +134,9 @@ filament.NewForm("post").
 
 If a dynamic schema adds the comments repeater after the form loads, Filament fills it from the post's authorized comments. Submitting the form before the browser has received the repeater leaves the comments unchanged. If a later change reveals a disabled field inside an existing item, Filament restores its value from the selected record, even after reordering.
 
-If an `AfterStateUpdated()` hook reveals the repeater again, Filament keeps the item keys, edits and removals the browser sends unless the hook supplies a list. When the hook supplies a list, it chooses which rows to keep. For an existing row with the same item key and `_record`, Filament keeps browser edits and nested drafts for fields the hook leaves out. Reusing a key for a different record does not transfer those drafts.
+If an `AfterStateUpdated()` hook reveals the repeater, setting a single field or item keeps the other rows in the order the browser sends. If the browser has no list yet, the hook's edits apply to the loaded comments. For example, `ctx.Set("comments.1.body", "Updated")` edits the comment with item key `1` without clearing its `_record`. Setting `comments` itself chooses which rows to keep, and `ctx.Set("comments", []any{})` clears the list.
+
+For an existing row with the same item key and `_record`, Filament keeps browser edits and nested drafts for fields the hook leaves out. Reusing a key for a different record does not transfer those drafts.
 
 Related records resolve through the owner's relationship, not a global lookup. Overriding or clearing `Subject()` on a surrounding layout changes its callbacks' context without changing which record supplies mapped attributes or owns the relationship. Related callbacks receive the related-model subject, with a `nil` record for new items. Custom fields embedding `FieldBase` and layouts embedding `ComponentBase` have the same APIs.
 

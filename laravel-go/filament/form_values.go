@@ -19,6 +19,10 @@ const resolveLimit = 32
 
 type fieldSource func(*formField, string) (any, bool, error)
 
+// A partial write leaves the list itself absent. Its fields still come
+// from the hook, even when the surrounding items come from a record.
+type partialItems Items
+
 func (f *Form) unstable(key string) error {
 	return fmt.Errorf("filament: the components of the form %q kept changing as their values filled in", key)
 }
@@ -42,6 +46,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 
 	total := cmp.Or(browser, new(int))
 	filledItems := NewFormState(nil)
+	var edited *FormState
 	plainLists := map[string]int{}
 	var filledItemPaths []string
 
@@ -64,6 +69,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 			value any
 			ok    bool
 			fill  bool
+			edits partialItems
 		}
 
 		var placed []missing
@@ -112,8 +118,13 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 				value, fromItems = getPath(filledItems, entry.path)
 			}
 
+			var edits partialItems
+			var changed bool
+			if edited != nil {
+				_, changed = getPath(edited, entry.path)
+			}
 			ok := fromItems
-			if !ok && !slices.ContainsFunc(filledItemPaths, func(path string) bool {
+			if changed || !ok && !slices.ContainsFunc(filledItemPaths, func(path string) bool {
 				return strings.HasPrefix(entry.path, path+".")
 			}) {
 				if source != nil {
@@ -121,6 +132,8 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 					if err != nil {
 						return nil, err
 					}
+					fromItems = false
+					edits, _ = value.(partialItems)
 				}
 				// A dynamic schema can reveal a field after the initial fill.
 				// An existing owner's attribute, even null, precedes the default.
@@ -136,7 +149,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 				values.Set(entry.path, value)
 			}
 
-			placed = append(placed, missing{index: index, value: value, ok: ok, fill: convert || fromItems})
+			placed = append(placed, missing{index: index, value: value, ok: ok, fill: convert || fromItems, edits: edits})
 		}
 
 		state := copyState(values)
@@ -159,6 +172,13 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 			}
 
 			if field.ItemSchema() != nil && (!item.ok || item.fill) {
+				if item.edits != nil {
+					if edited == nil {
+						edited = NewFormState(nil)
+					}
+					edited.Set(entry.path, Items(item.edits))
+					value = value.(Items).withEdits(Items(item.edits), field.ItemIdentity())
+				}
 				// Keep transformed child sources before reducing the parent to
 				// its keys, including defaults introduced after initial filling.
 				filledItems.Set(entry.path, cloneValue(value))
@@ -409,6 +429,26 @@ func keyedItems(value any, simple string) Items {
 	}
 
 	return Items{}
+}
+
+// A write below a collection keeps its order and selectors. New keys append,
+// and an explicit change of record leaves the old record's fields behind.
+func (i Items) withEdits(edits Items, identity string) Items {
+	positions := make(map[string]int, len(i))
+	for index, item := range i {
+		positions[item.Key] = index
+	}
+	for _, edit := range edits {
+		index, retained := positions[edit.Key]
+		selector, supplied := edit.Values[identity]
+		if !retained {
+			i = append(i, Item{Key: edit.Key, Values: map[string]any{identity: selector}})
+		} else if supplied && fmt.Sprint(selector) != fmt.Sprint(i[index].Values[identity]) {
+			i[index].Values = map[string]any{identity: selector}
+		}
+	}
+
+	return i
 }
 
 // setItems reports whether value is a repeater's items as a callback set

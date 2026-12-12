@@ -22,6 +22,9 @@ type FormState struct {
 	// Every stored container is immutable. Forking a callback copies only
 	// this handle; writes replace the containers along their path.
 	root map[string]any
+	// Only the handle running hooks and writing methods records explicit
+	// writes. Setting one item can otherwise look like replacing its list.
+	written map[string]bool
 }
 
 // NewFormState creates state detached from values, which may be nil.
@@ -85,7 +88,18 @@ func (s *FormState) String(path string) string {
 // Set sets the value at the state path path, such as nil to clear it. Later
 // reads see it.
 func (s *FormState) Set(path string, value any) {
+	if s.written != nil {
+		s.written[path] = true
+	}
+	s.set(path, value)
+}
+
+func (s *FormState) set(path string, value any) {
 	s.root = setIn(s.root, strings.Split(path, "."), cloneStateValue(value)).(map[string]any)
+}
+
+func (s *FormState) sameValues(other *FormState) bool {
+	return reflect.DeepEqual(s.values(), other.values())
 }
 
 // decode copies the values into dst, such as a pointer to a struct with a

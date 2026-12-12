@@ -60,7 +60,7 @@ func (t *tree) holds(state *FormState) bool {
 	}
 
 	if t.stale {
-		t.same, t.stale = reflect.DeepEqual(state, t.values), false
+		t.same, t.stale = state.sameValues(t.values), false
 	}
 
 	return t.same
@@ -259,8 +259,8 @@ func (t *tree) settle(components []Component, keys []string, mode resolveMode) e
 		}
 
 		after := copyState(mode.state)
-		if reflect.DeepEqual(before, after) {
-			if !reflect.DeepEqual(t.resolvingValues, after) {
+		if before.sameValues(after) {
+			if !t.resolvingValues.sameValues(after) {
 				clear(t.hiddenUsing)
 			}
 			t.resolvingValues = nil
@@ -393,7 +393,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				// Items a callback set as a list or an object of their values
 				// get keys, so their fields find their values.
 				if set, ok := setItems(mode.state.Get(here.path)); ok {
-					mode.state.Set(here.path, set)
+					mode.state.set(here.path, set)
 				}
 
 				items = itemKeys(mode.state.Get(here.path))
@@ -488,7 +488,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				childMode.dynamic = true
 
 				if mode.live {
-					if !reflect.DeepEqual(t.resolvingValues, mode.state) {
+					if !t.resolvingValues.sameValues(mode.state) {
 						t.resolvingValues = copyState(mode.state)
 						clear(t.hiddenUsing)
 					}
@@ -651,7 +651,7 @@ func (t *tree) hiddenByCallback(ctx context.Context, index int, state *FormState
 		return hidden.value, nil
 	}
 
-	remembered := t.holds(state) || (t.resolvingValues != nil && reflect.DeepEqual(t.resolvingValues, state))
+	remembered := t.holds(state) || (t.resolvingValues != nil && t.resolvingValues.sameValues(state))
 	if value, ok := t.hiddenUsing[index]; ok && remembered {
 		return value, nil
 	}

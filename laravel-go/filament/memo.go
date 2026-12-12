@@ -2,7 +2,6 @@ package filament
 
 import (
 	"context"
-	"reflect"
 
 	"go.laravel.com/web"
 )
@@ -41,7 +40,7 @@ func (m *memo) tree(form string, state *FormState) *tree {
 		return nil
 	}
 
-	if kept := m.trees[form]; kept != nil && reflect.DeepEqual(state, kept.values) {
+	if kept := m.trees[form]; kept != nil && state.sameValues(kept.values) {
 		return kept
 	}
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -699,6 +700,9 @@ type applied struct {
 // defaults. ok is false when the hooks removed or hid the writing method.
 func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequest, resolved *tree, state *FormState) (applied, bool, error) {
 	called := newContext(ctx, state)
+	if f.persistence != nil {
+		called.State.written = map[string]bool{}
+	}
 
 	// A field changed more than once counts in the place of its last change.
 	updated := lastChanges(resolved, request.Updated)
@@ -771,13 +775,15 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 
 	return applied{
 		state:   called.State,
-		restore: writing || hooked > 0 || !reflect.DeepEqual(state, called.State),
+		restore: writing || hooked > 0 || !state.sameValues(called.State),
 		render:  render,
 		result:  result,
 	}, true, nil
 }
 
 func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSource, before *tree, after *FormState) (*FormState, error) {
+	written := after.written
+	after.written = nil
 	var helpers map[string]bool
 	if f.persistence != nil {
 		helpers = before.plainLists()
@@ -793,7 +799,7 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 		// Keep those edits unless the hook supplied a value or changed records.
 		canReplay := f.persistence != nil && !insidePaths(path, replaced)
 		if canReplay {
-			if field.relationship != nil && (!ok || helpers[path] && reflect.DeepEqual(value, before.values.Get(path))) {
+			if field.relationship != nil && (!ok || helpers[path] && !insidePaths(path, written) && reflect.DeepEqual(value, before.values.Get(path))) {
 				revealed[path] = true
 			}
 			if insidePaths(path, revealed) || !ok && field.ItemSchema() == nil {
@@ -817,17 +823,29 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 		items := field.itemSkeleton(value)
 		if canReplay && field.relationship != nil && len(items) > 0 {
 			previous, present := getPath(before.values, path)
+			rows, _ := previous.(Items)
+			var edits Items
 			// When a hook supplies a previously absent list, only the browser
 			// still has the selectors that identify its retained drafts.
 			if !present || helpers[path] {
-				var err error
-				previous, _, err = input(field, path)
+				retained, sent, err := input(field, path)
 				if err != nil {
 					return nil, false, err
 				}
+				rows, _ = retained.(Items)
+				if !insidePaths(path, written) {
+					edits, _ = value.(Items)
+					if !sent {
+						// No browser membership yet. Apply edits after the
+						// authorized collection has filled, not in place of it.
+						return partialItems(edits), false, nil
+					}
+				}
 			}
-			rows, _ := previous.(Items)
 			selectors := rows.selectors(identity)
+			if edits != nil {
+				items = field.itemSkeleton(rows.withEdits(edits, identity))
+			}
 			for _, item := range items {
 				if selector, present := selectors[item.Key]; !present || fmt.Sprint(selector) != fmt.Sprint(item.Values[identity]) {
 					replaced[path+"."+item.Key] = true
@@ -934,6 +952,7 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, rende
 	}
 
 	before := copyState(ctx.State)
+	before.written = maps.Clone(ctx.State.written)
 
 	writing := after.contextFor(ctx, index, ctx.State).writing()
 	if result, err = method.call(writing, request.Arguments); err != nil {
@@ -954,7 +973,7 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, rende
 			return nil, false, true, err
 		}
 
-		ctx.State = copyState(before)
+		ctx.State = before
 		result = nil
 	} else {
 		subjectsChanged = rollback != nil
@@ -968,7 +987,7 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, rende
 		render.add(nil)
 	}
 
-	return result, !reflect.DeepEqual(before, ctx.State), true, nil
+	return result, !before.sameValues(ctx.State), true, nil
 }
 
 // overMaxItems reports whether the fields with items of the form, whose
