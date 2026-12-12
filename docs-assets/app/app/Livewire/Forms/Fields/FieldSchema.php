@@ -166,7 +166,7 @@ class FieldSchema
                 ])
                 ->schema([
                     TextInput::make('name')
-                        ->belowContent('This is the user\'s full name.'),
+                        ->belowContent("This is the user's full name."),
                 ]),
             Group::make()
                 ->id('componentBelowContent')
@@ -175,7 +175,7 @@ class FieldSchema
                 ])
                 ->schema([
                     TextInput::make('name')
-                        ->belowContent(Text::make('This is the user\'s full name.')->weight(FontWeight::Bold)),
+                        ->belowContent(Text::make("This is the user's full name.")->weight(FontWeight::Bold)),
                 ]),
             Group::make()
                 ->id('actionBelowContent')
@@ -195,7 +195,7 @@ class FieldSchema
                     TextInput::make('name')
                         ->belowContent([
                             Icon::make(Heroicon::InformationCircle),
-                            'This is the user\'s full name.',
+                            "This is the user's full name.",
                             Action::make('generate'),
                         ]),
                 ]),
@@ -208,13 +208,13 @@ class FieldSchema
                     TextInput::make('name')
                         ->belowContent(Schema::end([
                             Icon::make(Heroicon::InformationCircle),
-                            'This is the user\'s full name.',
+                            "This is the user's full name.",
                             Action::make('generate'),
                         ])),
                     TextInput::make('name')
                         ->belowContent(Schema::between([
                             Icon::make(Heroicon::InformationCircle),
-                            'This is the user\'s full name.',
+                            "This is the user's full name.",
                             Action::make('generate'),
                         ])),
                     TextInput::make('name')
@@ -222,7 +222,7 @@ class FieldSchema
                             Flex::make([
                                 Icon::make(Heroicon::InformationCircle)
                                     ->grow(false),
-                                'This is the user\'s full name.',
+                                "This is the user's full name.",
                             ]),
                             Action::make('generate'),
                         ])),
@@ -237,7 +237,7 @@ class FieldSchema
                         ->label('Name')
                         ->aboveLabel([
                             Icon::make(Heroicon::Star),
-                            'This is the content above the field\'s label',
+                            "This is the content above the field's label",
                         ]),
                 ]),
             Group::make()
@@ -260,7 +260,7 @@ class FieldSchema
                         ->label('Name')
                         ->afterLabel([
                             Icon::make(Heroicon::Star),
-                            'This is the content after the field\'s label',
+                            "This is the content after the field's label",
                         ]),
                 ]),
             Group::make()
@@ -273,7 +273,7 @@ class FieldSchema
                         ->label('Name')
                         ->afterLabel(Schema::start([
                             Icon::make(Heroicon::Star),
-                            'This is the content after the field\'s label',
+                            "This is the content after the field's label",
                         ])),
                 ]),
             Group::make()
@@ -286,7 +286,7 @@ class FieldSchema
                         ->label('Name')
                         ->belowLabel([
                             Icon::make(Heroicon::Star),
-                            'This is the content below the field\'s label',
+                            "This is the content below the field's label",
                         ]),
                 ]),
             Group::make()
@@ -299,7 +299,7 @@ class FieldSchema
                         ->label('Name')
                         ->belowLabel([
                             Icon::make(Heroicon::Star),
-                            'This is the content above the field\'s content',
+                            "This is the content above the field's content",
                         ]),
                 ]),
             Group::make()
@@ -333,7 +333,7 @@ class FieldSchema
                         ->required()
                         ->aboveErrorMessage([
                             Icon::make(Heroicon::Star),
-                            'This is the content above the field\'s error message',
+                            "This is the content above the field's error message",
                         ]),
                 ]),
             Group::make()
@@ -347,7 +347,7 @@ class FieldSchema
                         ->required()
                         ->belowErrorMessage([
                             Icon::make(Heroicon::Star),
-                            'This is the content below the field\'s error message',
+                            "This is the content below the field's error message",
                         ]),
                 ]),
             Group::make()

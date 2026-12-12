@@ -6,7 +6,7 @@ return [
 
         'actions' => [
 
-            'label' => 'Application d\'authentification',
+            'label' => "Application d'authentification",
 
             'below_content' => 'Utilisez une application sécurisée pour générer un code temporaire pour la vérification de la connexion.',
 
@@ -21,11 +21,11 @@ return [
 
     'login_form' => [
 
-        'label' => 'Utilisez un code de votre application d\'authentification',
+        'label' => "Utilisez un code de votre application d'authentification",
 
         'code' => [
 
-            'label' => 'Entrez le code à 6 chiffres de l\'application d\'authentification',
+            'label' => "Entrez le code à 6 chiffres de l'application d'authentification",
 
             'validation_attribute' => 'code',
 

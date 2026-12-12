@@ -6,15 +6,15 @@ return [
 
     'modal' => [
 
-        'heading' => 'Regenerar codis de recuperació de l\'aplicació d\'autenticació',
+        'heading' => "Regenerar codis de recuperació de l'aplicació d'autenticació",
 
-        'description' => 'Si perds els codis de recuperació, pots regenerar-los aquí. Els codis de recuperació antics s\'invalidaran immediatament.',
+        'description' => "Si perds els codis de recuperació, pots regenerar-los aquí. Els codis de recuperació antics s'invalidaran immediatament.",
 
         'form' => [
 
             'code' => [
 
-                'label' => 'Introdueix el codi de 6 dígits de l\'aplicació d\'autenticació',
+                'label' => "Introdueix el codi de 6 dígits de l'aplicació d'autenticació",
 
                 'validation_attribute' => 'codi',
 
@@ -51,7 +51,7 @@ return [
     'notifications' => [
 
         'regenerated' => [
-            'title' => 'S\'han generat nous codis de recuperació de l\'aplicació d\'autenticació',
+            'title' => "S'han generat nous codis de recuperació de l'aplicació d'autenticació",
         ],
 
     ],
@@ -62,7 +62,7 @@ return [
 
             'heading' => 'Nous codis de recuperació',
 
-            'description' => 'Guarda els codis de recuperació en un lloc segur. Només es mostraran una vegada. Els necessitaràs si perds el accés a la teva aplicació d\'autenticació:',
+            'description' => "Guarda els codis de recuperació en un lloc segur. Només es mostraran una vegada. Els necessitaràs si perds el accés a la teva aplicació d'autenticació:",
 
             'actions' => [
 

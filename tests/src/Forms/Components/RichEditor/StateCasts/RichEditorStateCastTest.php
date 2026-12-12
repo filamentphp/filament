@@ -86,7 +86,7 @@ describe('`set()`', function (): void {
         expect($foundText)->toBe('From Htmlable');
     });
 
-    it('resolves image `src` from `data-id` using the editor\'s `getFileAttachmentUrlUsing()` callback', function (): void {
+    it("resolves image `src` from `data-id` using the editor's `getFileAttachmentUrlUsing()` callback", function (): void {
         $editor = makeStateCastEditor();
 
         $editor->getFileAttachmentUrlUsing(static function (string $file): string {

@@ -14,7 +14,7 @@ return [
                 'label' => 'Arxiu',
                 'placeholder' => 'Carregar un arxiu CSV',
                 'rules' => [
-                    'duplicate_columns' => '{0} El fitxer no ha de contenir més d\'un encapçalament de columna buit.|{1,*} El fitxer no ha de contenir encapçalaments de columna duplicats: :columns.',
+                    'duplicate_columns' => "{0} El fitxer no ha de contenir més d'un encapçalament de columna buit.|{1,*} El fitxer no ha de contenir encapçalaments de columna duplicats: :columns.",
                 ],
             ],
 
@@ -28,7 +28,7 @@ return [
         'actions' => [
 
             'download_example' => [
-                'label' => 'Descarregar arxiu CSV d\'exemple',
+                'label' => "Descarregar arxiu CSV d'exemple",
             ],
 
             'import' => [
@@ -56,8 +56,8 @@ return [
         ],
 
         'max_rows' => [
-            'title' => 'L\'arxiu CSV carregat és massa gran',
-            'body' => 'No es pot importar més d\'una fila alhora.|No es poden importar més de :count files alhora.',
+            'title' => "L'arxiu CSV carregat és massa gran",
+            'body' => "No es pot importar més d'una fila alhora.|No es poden importar més de :count files alhora.",
         ],
 
         'started' => [
@@ -74,8 +74,8 @@ return [
     'failure_csv' => [
         'file_name' => 'import-:import_id-:csv_name-failed-rows',
         'error_header' => 'error',
-        'system_error' => 'Error del sistema, poseu-vos en contacte amb el servei d\'assistència.',
-        'column_mapping_required_for_new_record' => 'La columna :attribute no s\'ha assignat a cap columna del fitxer, però és necessària per crear nous registres.',
+        'system_error' => "Error del sistema, poseu-vos en contacte amb el servei d'assistència.",
+        'column_mapping_required_for_new_record' => "La columna :attribute no s'ha assignat a cap columna del fitxer, però és necessària per crear nous registres.",
     ],
 
 ];

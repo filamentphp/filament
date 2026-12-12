@@ -428,7 +428,7 @@ describe('scope enforcement', function (): void {
         expect($user->fresh()->team_id)->toBe($allowedTeam->id);
     });
 
-    it('rejects a value that only matches a record\'s key in the database', function (): void {
+    it("rejects a value that only matches a record's key in the database", function (): void {
         $team = Team::factory()->create();
         $otherTeam = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);

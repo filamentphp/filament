@@ -2,15 +2,15 @@
 
 return [
 
-    'title' => 'Ro\'yxatdan o\'tish',
+    'title' => "Ro'yxatdan o'tish",
 
-    'heading' => 'Hisob qaydnomasini ro\'yxatdan o\'tkazing',
+    'heading' => "Hisob qaydnomasini ro'yxatdan o'tkazing",
 
     'actions' => [
 
         'login' => [
             'before' => 'yoki',
-            'label' => 'o\'z hisob qaydnomangiz orqali kiring',
+            'label' => "o'z hisob qaydnomangiz orqali kiring",
         ],
 
     ],
@@ -48,7 +48,7 @@ return [
 
         'throttled' => [
             'title' => 'Roʻyxatdan oʻtishga urinishlar juda koʻp',
-            'body' => 'Iltimos, :seconds soniyadan keyin qayta urinib ko\'ring.',
+            'body' => "Iltimos, :seconds soniyadan keyin qayta urinib ko'ring.",
         ],
 
     ],

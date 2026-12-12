@@ -242,7 +242,7 @@ it('aborts with `404` when the requested format is unknown', function (): void {
         ->assertStatus(404);
 });
 
-it('uses the exporter\'s `getDownloader()` override for the requested format', function (string $format): void {
+it("uses the exporter's `getDownloader()` override for the requested format", function (string $format): void {
     $owner = User::factory()->create();
 
     $export = createExportForOwner($owner, exporter: TestCustomDownloaderExporter::class);

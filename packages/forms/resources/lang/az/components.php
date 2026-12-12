@@ -312,7 +312,7 @@ return [
         'actions' => [
 
             'add' => [
-                'label' => ':label\'e əlavə et',
+                'label' => ":label'e əlavə et",
             ],
 
             'add_between' => [

@@ -9,11 +9,11 @@ return [
         'actions' => [
 
             'clear' => [
-                'label' => 'O\'chirish',
+                'label' => "O'chirish",
             ],
 
             'mark_all_as_read' => [
-                'label' => 'O\'qilgan deb belgilash',
+                'label' => "O'qilgan deb belgilash",
             ],
 
         ],
