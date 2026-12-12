@@ -119,7 +119,7 @@ Input mapping must preserve convenient component configuration without requiring
 
 | Capability | Requirement |
 | --- | --- |
-| Initialization | Initialize fields from defaults or existing application data. |
+| Initialization | Use a field's default only when no value is available. When an editable field appears, preserve edits, including explicit clears, and values the application set. Otherwise, load its mapped record value, including `null`, just as on initial display. |
 | Display preparation | Customize how values are prepared for display, independently of how submitted values are transformed. |
 | Submission participation | Configure which field values contribute to submission. Some fields may only support the interaction. |
 | Validation feedback | Keep messages visible even when a field is missing or hidden. If a submitted item cannot be matched reliably, show its error on the form rather than guessing which item it belongs to. |
