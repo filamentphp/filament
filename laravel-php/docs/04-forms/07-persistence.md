@@ -211,7 +211,10 @@ Filament replaces the subject of the saved root and refills the form after succe
 
 <DynamicSetting language="php" methods="afterSave()" expressions="none" />
 
-To keep editing a newly created record, use `afterSave()` to store its ID in the session under a key specific to the signed-in user. On the next request, read that ID in your `subject()` resolver, look up the record within the user's allowed records, and authorize it again. Alternatively, select the record through an edit URL and repeat the same scoped lookup and authorization on every request.
+To keep editing a newly created record, open an edit URL that identifies it. On each request, use `subject()` to look up the record within the user's allowed records and authorize it again. If you use `afterSave()` to store the ID in the session instead, remember that tabs share a session. A single selection per user is only suitable when all tabs should edit the same record.
+
+> [!WARNING]
+> An error while reloading the form doesn't undo a committed write. For example, a user who can create a record but can't read it may see an error after the insert. Check whether the record exists before retrying a create operation.
 
 An exception from `afterSave()` cannot undo committed data and follows native Laravel after-commit handling. Put work that must roll back with the mapped writes inside the transaction instead.
 

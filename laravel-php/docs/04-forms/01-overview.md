@@ -77,6 +77,8 @@ Form::make('settings')
     });
 ```
 
+Use the field's state path for each message. For a [repeater](04-repeater.md), put rules on the fields inside each item when possible. The handler receives a list, but the form shows errors by item key. After reordering, `members.0.email` can point to a different member than the first one in `$data['members']`. A message without a matching field won't appear.
+
 Other exceptions retain Laravel's normal handling, such as `abort(409)` for a conflict.
 
 ## Configuring fields

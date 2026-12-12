@@ -127,7 +127,7 @@ Hidden and disabled fields are omitted by default. Use `#[serde(default)]` or an
 
 ### Returning validation errors from the submit handler
 
-Any other error fails the request, such as `laravel::abort(409)`. Return an `InvalidInput` to show messages under fields, by state path, as validation messages do:
+Return an `InvalidInput` to show messages under fields by state path. Other errors, such as `laravel::abort(409)`, fail the request:
 
 ```rust
 use filament::forms::Form;
@@ -150,6 +150,8 @@ Form::new("settings")
         Ok(())
     })
 ```
+
+For a [repeater](repeater), put rules on the fields inside each item when possible. The handler receives a list, but the form shows errors by item key. After reordering, `members.0.email` can point to a different member than the first one in the list. A message without a matching field won't appear.
 
 ### Changing the submit button's label
 
