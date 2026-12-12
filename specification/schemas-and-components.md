@@ -168,7 +168,9 @@ Relationship configuration belongs to the component editing that relationship, s
 
 An application can condition whether a singular related record should exist when its layout's data is submitted. A true result creates or updates the owned record; a false result skips creation or deletes the existing record. This does not suppress loading, change visibility or bypass validation and authorization. An excluded relationship remains unchanged. Related writes and configured deletions are atomic with the parent write, so a denied deletion cannot leave a partially saved form.
 
-When a related list first appears, it loads existing records subject to read permissions. Omitting the list leaves the records unchanged. Explicitly submitting an empty list removes them, subject to the same permissions and rules as other changes.
+When a related list first appears, it loads existing records subject to read permissions. When it reappears, it retains edits, removals and item order. Updating one item leaves the others intact. Replacing the whole list determines which items remain.
+
+Omitting the list from a submission leaves the records unchanged. Explicitly submitting an empty list removes them, subject to the same permissions and rules as other changes.
 
 This does not require a relation manager, nested resource, particular ORM relationship class, or database layout.
 
