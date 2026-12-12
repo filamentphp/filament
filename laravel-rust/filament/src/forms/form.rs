@@ -277,19 +277,19 @@ impl Form {
     /// Validates `state` and passes the values of the enabled, visible fields that are submitted,
     /// and of the hidden or disabled ones that opt in, to the submit handler, each after its
     /// `submit_using()` callback, and each repeater's as a list of its items. Returns
-    /// the validation messages by state path, or `None` once the handler succeeded.
+    /// field and form validation messages, or `None` once the handler succeeded.
     #[expect(
         clippy::too_many_lines,
         reason = "one pass over the fields decides, in order, what each validates and submits"
     )]
-    pub(crate) async fn handle_submit(
+    async fn handle_submit(
         &self,
         context: &Context,
         key: &str,
         state: &FormState,
-    ) -> laravel::Result<Option<Map<String, Value>>> {
+    ) -> laravel::Result<Option<SubmissionErrors>> {
         let tree = self.tree(context, key, state).await?;
-        let mut invalid = Map::new();
+        let mut invalid = SubmissionErrors::default();
         let mut values = Map::new();
         let mut left_out = Vec::new();
         let mut skipped = Vec::new();
@@ -350,7 +350,9 @@ impl Form {
                 let resolved = field.for_validation(&at, state, resolved).await?;
 
                 if let Some(message) = field.validate(&at, &value, state, &resolved).await? {
-                    invalid.insert(path.to_owned(), Value::String(message));
+                    invalid
+                        .fields
+                        .insert(path.to_owned(), Value::String(message));
                     continue;
                 }
 
@@ -401,12 +403,12 @@ impl Form {
                 &converted,
                 &submitted_states,
                 ruled,
-                &mut invalid,
+                &mut invalid.fields,
             )
             .await?;
         }
 
-        if !invalid.is_empty() {
+        if !invalid.fields.is_empty() {
             return Ok(Some(invalid));
         }
 
@@ -435,25 +437,38 @@ impl Form {
 
         // Repeaters inside others become lists first, while the outer ones' items still have
         // their keys.
+        let mut lists = HashMap::new();
         for (index, field, path) in repeaters.into_iter().rev() {
             // A simple repeater's items each become the value of the one field they hold.
-            let items = match get_path(&values, path) {
-                Some(Value::Object(items)) => items
-                    .values()
-                    .map(|item| match field.simple_item() {
+            let simple = field.simple_item();
+            let mut keys = Vec::new();
+            let mut items = Vec::new();
+            if let Some(Value::Object(rows)) = get_path(&values, path) {
+                for (key, item) in rows {
+                    keys.push(key.clone());
+                    items.push(match simple {
                         Some(name) => item
                             .as_object()
                             .and_then(|values| get_path(values, name))
                             .cloned()
                             .unwrap_or(Value::Null),
                         None => item.clone(),
-                    })
-                    .collect(),
-                _ => Vec::new(),
-            };
+                    });
+                }
+            }
 
-            let at = tree.at(context, index);
-            let value = field.apply_submit(&at, state, Value::Array(items)).await?;
+            let mut value = Value::Array(items);
+            if field.base().submit_using.is_some() {
+                let transformed = field
+                    .apply_submit(&tree.at(context, index), state, value.clone())
+                    .await?;
+                if transformed != value {
+                    // A transform may reorder, remove or replace rows without retaining identity.
+                    keys.clear();
+                }
+                value = transformed;
+            }
+            lists.insert(path, SubmittedList { keys, simple });
             set_path(&mut values, path, value);
         }
 
@@ -467,8 +482,6 @@ impl Form {
         };
 
         if let Err(error) = result {
-            // The handler's own validation errors show under the fields they name, as the
-            // form's do.
             let Some(handler_invalid) = error
                 .downcast_ref::<InvalidInput>()
                 .filter(|input| !input.is_empty())
@@ -478,9 +491,14 @@ impl Form {
 
             for (path, messages) in handler_invalid.errors() {
                 if let Some(message) = messages.first() {
-                    invalid
-                        .entry(path.clone())
-                        .or_insert_with(|| Value::String(message.clone()));
+                    if let Some(path) = handler_path(path, &lists) {
+                        invalid
+                            .fields
+                            .entry(path)
+                            .or_insert_with(|| Value::String(message.clone()));
+                    } else {
+                        invalid.form.push(message.clone());
+                    }
                 }
             }
 
@@ -898,7 +916,12 @@ impl Form {
         after: &FormState,
     ) -> laravel::Result<bool> {
         if let Some(errors) = self.handle_submit(context, key, after).await? {
-            response["errors"] = Value::Object(errors);
+            if !errors.fields.is_empty() {
+                response["errors"] = Value::Object(errors.fields);
+            }
+            if !errors.form.is_empty() {
+                response["formErrors"] = json!(errors.form);
+            }
 
             return Ok(false);
         }
@@ -1036,6 +1059,35 @@ impl From<Form> for Component {
     fn from(form: Form) -> Self {
         Component(Arc::new(Inner::Form(form)))
     }
+}
+
+#[derive(Default)]
+struct SubmissionErrors {
+    fields: Map<String, Value>,
+    form: Vec<String>,
+}
+
+struct SubmittedList<'a> {
+    keys: Vec<String>,
+    simple: Option<&'a str>,
+}
+
+/// Only handler errors use submitted positions. Each enclosing list must be translated
+/// before looking up the next one, whose path contains its parents' browser keys.
+fn handler_path(path: &str, lists: &HashMap<&str, SubmittedList<'_>>) -> Option<String> {
+    let mut browser = String::new();
+    for part in path.split('.') {
+        if let Some(list) = lists.get(browser.as_str()) {
+            let position = part.parse::<usize>().ok()?;
+            browser = join(&browser, list.keys.get(position)?);
+            if let Some(name) = list.simple {
+                browser = join(&browser, name);
+            }
+        } else {
+            browser = join(&browser, part);
+        }
+    }
+    Some(browser)
 }
 
 /// A writing method that a request calls: the absolute key of its component, the method and the

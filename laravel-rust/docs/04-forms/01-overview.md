@@ -153,7 +153,9 @@ Form::new("settings")
     })
 ```
 
-For a [repeater](repeater), put rules on the fields inside each item when possible. The handler receives a list, but the form shows errors by item key. After reordering, `members.0.email` can point to a different member than the first one in the list. A message without a matching field won't appear.
+For a [repeater](repeater), use zero-based positions in the list your handler receives. For example, `teams.0.members.1.email` identifies the second member of the first team, even after reordering. For a simple repeater of email addresses, use `emails.0` for the first address. Filament matches those positions to the items in the browser.
+
+If a position is out of range or a repeater's `submit_using()` changes its list, Filament shows the message on the form instead of guessing which item it belongs to. Rules on the fields inside each item still use the field's own state path.
 
 ### Changing the submit button's label
 
