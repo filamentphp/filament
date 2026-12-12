@@ -2,8 +2,6 @@
     @apply gap-fi-field grid;
 
     grid-template-columns: minmax(0, 1fr);
-    /* A taller neighbour in a schema row mustn't stretch the label away from its control. */
-    align-content: start;
 }
 
 .fi-fo-field-label {

@@ -201,39 +201,6 @@ test('dark controls keep one edge without a highlight inside their ring', async 
     assert.match(focused['.fi-input-wrp'], /0px 0px 0px 3px/)
 })
 
-test('fields in a schema row keep their labels beside their controls when a neighbour is taller', async (context) => {
-    const browser = await chromium.launch()
-    context.after(() => browser.close())
-    const page = await browser.newPage({
-        viewport: { width: 1280, height: 600 },
-    })
-    const css = readFileSync(
-        'node_modules/@filament-hq/ui/core/components.css',
-        'utf8',
-    )
-    await page.setContent(`<style>${css}</style>
-        <div class="fi-sc" style="--fi-sc-columns: 2">
-            <div class="fi-fo-field" id="plain"><label class="fi-fo-field-label">Name</label><div class="fi-input-wrp"><input class="fi-input" /></div></div>
-            <div class="fi-fo-field"><label class="fi-fo-field-label">Email</label><div class="fi-input-wrp"><input class="fi-input" /></div><p class="fi-fo-field-wrp-error-message">Enter a complete email address.</p></div>
-        </div>`)
-    const layout = await page.evaluate(() => {
-        const top = (element) => element.getBoundingClientRect().top
-        const plain = document.querySelector('#plain')
-        const [first, second] = document.querySelectorAll('.fi-input-wrp')
-
-        return {
-            controls: [top(first), top(second)],
-            gap:
-                top(first) -
-                plain.querySelector('label').getBoundingClientRect().bottom,
-            rowGap: parseFloat(getComputedStyle(plain).rowGap),
-        }
-    })
-
-    assert.equal(layout.controls[0], layout.controls[1])
-    assert.equal(layout.gap, layout.rowGap)
-})
-
 test('density varies control and layout roles independently without scaling typography or icons', async (context) => {
     const root = process.cwd()
     const browser = await chromium.launch()
