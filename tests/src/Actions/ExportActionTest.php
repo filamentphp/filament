@@ -14,6 +14,7 @@ use Filament\Actions\Exports\Models\Export;
 use Filament\Actions\Testing\TestAction;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\NotificationMailbox;
+use Filament\Tables\Table;
 use Filament\Tests\Actions\TestCase;
 use Filament\Tests\Fixtures\Exports\ActionPostExporter;
 use Filament\Tests\Fixtures\Exports\ExportActions;
@@ -22,6 +23,7 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
 use Illuminate\Bus\ChainedBatch;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
@@ -291,6 +293,34 @@ it('keeps table filters search order and both query modifiers in the preparation
         return true;
     });
 });
+
+it('exports every record once in the order of the table when the records are split into chunks', function (Closure $sort): void {
+    ExportAction::configureUsing(static fn (ExportAction $action) => $action->chunkSize(5));
+    Table::configureUsing(static fn (Table $table) => $table->defaultSort($sort));
+
+    foreach (range(1, 30) as $number) {
+        Post::factory()->create(['title' => "Post {$number}", 'rating' => ($number % 3) + 3]);
+    }
+
+    livewire(ExportTable::class)
+        ->callAction(TestAction::make('export')->table(), data: ['minimum' => 3])
+        ->assertHasNoFormErrors();
+
+    $export = Export::query()->sole();
+    $csv = CsvReader::fromString(implode('', iterator_to_array(app(CsvExportContentGenerator::class)($export), preserve_keys: false)));
+    $csv->setHeaderOffset(0);
+
+    expect($export->successful_rows)->toBe(30)
+        ->and(array_column(iterator_to_array($csv->getRecords()), 'Title'))->toBe(
+            $sort(Post::query())->orderBy('posts.id')->pluck('title')->all(),
+        );
+})->with([
+    'column with repeated values' => [static fn (Builder $query): Builder => $query->orderBy('rating')],
+    'descending primary key' => [static fn (Builder $query): Builder => $query->orderByDesc('posts.id')],
+    'same raw expression with different bindings' => [static fn (Builder $query): Builder => $query
+        ->orderByRaw('case when rating = ? then 0 else 1 end', [5])
+        ->orderByRaw('case when rating = ? then 0 else 1 end', [4])],
+]);
 
 it('honors nullable queue settings and explicit connections when dispatching and notifying', function (string $defaultConnection, ?string $connection, ?string $queue, ?string $batchName, bool $expectsStartedNotification): void {
     config()->set([
