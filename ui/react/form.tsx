@@ -13,6 +13,7 @@ import type {
     FormValue,
     MethodResponse,
     SchemaComponent,
+    SchemaLayout,
 } from '../core/contract'
 import { Button } from './button'
 import { callMethod, MethodsUrlContext } from './call-method'
@@ -79,11 +80,11 @@ export function Form({
     state,
     submitActionLabel,
     schema: initialSchema,
-    columns = 1,
+    layout,
 }: FormProps & {
     componentKey: string
     schema: SchemaComponent[]
-    columns?: number
+    layout?: SchemaLayout
 }) {
     const methodsUrl = useContext(MethodsUrlContext)
     const element = useRef<HTMLFormElement>(null)
@@ -329,7 +330,7 @@ export function Form({
                     )
                 }}
             >
-                <Schema schema={schema} columns={columns} />
+                <Schema schema={schema} layout={layout} />
                 <div className="fi-sc-actions">
                     <Button
                         type="submit"

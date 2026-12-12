@@ -3,7 +3,9 @@
 namespace Filament;
 
 use Filament\Forms\Components\Field;
+use Filament\Schema\Columns;
 use Filament\Schema\Components\Component;
+use Filament\Schema\Gap;
 use Filament\Schema\Tree;
 use LogicException;
 
@@ -12,7 +14,10 @@ class Schema
     /** @var list<Component> */
     protected array $components = [];
 
-    protected int $columns = 1;
+    /** @var array<string, int> */
+    protected array $columns = [];
+
+    protected Gap $gap = Gap::Default;
 
     public static function make(): static
     {
@@ -33,26 +38,65 @@ class Schema
         return $this->components;
     }
 
-    public function columns(int $columns): static
+    /** @param array<string, int> | int $columns */
+    public function columns(array | int $columns): static
     {
-        if ($columns < 1) {
-            throw new LogicException('A schema must have at least one column.');
-        }
-
-        $this->columns = $columns;
+        $this->columns = Columns::normalize($columns);
 
         return $this;
     }
 
-    public function getColumns(): int
+    /** @return array<string, int> */
+    public function getColumns(): array
     {
         return $this->columns;
     }
 
-    /** @param list<Component> | self $schema */
-    public static function from(array | self $schema): self
+    public function gap(Gap $gap): static
     {
-        return $schema instanceof self ? clone $schema : static::make()->components($schema);
+        $this->gap = $gap;
+
+        return $this;
+    }
+
+    public function getGap(): Gap
+    {
+        return $this->gap;
+    }
+
+    /**
+     * @internal
+     *
+     * @return array{schemaLayout?: array{columns?: array<string, int>, gap?: string}}
+     */
+    public function getLayoutProps(): array
+    {
+        $layout = [];
+
+        if (($columns = $this->getColumns()) !== []) {
+            $layout['columns'] = $columns;
+        }
+
+        if (($gap = $this->getGap()) !== Gap::Default) {
+            $layout['gap'] = $gap->value;
+        }
+
+        return $layout === [] ? [] : ['schemaLayout' => $layout];
+    }
+
+    /**
+     * @internal
+     *
+     * @param  list<Component> | self  $schema
+     * @param  array<string, int> | null  $columns  Normalized column overrides.
+     */
+    public static function from(array | self $schema, ?array $columns = null, ?Gap $gap = null): self
+    {
+        $schema = $schema instanceof self ? clone $schema : static::make()->components($schema);
+        $schema->columns = $columns ?? $schema->columns;
+        $schema->gap = $gap ?? $schema->gap;
+
+        return $schema;
     }
 
     /**

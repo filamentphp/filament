@@ -13,7 +13,7 @@ void createInertiaApp({
     }),
     serverHead: true,
     progress: {
-        color: '#F53003',
+        color: 'var(--primary, var(--primary-500))',
     },
 });
 

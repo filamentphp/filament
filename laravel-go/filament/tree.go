@@ -90,10 +90,10 @@ type entry struct {
 	path string
 	// location is where it is among the components, such as `0/2/k3f9/1`,
 	// which finds it again in a tree resolved after the values change.
-	location      string
-	parent        int
-	children      []int
-	schemaColumns int
+	location     string
+	parent       int
+	children     []int
+	schemaLayout schemaLayout
 	// dynamic is whether the components inside it come from a
 	// [ComponentBase.Schema] callback.
 	dynamic      bool
@@ -437,16 +437,16 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				}
 				schema = schema.snapshot()
 				itemIndex := t.push(entry{
-					item:          item,
-					key:           strings.Join(itemKeys, "."),
-					keys:          fieldKeys,
-					container:     fieldState,
-					path:          strings.Join(itemState, "."),
-					location:      location + "/" + item,
-					parent:        index,
-					subject:       itemSubject,
-					dynamic:       !fixed,
-					schemaColumns: schema.wireColumns(),
+					item:         item,
+					key:          strings.Join(itemKeys, "."),
+					keys:         fieldKeys,
+					container:    fieldState,
+					path:         strings.Join(itemState, "."),
+					location:     location + "/" + item,
+					parent:       index,
+					subject:      itemSubject,
+					dynamic:      !fixed,
+					schemaLayout: here.field.itemLayout.apply(schema.layout),
 				})
 
 				if err := t.walk(schema.children(), itemKeys, itemState, itemIndex, itemMode); err != nil {
@@ -514,7 +514,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			}
 
 			children = children.snapshot()
-			t.entries[index].schemaColumns = children.wireColumns()
+			t.entries[index].schemaLayout = settings.childLayout.apply(children.layout)
 			components := children.children()
 			if len(settings.slots) > 0 {
 				namedChildren := make([]Component, 0, len(settings.slots)+len(components))

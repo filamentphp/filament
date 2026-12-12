@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use filament::forms::{BoxFuture, Field, FieldBase, Form, ResolvedField, Select, TextInput};
 use filament::props::{Prop, Props};
-use filament::schema::{Component, Method};
+use filament::schema::{Component, Gap, Method};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
@@ -149,9 +149,13 @@ fn form(submitted: &Submitted) -> Form {
                 }),
         ),
         Component::from(TextInput::new("summary")),
-        Component::from(Rating::new("bonus").hidden(|context: Context| async move {
-            Ok(context.get_string("scale").as_deref() != Some("10"))
-        })),
+        Component::from(
+            Rating::new("bonus")
+                .column_span_full()
+                .hidden(|context: Context| async move {
+                    Ok(context.get_string("scale").as_deref() != Some("10"))
+                }),
+        ),
     ])
 }
 
@@ -184,6 +188,7 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
             }),
         )
         .equals("page.schema.0.schema.3.hidden", true)
+        .missing("page.schema.0.schema.3.columnSpan")
         .equals("page.schema.0.schema.3.props", json!({}));
 
     // Its own props follow the form's state, as Filament's fields' do.
@@ -191,6 +196,7 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
         .json(common::update("scale", &state(json!({ "scale": "10" }))))
         .await
         .assert_ok()
+        .assert_json_path("schema.3.columnSpan", json!({ "default": "full" }))
         .assert_json_path("schema.1.props.stars", 10);
 }
 
@@ -391,9 +397,13 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
     let tasks = Tasks {
         field: FieldBase::new("tasks", "tasks"),
         schema: Prop::fixed(
-            Schema::new([TextInput::new("title"), TextInput::new("done")]).columns(2),
+            Schema::new([TextInput::new("title"), TextInput::new("done")])
+                .columns(2)
+                .gap(Gap::Compact),
         ),
-    };
+    }
+    .column_span(2)
+    .column_span_full();
     let app = common::form_app(
         Submitted::default()
             .form()
@@ -406,8 +416,18 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.schema.0.schemaColumns", 2)
-        .equals("page.schema.0.schema.0.schema.1.schemaColumns", 2)
+        .equals(
+            "page.schema.0.schema.0.columnSpan",
+            json!({ "default": "full" }),
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.0.schemaLayout",
+            json!({ "columns": { "lg": 2 }, "gap": "compact" }),
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.1.schemaLayout",
+            json!({ "columns": { "lg": 2 }, "gap": "compact" }),
+        )
         .equals(
             "page.schema.0.schema.0.schema.0.props",
             json!({ "item": "0", "done": true }),

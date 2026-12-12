@@ -8,8 +8,8 @@ import { Schema } from '../../../react/schema'
 import { Select } from '../../../react/select'
 
 registerComponents({
-    'custom-layout': (_props, _children, schema, _key, columns) => (
-        <Schema schema={schema} columns={columns} />
+    'custom-layout': (_props, _children, schema, _key, layout) => (
+        <Schema schema={schema} layout={layout} />
     ),
 })
 

@@ -7,7 +7,6 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Rules\SelectValue;
 use Filament\Forms\SelectOption;
-use Filament\Schema;
 use Filament\Schema\Method;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -16,6 +15,8 @@ use stdClass;
 class Select extends Field
 {
     public const int MAX_LABELS = 100;
+
+    protected const bool CAN_CONTAIN_CHILDREN = false;
 
     /** @var array<array-key, string | SelectOption> | Expression<mixed> | Closure */
     protected array | Expression | Closure $options = [];
@@ -81,15 +82,6 @@ class Select extends Field
     public function getType(): string
     {
         return 'select';
-    }
-
-    public function schema(array | Schema | Closure $components): static
-    {
-        if ($components instanceof Closure || Schema::from($components)->getComponents() !== []) {
-            throw new LogicException('A select cannot contain child components. Put them in a section.');
-        }
-
-        return parent::schema($components);
     }
 
     /** @param array<array-key, string | SelectOption> | Expression<mixed> | Closure $options */

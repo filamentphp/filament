@@ -15,7 +15,7 @@ export default function Page({ panel, page }: PageProps) {
         <PanelLayout panel={panel} heading={page.title}>
             <MethodsUrlContext.Provider value={page.methodsUrl}>
                 <DisclosureScope panelId={panel.id} pageUrl={page.methodsUrl}>
-                    <Schema schema={page.schema} columns={page.schemaColumns} />
+                    <Schema schema={page.schema} layout={page.schemaLayout} />
                 </DisclosureScope>
             </MethodsUrlContext.Provider>
         </PanelLayout>

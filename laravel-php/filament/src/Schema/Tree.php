@@ -174,7 +174,7 @@ class Tree
             }
 
             $children = $component->getSchema($entry->isServerHidden($context, $state) ? null : $entry->context($context, $state));
-            $entry->schemaColumns = $children->getColumns();
+            $entry->schemaLayoutProps = $children->getLayoutProps();
             $this->resolve($children->getComponents(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location);
         }
     }
@@ -282,6 +282,10 @@ class Tree
             $node['hiddenWhen'] = $hidden->toArray($entry->container);
         }
 
+        if (($span = $component->getColumnSpan()) !== []) {
+            $node['columnSpan'] = $span;
+        }
+
         if ($component instanceof Form) {
             return [...$node, ...$component->render($context, $entry->key, $this->isDisabled || $entry->isDisabled($context, $state))];
         }
@@ -324,9 +328,7 @@ class Tree
             $node['expressions'] = (object) $expressions;
         }
 
-        if ($entry->schemaColumns !== 1) {
-            $node['schemaColumns'] = $entry->schemaColumns;
-        }
+        $node += $entry->schemaLayoutProps;
         $children = $this->render($context, $state, $entry);
 
         if ($children !== []) {

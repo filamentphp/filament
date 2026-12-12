@@ -3,8 +3,11 @@ use laravel::db::AnyTransaction;
 pub async fn migrate(transaction: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     transaction
         .schema()
-        .alter("post_notes", |table| {
-            table.integer("position").default(0);
+        .create("projects", |table| {
+            table.id();
+            table.string("owner");
+            table.string("name");
+            table.timestamps();
         })
         .await
 }

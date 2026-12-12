@@ -3,12 +3,15 @@
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\Gap;
 use Illuminate\Http\Request;
 
 it('renders nested components through the public extension API with absolute keys', function (): void {
@@ -167,17 +170,17 @@ it('rejects duplicate keys from request-dependent schemas', function (): void {
 });
 
 it('snapshots schema configuration without changing component keys', function (): void {
-    $schema = Schema::make()->columns(2)->components([Text::make('Original')->key('content')]);
+    $schema = Schema::make()->columns(['md' => 2, 'xl' => 3])->gap(Gap::Compact)->components([Text::make('Original')->key('content')]);
     $first = Section::make('First')->key('first')->schema($schema);
     $second = Section::make('Second')->key('second')->schema($schema);
-    $schema->columns(3)->components([Text::make('Changed')]);
-    $first->getSchema()->columns(4)->components([]);
+    $schema->columns(3)->gap(Gap::None)->components([Text::make('Changed')]);
+    $first->getSchema()->columns(4)->gap(Gap::Default)->components([]);
 
     Panel::make('admin')->pages([Page::make('layout')->schema([$first, $second])])->register();
     $response = $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk();
 
     foreach ([0 => 'first', 1 => 'second'] as $index => $key) {
-        $response->assertJsonPath("props.page.schema.{$index}.schemaColumns", 2)
+        $response->assertJsonPath("props.page.schema.{$index}.schemaLayout", ['columns' => ['md' => 2, 'xl' => 3], 'gap' => 'compact'])
             ->assertJsonPath("props.page.schema.{$index}.schema.0.key", $key . '.content')
             ->assertJsonPath("props.page.schema.{$index}.schema.0.props.content", 'Original');
     }
@@ -192,13 +195,70 @@ it('replaces schema values and callbacks without running replaced callbacks', fu
     ])])->register();
 
     $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schemaColumns', 2)
-        ->assertJsonPath('props.page.schema.1.schemaColumns', 3);
+        ->assertJsonPath('props.page.schema.0.schemaLayout', ['columns' => ['lg' => 2]])
+        ->assertJsonPath('props.page.schema.1.schemaLayout', ['columns' => ['lg' => 3]]);
 });
 
-it('rejects non-positive schema columns', function (int $columns): void {
-    expect(fn () => Schema::make()->columns($columns))->toThrow(LogicException::class);
-})->with([0, -1]);
+it('replaces columns, gaps and spans independently and preserves explicit breakpoint values', function (): void {
+    $columns = ['default' => 1, 'sm' => 2, '2xl' => 4];
+    $span = ['sm' => 'full', 'lg' => 1];
+    $schema = Schema::make()->columns(3)->gap(Gap::None)->columns($columns)->gap(Gap::Default);
+    $card = app(StatusCard::class)->columnSpanFull()->columnSpan($span)
+        ->schema(Schema::make()->columns(['md' => 2])->gap(Gap::Compact)->columns(1));
+
+    Panel::make('admin')->pages([Page::make('layout')->schema($schema->components([
+        $card,
+        Form::make('settings')->columnSpan(2)->columnSpanFull(),
+        Section::make('Reset')->columnSpanFull()->columnSpan(1)->schema(Schema::make()->gap(Gap::None)->gap(Gap::Default)),
+    ]))])->register();
+
+    $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schemaLayout', ['columns' => $columns])
+        ->assertJsonPath('props.page.schema.0.columnSpan', $span)
+        ->assertJsonPath('props.page.schema.0.schemaLayout', ['gap' => 'compact'])
+        ->assertJsonPath('props.page.schema.1.columnSpan', ['default' => 'full'])
+        ->assertJsonMissingPath('props.page.schema.2.columnSpan')
+        ->assertJsonMissingPath('props.page.schema.2.schemaLayout');
+});
+
+it('overrides only the configured child layout settings regardless of `schema()` order', function (): void {
+    $shared = Schema::make()->columns(3)->gap(Gap::Compact)->components([Text::make('Shared')]);
+
+    Panel::make('admin')->pages([Page::make('layout')->schema([
+        Section::make('Contact')->columns(4)->columns(['md' => 2])->schema($shared),
+        app(StatusCard::class)->schema(static fn (): Schema => $shared)->gap(Gap::None),
+        Form::make('reset')->gap(Gap::None)->gap(Gap::Default)->schema($shared)->columns(2)->columns(1),
+        Section::make('Original')->schema(static fn (): Schema => $shared),
+    ])])->register();
+
+    $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schemaLayout', ['columns' => ['md' => 2], 'gap' => 'compact'])
+        ->assertJsonPath('props.page.schema.1.schemaLayout', ['columns' => ['lg' => 3], 'gap' => 'none'])
+        ->assertJsonMissingPath('props.page.schema.2.schemaLayout')
+        ->assertJsonPath('props.page.schema.3.schemaLayout', ['columns' => ['lg' => 3], 'gap' => 'compact']);
+});
+
+it('rejects child layout settings on components without children', function (): void {
+    foreach ([Text::make('Title'), TextInput::make('name'), Select::make('country')] as $component) {
+        expect(fn () => $component->columns(2))->toThrow(LogicException::class);
+        expect(fn () => $component->gap(Gap::Compact))->toThrow(LogicException::class);
+        expect(fn () => $component->schema(Schema::make()->columns(2)))->toThrow(LogicException::class);
+        expect(fn () => $component->schema(Schema::make()->gap(Gap::None)))->toThrow(LogicException::class);
+    }
+});
+
+it('rejects invalid column counts and spans at configuration time', function (array | int $value): void {
+    expect(fn () => Schema::make()->columns($value))->toThrow(LogicException::class);
+    expect(fn () => Section::make()->columns($value))->toThrow(LogicException::class);
+    expect(fn () => Section::make()->columnSpan($value))->toThrow(LogicException::class);
+})->with([
+    0, -1, [[]], [[2]], [['xs' => 2]], [['md' => 2, 'xl' => 0]], [['lg' => -1]],
+    [['sm' => '2']], [['sm' => true]], [['sm' => 1.5]], [['sm' => null]], [['sm' => 'auto']],
+]);
+
+it('allows `full` only on spans', function (): void {
+    expect(fn () => Schema::make()->columns(['md' => 'full']))->toThrow(LogicException::class);
+});
 
 it('checks fixed slot keys without evaluating callbacks and injects the owning component', function (): void {
     $section = Section::make('Billing')->key('billing')

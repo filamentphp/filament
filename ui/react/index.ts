@@ -2,6 +2,8 @@
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export type {
     Color,
+    ColumnCount,
+    ColumnSpan,
     Expression,
     CustomSchemaComponent,
     DisclosureProps,
@@ -14,9 +16,10 @@ export type {
     NavigationItem,
     Page,
     Panel,
+    Responsive,
     SchemaComponent,
     SchemaComponentProps,
-    SchemaColumns,
+    SchemaLayout,
     SectionProps,
     SelectFieldProps,
     SelectOption,

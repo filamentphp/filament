@@ -86,6 +86,10 @@ async function renderRepeater(
         nodePaths: [dependencies],
         alias: {
             '@filament-hq/ui/react': resolve('ui/react/index.ts'),
+            '@filament-hq/ui/theme.css': resolve(
+                dependencies,
+                '@filament-hq/ui/core/theme.css',
+            ),
             react: resolve(dependencies, 'react'),
             'react-dom': resolve(dependencies, 'react-dom'),
         },
@@ -368,6 +372,107 @@ test('`RepeaterField` adds and duplicates items with their current values and fo
     )
     assert.equal(requests[2].arguments.item, 'added')
     assert.equal(requests[2].state['members.added.name'], 'Edited member')
+})
+
+test('`RepeaterItem` keeps responsive field layouts and edits with each key through add, duplicate, reorder and delete', async (context) => {
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            const { item, items } = request.arguments
+            const state = { members: request.state.members }
+            if (request.method === 'add') {
+                state.members.push('added')
+            } else if (request.method === 'duplicate') {
+                state.members.push('copy')
+                state['members.copy.name'] =
+                    request.state[`members.${item}.name`]
+            } else if (request.method === 'reorder') {
+                state.members = items
+            } else if (request.method === 'delete') {
+                state.members = state.members.filter((key) => key !== item)
+            }
+
+            const component = repeater(state.members)
+            for (const member of component.schema) {
+                const copy = member.props.item === 'copy'
+                member.schemaLayout = {
+                    columns: { md: copy ? 3 : 2 },
+                    gap: copy ? 'none' : 'compact',
+                }
+                if (copy) member.schema[0].columnSpan = { md: 2 }
+                member.schema.push({
+                    type: 'text-input',
+                    key: `${member.key}.email`,
+                    props: {
+                        name: `members.${member.props.item}.email`,
+                        label: 'Email',
+                        type: 'email',
+                    },
+                })
+            }
+            return route.fulfill({
+                json: {
+                    result: null,
+                    state,
+                    nodes: { 'settings.members': component },
+                },
+            })
+        },
+        { state: { members: [] } },
+    )
+    const click = (name) =>
+        page.getByRole('button', { name, exact: true }).click()
+    const names = page.getByRole('textbox', { name: 'Member name' })
+    const emails = page.getByRole('textbox', { name: 'Email' })
+    const checkItem = async (index, key, value) => {
+        const name = names.nth(index)
+        const email = emails.nth(index)
+        await expect(name).toHaveAttribute('name', `members.${key}.name`)
+        await expect(email).toHaveAttribute('name', `members.${key}.email`)
+        await expect(name).toHaveValue(value)
+        const first = await name.boundingBox()
+        const second = await email.boundingBox()
+        const copy = key === 'copy'
+        expect(second.y).toBe(first.y)
+        expect(second.x - first.x - first.width).toBeCloseTo(copy ? 0 : 12, 1)
+        expect(first.width).toBeCloseTo(second.width * (copy ? 2 : 1), 1)
+        if (index > 0) {
+            const previous = await names.first().boundingBox()
+            expect(first.y).toBeGreaterThan(previous.y + previous.height)
+        }
+        return second.x + second.width - first.x
+    }
+
+    await click('Add member')
+    const rowWidth = await checkItem(0, 'added', '')
+    const originalId = await names.first().getAttribute('id')
+    await names.first().fill('Ada')
+
+    await click('Duplicate item 1 of members')
+    expect(await checkItem(1, 'copy', 'Ada')).toBeCloseTo(rowWidth, 1)
+    expect(await checkItem(0, 'added', 'Ada')).toBeCloseTo(rowWidth, 1)
+    const copyId = await names.last().getAttribute('id')
+    assert.notEqual(copyId, originalId)
+    await names.last().fill('Grace')
+
+    await click('Move up item 2 of members')
+    expect(await checkItem(0, 'copy', 'Grace')).toBeCloseTo(rowWidth, 1)
+    expect(await checkItem(1, 'added', 'Ada')).toBeCloseTo(rowWidth, 1)
+    await expect(names.first()).toHaveId(copyId)
+    await expect(names.last()).toHaveId(originalId)
+
+    await click('Delete item 2 of members')
+    await expect(names).toHaveCount(1)
+    expect(await checkItem(0, 'copy', 'Grace')).toBeCloseTo(rowWidth, 1)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    const name = await names.boundingBox()
+    const email = await emails.boundingBox()
+    expect(email.y).toBeGreaterThan(name.y)
+    expect(email.width).toBe(name.width)
+    await expect(names).toHaveId(copyId)
+    await expect(names).toHaveValue('Grace')
 })
 
 test('`RepeaterField` keeps typing in the current field when a pending Add finishes', async (context) => {
