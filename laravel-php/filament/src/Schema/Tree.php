@@ -129,7 +129,8 @@ class Tree
             $this->resolve($component->getSlots(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
-                $items = Items::fromState($state->get($path));
+                $value = $state->get($path);
+                $items = Items::fromState($value);
 
                 if (! isset($this->countedCollections[$path])) {
                     $this->countedCollections[$path] = true;
@@ -149,7 +150,7 @@ class Tree
                     throw new LogicException($message);
                 }
 
-                if ($state->has($path)) {
+                if ($value !== $items && $state->has($path)) {
                     $state->set($path, $items);
                 }
                 $children = [];

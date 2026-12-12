@@ -490,7 +490,7 @@ it('retains the mapped rows when a helper repeater shares a revealed relationshi
         ->and($post->fresh()->notes)->toBe($submitHelper ? [['_record' => $comment->id, 'body' => 'Edited', 'caption' => 'Caption']] : []);
 })->with(['helper first' => true, 'relationship first' => false])->with(['both submitted' => true, 'relationship only' => false]);
 
-it('reveals a relationship after a hidden helper has already filled its path', function (bool $helperFirst, bool $viaHook): void {
+it('keeps relationship edits across reveals with or without a hidden helper', function (?bool $helperFirst, bool $viaHook): void {
     $post = PersistedPost::create(['title' => 'Parent', 'notes' => []]);
     $comment = $post->comments()->create(['body' => 'Stored', 'position' => 7]);
     $helper = Repeater::make('notes')->key('helper')->hidden()->submitted(false)->schema([TextInput::make('body')]);
@@ -502,10 +502,20 @@ it('reveals a relationship after a hidden helper has already filled its path', f
     ] : []);
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
         TextInput::make('show')->live()->submitted(false),
-        TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set): void {
+        TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set, mixed $value): void {
             $set('show', 'yes');
+
+            if ($value === 'replace') {
+                $set('notes', ['new' => ['body' => 'From hook']]);
+            } elseif ($value === 'clear') {
+                $set('notes', []);
+            }
         }),
-        ...($helperFirst ? [$helper, $section] : [$section, $helper]),
+        ...match ($helperFirst) {
+            true => [$helper, $section],
+            false => [$section, $helper],
+            null => [$section],
+        },
     ]));
 
     $initial = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
@@ -522,14 +532,26 @@ it('reveals a relationship after a hidden helper has already filled its path', f
     $this->postJson('/admin/persistence', [...$submit, 'state' => $state])->assertOk()->assertJsonStructure(['submitted']);
     expect($comment->fresh()?->body)->toBe('Stored');
 
-    $this->postJson('/admin/persistence', [...$submit, 'state' => [
-        ...$state, 'notes.0.body' => 'Edited', 'notes.0.position' => '99',
-    ]])->assertOk()->assertJsonStructure(['submitted']);
+    $update = ['component' => 'form', 'method' => 'afterStateUpdated'];
+    $hidden = [...$state, 'show' => 'no', 'notes.0.body' => 'Edited'];
+    $hide = $this->postJson('/admin/persistence', [...$update, 'updated' => ['notes.0.body', 'show'], 'state' => $hidden])->assertOk()->json('state') ?? [];
+    $again = [...$hidden, ...$hide, $updated => $viaHook ? 'again' : 'yes'];
+    $reopen = $this->postJson('/admin/persistence', [...$update, 'updated' => [$updated], 'state' => $again])->assertOk()->json('state') ?? [];
+    $reopened = [...$again, ...$reopen];
+    expect($reopened)->toMatchArray(['notes' => ['0'], 'notes.0._record' => $comment->id, 'notes.0.body' => 'Edited']);
+    $this->postJson('/admin/persistence', [...$submit, 'state' => [...$reopened, 'notes.0.position' => '99']])->assertOk()->assertJsonStructure(['submitted']);
     expect($comment->fresh()->only(['body', 'position']))->toBe(['body' => 'Edited', 'position' => 7]);
 
-    $this->postJson('/admin/persistence', [...$submit, 'state' => ['show' => 'yes', 'notes' => []]])->assertOk()->assertJsonStructure(['submitted']);
+    $this->postJson('/admin/persistence', [...$update, 'updated' => ['trigger'], 'state' => [...$hidden, 'trigger' => 'replace']])
+        ->assertOk()->assertJsonPath('state.notes', ['new'])->assertJsonFragment(['notes.new.body' => 'From hook']);
+    $this->postJson('/admin/persistence', [...$update, 'updated' => ['trigger'], 'state' => [...$hidden, 'trigger' => 'clear']])
+        ->assertOk()->assertJsonPath('state.notes', []);
+
+    $clear = ['show' => 'no', 'trigger' => 'again', 'notes' => []];
+    $changes = $this->postJson('/admin/persistence', [...$update, 'updated' => ['trigger'], 'state' => $clear])->assertOk()->json('state');
+    $this->postJson('/admin/persistence', [...$submit, 'state' => [...$clear, ...$changes]])->assertOk()->assertJsonStructure(['submitted']);
     expect($post->comments()->count())->toBe(0);
-})->with(['helper first' => true, 'relationship first' => false])->with(['direct' => false, 'hook' => true]);
+})->with(['helper first' => true, 'relationship first' => false, 'no helper' => null])->with(['direct' => false, 'hook' => true]);
 
 it('loads a newly revealed nested relationship for the selected parent without replacing its edits', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);

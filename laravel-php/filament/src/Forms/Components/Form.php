@@ -6,6 +6,7 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Concerns\HasItemLimit;
+use Filament\Forms\HookState;
 use Filament\Forms\Items;
 use Filament\Forms\State;
 use Filament\Persistence\ModelPersistence;
@@ -349,6 +350,8 @@ class Form extends Component
     /** @param array<string, mixed> | State $input */
     protected function browserState(Context $context, string $key, array | State $input, ?State &$initial): State
     {
+        [$retained, $browser] = $input instanceof HookState ? $input->getRetainedInput() : [[], []];
+        $isBrowserInput = is_array($input) || $retained !== [];
         $locked = [];
         $restored = new State;
         $projected = new State;
@@ -357,9 +360,13 @@ class Form extends Component
 
         for ($pass = 0; $pass < 32; $pass++) {
             // Read a field only when the schema declares it. A sibling's default may reveal a field a hook already set.
-            $source = function (string $path, ?Field $field = null) use ($input, $locked, $restored, $projected, $loadedRoots): array {
+            $source = function (string $path, ?Field $field = null) use ($input, $locked, $restored, $projected, $loadedRoots, $retained, $browser): array {
                 $isLocked = isset($locked[$path]) || $this->hasAncestorPath($locked, $path);
                 $values = $isLocked ? $restored : $input;
+
+                if (! $isLocked && $retained !== [] && (isset($retained[$path]) || $this->hasAncestorPath($retained, $path))) {
+                    $values = $browser;
+                }
 
                 // Later siblings start from the last projection, while conversion keeps its original source.
                 if ($isLocked && $field?->getItemSchema() === null && $restored->has($path) && $projected->has($path) && (isset($loadedRoots[$path]) || $this->hasAncestorPath($loadedRoots, $path))) {
@@ -394,7 +401,7 @@ class Form extends Component
                 $state,
                 $key,
                 $source,
-                isBrowserInput: is_array($input),
+                isBrowserInput: $isBrowserInput,
                 defaults: $passDefaults,
                 convertProtected: function (string $path, Field $field, Context $here, mixed $value) use ($restored, $loadedRoots, $nextProjected, &$converted): mixed {
                     if (! isset($loadedRoots[$path]) && ! $this->hasAncestorPath($loadedRoots, $path)) {
@@ -521,7 +528,7 @@ class Form extends Component
             }
         }
 
-        if (is_array($input)) {
+        if ($isBrowserInput) {
             throw ValidationException::withMessages(['state' => "The form's protected values could not be resolved."]);
         }
 
@@ -628,6 +635,10 @@ class Form extends Component
             throw ValidationException::withMessages(['updated' => 'Too many fields changed at once.']);
         }
 
+        if ($this->persistence !== null && ($hooked > 0 || $method !== null)) {
+            $state = new HookState($state->all());
+        }
+
         foreach ($hooked > 0 ? $updated : [] as $path) {
             // Resolve again only after a hook changed the values, as a hook may attach hooks to later paths.
             foreach ($this->resolved($context, $state, $key, $memo)[2][$path] ?? [] as $field) {
@@ -656,18 +667,18 @@ class Form extends Component
                 abort(404);
             }
             abort_if($isDisabled || $entry->isDisabled($context, $state), 403, 'This component is disabled.');
-            $beforeMethod = $state->all();
+            $beforeMethod = clone $state;
             $writing = $entry->context($context, $state, true)->writingSubjects();
             $result = $method->call($writing, $request['arguments'], $entry->component);
             $rollbackSubjects = $writing->publishSubjects($subjectsChanged);
             $afterMethod = new Tree($this->getSchema(), $context, $state, $key, maxItems: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
 
             if ($afterMethod->getItemCount() > $this->getMaxItems($context)) {
-                $state = new State($beforeMethod);
+                $state = $beforeMethod;
                 $rollbackSubjects();
                 $subjectsChanged = false;
             }
-            $methodChangedState = $state->all() !== $beforeMethod;
+            $methodChangedState = $state->all() !== $beforeMethod->all();
 
             if ($subjectsChanged) {
                 // Components resolved for the replaced subjects may differ, even for the same values.
@@ -677,29 +688,26 @@ class Form extends Component
 
         $this->bubble($context, $state, $key, $updated, $methodChangedState ? $request['component'] : null, $memo);
 
-        // Keep writes separate from defaults: conversion can reveal fields or protect values that defaults read.
-        $written = $state;
+        // The browser keeps rows while a relationship is absent, even if a hidden helper fills its path.
+        if ($state instanceof HookState && ($subjectsChanged || $before->all() !== $state->all())) {
+            [, $afterHooks] = $this->resolved($context, $state, $key, $memo);
 
-        // A hook can reveal the relationship between fills. An unchanged helper default is not a list written by the hook.
-        if ($this->persistence !== null && ($subjectsChanged || $before->all() !== $state->all())) {
-            [, , $afterHooks] = $this->resolved($context, $state, $key, $memo);
-            $values = $state->all();
-
-            foreach ($tree->fieldsForFill() as $field) {
+            foreach ($afterHooks->fieldsForFill() as $field) {
                 $path = $field->path;
+                $component = $field->component;
 
-                if (! $field->isAttributeCollection() || array_key_exists($path, $request['state']) || $before->get($path) !== $state->get($path)) {
+                if (! $component instanceof Field || $component->getRelationship() === null || $component->getItemSchema() === null) {
                     continue;
                 }
 
-                if (array_any($afterHooks[$path] ?? [], static fn (ResolvedComponent $entry): bool => $entry->component->getRelationship() !== null)) {
-                    Arr::forget($values, $path);
+                if ($before->get($path) === $state->get($path) && array_all($fields[$path] ?? [], static fn (ResolvedComponent $entry): bool => $entry->isAttributeCollection())) {
+                    $state->revealRelationship($path, $request['state']);
                 }
             }
-
-            $written = new State($values);
         }
 
+        // Keep writes separate from defaults: conversion can reveal fields or protect values that defaults read.
+        $written = $state;
         $originals = [];
 
         for ($pass = 0; $pass < 32; $pass++) {
