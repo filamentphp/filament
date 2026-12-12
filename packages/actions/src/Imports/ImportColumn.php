@@ -21,6 +21,8 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 
+use function Illuminate\Support\enum_value;
+
 class ImportColumn extends Component
 {
     use HasEnum;
@@ -400,10 +402,40 @@ class ImportColumn extends Component
             return;
         }
 
-        $attachedKeys = $relationship->allRelatedIds();
+        $relatedRecords = $this->resolveRelatedRecords($state)?->values();
+        $relatedKeyName = $relationship->getRelatedKeyName();
+        $relatedPivotKeyName = $relationship->getRelatedPivotKeyName();
+        $pivotQuery = $relationship->newPivotQuery();
+        $wrappedRelatedPivotKeyName = $pivotQuery->getGrammar()->wrap($relatedPivotKeyName);
+        $attachedRecordIndexes = [];
 
-        $relationship->attach($this->resolveRelatedRecords($state)?->reject(
-            static fn (Model $record): bool => $attachedKeys->contains($record->getAttribute($relationship->getRelatedKeyName())),
+        // Keep each batch within SQLite's legacy 999-parameter limit.
+        $batchSize = max(1, intdiv(999 - count($pivotQuery->getBindings()), 2));
+
+        foreach ($relatedRecords?->chunk($batchSize) ?? [] as $relatedRecordsChunk) {
+            $relatedKeys = $relatedRecordsChunk->map(
+                static fn (Model $record): mixed => enum_value($record->getAttribute($relatedKeyName)),
+            );
+            $attachedRecordFlagsQuery = (clone $pivotQuery)->whereIn($relatedPivotKeyName, $relatedKeys);
+
+            foreach ($relatedKeys as $index => $key) {
+                $attachedRecordFlagsQuery->selectRaw(
+                    "MAX(CASE WHEN {$wrappedRelatedPivotKeyName} = ? THEN 1 ELSE 0 END) AS record_{$index}",
+                    [$key],
+                );
+            }
+
+            $attachedRecordFlags = $attachedRecordFlagsQuery->first();
+
+            foreach ($relatedKeys as $index => $key) {
+                if ($attachedRecordFlags->{"record_{$index}"}) {
+                    $attachedRecordIndexes[$index] = true;
+                }
+            }
+        }
+
+        $relationship->attach($relatedRecords?->reject(
+            static fn (Model $record, int $index): bool => isset($attachedRecordIndexes[$index]),
         ));
     }
 

@@ -4,16 +4,22 @@ use Filament\Actions\Imports\Exceptions\RowImportFailedException;
 use Filament\Actions\Imports\ImportColumn;
 use Filament\Actions\Imports\Importer;
 use Filament\Actions\Imports\Models\Import;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Illuminate\Contracts\Database\Eloquent\CastsAttributes;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\SqlServerConnection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection as SupportCollection;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -81,15 +87,16 @@ describe('relationship columns', function (): void {
             : [$unrelatedTeam->getKey(), $firstTeam->getKey(), $secondTeam->getKey()]);
     })->with(['primary key', 'title', 'columns', 'column callback', 'collection callback'])->with([false, true]);
 
-    it('does not attach related records again when an existing record is imported', function () use ($makeColumn): void {
+    it('does not attach related records again when an existing record is imported', function (): void {
         $user = User::factory()->create();
         $attachedTeam = Team::factory()->create(['name' => 'Editorial']);
         $newTeam = Team::factory()->create(['name' => 'Research']);
         $unmentionedTeam = Team::factory()->create(['name' => 'Support']);
         $user->teams()->attach([$attachedTeam->getKey() => ['role' => 'owner'], $unmentionedTeam->getKey() => ['role' => 'member']]);
 
-        $column = $makeColumn($user)->multiple()->relationship(resolveUsing: 'name');
-        $column->saveRelationships(['Editorial', 'Research']);
+        $import = ImportColumnTeamImporter::test();
+        $import->import(['id' => $user->getKey(), 'teams' => 'Editorial,Research'])->assertImported();
+        $import->import(['id' => $user->getKey(), 'teams' => 'Editorial,Research'])->assertImported();
 
         expect($user->teams()->withPivot('role')->orderBy('teams.id')->get()->map(static fn (Team $team): array => [$team->name, $team->pivot->role])->all())->toBe([
             ['Editorial', 'owner'],
@@ -97,6 +104,58 @@ describe('relationship columns', function (): void {
             ['Support', 'member'],
         ]);
     });
+
+    it('compares custom related keys without conflating distinct values', function (string $attachedKey, string $newKey, ?string $cast, string $relatedKeyName = 'slug') use ($makeColumn): void {
+        Schema::create('import_team_user', static function (Blueprint $table) use ($relatedKeyName): void {
+            $table->foreignId('user_id');
+
+            if ($relatedKeyName === 'budget') {
+                $table->decimal('team_key', 10, 3);
+            } else {
+                $table->string('team_key');
+            }
+
+            $table->unique(['user_id', 'team_key']);
+        });
+
+        try {
+            $user = User::factory()->create();
+            $attachedTeam = Team::factory()->create([$relatedKeyName => $attachedKey]);
+            $newTeam = Team::factory()->create([$relatedKeyName => $newKey]);
+            $scopedUser = Mockery::mock(User::class)->makePartial();
+            $scopedUser->shouldReceive('teams')->andReturnUsing(static function () use ($user, $cast, $relatedKeyName): BelongsToMany {
+                $relationship = $user->belongsToMany(Team::class, 'import_team_user', 'user_id', 'team_key', 'id', $relatedKeyName);
+
+                if ($cast) {
+                    $relationship->getQuery()->withCasts([$relatedKeyName => $cast]);
+                }
+
+                return $relationship;
+            });
+            $scopedUser->teams()->attach($attachedTeam);
+            $column = $makeColumn($scopedUser)->multiple()->relationship();
+
+            $column->saveRelationships([$newKey]);
+            $column->saveRelationships([$attachedKey, $newKey]);
+
+            expect($scopedUser->teams()->orderBy('teams.id')->get()->modelKeys())
+                ->toBe([$attachedTeam->getKey(), $newTeam->getKey()]);
+        } finally {
+            Schema::dropIfExists('import_team_user');
+        }
+    })->with([
+        'text' => ['editorial', 'research', null],
+        'leading zero' => ['01', '1', null],
+        'scientific notation' => ['0', '0e0', null],
+        'large integers' => ['9007199254740992', '9007199254740993', null],
+        'string enum' => ['one', 'two', StringBackedEnum::class],
+        'integer enum' => ['1', '2', IntegerBackedEnum::class],
+        'boolean' => ['0', '1', 'boolean'],
+        'float' => ['1.50', '2.75', 'float', 'budget'],
+        'decimal' => ['1.50', '2.75', 'decimal:2', 'budget'],
+        'uncast decimal' => ['1.50', '2.75', null, 'budget'],
+        'model-aware cast' => ['editorial', 'research', ImportColumnTeamKeyCast::class],
+    ]);
 
     it('requires every lookup value to match even when database values are duplicated', function (string $resolution, string $input, bool $hasMissingValue) use ($makeColumn): void {
         $user = User::factory()->create();
@@ -348,6 +407,7 @@ describe('relationship columns', function (): void {
             ->and($column->resolveRelatedRecords($state)->modelKeys())->toEqualCanonicalizing([$firstTeam->getKey(), $secondTeam->getKey()]);
 
         $column->saveRelationships($state);
+        $column->saveRelationships($state);
 
         expect($user->fresh()->teams->modelKeys())->toEqualCanonicalizing([$firstTeam->getKey(), $secondTeam->getKey()]);
     })->with([false, true]);
@@ -373,11 +433,16 @@ describe('relationship columns', function (): void {
         expect($user->fresh()->teams->modelKeys())->toEqualCanonicalizing($hasMissingValue ? [] : $expectedKeys);
     })->with([false, true]);
 
-    it('preserves a custom resolver collection including its duplicate occurrences and order', function () use ($makeColumn): void {
+    it('preserves a custom resolver collection including its duplicate occurrences and order', function (bool $hasAttachedRecord, int $duplicateCount) use ($makeColumn): void {
         $user = User::factory()->create();
         $firstTeam = Team::factory()->create();
         $secondTeam = Team::factory()->create();
-        $records = new Collection([$secondTeam, $firstTeam, $firstTeam]);
+
+        if ($hasAttachedRecord) {
+            $user->teams()->attach($secondTeam);
+        }
+
+        $records = new Collection([$secondTeam, ...array_fill(0, $duplicateCount, $firstTeam), $secondTeam]);
         $state = ['Research', 'Editorial', 'Editorial'];
         $calls = 0;
         $column = $makeColumn($user)->multiple()->relationship(resolveUsing: static function (array $state) use ($records, &$calls): Collection {
@@ -394,8 +459,12 @@ describe('relationship columns', function (): void {
         $column->saveRelationships($state);
 
         expect($calls)->toBe(1)
-            ->and($user->fresh()->teams->modelKeys())->toEqualCanonicalizing([$secondTeam->getKey(), $firstTeam->getKey(), $firstTeam->getKey()]);
-    });
+            ->and($user->teams()->orderByPivot('id')->get()->modelKeys())->toBe([
+                $secondTeam->getKey(),
+                ...array_fill(0, $duplicateCount, $firstTeam->getKey()),
+                ...($hasAttachedRecord ? [] : [$secondTeam->getKey()]),
+            ]);
+    })->with([false, true])->with([2, 500]);
 
     it('preserves structured custom state for relationship resolvers', function (bool $usesObjects, bool $hasMissingValue) use ($makeColumn): void {
         $user = User::factory()->create();
@@ -619,6 +688,23 @@ describe('relationship columns', function (): void {
                 : [$unrelatedTeam->getKey(), $firstTeam->getKey(), $duplicateTeam->getKey(), $secondTeam->getKey()]);
     })->with([false, true]);
 });
+
+class ImportColumnTeamKeyCast implements CastsAttributes
+{
+    public function get(Model $model, string $key, mixed $value, array $attributes): mixed
+    {
+        if ((! $model instanceof Team) || (! array_key_exists('name', $attributes))) {
+            throw new LogicException('The team key cast requires a team with its name attribute.');
+        }
+
+        return $value;
+    }
+
+    public function set(Model $model, string $key, mixed $value, array $attributes): mixed
+    {
+        return $value;
+    }
+}
 
 class ImportColumnTeamImporter extends Importer
 {
