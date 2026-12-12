@@ -58,13 +58,16 @@ async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_re
         .acting_as(&user)
         .with_cookies_from(&created)
         .json(json!({ "component": "post", "method": "submit", "state": {
-            "title": "Updated post", "body": "A note", "notes": ["retained", "new"],
+            "title": "Updated post", "body": "A note", "notes": ["new", "retained"],
             "notes.retained._record": note.id, "notes.retained.body": "Reviewed", "notes.new.body": "Publish tomorrow"
         } }))
         .await;
     updated
         .assert_ok()
-        .assert_json_path("submitted.state.title", "Updated post");
+        .assert_json_path("submitted.state.title", "Updated post")
+        .assert_json_fragment(
+            json!({"notes.0.body": "Publish tomorrow", "notes.1._record": note.id}),
+        );
     assert_eq!(Post::query().count().await.expect("count"), 1);
     post = Post::find_or_fail(post.id).await.expect("post");
     assert_eq!(post.title, "Updated post");

@@ -8,7 +8,10 @@ mod common;
 mod conditions;
 #[path = "persistence/recovery.rs"]
 mod recovery;
+#[path = "persistence/scalars.rs"]
+mod scalars;
 
+use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -19,7 +22,7 @@ use filament::forms::{
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Props;
 use filament::schema::{Component, Section};
-use filament::{Context, Page, Panel};
+use filament::{Context, Page, Panel, Subject};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;
 use laravel::http::{Next, Request, Response, middleware};
@@ -49,6 +52,7 @@ struct Details {
     id: u64,
     article_id: u64,
     summary: String,
+    subtitle: Option<String>,
 }
 
 #[model(table = "persisted_notes")]
@@ -698,6 +702,43 @@ async fn enclosing_transaction(request: Request, next: Next) -> laravel::Result<
 }
 
 #[laravel::test]
+async fn a_failed_after_save_hook_does_not_invite_another_insert() {
+    for deferred in [false, true] {
+        let mut panel =
+            Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+                .persistence(mapping().after_save(|_| async {
+                    Err(io::Error::other("private continuation failure").into())
+                }))
+                .schema([TextInput::new(Article::title)])])]);
+        if deferred {
+            panel = panel.middleware(enclosing_transaction);
+        }
+        let app = common::configure([panel])
+            .with_migrations(migrations())
+            .create();
+        app.scope(async || {
+            let response = app
+                .post(METHODS)
+                .json(common::submit(json!({"title":"Saved"})))
+                .await;
+            assert_eq!(
+                Article::query().count().await.expect("committed article"),
+                1
+            );
+            if deferred {
+                response.assert_submitted().assert_reported::<io::Error>();
+            } else {
+                response
+                    .assert_ok()
+                    .assert_exact_json(json!({"result":null,"savedWithoutReload":true}))
+                    .assert_reported::<db::AfterCommitError>();
+            }
+        })
+        .await;
+    }
+}
+
+#[laravel::test]
 async fn persistence_defers_continuation_until_the_outermost_commit() {
     let continued = Arc::new(AtomicU64::new(0));
     let continuation = Arc::clone(&continued);
@@ -947,6 +988,964 @@ async fn persistence_freezes_the_validated_dynamic_schema_before_projection_and_
         assert_eq!(notes.len(), 2);
         assert_eq!(notes[0].body, "First");
         assert_eq!(notes[1].body, "Second");
+    }).await;
+}
+
+fn dynamic_notes(policy: Arc<AtomicBool>) -> Section {
+    let notes = ModelPersistence::new()
+        .order_column(Note::position)
+        .authorize_using(move |_, operation| {
+            let denied = policy.load(Ordering::SeqCst);
+            async move {
+                if denied && operation == Operation::Read {
+                    return Err(laravel::abort(403));
+                }
+                Ok(())
+            }
+        });
+    let repeater = Repeater::new("notes")
+        .relationship(Relationship::new(Article::notes).persistence(notes))
+        .schema([TextInput::new(Note::body)
+            .disabled(true)
+            .fill_using(|_, body| async move {
+                Ok(json!(body.as_str().expect("body").to_uppercase()))
+            })])
+        .submit_using(|_, items: Value| async move {
+            assert_eq!(items, json!([]), "only deliberate clear submits notes");
+            Ok(items)
+        });
+    Section::new("Editor")
+        .subject(Subject::of::<Article>())
+        .schema(move |context: Context| {
+            let repeater = repeater.clone();
+            async move {
+                assert!(context.subject::<Article>()?.is_none());
+                if context.get_string("mode").as_deref() != Some("show") {
+                    return Ok(Vec::new());
+                }
+                Ok(vec![Component::from(repeater)])
+            }
+        })
+}
+
+#[laravel::test]
+async fn revealing_an_owned_collection_loads_stored_rows_and_only_an_explicit_list_replaces_them() {
+    let deny = Arc::new(AtomicBool::new(false));
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("settings")
+            .persistence(
+                mapping().record_using(|_| async { Article::query().first_or_fail().await }),
+            )
+            .schema([
+                Component::from(TextInput::new(Article::title)),
+                TextInput::new("mode")
+                    .default("hide")
+                    .live(true)
+                    .submitted(false)
+                    .into(),
+                dynamic_notes(Arc::clone(&deny)).into(),
+            ]),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let last = article
+            .notes()
+            .create()
+            .body("Last")
+            .position(2)
+            .await
+            .expect("last");
+        let first = article
+            .notes()
+            .create()
+            .body("First")
+            .position(1)
+            .await
+            .expect("first");
+        let response = app.get(PAGE).await;
+        let page = response.assert_ok().assert_inertia();
+        assert_eq!(
+            page.prop("page.schema.0.props.state"),
+            Some(&json!({"title":"Original", "mode":"hide"}))
+        );
+        let state = json!({"mode":"show", "title":"Edited"});
+        let mut submit = common::submit(state.clone());
+        submit["updated"] = json!(["mode"]);
+        submit["old"] = json!({"mode":"hide"});
+        app.post(METHODS).json(submit).await.assert_submitted();
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "Edited"
+        );
+        assert_eq!(article.notes().count().await.expect("notes"), 2);
+
+        deny.store(true, Ordering::SeqCst);
+        app.post(METHODS)
+            .json(common::update("mode", &state))
+            .await
+            .assert_status(403);
+        deny.store(false, Ordering::SeqCst);
+        app.post(METHODS)
+            .json(common::update("mode", &state))
+            .await
+            .assert_ok()
+            .assert_json_path(
+                "state",
+                json!({
+                    "notes":["0", "1"], "notes.0._record":first.id, "notes.0.body":"FIRST",
+                    "notes.1._record":last.id, "notes.1.body":"LAST"
+                }),
+            );
+        app.post(METHODS)
+            .json(common::submit(
+                json!({"mode":"show", "title":"Edited", "notes":[]}),
+            ))
+            .await
+            .assert_submitted();
+        assert_eq!(article.notes().count().await.expect("notes"), 0);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_helper_sharing_a_repeater_path_keeps_the_owned_rows_in_either_order() {
+    for (helper_first, submit_helper) in
+        [(true, false), (false, false), (true, true), (false, true)]
+    {
+        let editor = Section::new("Editor").schema(move |context: Context| async move {
+            if context.get_string("mode").as_deref() != Some("show") {
+                return Ok(Vec::new());
+            }
+            let mapped = Component::from(
+                Repeater::new("notes")
+                    .key("mapped")
+                    .relationship(Article::notes)
+                    .schema([TextInput::new(Note::body)]),
+            );
+            let helper = Component::from(
+                Repeater::new("notes")
+                    .key("helper")
+                    .submitted(submit_helper)
+                    .schema([TextInput::new("body").submitted(false)]),
+            );
+            Ok(if helper_first {
+                vec![helper, mapped]
+            } else {
+                vec![mapped, helper]
+            })
+        });
+        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+            Form::new("settings")
+                .persistence(
+                    mapping().record_using(|_| async { Article::query().first_or_fail().await }),
+                )
+                .schema([
+                    Component::from(TextInput::new("mode").live(true).submitted(false)),
+                    editor.into(),
+                ]),
+        ])])])
+        .with_migrations(migrations())
+        .create();
+        app.scope(async || {
+            let article = Article::create().title("Original").owner("server").await.expect("article");
+            let note = article.notes().create().body("Saved").await.expect("note");
+            app.post(METHODS)
+                .json(common::update("mode", &json!({"mode":"show"})))
+                .await
+                .assert_ok()
+                .assert_json_path("state", json!({
+                    "notes":["0"], "notes.0._record":note.id, "notes.0.body":"Saved"
+                }));
+            app.post(METHODS)
+                .json(common::submit(json!({
+                    "mode":"show", "notes":["edited"], "notes.edited._record":note.id, "notes.edited.body":"Edited"
+                })))
+                .await
+                .assert_submitted();
+            assert_eq!(article.notes().count().await.expect("notes"), 1);
+            assert_eq!(Note::find_or_fail(note.id).await.expect("same note").body, "Edited");
+        }).await;
+    }
+}
+
+#[derive(Clone, Copy)]
+enum HiddenHelper {
+    Before,
+    After,
+    Absent,
+}
+
+fn hook_reveal_app(placement: HiddenHelper) -> Application {
+    let editor = Section::new("Editor").schema(|context: Context| async move {
+        if context.get_string("mode").as_deref() != Some("show") {
+            return Ok(Vec::new());
+        }
+        Ok(vec![Component::from(
+            Repeater::new("notes")
+                .key("mapped")
+                .relationship(Article::notes)
+                .schema([TextInput::new(Note::body)]),
+        )])
+    });
+    let helper = Repeater::new("notes")
+        .key("helper")
+        .hidden(true)
+        .submitted(false)
+        .schema([TextInput::new("body").default("Helper default")]);
+    let mut fields = vec![
+        Component::from(
+            TextInput::new("mode")
+                .default("hide")
+                .live(true)
+                .submitted(false),
+        ),
+        editor.into(),
+        TextInput::new("trigger")
+            .default("wait")
+            .live(true)
+            .submitted(false)
+            .after_state_updated(|context: Context| async move {
+                context.set("mode", "show");
+                if context.get_string("trigger").as_deref() == Some("replace") {
+                    context.set("notes", json!([{"body":"From hook"}]));
+                } else if let Some(action @ ("rebuild" | "clear" | "write")) =
+                    context.get_string("trigger").as_deref()
+                {
+                    let mut row = json!({"_record":context.get("notes.mine._record")});
+                    if action == "clear" {
+                        row["body"] = Value::Null;
+                    } else if action == "write" {
+                        row["body"] = json!("Written");
+                    }
+                    context.set("notes", json!({"mine":row}));
+                }
+                Ok(())
+            })
+            .into(),
+    ];
+    match placement {
+        HiddenHelper::Before => fields.insert(1, helper.into()),
+        HiddenHelper::After => fields.insert(2, helper.into()),
+        HiddenHelper::Absent => {}
+    }
+    common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .max_items(1)
+            .persistence(
+                mapping().record_using(|_| async { Article::query().first_or_fail().await }),
+            )
+            .schema(fields)])]),
+    ])
+    .with_migrations(migrations())
+    .create()
+}
+
+#[laravel::test]
+async fn revealing_a_relationship_replaces_an_earlier_hidden_helpers_default_but_not_edits() {
+    for placement in [HiddenHelper::Before, HiddenHelper::After] {
+        let app = hook_reveal_app(placement);
+        app.scope(async || {
+            let article = Article::create()
+                .title("Original")
+                .owner("server")
+                .await
+                .expect("article");
+            let note = article.notes().create().body("Saved").await.expect("note");
+            let page = app.get(PAGE).await;
+            assert_eq!(
+                page.assert_ok()
+                    .assert_inertia()
+                    .prop("page.schema.0.props.state"),
+                Some(&json!({"mode":"hide","trigger":"wait"}))
+            );
+
+            let state = json!({"mode":"show","trigger":"wait"});
+            let selected = common::holding(
+                state.clone(),
+                json!({"notes":["mine"], "notes.mine._record":note.id}),
+            );
+            app.post(METHODS)
+                .json(common::update("mode", &selected))
+                .await
+                .assert_ok()
+                .assert_json_path("state", json!({"notes.mine.body":"Saved"}));
+            let changes = app
+                .post(METHODS)
+                .json(common::update("mode", &state))
+                .await
+                .assert_ok()
+                .json();
+            assert_eq!(
+                changes["state"],
+                json!({
+                    "notes":["0"], "notes.0._record":note.id, "notes.0.body":"Saved"
+                })
+            );
+            let mut state = common::holding(state, changes["state"].clone());
+            app.post(METHODS)
+                .json(common::submit(state.clone()))
+                .await
+                .assert_submitted();
+            assert_eq!(
+                Note::find_or_fail(note.id).await.expect("same note").body,
+                "Saved"
+            );
+
+            state["notes.0.body"] = json!("Edited");
+            app.post(METHODS)
+                .json(common::submit(state))
+                .await
+                .assert_submitted();
+            assert_eq!(
+                Note::find_or_fail(note.id).await.expect("same note").body,
+                "Edited"
+            );
+            app.post(METHODS)
+                .json(common::submit(json!({"mode":"show", "notes":[]})))
+                .await
+                .assert_submitted();
+            assert_eq!(article.notes().count().await.expect("notes"), 0);
+        })
+        .await;
+    }
+}
+
+#[laravel::test]
+async fn a_hook_rebuilding_the_same_row_keeps_omitted_edits_and_honors_explicit_writes() {
+    let app = hook_reveal_app(HiddenHelper::Absent);
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let note = article.notes().create().body("Saved").await.expect("note");
+        for (action, expected) in [
+            ("write", json!("Written")),
+            ("clear", Value::Null),
+            ("rebuild", json!("Edited")),
+        ] {
+            let state = json!({
+                "mode":"show", "trigger":action, "notes":["mine"],
+                "notes.mine._record":note.id, "notes.mine.body":"Edited"
+            });
+            let response = app
+                .post(METHODS)
+                .json(common::update("trigger", &state))
+                .await
+                .assert_ok()
+                .json();
+            let body = response["state"]
+                .get("notes.mine.body")
+                .unwrap_or(&state["notes.mine.body"]);
+            assert_eq!(body, &expected, "{action}");
+        }
+    })
+    .await;
+}
+
+fn partial_write_app() -> Application {
+    let editor = Section::new("Editor").schema(|context: Context| async move {
+        if context.get_string("mode").as_deref() != Some("show") {
+            return Ok(Vec::new());
+        }
+        Ok(vec![Component::from(
+            Repeater::new("notes")
+                .relationship(Article::notes)
+                .schema([TextInput::new(Note::body)]),
+        )])
+    });
+    let trigger = TextInput::new("trigger")
+        .live(true)
+        .submitted(false)
+        .after_state_updated(|context: Context| async move {
+            context.set("mode", "show");
+            let note = Note::query()
+                .order_by(Note::id.asc())
+                .first_or_fail()
+                .await?;
+            let row = json!({"_record":note.id});
+            match context.get_string("trigger").as_deref() {
+                Some("first") => context.set("notes.1.body", "Written"),
+                Some("body") => context.set("notes.mine.body", "Written"),
+                Some("add") => context.set("notes.added.body", "New note"),
+                Some("row") => context.set("notes.mine", row),
+                Some("replace") => context.set("notes", json!({"mine":row})),
+                Some("clear") => context.set("notes", json!([])),
+                _ => unreachable!(),
+            }
+            Ok(())
+        });
+    let form = Form::new("settings")
+        .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
+        .schema([
+            Component::from(TextInput::new("mode").submitted(false)),
+            trigger.into(),
+            editor.into(),
+        ]);
+    common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        .with_migrations(migrations())
+        .create()
+}
+
+#[laravel::test]
+async fn writing_a_leaf_on_first_reveal_keeps_the_loaded_rows_and_selectors() {
+    let app = partial_write_app();
+    app.scope(async || {
+        let article = Article::create().title("Original").owner("server").await.expect("article");
+        let first = article.notes().create().body("First").await.expect("first");
+        let second = article.notes().create().body("Second").await.expect("second");
+        let add = json!({"mode":"hide", "trigger":"add"});
+        app.post(METHODS).json(common::update("trigger", &add)).await.assert_ok().assert_json_path("state", json!({
+            "mode":"show", "notes":["0","1","added"], "notes.0._record":first.id, "notes.0.body":"First",
+            "notes.1._record":second.id, "notes.1.body":"Second", "notes.added._record":null, "notes.added.body":"New note"
+        }));
+
+        let state = json!({"mode":"hide", "trigger":"first"});
+        let response = app.post(METHODS).json(common::update("trigger", &state)).await.assert_ok().json();
+        assert_eq!(response["state"], json!({
+            "mode":"show", "notes":["0","1"], "notes.0._record":first.id, "notes.0.body":"First",
+            "notes.1._record":second.id, "notes.1.body":"Written"
+        }));
+        let mut submit = common::submit(state.clone());
+        submit["updated"] = json!(["trigger"]);
+        app.post(METHODS).json(submit).await.assert_submitted();
+        assert_eq!(Note::find_or_fail(second.id).await.expect("second").body, "Second");
+        app.post(METHODS).json(common::submit(common::holding(state, response["state"].clone()))).await.assert_submitted();
+        assert_eq!(article.notes().count().await.expect("notes"), 2);
+        assert_eq!(Note::find_or_fail(first.id).await.expect("first").body, "First");
+        assert_eq!(Note::find_or_fail(second.id).await.expect("second").body, "Written");
+    }).await;
+}
+
+#[laravel::test]
+async fn partial_writes_when_reopening_a_collection_keep_the_other_rows_and_their_edits() {
+    let app = partial_write_app();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let mine = article.notes().create().body("Saved").await.expect("mine");
+        let other = article.notes().create().body("Other").await.expect("other");
+        for (action, changes) in [
+            ("replace", json!({"mode":"show", "notes":["mine"]})),
+            ("clear", json!({"mode":"show", "notes":[]})),
+            ("body", json!({"mode":"show", "notes.mine.body":"Written"})),
+            ("row", json!({"mode":"show"})),
+            ("add", json!({"mode":"show", "notes":["other","mine","added"], "notes.added._record":null, "notes.added.body":"New note"})),
+        ] {
+            let state = json!({
+                "mode":"hide", "trigger":action, "notes":["other","mine"],
+                "notes.mine._record":mine.id, "notes.mine.body":"Edited",
+                "notes.other._record":other.id, "notes.other.body":"Sibling edit"
+            });
+            let response = app
+                .post(METHODS)
+                .json(common::update("trigger", &state))
+                .await
+                .assert_ok()
+                .json();
+            assert_eq!(response["state"], changes, "{action}");
+            if matches!(action, "body" | "row" | "add") {
+                app.post(METHODS)
+                    .json(common::submit(common::holding(state, response["state"].clone())))
+                    .await
+                    .assert_submitted();
+                let notes = article.notes().get().await.expect("notes");
+                if action == "add" {
+                    assert_eq!(notes.len(), 3);
+                    assert!(notes.iter().any(|note| note.body == "New note"));
+                } else {
+                    assert_eq!(notes.len(), 2);
+                }
+                assert_eq!(
+                    Note::find_or_fail(mine.id).await.expect("mine").body,
+                    if action == "body" {
+                        "Written"
+                    } else {
+                        "Edited"
+                    }
+                );
+                assert_eq!(
+                    Note::find_or_fail(other.id).await.expect("other").body,
+                    "Sibling edit"
+                );
+            }
+        }
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_hook_can_reveal_stored_rows_or_supply_its_own_in_place_of_a_hidden_helper() {
+    for placement in [HiddenHelper::Before, HiddenHelper::After] {
+        let app = hook_reveal_app(placement);
+        app.scope(async || {
+            let article = Article::create().title("Original").owner("server").await.expect("article");
+            let note = article.notes().create().body("Saved").await.expect("note");
+            let state = json!({"mode":"hide", "trigger":"reveal"});
+            let response = app.post(METHODS).json(common::update("trigger", &state)).await.assert_ok().json();
+            assert_eq!(response["state"], json!({
+                "mode":"show", "notes":["0"], "notes.0._record":note.id, "notes.0.body":"Saved"
+            }));
+            app.post(METHODS).json(common::submit(common::holding(state, response["state"].clone()))).await.assert_submitted();
+            assert_eq!(Note::find_or_fail(note.id).await.expect("same note").body, "Saved");
+
+            app.post(METHODS).json(common::update("trigger", &json!({"mode":"hide", "trigger":"replace"}))).await
+                .assert_ok().assert_json_path("state", json!({
+                    "mode":"show", "notes":["0"], "notes.0._record":null, "notes.0.body":"From hook"
+                }));
+        }).await;
+    }
+}
+
+#[laravel::test]
+async fn a_hook_reopening_a_collection_keeps_the_browsers_edits_and_explicit_clear() {
+    for placement in [
+        HiddenHelper::Before,
+        HiddenHelper::After,
+        HiddenHelper::Absent,
+    ] {
+        let app = hook_reveal_app(placement);
+        app.scope(async || {
+            let article = Article::create()
+                .title("Original")
+                .owner("server")
+                .await
+                .expect("article");
+            let note = article.notes().create().body("Saved").await.expect("note");
+            let state = json!({"mode":"hide", "trigger":"reveal"});
+            let response = app
+                .post(METHODS)
+                .json(common::update("trigger", &state))
+                .await
+                .assert_ok()
+                .json();
+            let mut state = common::holding(state, response["state"].clone());
+            assert_eq!(state["notes.0._record"], note.id);
+
+            state["notes"] = json!(["custom"]);
+            state["notes.custom._record"] = json!(note.id);
+            state["notes.custom.body"] = json!("Edited");
+            for clear in [false, true] {
+                if clear {
+                    state["notes"] = json!([]);
+                }
+                state["mode"] = json!("hide");
+                let hidden = app
+                    .post(METHODS)
+                    .json(common::update("mode", &state))
+                    .await
+                    .assert_ok()
+                    .json();
+                assert!(hidden.get("state").is_none(), "{hidden}");
+                state["trigger"] = json!(if clear { "again" } else { "reopen" });
+                let response = app
+                    .post(METHODS)
+                    .json(common::update("trigger", &state))
+                    .await
+                    .assert_ok()
+                    .json();
+                assert_eq!(response["state"], json!({"mode":"show"}));
+                let mapped = response["schema"]
+                    .as_array()
+                    .expect("form fields")
+                    .iter()
+                    .map(|field| &field["schema"][0])
+                    .find(|field| field["key"] == "settings.mapped")
+                    .expect("revealed repeater");
+                if clear {
+                    assert!(mapped.get("schema").is_none(), "{mapped}");
+                } else {
+                    assert_eq!(mapped["schema"][0]["key"], "settings.mapped.custom");
+                    assert_eq!(
+                        mapped["schema"][0]["schema"][0]["props"]["name"],
+                        "notes.custom.body"
+                    );
+                }
+                state = common::holding(state, response["state"].clone());
+                app.post(METHODS)
+                    .json(common::submit(state.clone()))
+                    .await
+                    .assert_submitted();
+                if clear {
+                    assert_eq!(article.notes().count().await.expect("notes"), 0);
+                } else {
+                    assert_eq!(
+                        Note::find_or_fail(note.id).await.expect("same note").body,
+                        "Edited"
+                    );
+                }
+            }
+        })
+        .await;
+    }
+}
+
+#[laravel::test]
+async fn adding_a_row_shared_with_a_hidden_helper_counts_once_towards_the_form_limit() {
+    let app = hook_reveal_app(HiddenHelper::Before);
+    app.scope(async || {
+        Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let state = json!({"mode":"show", "trigger":"wait", "notes":[]});
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "settings.mapped",
+                "add",
+                json!({}),
+                state.clone(),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(
+            response["state"]["notes"].as_array().map(Vec::len),
+            Some(1),
+            "{response}"
+        );
+        let state = common::holding(state, response["state"].clone());
+        let second = app
+            .post(METHODS)
+            .json(common::call("settings.mapped", "add", json!({}), state))
+            .await
+            .assert_ok()
+            .json();
+        assert!(second.get("state").is_none(), "{second}");
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn protected_attributes_use_the_owned_record_even_when_a_layout_changes_the_callback_subject()
+{
+    let other = Subject::of::<Note>().resolve_using(|_| async {
+        Note::query()
+            .filter(Note::body.eq("Other"))
+            .first_or_fail()
+            .await
+    });
+    let body = TextInput::new(Note::body)
+        .disabled(true)
+        .submitted_when_disabled(true)
+        .fill_using(|context: Context, body| async move {
+            assert_eq!(
+                context.subject::<Note>()?.expect("layout subject").body,
+                "Other"
+            );
+            Ok(body)
+        });
+    let notes = Repeater::new("notes")
+        .relationship(Article::notes)
+        .schema([Section::new("Wrapper").subject(other).schema([body])]);
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("settings")
+            .persistence(mapping().record_using(|_| async {
+                Article::query()
+                    .filter(Article::title.eq("Original"))
+                    .first_or_fail()
+                    .await
+            }))
+            .schema([
+                Component::from(TextInput::new("mode").live(true).submitted(false)),
+                Section::new("Editor")
+                    .schema(move |context: Context| {
+                        let notes = notes.clone();
+                        async move {
+                            if context.get_string("mode").as_deref() != Some("show") {
+                                return Ok(Vec::new());
+                            }
+                            Ok(vec![Component::from(notes)])
+                        }
+                    })
+                    .into(),
+            ]),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create().title("Original").owner("server").await.expect("article");
+        let note = article.notes().create().body("Saved").await.expect("note");
+        let other = Article::create().title("Other").owner("server").await.expect("other article");
+        other.notes().create().body("Other").await.expect("other note");
+
+        app.post(METHODS)
+            .json(common::update("mode", &json!({"mode":"show"})))
+            .await
+            .assert_ok()
+            .assert_json_path("state", json!({"notes":["0"],"notes.0._record":note.id,"notes.0.body":"Saved"}));
+        app.post(METHODS)
+            .json(common::submit(json!({"mode":"show","notes":["0"],"notes.0._record":note.id,"notes.0.body":"Forged"})))
+            .await
+            .assert_submitted();
+        assert_eq!(Note::find_or_fail(note.id).await.expect("owned note").body, "Saved");
+    }).await;
+}
+
+#[laravel::test]
+async fn malformed_collection_keys_never_turn_into_a_request_to_delete_stored_rows() {
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("settings")
+            .persistence(
+                mapping().record_using(|_| async { Article::query().first_or_fail().await }),
+            )
+            .schema([
+                Repeater::new("notes")
+                    .relationship(Article::notes)
+                    .schema([TextInput::new(Note::body)]),
+                Repeater::new("helpers")
+                    .schema([TextInput::new("name")])
+                    .submitted(false),
+            ]),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let note = article.notes().create().body("Keep").await.expect("note");
+        for keys in [
+            json!([null]),
+            Value::Null,
+            json!(""),
+            json!({}),
+            json!(["bad.key"]),
+            json!(["a", "a"]),
+            json!(["a", null]),
+        ] {
+            let state = json!({"notes":keys,"notes.a._record":note.id,"notes.a.body":"Changed"});
+            let submitted = app.post(METHODS).json(common::submit(state.clone())).await;
+            assert_eq!(article.notes().count().await.expect("notes"), 1, "{keys}");
+            submitted.assert_status(422);
+            app.post(METHODS)
+                .json(common::update("notes", &state))
+                .await
+                .assert_status(422);
+            app.post(METHODS)
+                .json(common::submit(json!({"helpers":keys})))
+                .await
+                .assert_submitted();
+        }
+        assert_eq!(
+            Note::find_or_fail(note.id)
+                .await
+                .expect("original note")
+                .body,
+            "Keep"
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn revealing_a_nested_collection_keeps_edits_and_loads_only_missing_rows_for_each_parent() {
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("settings")
+            .persistence(
+                mapping().record_using(|_| async { Article::query().first_or_fail().await }),
+            )
+            .schema([Repeater::new("notes").relationship(Article::notes).schema(
+                |context: Context| async move {
+                    let mut fields = vec![Component::from(TextInput::new(Note::body).live(true))];
+                    if context.get_string("body").as_deref() == Some("Edited") {
+                        fields.push(
+                            Section::new("Notes")
+                                .subject(Subject::of::<String>())
+                                .schema([Repeater::new("annotations")
+                                    .relationship(Note::annotations)
+                                    .schema([TextInput::new(Annotation::content)])])
+                                .into(),
+                        );
+                    }
+                    Ok(fields)
+                },
+            )]),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create().title("Original").owner("server").await.expect("article");
+        let first = article.notes().create().body("First").await.expect("first");
+        let second = article.notes().create().body("Second").await.expect("second");
+        let kept = first.annotations().create().content("Kept").await.expect("kept");
+        let edited = second.annotations().create().content("Old").await.expect("edited");
+        let mut state = json!({
+            "notes":["other", "1"], "notes.other._record":second.id, "notes.other.body":"Edited",
+            "notes.other.annotations":["mine"], "notes.other.annotations.mine._record":edited.id,
+            "notes.other.annotations.mine.content":"New", "notes.1._record":first.id, "notes.1.body":"Edited"
+        });
+        let response = app.post(METHODS).json(common::update("notes.1.body", &state)).await.assert_ok().json();
+        assert_eq!(response["state"], json!({
+            "notes.1.annotations":["0"], "notes.1.annotations.0._record":kept.id, "notes.1.annotations.0.content":"Kept"
+        }));
+        state.as_object_mut().expect("state").extend(response["state"].as_object().expect("changes").clone());
+        app.post(METHODS).json(common::submit(state)).await.assert_submitted();
+        assert_eq!(Annotation::find_or_fail(kept.id).await.expect("kept").content, "Kept");
+        assert_eq!(Annotation::find_or_fail(edited.id).await.expect("edited").content, "New");
+    }).await;
+}
+
+#[laravel::test]
+async fn reopening_a_nested_collection_keeps_drafts_only_for_the_same_parent_record() {
+    let target = TextInput::new("target")
+        .integer()
+        .submitted(false)
+        .live(true)
+        .after_state_updated(|context: Context| async move {
+            context.set("mode", "show");
+            context.set("notes.mine._record", context.get("target"));
+            Ok(())
+        });
+    let notes =
+        Repeater::new("notes")
+            .relationship(Article::notes)
+            .schema(|context: Context| async move {
+                if context.get_string("/mode").as_deref() != Some("show") {
+                    return Ok(Vec::new());
+                }
+                Ok(vec![
+                    TextInput::new(Note::body).default("New").into(),
+                    Repeater::new("annotations")
+                        .relationship(Note::annotations)
+                        .schema([TextInput::new(Annotation::content)])
+                        .into(),
+                ])
+            });
+    let form = Form::new("settings")
+        .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
+        .schema([
+            Component::from(TextInput::new("mode").submitted(false)),
+            target.into(),
+            notes.into(),
+        ]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let article = Article::create().title("Original").owner("server").await.expect("article");
+        let first = article.notes().create().body("First").await.expect("first");
+        let second = article.notes().create().body("Second").await.expect("second");
+        let saved = second.annotations().create().content("Saved").await.expect("annotation");
+        let mut state = json!({
+            "mode":"hide", "target":first.id, "notes":["mine"], "notes.mine._record":first.id,
+            "notes.mine.body":"Draft", "notes.mine.annotations":["draft"],
+            "notes.mine.annotations.draft._record":null, "notes.mine.annotations.draft.content":"Draft on first"
+        });
+        for (target, expected) in [(json!(first.id), json!(["draft"])), (Value::Null, json!([])), (json!(second.id), json!(["0"]))] {
+            state["target"] = target;
+            let response = app.post(METHODS).json(common::update("target", &state)).await.assert_ok().json();
+            let held = common::holding(state.clone(), response["state"].clone());
+            assert_eq!(held["notes.mine.annotations"], expected);
+            if state["target"] == second.id {
+                assert_eq!(held["notes.mine.annotations.0._record"], saved.id);
+                assert_eq!(held["notes.mine.annotations.0.content"], "Saved");
+                app.post(METHODS).json(common::submit(held)).await.assert_submitted();
+                assert_eq!(Annotation::find_or_fail(saved.id).await.expect("annotation").content, "Saved");
+            }
+        }
+    }).await;
+}
+
+#[laravel::test]
+async fn writing_a_nested_leaf_after_replacing_a_row_keeps_the_selected_records_children() {
+    let editor = Section::new("Editor").schema(|context: Context| async move {
+        if context.get_string("mode").as_deref() != Some("show") {
+            return Ok(Vec::new());
+        }
+        Ok(vec![Component::from(
+            Repeater::new("notes").relationship(Article::notes).schema([
+                Component::from(TextInput::new(Note::body)),
+                Repeater::new("annotations")
+                    .relationship(Note::annotations)
+                    .schema([TextInput::new(Annotation::content)])
+                    .into(),
+            ]),
+        )])
+    });
+    let target = TextInput::new("target")
+        .integer()
+        .submitted(false)
+        .live(true)
+        .after_state_updated(|context: Context| async move {
+            context.set("notes.mine", json!({"_record":context.get("target")}));
+            if context.get_string("mode").as_deref() == Some("replace") {
+                context.set("notes.mine.annotations", json!({"0":{"content":"Hook"}}));
+            } else {
+                context.set("notes.mine.annotations.0.content", "Hook");
+            }
+            context.set("mode", "show");
+            Ok(())
+        });
+    let form = Form::new("settings")
+        .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
+        .schema([
+            Component::from(TextInput::new("mode").submitted(false)),
+            target.into(),
+            editor.into(),
+        ]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let article = Article::create().title("Original").owner("server").await.expect("article");
+        let first = article.notes().create().body("First").await.expect("first");
+        let second = article.notes().create().body("Second").await.expect("second");
+        let alpha = second.annotations().create().content("Alpha").await.expect("alpha");
+        let beta = second.annotations().create().content("Beta").await.expect("beta");
+        let mut state = json!({
+            "mode":"hide", "target":second.id, "notes":["mine"], "notes.mine._record":first.id,
+            "notes.mine.body":"Old draft", "notes.mine.annotations":["draft"],
+            "notes.mine.annotations.draft._record":null, "notes.mine.annotations.draft.content":"Old draft"
+        });
+        let response = app.post(METHODS).json(common::update("target", &state)).await.assert_ok().json();
+        let held = common::holding(state.clone(), response["state"].clone());
+        assert_eq!(held["notes.mine.body"], "Second");
+        assert_eq!(held["notes.mine.annotations"], json!(["0","1"]));
+        assert_eq!(held["notes.mine.annotations.0._record"], alpha.id);
+        assert_eq!(held["notes.mine.annotations.1._record"], beta.id);
+        assert_eq!(held["notes.mine.annotations.0.content"], "Hook");
+        assert_eq!(held["notes.mine.annotations.1.content"], "Beta");
+
+        let mut visible = held;
+        visible["notes.mine.annotations.0.content"] = json!("Alpha");
+        visible["notes.mine.annotations.1.content"] = json!("Unsaved edit");
+        let response = app.post(METHODS).json(common::update("target", &visible)).await.assert_ok().json();
+        let updated = common::holding(visible, response["state"].clone());
+        assert_eq!(updated["notes.mine.annotations.0.content"], "Hook");
+        assert_eq!(updated["notes.mine.annotations.1.content"], "Unsaved edit");
+
+        state["mode"] = json!("replace");
+        let replacement = app.post(METHODS).json(common::update("target", &state)).await.assert_ok().json();
+        assert_eq!(replacement["state"]["notes.mine.annotations"], json!(["0"]));
+        assert_eq!(replacement["state"]["notes.mine.annotations.0._record"], Value::Null);
+
+        state["mode"] = json!("hide");
+        let mut submit = common::submit(state);
+        submit["updated"] = json!(["target"]);
+        app.post(METHODS).json(submit).await.assert_submitted();
+        assert_eq!(second.annotations().count().await.expect("annotations"), 2);
+        assert_eq!(Annotation::find_or_fail(alpha.id).await.expect("alpha").content, "Hook");
+        assert_eq!(Annotation::find_or_fail(beta.id).await.expect("beta").content, "Beta");
     }).await;
 }
 

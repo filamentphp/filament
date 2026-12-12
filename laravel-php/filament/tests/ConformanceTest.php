@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Alignment;
@@ -413,7 +414,20 @@ class ConformanceFixture
             static::repeaterSimplePage(),
             static::sectionSlotsPage(),
             Page::make('text-colors')->schema([static::textColors()]),
+            static::customColors(),
         ]);
+    }
+
+    protected static function customColors(): Page
+    {
+        return Page::make('custom-colors')
+            ->schema([Form::make('styling')->schema([
+                TextInput::make('mode'),
+                Text::make('Fixed')->color('navy')->size('lg')->weight('bold')->badge(),
+                Text::make('Callback')->color(static fn (Context $context): string | Color => $context->getString('mode') === 'brand' ? 'brand' : Color::Indigo),
+                Text::make('Expression')->color(Expression::when(Expression::state('mode')->is('brand'), then: 'brand', otherwise: 'navy')),
+                Text::make('Reset')->color(static fn (): never => throw new RuntimeException('Replaced color callback ran'))->color(null)->badge()->badge(false),
+            ])]);
     }
 
     protected static function textColors(): Form
@@ -535,6 +549,7 @@ class ConformanceFixture
 
     protected static function regressionsPage(): Page
     {
+        $saved = false;
         $options = [SelectOption::make('0', 'Zero'), SelectOption::make('00', 'Double zero'), SelectOption::make('01', 'Leading one'), SelectOption::make('1', 'One')];
         $resolve = static fn (): array => $options;
         $owners = static function (string $key, array $order): Form {
@@ -591,6 +606,44 @@ class ConformanceFixture
             ])->fillUsing(static fn (): array => ['single' => '0', 'multiple' => ['0', '00', '01', '1'], 'remote' => '00', 'remotes' => ['0', '00', '01', '1']]),
             $submissionOwners('excluded', ['omitted', 'kept']),
             $submissionOwners('excluded_reversed', ['kept', 'omitted']),
+            Form::make('reject_rows')->schema([
+                Repeater::make('teams')->schema([
+                    Repeater::make('members')->schema([TextInput::make('email')]),
+                ]),
+            ])->submitUsing(static fn (): never => throw ValidationException::withMessages([
+                'teams.0.members.1.email' => 'Already taken.',
+                'teams.4.members.0.email' => 'Unknown team.',
+            ])),
+            Form::make('reload_failure')->fillUsing(static function () use (&$saved): array {
+                return $saved ? throw new RuntimeException('Reload failed.') : [];
+            })->submitUsing(static function () use (&$saved): void {
+                $saved = true;
+            }),
+            Form::make('account'),
+            Form::make('account.profile')->schema([
+                TextInput::make('name')->default('Ada'),
+            ]),
+            Form::make('writer')->schema([
+                TextInput::make('trigger')->afterStateUpdated(static fn (Context $context) => $context->set('mode', $context->get('trigger'))),
+                TextInput::make('mode'),
+                TextInput::make('marker'),
+                Section::make('Tools')->schema(static function (Context $context): array {
+                    $mode = $context->getString('mode');
+                    $tool = new ConformanceNode('tool')->key('tool')->disabled($mode === 'disabled');
+
+                    $method = match ($mode) {
+                        'missing' => null,
+                        'read' => Method::make(static fn (): string => 'read'),
+                        default => Method::write(static function (Context $context) use ($mode): string {
+                            $context->set('marker', $mode);
+
+                            return $mode;
+                        }),
+                    };
+
+                    return [$tool->methods($method === null ? [] : ['run' => $method])];
+                }),
+            ]),
         ]);
     }
 

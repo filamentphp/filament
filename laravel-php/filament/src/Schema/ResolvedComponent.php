@@ -3,6 +3,7 @@
 namespace Filament\Schema;
 
 use Filament\Context;
+use Filament\Forms\Components\Field;
 use Filament\Forms\State;
 use Filament\Schema\Components\Component;
 use Filament\Subject\SubjectScope;
@@ -11,6 +12,8 @@ use Filament\Subject\SubjectScope;
 class ResolvedComponent
 {
     public ?SubjectScope $subject = null;
+
+    public ?SubjectScope $persistenceOwner = null;
 
     public int $schemaColumns = 1;
 
@@ -36,6 +39,11 @@ class ResolvedComponent
         return $context->withSubjectScope($this->subject)->at($state, $this->container, $old)
             ->withItemSubjects($this->itemSubjects)
             ->withExpressionValues(fn (string $path): mixed => $this->tree->expressionValue($context, $state, $path));
+    }
+
+    public function isAttributeCollection(): bool
+    {
+        return $this->component instanceof Field && $this->component->getItemSchema() !== null && $this->component->getRelationship() === null;
     }
 
     public function isServerHidden(Context $context, State $state): bool

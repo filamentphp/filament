@@ -35,7 +35,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@ui-sdk/react/select'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type {
     FormValue,
@@ -45,6 +45,7 @@ import type {
 } from '../core/contract'
 import { ownValue } from '../core/object'
 import { useComponentMethod, useField } from './component-methods'
+import { useFormContext } from './form'
 
 export interface SelectProps {
     name: string
@@ -112,7 +113,7 @@ export function Select({
     id,
     descriptionId,
     errorId,
-    options = [],
+    options: initialOptions = [],
     optionLabels = {},
     value,
     defaultValue,
@@ -170,9 +171,10 @@ export function Select({
         value === undefined ? hasDefaultChoices : Boolean(toList(value)?.length)
     // A multiple select always filters as the user types in it.
     const filterable = searchable || multiple || search !== undefined
+    const options = distinctOptions(initialOptions)
     const matches = search
         ? query.trim()
-            ? results.items
+            ? distinctOptions(results.items)
             : options
         : filterable
           ? matchOptions(options, query, caseSensitiveSearch)
@@ -445,6 +447,20 @@ export function Select({
     )
 }
 
+// One choice per value, using the first enabled label as the server does.
+function distinctOptions(options: SelectOption[]) {
+    const choices = new Map<string, SelectOption>()
+
+    for (const option of options) {
+        const previous = choices.get(option.value)
+        if (!previous || (previous.disabled && !option.disabled)) {
+            choices.set(option.value, option)
+        }
+    }
+
+    return [...choices.values()]
+}
+
 function matchOptions(
     options: SelectOption[],
     query: string,
@@ -558,6 +574,7 @@ export function SelectField({
     ...props
 }: SelectFieldProps & { componentKey: string }) {
     const field = useField({ name, live })
+    const { applyingChange } = useFormContext()
     const { call } = useComponentMethod(componentKey)
     const held = field.value
     // A select holds text, or a list of it when it's multiple.
@@ -568,17 +585,21 @@ export function SelectField({
           : props.multiple
             ? []
             : null
-    // The value when new options arrive, which the user may have changed since.
-    const currentValue = useRef(value)
-    currentValue.current = value
     const optionValues = JSON.stringify(options.map((option) => option.value))
-    const renderedOptions = useRef(optionValues)
+    const renderedOptions = useRef<string | SelectOption[]>(optionValues)
 
     // When the form renders again with other options, drop chosen values that
     // they don't include, as the user's own change, so the server hears of it.
     // Initial remote options aren't exhaustive, and a disabled field keeps its value.
-    useEffect(() => {
+    useLayoutEffect(() => {
+        // An older response can't invalidate a choice the user made after send.
+        // Skip only this list, so even identical values in the next response get checked.
+        if (applyingChange(name)?.edited) {
+            renderedOptions.current = options
+        }
+
         if (
+            options === renderedOptions.current ||
             optionValues === renderedOptions.current ||
             searchesServer ||
             props.disabled
@@ -587,7 +608,7 @@ export function SelectField({
         }
 
         renderedOptions.current = optionValues
-        const chosen = [currentValue.current]
+        const chosen = [value]
             .flat()
             .filter((value): value is string => value !== null)
         const kept = chosen.filter((value) =>
@@ -599,7 +620,7 @@ export function SelectField({
         }
 
         field.commit(props.multiple ? kept : (kept[0] ?? null))
-    }, [optionValues])
+    }, [options, optionValues, searchesServer, props.disabled])
 
     return (
         <Select

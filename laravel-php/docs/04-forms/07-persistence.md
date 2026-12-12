@@ -69,7 +69,11 @@ Callbacks receive the native `$subject`, or `null` during creation. A related ma
 
 Fields infer their Eloquent attribute from their name. Set `TextInput::make('headline')->attribute('title')` when the form's state name differs from the model attribute. A layout's `statePath()` nests the form data; it does not select another model or change the inferred attribute name. Configure a relationship explicitly to change the model scope. Attribute names must be native identifiers; dotted JSON attribute mappings are not provided.
 
-Use `submitted(false)` to load a field without writing it, including helper fields that have no model attribute. The field still validates. Hidden and disabled submission rules continue to apply. Missing submitted paths leave existing attributes unchanged. A primary-key field must use `submitted(false)`; an attempted primary-key write is rejected at submission. Eloquent casts, mutators and model events apply normally.
+If the browser omits an editable input, Filament fills it from the authorized record. This also applies when a schema callback adds the input. For example, if the user selects **Rename** and saves before the title input appears, Filament uses the saved title. A stored `null` also takes precedence over `default()`. New records and missing attributes use the field's default.
+
+The same rule applies to owned records. After a reorder, each repeater item takes its values from the record identified by its `_record` selector. Filament keeps browser edits, including an explicit `null`, unless a hook or writing method sets a new value. It applies the field's `fillUsing()` to loaded values and defaults, never to those edits or writes.
+
+Use `submitted(false)` to load a field without writing it, including helper fields that have no model attribute. The field still validates. Hidden and disabled submission rules continue to apply. Attributes excluded from the validated submission stay unchanged on update. A primary-key field must use `submitted(false)`; an attempted primary-key write is rejected at submission. Eloquent casts, mutators and model events apply normally.
 
 Use `value('user_id', $callback)` for a server-owned attribute that need not appear in form state. It runs after mapped assignments, overriding input for the same attribute. An expression reading editable state does not make that state trusted.
 
@@ -98,6 +102,15 @@ Repeater::make('comments')
             ->required(),
     ]);
 ```
+
+> [!WARNING]
+> Submitting an empty collection deletes all its existing records after authorization. If a dynamic schema adds the Repeater during submission and the browser didn't send the collection, Filament leaves the existing records unchanged. A live update that reveals the Repeater loads the authorized records for editing.
+>
+> Give a visible helper Repeater a separate state path if it can appear before the relationship Repeater. Even with `submitted(false)`, the browser sends the helper's current list. An empty list at the shared path clears the relationship.
+
+When a hook reveals the Repeater, set an item or one of its fields to keep the other items and their order. For example, `$set('comments.draft.body', 'New comment')` updates the `draft` item or appends it if the key is new. Setting `comments` replaces the whole list, and `$set('comments', [])` clears it.
+
+If a hook switches an item to a different record and then edits a field in a nested Repeater, the edit applies to the new record's loaded rows. Setting the nested Repeater itself replaces those rows.
 
 Declare relationships as public, non-static model methods with no required parameters and a single `HasOne` or `HasMany` return type, or a subclass of either. Untyped methods, union return types, inherited Eloquent operations and magic methods are not supported.
 
@@ -159,7 +172,8 @@ The condition does not prevent loading, change visibility, bypass validation or 
 
 The submitted data determines which records are saved or deleted:
 
-- An absent relationship path leaves it unchanged.
+- A relationship path absent from the validated submission stays unchanged.
+- Filament skips a relationship collection missing from the browser's state on both create and edit, even inside another item. It doesn't run the collection's `submitUsing()` callback. To submit an empty collection, send an empty list. Filament rejects `null`, strings and objects as collection values.
 - An object at a singular path creates or updates the owned row. Explicit `null` deletes it after authorization.
 - A collection is a list of objects. An absent or `null` `_record` creates a row. An existing selector must resolve through this parent's relationship. Duplicate or out-of-scope selectors fail.
 - Existing collection rows omitted from the list are individually authorized and deleted. An empty list deletes all existing rows after authorization.
@@ -211,9 +225,14 @@ Filament replaces the subject of the saved root and refills the form after succe
 
 <DynamicSetting language="php" methods="afterSave()" expressions="none" />
 
-To keep editing a newly created record, use `afterSave()` to store its ID in the session under a key specific to the signed-in user. On the next request, read that ID in your `subject()` resolver, look up the record within the user's allowed records, and authorize it again. Alternatively, select the record through an edit URL and repeat the same scoped lookup and authorization on every request.
+To keep editing a newly created record, open an edit URL that identifies it. On each request, use `subject()` to look up the record within the user's allowed records and authorize it again. If you use `afterSave()` to store the ID in the session instead, remember that tabs share a session. A single selection per user is only suitable when all tabs should edit the same record.
 
-An exception from `afterSave()` cannot undo committed data and follows native Laravel after-commit handling. Put work that must roll back with the mapped writes inside the transaction instead.
+> [!WARNING]
+> A failed reload doesn't undo a committed write. For example, a user might be allowed to create a record but not read it. Filament reports the reload exception to Laravel and tells the browser the save succeeded without returning the record. Don't retry the insert.
+
+If an after-commit callback throws during submission, Filament reports the exception to Laravel and tells the browser the save succeeded without reloading the form. This includes `afterSave()` and Eloquent observers that implement `ShouldHandleEventsAfterCommit`. Even a `ValidationException` at this point cannot undo the write.
+
+If your application wraps the submission in a transaction, these callbacks run when you commit that transaction and exceptions propagate to your code. Put work that must roll back with the mapped writes inside the transaction instead.
 
 ## Replacing the native write
 

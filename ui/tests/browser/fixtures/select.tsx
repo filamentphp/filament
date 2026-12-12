@@ -36,6 +36,19 @@ function BoundExample() {
         props: { name, label: 'Topics', options, placeholder: 'Choose topics' },
         expressions: {
             multiple: { eq: [{ state: 'mode' }, { value: 'multiple' }] },
+            disabled: { eq: [{ state: 'display' }, { value: 'locked' }] },
+            options: {
+                if: [
+                    {
+                        in: [
+                            { state: 'display' },
+                            { value: ['locked', 'drafts'] },
+                        ],
+                    },
+                    { value: [options[0]] },
+                    { value: options },
+                ],
+            },
         },
     }
     const header: SchemaComponent = {
@@ -76,7 +89,16 @@ function BoundExample() {
         ...['Mode', 'Display'].map((label) => ({
             type: 'text-input',
             key: `form.${label.toLowerCase()}`,
-            props: { name: label.toLowerCase(), label, type: 'text' },
+            props: {
+                name: label.toLowerCase(),
+                label,
+                type: 'text',
+                live: query.has('live')
+                    ? { onBlur: true, debounce: null }
+                    : query.has('debounced')
+                      ? { onBlur: false, debounce: 60_000 }
+                      : null,
+            },
         })),
         inHeader ? header : topics,
         ...(aliases ? [layout] : []),
@@ -386,10 +408,12 @@ function TuningExample() {
                 optionsLimit={2}
                 defaultValue="se"
                 options={[
+                    { value: 'fr', label: 'Unavailable', disabled: true },
                     { value: 'fr', label: 'France' },
                     { value: 'de', label: 'Germany' },
                     { value: 'at', label: 'Österreich' },
                     { value: 'se', label: 'Sweden' },
+                    { value: 'se', label: 'Sweden again' },
                     { value: 'fo', label: 'Føroyar' },
                 ]}
             />

@@ -263,7 +263,7 @@ describe('delivery', function (): void {
 
 describe('session and authentication changes', function (): void {
     it('discards notifications queued before session invalidation on a route with previously gathered middleware', function (bool $shouldSendAfterInvalidation): void {
-        $route = Route::middleware('web')->get('/notification-mailbox-invalidate', static function () use ($shouldSendAfterInvalidation): Redirector | \Illuminate\Http\RedirectResponse {
+        $route = Route::middleware('web')->get('/notification-mailbox-invalidate', static function () use ($shouldSendAfterInvalidation): Redirector | RedirectResponse {
             Notification::make('before-invalidation')->title('Before invalidation')->send();
             session()->invalidate();
 
@@ -310,7 +310,7 @@ describe('session and authentication changes', function (): void {
             return redirect('/');
         });
 
-        Route::middleware('web')->get('/notification-invalidated-authentication', static function () use ($user, $shouldLogIn, $shouldInvalidate): Redirector | \Illuminate\Http\RedirectResponse {
+        Route::middleware('web')->get('/notification-invalidated-authentication', static function () use ($user, $shouldLogIn, $shouldInvalidate): Redirector | RedirectResponse {
             Notification::make('pending-before-invalidation')->title('Pending before invalidation')->send();
 
             if ($shouldInvalidate) {
@@ -368,7 +368,7 @@ describe('session and authentication changes', function (): void {
 
             return redirect('/');
         });
-        Route::middleware('web')->get('/notification-mailbox-login', static function () use ($user): Redirector | \Illuminate\Http\RedirectResponse {
+        Route::middleware('web')->get('/notification-mailbox-login', static function () use ($user): Redirector | RedirectResponse {
             auth()->login($user);
             Notification::make('private-login')->title('Private login notification')->send();
 

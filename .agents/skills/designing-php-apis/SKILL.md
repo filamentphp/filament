@@ -54,7 +54,7 @@ Record the exact old symbol, proposed replacement, evidence from equivalent APIs
 
 ### Choose the compatibility boundary by intended use
 
-- Put compatible cleanup in the oldest supported major, then forward-merge it. Keep canonical implementations, internal callers and storage aligned across majors so a future major mainly removes compatibility wrappers; do not reserve implementation ownership changes for that removal release.
+- Put compatible cleanup in the current development branch. Bug or security support alone does not qualify a maintenance branch for API cleanup. Keep canonical implementations, internal callers and storage aligned so a future major mainly removes compatibility wrappers; do not reserve implementation ownership changes for that removal release.
 - Distinguish externally configured components, such as `TextInput`, from classes deliberately designed for developers to extend. PHP visibility or the mere possibility of subclassing is not a compatibility promise.
 - For ordinary components, internal property names/types and implementation method types may change in supported majors. Undocumented subclass overrides and direct writes to internal properties do not by themselves block cleanup. Preserve documented component overrides and externally supported calls, inputs, outputs and named arguments; retain deprecated callable entry points forwarding to canonical methods where needed.
 - For deliberately extensible classes, preserve supported subclass property configuration, method signatures, virtual dispatch and `parent::` calls. Establish the contract from documentation, framework dispatch and established usage rather than treating absence from documentation as proof that it is unsupported.

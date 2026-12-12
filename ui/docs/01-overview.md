@@ -26,14 +26,14 @@ The React entry points import no CSS. Panel pages load their [theme](themes) ins
 
 ## Configuring the Vite plugin
 
-The `@filament-hq/ui-vite-plugin` package copies `@filament-hq/ui` into `node_modules/@filament-hq/ui`. By default, it looks for a `ui` directory inside the Rust crate or Go module your app depends on. Composer package discovery is not implemented; Laravel PHP apps pass an explicit [`path`](#copying-from-another-directory). Its `filament-ui` command does this in your app's `postinstall` script, since `npm install` removes the previous copy, and the Vite plugin does it again on each Vite dev or build run:
+The `@filament-hq/ui-vite-plugin` package copies Filament's React components and styles into `node_modules/@filament-hq/ui`. Add the plugin to your existing Vite configuration. Set `path` to the `ui` directory of your Filament checkout, relative to the Vite root:
 
 ```ts
 import filament from '@filament-hq/ui-vite-plugin'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
-    plugins: [filament()],
+    plugins: [filament({ path: '../filament/ui' })],
 })
 ```
 
@@ -41,24 +41,13 @@ The plugin compiles Filament's CSS and includes the default theme in the build. 
 
 The plugin only replaces directories it previously copied. A package whose name clashes with an installed dependency causes an error instead of replacing that dependency.
 
-> [!WARNING]
-> Releases of the crate and module don't include the `ui` directory yet, so pass [`path`](#copying-from-another-directory) until they do.
-
 ### Checking dependency versions
 
 `@filament-hq/ui` needs particular versions of React, Inertia, UI SDK and Tailwind CSS, which it lists as peer dependencies. Your app installs them, and the plugin fails with the `npm install` command that fixes them when the installed versions don't match.
 
 ### Copying from another directory
 
-You may copy the `ui` directory from another path, relative to the Vite root, using the `path` option, such as a checkout of the Filament repository:
-
-```ts
-import filament from '@filament-hq/ui-vite-plugin'
-
-filament({ path: '../filament/ui' })
-```
-
-Pass the same path to the `filament-ui` command:
+Without `path`, the plugin looks for a `ui` directory inside the Rust crate or Go module. Neither includes it yet, and the plugin doesn't discover Composer packages. Pass the directory to both Vite and the `filament-ui` command in `package.json`. The command runs after `npm install` or `npm ci` removes the previous copy, so you can check types before starting Vite:
 
 ```json
 {
@@ -76,7 +65,8 @@ A Filament package, such as a Composer package, Rust crate or Go module with a c
 import filament from '@filament-hq/ui-vite-plugin'
 
 filament({
-    packages: ['filament-rating', { path: '../packages/rating/ui' }],
+    path: '../filament/ui',
+    packages: [{ path: '../packages/rating/ui' }],
 })
 ```
 
@@ -87,7 +77,7 @@ Pass the same packages, in the same order, to the `filament-ui` command, with `-
 ```json
 {
     "scripts": {
-        "postinstall": "filament-ui --package filament-rating --package-path ../packages/rating/ui"
+        "postinstall": "filament-ui --path ../filament/ui --package-path ../packages/rating/ui"
     }
 }
 ```

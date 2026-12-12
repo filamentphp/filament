@@ -203,11 +203,7 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// An untrusted identity selector carried with each item, separate from its browser key.
     /// The form preserves it without rendering an input. `ModelPersistence` must resolve and authorize it.
     fn item_identity(&self) -> Option<&str> {
-        #[cfg(feature = "database")]
-        if self.base().relationship.is_some() {
-            return Some("_record");
-        }
-        None
+        self.base().has_relationship().then_some("_record")
     }
 }
 
@@ -226,7 +222,7 @@ pub struct FieldBase {
     #[cfg(feature = "database")]
     pub(crate) attribute: Option<crate::persistence::model::ColumnBinding>,
     #[cfg(feature = "database")]
-    pub(crate) relationship: Option<crate::persistence::model::RelationshipSubject>,
+    pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
     #[doc(hidden)]
     pub subject: Option<Subject>,
     /// The `type` of the field's React component.
@@ -333,6 +329,20 @@ impl FieldBase {
         relationship: impl Into<crate::persistence::Relationship<M, N>>,
     ) {
         self.relationship = Some(relationship.into().into_subject(true));
+    }
+
+    pub(crate) fn has_attribute(&self) -> bool {
+        #[cfg(feature = "database")]
+        return self.attribute.is_some();
+        #[cfg(not(feature = "database"))]
+        false
+    }
+
+    pub(crate) fn has_relationship(&self) -> bool {
+        #[cfg(feature = "database")]
+        return self.relationship.is_some();
+        #[cfg(not(feature = "database"))]
+        false
     }
 }
 
@@ -627,14 +637,15 @@ impl dyn Field {
         }
     }
 
-    /// The value after the field's `submit_using()` callback, if it has one.
+    /// The submitted value after the field's `submit_using()` callback, in isolation.
     pub(crate) async fn apply_submit(
         &self,
         context: &Context,
+        state: &FormState,
         value: Value,
     ) -> laravel::Result<Value> {
         match &self.base().submit_using {
-            Some(submit) => (submit.0)(context.clone(), value).await,
+            Some(submit) => (submit.0)(context.with_state(state.snapshot()), value).await,
             None => Ok(value),
         }
     }

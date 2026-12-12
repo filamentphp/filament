@@ -45,7 +45,7 @@ You can use [text inputs](02-text-input.md), [selects](03-select.md) and nested 
 
 <DynamicSetting language="php" methods="fillUsing()" expressions="none" />
 
-Fields missing from the fill use `default()`. An explicit `null` replaces the default and stays `null`. Text inputs convert filled numbers and booleans to text. A field newly added by a dynamic section uses its default too.
+Fields missing from the fill use `default()`. An explicit `null` replaces the default and stays `null`. Text inputs convert filled numbers and booleans to text. When a dynamic section adds a field, [Eloquent persistence](07-persistence.md#mapping-allowed-attributes) checks the record for a stored value before using the default.
 
 ## Submitting a form
 
@@ -58,6 +58,8 @@ The form runs pending hooks, validates fields and calls your handler. An empty t
 <DynamicSetting language="php" methods="submitActionLabel()" expressions="server" />
 
 The submit label reads the form's initial state when the page renders.
+
+If your handler succeeds but the form fails to reload or render, Filament reports the exception to Laravel and tells the browser the save succeeded without returning form data. Reload the page before editing again. Retrying the submission could duplicate the write.
 
 Throw Laravel's `ValidationException` from the handler to return field errors without reloading the form:
 
@@ -76,6 +78,8 @@ Form::make('settings')
         // Save the allowed values...
     });
 ```
+
+Use paths into the submitted `$data` for each message. For a [repeater](04-repeater.md), `members.0.email` refers to the first submitted member's email, even after reordering. Filament matches each list index to its browser item key. If an index is out of range or a repeater's `submitUsing()` changes the list, Filament shows the message on the form instead of guessing which item it belongs to.
 
 Other exceptions retain Laravel's normal handling, such as `abort(409)` for a conflict.
 
@@ -148,7 +152,7 @@ TextInput::make('token')
 
 <DynamicSetting language="php" methods="validated()" expressions="server" />
 
-It has no effect on a field that is submitted, which always validates. Hidden and disabled fields that don't opt in to submitting never validate, so they don't need it. A repeater that skips validation skips the fields inside its items too.
+`validated(false)` can't skip validation of a submitted browser value. [Hidden and disabled fields](#disabling-and-hiding-fields) skip validation by default. If you opt into submitting them, Filament validates browser values but skips protected server values. A repeater that skips validation skips the fields inside its items too.
 
 ## Disabling and hiding fields
 
@@ -178,7 +182,7 @@ TextInput::make('support_email')
 
 <DynamicSetting language="php" methods="fillUsing()" expressions="none" />
 
-The callback receives the raw loaded value or default as `$value`, including an explicit `null`. It does not run on browser edits, hook-written values or a hook's old value. A newly introduced field uses it when its default fills in. Keep it free of side effects: protected values and successful submissions can reload the form. Calling it again replaces the previous callback.
+The callback receives the raw loaded value or default as `$value`, including an explicit `null`. This also applies when a schema callback adds a field. It does not run on browser edits, hook-written values or a hook's old value. Keep it free of side effects: protected values and successful submissions can reload the form. Calling it again replaces the previous callback.
 
 Fields fill in schema order. A callback reading a sibling sees its transformed value if that sibling has already filled, otherwise its raw loaded value or no value if it has no loaded value. Place dependencies earlier in the schema, or normalize shared source data in the form's `fillUsing()`.
 
@@ -236,6 +240,46 @@ The sibling `slug` field must exist in the same form. In a field's `fillUsing()`
 
 Settings and reading methods receive isolated state copies. Only hooks and writing methods change the form's working state. Callbacks can run several times per request, so keep settings free of side effects. Keep writes, emails and other lasting effects in your authorized submit handler. [Subjects](06-subjects.md) supply object context without implicit writes; [persistence](07-persistence.md) opts one form into Eloquent loading and saving.
 
-## Converting custom-field values
+## Building a custom field
+
+Extend `Field` to give your own React control the same labels, state, validation and live updates as a built-in field. For example, create `app/Filament/Forms/Rating.php` for a five-star rating:
+
+```php
+namespace App\Filament\Forms;
+
+use Filament\Context;
+use Filament\Forms\Components\Field;
+
+class Rating extends Field
+{
+    public function getType(): string
+    {
+        return 'rating';
+    }
+
+    public function getProps(Context $context): array
+    {
+        return [...parent::getProps($context), 'stars' => 5];
+    }
+
+    protected function getTypeRules(Context $context): array
+    {
+        return ['integer:strict', 'between:1,5'];
+    }
+}
+```
+
+Register the [React rating field](../../../ui/docs/03-custom-components.md#writing-a-custom-field) under the same `rating` type. `parent::getProps()` supplies the standard field props, including the state path. `stars` tells the control how many choices to show. The browser sends a number, so `getTypeRules()` checks both the type and range on the server. Filament applies these checks alongside `required()` and any [additional rules](#adding-validation-rules).
+
+You can now add the field to a form's schema:
+
+```php
+use App\Filament\Forms\Rating;
+
+Rating::make('satisfaction')
+    ->required();
+```
+
+### Converting custom-field values
 
 Custom fields extending `Filament\Forms\Components\Field` can override `toBrowser()` to convert loaded, default and hook-written values to the type their React component holds. Filament also uses it to normalize outgoing browser state and old values. Make this conversion idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fillUsing()` instead.

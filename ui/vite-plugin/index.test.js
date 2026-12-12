@@ -520,6 +520,45 @@ test(`\`filament()\` serves \`${componentsModule}\`, merging the packages' compo
     assert.equal(copy.load('/other.ts'), undefined)
 })
 
+test('`filament()` picks up a components export added to a watched package', async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'filament-ui-'))
+    const root = path.join(directory, 'app')
+    const manifest = { name: 'maps', files: ['components.ts'] }
+    write(directory, {
+        'ui/package.json': { name: '@filament-hq/ui', files: [] },
+        'maps/package.json': manifest,
+        'maps/components.ts': 'export const components = {}',
+    })
+    mkdirSync(root)
+
+    const [copy] = filament({ path: '../ui', packages: [{ path: '../maps' }] })
+    const changes = []
+    copy.config({ root })
+    copy.configureServer({
+        watcher: {
+            add() {},
+            on(event, handler) {
+                if (event === 'change') changes.push(handler)
+            },
+        },
+        moduleGraph: { getModulesByFile: () => undefined },
+        restart: () => copy.config({ root }),
+    })
+    const id = copy.resolveId(componentsModule)
+    assert.doesNotMatch(copy.load(id), /maps\/components/)
+
+    write(directory, {
+        'maps/package.json': {
+            ...manifest,
+            exports: { './components': './components.ts' },
+        },
+    })
+    for (const change of changes) {
+        await change(path.join(directory, 'maps', 'package.json'))
+    }
+    assert.match(copy.load(id), /maps\/components/)
+})
+
 test(`\`filament()\` serves an empty \`${componentsModule}\` without packages`, () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'filament-ui-'))
     const root = path.join(directory, 'app')

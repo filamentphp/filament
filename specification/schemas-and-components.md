@@ -119,9 +119,11 @@ Input mapping must preserve convenient component configuration without requiring
 
 | Capability | Requirement |
 | --- | --- |
-| Initialization | Initialize fields from defaults or existing application data. |
+| Initialization | Use a field's default only when no value is available. When an editable field appears, preserve edits, including explicit clears, and values the application set. Otherwise, load its mapped record value, including `null`, just as on initial display. |
 | Display preparation | Customize how values are prepared for display, independently of how submitted values are transformed. |
 | Submission participation | Configure which field values contribute to submission. Some fields may only support the interaction. |
+| Validation feedback | Keep messages visible even when a field is missing or hidden. If a submitted item cannot be matched reliably, show its error on the form rather than guessing which item it belongs to. |
+| Save confirmation | If a save succeeds but the form cannot refresh, confirm the save and prevent further writes from the stale form. Retrying could create a duplicate. |
 
 For example, a password-confirmation field can participate in validation without becoming part of the action's input.
 
@@ -165,6 +167,10 @@ Conventional relationships integrate with the host framework without custom load
 Relationship configuration belongs to the component editing that relationship, so applications do not maintain a second copy of the form's structure. Related-item identity is preserved automatically and remains separate from an item's presentation identity. Related records are scoped to their owner. Permission to read the form's main record covers reading its configured owned relationships; permission to persist that main record covers creating, updating and deleting them. A denied main-record write prevents all related writes, including custom saving behavior. Applications can add relationship-specific authorization and customize persistence, but cannot bypass the main-record check. Model policies are not discovered automatically.
 
 An application can condition whether a singular related record should exist when its layout's data is submitted. A true result creates or updates the owned record; a false result skips creation or deletes the existing record. This does not suppress loading, change visibility or bypass validation and authorization. An excluded relationship remains unchanged. Related writes and configured deletions are atomic with the parent write, so a denied deletion cannot leave a partially saved form.
+
+When a related list first appears, it loads existing records subject to read permissions. When it reappears, it retains edits, removals and item order. Updating one item leaves the others intact. Replacing the whole list determines which items remain.
+
+Omitting the list from a submission leaves the records unchanged. Explicitly submitting an empty list removes them, subject to the same permissions and rules as other changes.
 
 This does not require a relation manager, nested resource, particular ORM relationship class, or database layout.
 

@@ -489,6 +489,106 @@ test('`Section` reveals nested invalid content, focuses the first invalid field,
     assert.equal(requests.length, 3)
 })
 
+test('a failed resubmission clears the previous save confirmation', async (context) => {
+    const page = await renderDisclosure(
+        context,
+        form([section('settings.contact')]),
+    )
+    await page.clock.install({ time: new Date('2026-01-01T12:00:00Z') })
+    await page.clock.pauseAt(new Date('2026-01-01T12:01:00Z'))
+    await page.route('http://filament.test/methods', (route) =>
+        route.fulfill({
+            json: route.request().postDataJSON().state.email
+                ? { result: null }
+                : { result: null, errors: { email: 'Enter an email.' } },
+        }),
+    )
+    const save = page.getByRole('button', { name: 'Save settings' })
+    const status = page.getByRole('status')
+    await save.click()
+    await expect(status).not.toBeEmpty()
+    await page.getByLabel('Billing email').clear()
+    await save.click()
+    await expect(page.getByLabel('Billing email')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+    )
+    await expect(status).toBeEmpty()
+})
+
+test('a save without a reload stays visible and cannot be resubmitted', async (context) => {
+    const page = await renderDisclosure(
+        context,
+        form([section('settings.contact')]),
+    )
+    let submissions = 0
+    await page.route('http://filament.test/methods', (route) => {
+        submissions++
+        return route.fulfill({
+            json: { result: null, savedWithoutReload: true },
+        })
+    })
+
+    const save = page.getByRole('button', { name: 'Save settings' })
+    await save.click()
+    await expect(page.getByRole('alert')).toContainText(/saved.*reload/i)
+    await expect(save).toBeDisabled()
+    await page.getByLabel('Billing email').press('Enter')
+    await save.press('Space')
+    await expect(page.getByRole('alert')).not.toBeEmpty()
+    assert.equal(submissions, 1)
+})
+
+test('form errors and messages without a visible field stay readable beside Save', async (context) => {
+    const page = await renderDisclosure(
+        context,
+        form([
+            input('mode', 'Mode'),
+            section(
+                'settings.contact',
+                {
+                    collapsed: true,
+                },
+                [
+                    {
+                        ...input('email', 'Billing email'),
+                        hiddenWhen: {
+                            eq: [{ state: 'mode' }, { value: 'hidden' }],
+                        },
+                    },
+                ],
+            ),
+        ]),
+    )
+    const responses = [
+        {
+            errors: { email: 'Invalid email.', missing: 'Missing team.' },
+            formErrors: ['Unknown member.'],
+        },
+        { formErrors: ['Review your settings.'] },
+        {},
+    ]
+    await page.route('http://filament.test/methods', (route) =>
+        route.fulfill({ json: { result: null, ...responses.shift() } }),
+    )
+    const save = page.getByRole('button', { name: 'Save settings' })
+    const summary = page.getByRole('alert')
+    await save.click()
+    await expect(page.getByLabel('Billing email')).toBeFocused()
+    await expect(summary).toContainText('Missing team.')
+    await expect(summary).toContainText('Unknown member.')
+    await expect(summary).toContainText('Invalid email.')
+    await page.getByLabel('Mode').fill('hidden')
+    await expect(summary).toContainText('Invalid email.')
+    await save.click()
+    await expect(summary).toHaveText('Review your settings.')
+    const status = page.locator('form').getByRole('status')
+    await expect(status).toBeEmpty()
+    await save.click()
+    await expect(status).not.toBeEmpty()
+    await expect(summary).toBeEmpty()
+})
+
 for (const opening of ['validation', 'trigger', 'interrupted', 'typing']) {
     const scenario =
         opening === 'typing'
@@ -550,10 +650,12 @@ for (const opening of ['validation', 'trigger', 'interrupted', 'typing']) {
         if (opening === 'typing') await mode.press('Enter')
         else await save.click()
         await expect(
-            page.getByText(
-                `Validation response ${opening === 'validation' ? 2 : 1}`,
-                { exact: true },
-            ),
+            page
+                .getByRole('region', { name: 'Advanced' })
+                .getByText(
+                    `Validation response ${opening === 'validation' ? 2 : 1}`,
+                    { exact: true },
+                ),
         ).toBeVisible()
         await expect(email).not.toBeFocused()
         const editing = opening === 'interrupted' || opening === 'typing'

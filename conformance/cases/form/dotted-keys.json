@@ -1,0 +1,19 @@
+{
+    "description": "A sibling form with a shorter key cannot intercept a submission to a form with a dotted key.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": { "component": "account.profile", "method": "submit" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": { "$etc": true, "state": { "name": "Ada" } }
+                }
+            }
+        }
+    ]
+}

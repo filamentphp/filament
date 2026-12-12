@@ -1,6 +1,10 @@
 package filament
 
-// Color is a semantic color from the theme's palettes.
+import "regexp"
+
+var colorName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// Color names a semantic color, a Tailwind palette or a custom stylesheet color.
 type Color string
 
 const (
@@ -16,4 +20,29 @@ const (
 	ColorWarning Color = "warning"
 	// ColorDanger indicates an error or destructive outcome.
 	ColorDanger Color = "danger"
+)
+
+// Tailwind CSS 4.1 palettes.
+const (
+	ColorRed     Color = "red"
+	ColorOrange  Color = "orange"
+	ColorAmber   Color = "amber"
+	ColorYellow  Color = "yellow"
+	ColorLime    Color = "lime"
+	ColorGreen   Color = "green"
+	ColorEmerald Color = "emerald"
+	ColorTeal    Color = "teal"
+	ColorCyan    Color = "cyan"
+	ColorSky     Color = "sky"
+	ColorBlue    Color = "blue"
+	ColorIndigo  Color = "indigo"
+	ColorViolet  Color = "violet"
+	ColorPurple  Color = "purple"
+	ColorFuchsia Color = "fuchsia"
+	ColorPink    Color = "pink"
+	ColorRose    Color = "rose"
+	ColorSlate   Color = "slate"
+	ColorZinc    Color = "zinc"
+	ColorNeutral Color = "neutral"
+	ColorStone   Color = "stone"
 )

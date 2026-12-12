@@ -10,12 +10,14 @@ fn submit(state: &Value) -> Value {
 }
 
 #[laravel::test]
-async fn the_settings_start_with_the_site_name(app: Application) {
+async fn the_settings_start_with_their_defaults(app: Application) {
     app.get(SETTINGS)
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("page.schema.0.props.state.site_name", "Filament Demo");
+        .equals("page.schema.0.props.state.site_name", "Filament Demo")
+        .equals("page.schema.0.props.state.contact_by", "email")
+        .equals("page.schema.0.props.state.mail_authentication", "password");
 }
 
 #[laravel::test]
@@ -44,6 +46,8 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
             "billing_type": "company",
             "company_name": "Acme Ltd",
             "vat_number": "",
+            "mail_authentication": "token",
+            "mail_secret": "not saved",
         })))
         .await
         .assert_ok()
@@ -81,7 +85,7 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
                 "company_name": "Acme Ltd",
                 "vat_number": null,
                 // The secret isn't one of the settings, so it's never filled.
-                "mail_authentication": "password",
+                "mail_authentication": "token",
                 "mail_secret": "",
             }),
         )
@@ -106,6 +110,7 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
         .await
         .assert_inertia()
         .equals("page.schema.0.props.state.support_email", json!(null))
+        .equals("page.schema.0.props.state.contact_by", json!(null))
         .equals("page.schema.0.props.state.city", json!(null));
 }
 

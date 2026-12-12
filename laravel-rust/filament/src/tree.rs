@@ -100,6 +100,23 @@ impl Entry {
         }
     }
 
+    /// Only an owned relationship changes a persistent record's scope. A layout's
+    /// callback subject can be unrelated to the record, or explicitly cleared.
+    #[cfg(feature = "database")]
+    fn owner(&self, entries: &[Entry], context: &Context) -> Option<Arc<Scope>> {
+        let mut current = self.parent;
+        while let Some(index) = current {
+            let entry = &entries[index];
+            if entry.item.is_some()
+                || matches!(entry.component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.relationship.is_some())
+            {
+                return entry.subject.clone();
+            }
+            current = entry.parent;
+        }
+        context.subject.clone()
+    }
+
     async fn bind(
         &mut self,
         component: &Component,
@@ -236,6 +253,7 @@ pub(crate) fn from_server(inherited: &Inherited, own: &OwnFlags) -> bool {
 /// Components resolved for one request, in definition order, each before those inside it.
 pub(crate) struct Tree {
     pub(crate) entries: Vec<Entry>,
+    persistent: bool,
     /// The values the components were resolved for.
     pub(crate) values: Arc<Map<String, Value>>,
     /// Whether each field is hidden, and whether it's disabled, by its own settings, for
@@ -253,7 +271,7 @@ pub(crate) struct Tree {
     /// it held them, so a sweep over every field compares the state once. Keeping the state keeps
     /// another from taking its address, which its version includes.
     checked: Mutex<Option<(FormState, u64, bool)>>,
-    /// The first component with each absolute key.
+    /// The component with each absolute key.
     by_key: HashMap<String, usize>,
     /// The fields at each state path, in definition order.
     by_path: HashMap<String, Vec<usize>>,
@@ -280,6 +298,12 @@ impl Tree {
         );
         context.item_subjects = Arc::clone(&self.entries[index].item_subjects);
         context
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn at_owner(&self, context: &Context, index: usize) -> Context {
+        self.at(context, index)
+            .with_subject(self.entries[index].owner(&self.entries, context))
     }
 
     /// The context for the form's own settings, which reads the values of fields with items,
@@ -377,6 +401,28 @@ impl Tree {
             .filter_map(|(index, entry)| Some((index, entry.field()?, entry.path.as_deref()?)))
     }
 
+    /// Place each path once, before its children. Prefer the mapped collection
+    /// and its attributes over a helper's rows and defaults.
+    pub(crate) fn state_fields(&self) -> impl Iterator<Item = (usize, &dyn Field, &str)> {
+        self.fields().filter_map(|(index, field, path)| {
+            let indexes = &self.by_path[path];
+            if indexes[0] != index {
+                return None;
+            }
+            if indexes.len() > 1
+                && let Some((index, field)) = self.fields_at(path).find(|(_, field)| {
+                    field.base().has_relationship()
+                        || (self.persistent
+                            && field.item_schema().is_none()
+                            && field.base().has_attribute())
+                })
+            {
+                return Some((index, field, path));
+            }
+            Some((index, field, path))
+        })
+    }
+
     /// The fields at the state path `path`, with their indexes.
     pub(crate) fn fields_at<'a>(
         &'a self,
@@ -387,6 +433,28 @@ impl Tree {
             .into_iter()
             .flatten()
             .filter_map(|index| Some((*index, self.entries[*index].field()?)))
+    }
+
+    pub(crate) fn shared_item_paths(&self) -> impl Iterator<Item = &str> {
+        self.items
+            .iter()
+            .map(String::as_str)
+            .filter(|path| self.by_path[*path].len() > 1)
+    }
+
+    /// Every field sharing the rows must be able to hold them.
+    pub(crate) async fn max_items_at(
+        &self,
+        context: &Context,
+        path: &str,
+    ) -> laravel::Result<usize> {
+        let mut max = usize::MAX;
+        for (index, field) in self.fields_at(path) {
+            if field.item_schema().is_some() {
+                max = max.min(field.max_items(&self.at(context, index)).await?);
+            }
+        }
+        Ok(max)
     }
 
     /// Whether a component with the absolute key `key` may be among those that a
@@ -901,8 +969,14 @@ pub(crate) async fn resolve(
     let mut items = BTreeSet::new();
 
     for (index, entry) in entries.iter().enumerate() {
-        if let Some(key) = &entry.key {
-            by_key.entry(key.clone()).or_insert(index);
+        // Static checks collect every duplicate. A live page or form cannot route ambiguous keys.
+        if let Some(key) = &entry.key
+            && by_key.insert(key.clone(), index).is_some()
+            && matches!(mode, Mode::Live { .. })
+        {
+            return Err(laravel::Error::msg(format!(
+                "more than one component has the key `{key}`"
+            )));
         }
 
         if entry.field().is_some()
@@ -942,6 +1016,7 @@ pub(crate) async fn resolve(
 
     Ok(Tree {
         entries,
+        persistent: matches!(mode, Mode::Live { context, .. } if context.persistent),
         values,
         flags: Mutex::default(),
         inherited: Mutex::default(),
@@ -1113,6 +1188,14 @@ fn walk<'f>(
                     || context.subject.clone(),
                     |parent| entries[parent].subject.clone(),
                 );
+                #[cfg(feature = "database")]
+                let inherited = if context.persistent
+                    && matches!(&*component.0, Inner::Node(node) if node.relationship.is_some())
+                {
+                    here.owner(entries, context)
+                } else {
+                    inherited
+                };
                 here.bind(component, context, values, inherited).await?;
             }
 
@@ -1366,13 +1449,18 @@ async fn walk_items(
             },
         ) = (&field.base().relationship, mode)
         {
+            let owner = if context.persistent {
+                entries[index].owner(entries, context)
+            } else {
+                subject
+            };
             relationship
                 .subject
                 .context(
                     &context
                         .at(&item_state)
                         .with_state(values.snapshot())
-                        .with_subject(subject),
+                        .with_subject(owner),
                     &format!("relationship/{}/{location}/{item}", keys.join(".")),
                 )
                 .await?

@@ -6,17 +6,28 @@ title: Installation
 
 This guide installs the `filament-laravel` crate and Filament's React components into an existing [Laravel Rust](https://laravel.com/rust) application, then creates a panel.
 
+> [!WARNING]
+> Filament for Laravel Rust is unreleased and experimental, with no compatibility or production-readiness guarantees. Use the same checkout for the crate and the frontend.
+
 ## Checking the requirements
 
 Filament for Laravel Rust needs:
 
-- A [Laravel Rust](https://laravel.com/rust) application with the `inertia` feature, and an Inertia + React + TypeScript frontend
+- A [Laravel Rust](https://laravel.com/rust) 0.2 application with the `inertia` feature and an Inertia + React + TypeScript frontend
 - Rust 1.99 or later
 - Node.js 22 or later
 
+Keep your application's Inertia middleware in the `web` middleware group.
+
 ## Installing the crate
 
-For development, check out the [Filament repository](https://github.com/filamentphp/filament) beside your application and add the `filament-laravel` crate as a path dependency. It's imported as `filament`:
+From your application's root, clone the [Filament repository](https://github.com/filamentphp/filament) beside your application:
+
+```bash
+git clone --branch 5.x https://github.com/filamentphp/filament.git ../filament
+```
+
+Add `filament-laravel` to the `[dependencies]` section of `Cargo.toml`. You import the crate as `filament`:
 
 ```toml
 [dependencies]
@@ -30,7 +41,7 @@ Filament's React components are the `@filament-hq/ui` package, in the repository
 ```bash
 npm install --save-dev file:../filament/ui/vite-plugin
 npm install --save-dev @tailwindcss/node@^4.1.0 tailwindcss@^4.1.0
-npm install @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
+npm install --save-exact @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
 ```
 
 Filament also needs React 19, `react-dom` 19 and `@inertiajs/react` 3.8 or later within Inertia 3. Check your application's installed versions before continuing.
@@ -45,11 +56,11 @@ Then copy the components on every `npm install`, by adding the plugin's `filamen
 }
 ```
 
-If the versions your app installed don't match the ones Filament needs, the plugin fails with the `npm install` command that fixes them.
+Run `npm install` after adding the script. If the installed dependencies do not match Filament's requirements, the plugin reports the command that fixes them.
 
 ### Configuring Vite
 
-Add the plugin to `vite.config.ts`, with the same `path`, relative to the Vite root. It copies the components again on each Vite run, and adds Filament's default theme to the build:
+Add `filament()` to your existing `vite.config.ts`, with the same `path`, relative to the Vite root. This example assumes you already use the Laravel, Inertia and React Vite plugins. Keep your other plugins and inputs, including any Tailwind plugin for your application's CSS:
 
 ```ts
 import filament from '@filament-hq/ui-vite-plugin'
@@ -72,7 +83,7 @@ export default defineConfig({
 
 ### Resolving Filament's pages
 
-Filament's pages are Inertia pages that the package provides. Pass `createPageResolver()` your own page resolver, and it resolves Filament's pages itself:
+In `resources/js/app.tsx`, wrap your existing Inertia page resolver in `createPageResolver()`. It resolves Filament's pages alongside your own:
 
 ```tsx
 import { createPageResolver } from '@filament-hq/ui/pages'
@@ -150,7 +161,9 @@ Application::configure()
     });
 ```
 
-Visit `/admin` to see the panel's dashboard. To add your own pages, visit the [pages documentation](../panels/pages).
+In a new Laravel Rust application, `npm run dev` starts the server, queue worker and Vite together. If the server is already running, use `npm run dev:vite` to start just Vite, or build the assets with `npm run build`. Visit `/admin` to see the panel's dashboard.
 
 > [!WARNING]
 > Panels have no access control of their own, so anyone can open them until you [add middleware](../panels/overview#protecting-a-panel) that checks the user.
+
+Next, build a settings page with the [quickstart](quickstart), or learn how to [add pages](../panels/pages) to the panel.

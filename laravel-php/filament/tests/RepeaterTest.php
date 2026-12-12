@@ -12,6 +12,7 @@ use Filament\Panel;
 use Filament\Schema;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Illuminate\Validation\ValidationException;
 
 it('fills transformed item sources and submits nested ordered data through field callbacks', function (): void {
     $submitted = null;
@@ -46,6 +47,31 @@ it('fills transformed item sources and submits nested ordered data through field
         ['title' => 'Engineering', 'members' => [['name' => 'ada', 'role' => 'member']]],
         ['title' => 'Support', 'members' => []],
     ]], 'empty' => []]);
+});
+
+it('keeps nested repeater keys when a hook replaces the parent and updates a child', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            Repeater::make('teams')->schema([
+                Repeater::make('members')->schema([TextInput::make('name')]),
+            ]),
+            TextInput::make('trigger')->afterStateUpdated(static function (Set $set): void {
+                $set('teams', ['t' => ['members' => ['a', 'b']], 'u' => ['members' => ['c', 'd']]]);
+                $set('teams.t.members.a.name', 'Ada');
+                $set('teams.u.members.d', (object) ['name' => 'Dorothy']);
+            }),
+        ]),
+    ])])->register();
+
+    $state = $this->postJson('/admin/settings', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['trigger'],
+        'state' => ['trigger' => 'go', 'teams' => []],
+    ])->assertOk()->json('state');
+
+    expect($state['teams.t.members'])->toBe(['a', 'b']);
+    expect($state['teams.t.members.a.name'])->toBe('Ada');
+    expect($state['teams.u.members'])->toBe(['c', 'd']);
+    expect($state['teams.u.members.d.name'])->toBe('Dorothy');
 });
 
 it('restores protected collection subtrees before descendants without exposing hidden state to expressions', function (): void {
@@ -86,6 +112,75 @@ it('validates descendants of unsubmitted collections but skips descendants of om
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['members' => ['a'], 'members.a.name' => 'Ada']])
         ->assertOk()->assertJsonMissingPath('errors');
     expect($submitted)->toBe([]);
+});
+
+it('maps handler indexes through nested `simple()` repeaters while keeping field rule errors on their original keys', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            Section::make('Mail')->statePath('mail')->schema([
+                Repeater::make('groups')->simple(Repeater::make('members')->simple(TextInput::make('email')->required()))
+                    ->submitUsing(static fn (array $value): array => $value),
+            ]),
+        ])->submitUsing(static function (array $data): void {
+            expect($data['mail']['groups'])->toBe([['First', 'Second'], ['Third']]);
+
+            throw ValidationException::withMessages([
+                'mail.groups.0.1' => 'Already taken.',
+                'mail.groups.1.0' => 'Unavailable.',
+                'mail.groups.1.5' => 'Unknown member.',
+                'other.2' => 'Another error.',
+            ]);
+        }),
+    ])])->register();
+    $state = [
+        'mail.groups' => ['1', '0'], 'mail.groups.1.members' => ['0', 'new'], 'mail.groups.0.members' => ['5'],
+        'mail.groups.1.members.0.email' => 'First', 'mail.groups.1.members.new.email' => 'Second', 'mail.groups.0.members.5.email' => 'Third',
+    ];
+    $submit = ['component' => 'form', 'method' => 'submit'];
+    $this->postJson('/admin/settings', [...$submit, 'state' => [...$state, 'mail.groups.1.members.0.email' => '']])
+        ->assertOk()->assertJsonPath('errors', ['mail.groups.1.members.0.email' => 'The email field is required.']);
+    $this->postJson('/admin/settings', [...$submit, 'state' => $state])->assertOk()->assertExactJson([
+        'result' => null,
+        'errors' => ['mail.groups.1.members.new.email' => 'Already taken.', 'mail.groups.0.members.5.email' => 'Unavailable.', 'other.2' => 'Another error.'],
+        'formErrors' => ['Unknown member.'],
+    ]);
+});
+
+it('maps a shared repeater path once and keeps ambiguous errors off individual rows', function (bool $simple, bool $reverse): void {
+    $rows = static fn (string $key): Repeater => $simple
+        ? Repeater::make('members')->key($key)->simple(TextInput::make('name'))
+        : Repeater::make('members')->key($key)->schema([TextInput::make('name')]);
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            $rows('one'),
+            $rows('two')->submitUsing(static fn (array $value): array => $reverse ? array_reverse($value) : $value),
+        ])->submitUsing(static function (array $data) use ($simple, $reverse): never {
+            $expected = $simple ? ['Bob', 'Ann'] : [['name' => 'Bob'], ['name' => 'Ann']];
+            expect($data['members'])->toBe($reverse ? array_reverse($expected) : $expected);
+
+            throw ValidationException::withMessages([($simple ? 'members.0' : 'members.0.name') => 'First']);
+        }),
+    ])])->register();
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'members' => ['1', '0'], 'members.1.name' => 'Bob', 'members.0.name' => 'Ann',
+    ]])->assertOk()->assertExactJson($reverse
+        ? ['result' => null, 'formErrors' => ['First']]
+        : ['result' => null, 'errors' => ['members.1.name' => 'First']]);
+})->with([false, true])->with([false, true]);
+
+it('returns only form errors when a collection transform changes item order or a submitted index is invalid', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            Repeater::make('members')->schema([TextInput::make('email')])->submitUsing(static fn (array $value): array => array_reverse($value)),
+            Repeater::make('others')->schema([TextInput::make('name')]),
+        ])->submitUsing(static fn (): never => throw ValidationException::withMessages([
+            'members.0.email' => 'Reordered.', 'others.01.name' => 'Invalid index.', 'others.9.name' => 'Out of range.',
+        ])),
+    ])])->register();
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'members' => ['0', '1'], 'members.0.email' => 'First', 'members.1.email' => 'Second',
+        'others' => ['01', '9'], 'others.01.name' => 'Ada', 'others.9.name' => 'Grace',
+    ]])->assertOk()->assertExactJson(['result' => null, 'formErrors' => ['Reordered.', 'Invalid index.', 'Out of range.']]);
 });
 
 it('resolves rule field names relative to nested items and sections, including exclusions', function (): void {
@@ -208,6 +303,42 @@ it('caps nested browser items before resolving their schemas and resolves limits
     ]])->assertUnprocessable()->assertJsonPath('errors.state.0', 'The form may not have more than 3 items.');
     expect($resolutions)->toBe(0);
 });
+
+it('counts shared rows once for the form limit on browser input and add', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->maxItems(1)->schema([
+            Repeater::make('members')->key('names')->schema([TextInput::make('name')]),
+            Repeater::make('members')->key('roles')->schema([TextInput::make('role')]),
+        ]),
+    ])])->register();
+
+    $update = ['component' => 'form', 'method' => 'afterStateUpdated'];
+    $this->postJson('/admin/settings', [...$update, 'state' => ['members' => ['a']]])->assertOk();
+    $this->postJson('/admin/settings', [...$update, 'state' => ['members' => ['a', 'b']]])->assertUnprocessable()->assertJsonValidationErrors('state');
+
+    $add = ['component' => 'form.names', 'method' => 'add'];
+    $state = $this->postJson('/admin/settings', [...$add, 'state' => ['members' => []]])->assertOk()->assertJsonCount(1, 'state.members')->json('state');
+    $this->postJson('/admin/settings', [...$add, 'state' => $state])->assertOk()->assertJsonMissingPath('state');
+});
+
+it('respects the stricter item limit when adding or duplicating through a shared repeater', function (bool $strictFirst): void {
+    $names = Repeater::make('members')->key('names')->maxItems(4)->schema([TextInput::make('name')]);
+    $roles = Repeater::make('members')->key('roles')->maxItems(2)->schema([TextInput::make('role')]);
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema($strictFirst ? [$roles, $names] : [$names, $roles]),
+    ])])->register();
+
+    $state = ['members' => ['a'], 'members.a.name' => 'Ada', 'members.a.role' => 'Admin'];
+
+    foreach (['add', 'duplicate'] as $method) {
+        $call = ['component' => 'form.names', 'method' => $method, 'arguments' => ['item' => 'a']];
+        $changes = $this->postJson('/admin/settings', [...$call, 'state' => $state])->assertOk()->assertJsonCount(2, 'state.members')->json('state');
+        $this->postJson('/admin/settings', [...$call, 'state' => [...$state, ...$changes]])->assertOk()->assertJsonMissingPath('state');
+    }
+
+    $this->postJson('/admin/settings', ['component' => 'form.names', 'method' => 'add', 'state' => ['members' => ['a', 'b', 'c']]])
+        ->assertUnprocessable()->assertJsonValidationErrors('members');
+})->with(['stricter first' => true, 'stricter last' => false]);
 
 it('does not add or duplicate beyond the item limit and preserves defaults on new items', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([

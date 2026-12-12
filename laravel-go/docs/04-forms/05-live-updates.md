@@ -99,9 +99,9 @@ filament.NewSelect("country").
 	})
 ```
 
-The browser receives the values the hook changed. Each one converts as a filled value does, such as a number set on a text input to text, so the request validates and submits the value the browser is told it holds.
+Filament converts values a hook sets to the field's browser representation without running `FillUsing()` again. For example, a number set on a plain text input becomes text.
 
-Hooks are deferred. A field that isn't live doesn't send its change on its own: its hook runs when a live field sends its changes, or before the form submits. The hooks of several changed fields run in the order of their last change, on one shared state, and a change the user undid before it was sent runs none.
+Hooks are deferred. A non-live field waits for the next live update, [writing method](../schemas/custom-components#adding-methods) or submission. Read-only methods, such as select searches, receive current values without running hooks. Hooks run in the order of each field's last change, on one shared state. Undoing an edit before the request starts skips its hook.
 
 A request may run the hooks of at most 100 changed fields, `MaxHookedChanges`, counting the fields whose own hook, or that of a component around them, runs. The form resolves again after each hook, so a request that says more fields changed fails with a `422` before any hook runs.
 

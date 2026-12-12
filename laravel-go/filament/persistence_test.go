@@ -17,11 +17,12 @@ import (
 )
 
 type persistedArticle struct {
-	ID      int64             `json:"id"`
-	Title   string            `json:"title"`
-	Owner   string            `json:"owner"`
-	Details *persistedDetails `json:"details,omitzero" model:"has_one,foreign_key=article_id"`
-	Notes   []persistedNote   `json:"notes,omitzero" model:"has_many,foreign_key=article_id"`
+	ID       int64             `json:"id"`
+	Title    string            `json:"title"`
+	Subtitle *string           `json:"subtitle"`
+	Owner    string            `json:"owner"`
+	Details  *persistedDetails `json:"details,omitzero" model:"has_one,foreign_key=article_id"`
+	Notes    []persistedNote   `json:"notes,omitzero" model:"has_many,foreign_key=article_id"`
 }
 
 type persistedDetails struct {
@@ -57,6 +58,7 @@ var persistenceMigrations = []db.Migration{{Name: "2026_12_08_000000_create_pers
 			columns.ID()
 			if table == "persisted_articles" {
 				columns.String("title")
+				columns.String("subtitle").Nullable()
 				columns.String("owner")
 			} else {
 				columns.ForeignID("article_id").References("persisted_articles", "id")
@@ -440,6 +442,41 @@ func TestPersistenceValueReplacementPreservesPreviouslyConfiguredForms(t *testin
 	client.AssertDatabaseCount("persisted_articles", 2)
 }
 
+func TestOnlyPostCommitFailuresReturnASuccessfulSubmission(t *testing.T) {
+	for _, stage := range []string{"before", "after", "after panic"} {
+		t.Run(stage, func(t *testing.T) {
+			failure := fmt.Errorf("failed %s commit", stage)
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+				Value("owner", func(*filament.Context) (any, error) {
+					if stage == "before" {
+						return nil, failure
+					}
+
+					return "server", nil
+				}).AfterSave(func(*filament.Context) error {
+				if stage == "after panic" {
+					panic(failure)
+				}
+
+				return failure
+			})).Schema([]filament.Component{filament.NewTextInput("title")}))
+			response := submit(client, map[string]any{"title": "Article"})
+			if stage == "before" {
+				response.AssertStatus(http.StatusInternalServerError)
+				client.AssertDatabaseCount("persisted_articles", 0)
+
+				return
+			}
+			client.AssertDatabaseCount("persisted_articles", 1)
+			assertSubmitted(t, response)
+			if len(response.Reported) != 1 {
+				t.Errorf("got %d reports, want one", len(response.Reported))
+			}
+		})
+	}
+}
+
 func TestPersistenceDefersContinuationUntilTheOutermostCommit(t *testing.T) {
 	var continued int64
 	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
@@ -687,6 +724,170 @@ func TestPersistenceFillsNewDynamicFieldsAfterTransformingTheirDriverOnce(t *tes
 	if fills != 1 {
 		t.Fatalf("got %d fill calls, want 1", fills)
 	}
+}
+
+func TestRevealedFieldsFillFromTheirRecordsBeforeDefaultsOnLiveUpdatesAndDirectSave(t *testing.T) {
+	article := persistedArticle{Title: "Stored", Owner: "Editor"}
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+			record, err := model.Find[persistedArticle](ctx, article.ID)
+			return &record, err
+		})).Schema([]filament.Component{
+		filament.NewTextInput("show").Live(true).Submitted(false),
+		filament.NewSection("Fields").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("show") != "yes" {
+				return nil, nil
+			}
+
+			return []filament.Component{
+				filament.NewTextInput("headline").Attribute("title").Default("Fallback"),
+				filament.NewTextInput("subtitle").Default("Fallback"),
+				filament.NewTextInput("owner").Submitted(false).FillUsing(func(_ *filament.Context, value any) (any, error) {
+					return fmt.Sprintf("By %v", value), nil
+				}),
+				filament.NewSection("Details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").
+					Schema([]filament.Component{filament.NewTextInput("summary").Default("Fallback")}),
+			}, nil
+		}),
+	}))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	details := persistedDetails{ArticleID: article.ID, Summary: "Summary"}
+	if err := model.Create(client.Context(), &details); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{"show": ""})
+	state := map[string]any{"show": "yes"}
+	client.PostJSON(methodsURL, update("show", state)).AssertOK().AssertJSONPath("state", map[string]any{
+		"headline": "Stored", "subtitle": nil, "owner": "By Editor", "details.summary": "Summary",
+	})
+	assertSubmitted(t, submitWith(client, state, "show"))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Stored", "subtitle": nil}).
+		AssertDatabaseHas("persisted_details", db.Values{"id": details.ID, "summary": "Summary"})
+}
+
+func TestAHookReopeningFieldsKeepsBrowserEditsUnlessItWritesThem(t *testing.T) {
+	subtitle := "Original"
+	article := persistedArticle{Title: "Stored", Subtitle: &subtitle, Owner: "Editor"}
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Schema([]filament.Component{
+		filament.NewTextInput("show").Live(true).Submitted(false),
+		filament.NewTextInput("trigger").Live(true).Submitted(false).AfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("show", "yes")
+			if ctx.String("trigger") == "replace" {
+				ctx.Set("title", "From hook")
+			}
+
+			return nil
+		}),
+		filament.NewSection("Fields").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("show") != "yes" {
+				return nil, nil
+			}
+
+			return []filament.Component{filament.NewTextInput("title"), filament.NewTextInput("subtitle").Default("Fallback")}, nil
+		}),
+	}))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{"show": "no", "trigger": "open", "title": "Edited", "subtitle": nil}
+	client.PostJSON(methodsURL, update("show", state)).AssertOK().AssertJSONMissingPath("state")
+	client.PostJSON(methodsURL, update("trigger", state)).AssertOK().AssertJSONPath("state", map[string]any{"show": "yes"})
+	assertSubmitted(t, submitWith(client, state, "trigger"))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Edited", "subtitle": nil})
+	state["trigger"] = "replace"
+	assertSubmitted(t, submitWith(client, state, "trigger"))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "From hook", "subtitle": nil})
+}
+
+func TestAWritingMethodRevealingAFieldThroughASiblingDefaultKeepsRetainedEdits(t *testing.T) {
+	article := persistedArticle{Title: "Stored", Owner: "Editor"}
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Schema([]filament.Component{
+		newConformanceTool("tool"),
+		filament.NewTextInput("name").Submitted(false),
+		filament.NewSection("Switch").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("name") != "Filled" {
+				return nil, nil
+			}
+
+			return []filament.Component{filament.NewTextInput("show").Default("yes").Submitted(false)}, nil
+		}),
+		filament.NewSection("Fields").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("show") != "yes" {
+				return nil, nil
+			}
+
+			return []filament.Component{filament.NewTextInput("title").Default("Fallback")}, nil
+		}),
+	}))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{"name": ""}
+	client.PostJSON(methodsURL, call("form.tool", "fill", nil, state)).AssertOK().
+		AssertJSONPath("state", map[string]any{"name": "Filled", "show": "yes", "title": "Stored"})
+	state["title"] = "Edited"
+	client.PostJSON(methodsURL, call("form.tool", "fill", nil, state)).AssertOK().
+		AssertJSONPath("state", map[string]any{"name": "Filled", "show": "yes"})
+}
+
+func TestRevealedItemFieldsUseTheSelectedRecordAndDefaultOnlyForNewRows(t *testing.T) {
+	article := persistedArticle{Title: "Article", Owner: "Editor"}
+	first, second := persistedNote{Body: "First"}, persistedNote{Body: "Second"}
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Schema([]filament.Component{
+		filament.NewTextInput("show").Live(true).Submitted(false),
+		filament.NewTextInput("trigger").Live(true).Submitted(false).AfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("show", "yes")
+			if ctx.String("trigger") == "replace" {
+				ctx.Set("notes", map[string]any{"0": map[string]any{"_record": first.ID}})
+			}
+
+			return nil
+		}),
+		filament.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("/show") != "yes" {
+				return nil, nil
+			}
+
+			return []filament.Component{filament.NewTextInput("body").Default("New")}, nil
+		}),
+	}))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	for _, note := range []*persistedNote{&first, &second} {
+		if err := model.CreateRelated(client.Context(), &article, "notes", note); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := map[string]any{
+		"show": "yes", "trigger": "open", "notes": []string{"0", "1", "new"},
+		"notes.0._record": second.ID, "notes.1._record": first.ID, "notes.new._record": nil,
+	}
+	client.PostJSON(methodsURL, update("show", state)).AssertOK().AssertJSONPath("state", map[string]any{
+		"notes.0.body": "Second", "notes.1.body": "First", "notes.new.body": "New",
+	})
+	state["show"] = "no"
+	state["notes.0.body"] = "Edited"
+	client.PostJSON(methodsURL, update("show", state)).AssertOK().AssertJSONMissingPath("state")
+	assertSubmitted(t, submitWith(client, state, "trigger"))
+	client.AssertDatabaseHas("persisted_notes", db.Values{"id": second.ID, "body": "Edited"}).
+		AssertDatabaseHas("persisted_notes", db.Values{"id": first.ID, "body": "First"}).
+		AssertDatabaseHas("persisted_notes", db.Values{"body": "New"})
+
+	// Reusing the browser key for another record must not move the edit with it.
+	state["trigger"] = "replace"
+	client.PostJSON(methodsURL, update("trigger", state)).AssertOK().AssertJSONPath("state", map[string]any{
+		"show": "yes", "notes": []string{"0"}, "notes.0._record": first.ID, "notes.0.body": "First",
+	})
 }
 
 func TestPersistenceKeepsRootHelpersAndBrowserKeyScopesForRelatedSchemas(t *testing.T) {
@@ -965,7 +1166,8 @@ func TestPersistencePreservesRelatedScopeReplacementsWhenStateChanges(t *testing
 	client.PostJSON(methodsURL, map[string]any{
 		"component": "form.notes.browser.body", "method": "replace", "arguments": map[string]any{},
 		"state": map[string]any{"notes": []string{"browser"}, "notes.browser._record": note.ID, "notes.browser.body": "Original"},
-	}).AssertOK().AssertJSONPath("schema.0.schema.0.schema.0.props.label", "Replacement")
+	}).AssertOK().AssertJSONPath("schema.0.schema.0.schema.0.props.label", "Replacement").
+		AssertJSONPath("state", map[string]any{"notes.browser.body": "Browser value"})
 	client.AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Original"})
 }
 

@@ -23,12 +23,15 @@ pub struct FormState(Arc<Shared>);
 impl FormState {
     pub(crate) fn new(values: impl Into<Arc<Map<String, Value>>>) -> Self {
         Self(Arc::new(Shared {
-            values: Mutex::new(values.into()),
+            values: Mutex::new(Values {
+                map: values.into(),
+                writes: None,
+            }),
             changes: AtomicU64::new(0),
         }))
     }
 
-    fn values(&self) -> MutexGuard<'_, Arc<Map<String, Value>>> {
+    fn values(&self) -> MutexGuard<'_, Values> {
         // A panic while setting a value leaves the map whole, so its values are still usable.
         self.0.values.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -46,7 +49,7 @@ impl FormState {
     /// the form has no such value.
     #[must_use]
     pub fn get(&self, path: &str) -> Value {
-        get_path(&self.values(), path)
+        get_path(&self.values().map, path)
             .cloned()
             .unwrap_or(Value::Null)
     }
@@ -54,7 +57,7 @@ impl FormState {
     /// The text value at the state path `path`, or `None` when it's empty or not text.
     #[must_use]
     pub fn get_string(&self, path: &str) -> Option<String> {
-        match get_path(&self.values(), path) {
+        match get_path(&self.values().map, path) {
             Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
             _ => None,
         }
@@ -63,40 +66,87 @@ impl FormState {
     /// Sets the value at the state path `path`, such as `state.set("city", Value::Null)` to clear
     /// it. Later reads see it.
     pub fn set(&self, path: impl AsRef<str>, value: impl Into<Value>) {
-        set_path(
-            Arc::make_mut(&mut self.values()),
-            path.as_ref(),
-            value.into(),
-        );
+        let path = path.as_ref();
+        let mut values = self.values();
+        let Values { map, writes } = &mut *values;
+        if let Some(writes) = writes {
+            // Replacing a row, then setting a nested leaf, creates containers
+            // that the row replacement itself never supplied.
+            for (index, _) in path.match_indices('.') {
+                let parent = &path[..index];
+                if get_path(map, parent).is_none() {
+                    writes.push(StateWrite::Implicit(parent.to_owned()));
+                }
+            }
+            writes.push(StateWrite::Explicit(path.to_owned()));
+        }
+        set_path(Arc::make_mut(map), path, value.into());
         self.0.changes.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// Replaces every value with `values`, such as to undo a method's changes.
-    pub(crate) fn replace(&self, values: Arc<Map<String, Value>>) {
-        *self.values() = values;
+    /// Only the hooks' shared state needs to distinguish writing a whole list from
+    /// creating the same object implicitly by writing one of its children.
+    pub(crate) fn track_writes(&self) {
+        self.values().writes = Some(Vec::new());
+    }
+
+    pub(crate) fn finish_writes(&self) -> (Self, Vec<StateWrite>) {
+        let mut values = self.values();
+        (
+            Self::new(Arc::clone(&values.map)),
+            values.writes.take().unwrap_or_default(),
+        )
+    }
+
+    pub(crate) fn checkpoint(&self) -> (Arc<Map<String, Value>>, usize) {
+        let values = self.values();
+        (
+            Arc::clone(&values.map),
+            values.writes.as_ref().map_or(0, Vec::len),
+        )
+    }
+
+    pub(crate) fn restore(&self, map: Arc<Map<String, Value>>, write_count: usize) {
+        let mut values = self.values();
+        values.map = map;
+        if let Some(writes) = &mut values.writes {
+            writes.truncate(write_count);
+        }
         self.0.changes.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Every value, which a [`FormState::new`] made from it shares until either changes.
     pub(crate) fn snapshot(&self) -> Arc<Map<String, Value>> {
-        Arc::clone(&self.values())
+        Arc::clone(&self.values().map)
     }
 
     /// Whether the values are `values`, in the same order: a repeater's items are in the order
     /// of their keys, which `Map`'s own comparison ignores. Values shared with a snapshot are the
     /// same without comparing them.
     pub(crate) fn holds(&self, values: &Map<String, Value>) -> bool {
-        let held = self.values();
+        let held = &self.values().map;
 
-        ptr::eq(Arc::as_ptr(&held), values) || ordered_eq(&held, values)
+        ptr::eq(Arc::as_ptr(held), values) || ordered_eq(held, values)
     }
 }
 
 /// The values, and how many times they changed, which [`FormState::version`] reports.
 #[derive(Debug, Default)]
 struct Shared {
-    values: Mutex<Arc<Map<String, Value>>>,
+    values: Mutex<Values>,
     changes: AtomicU64,
+}
+
+#[derive(Debug, Default)]
+struct Values {
+    map: Arc<Map<String, Value>>,
+    writes: Option<Vec<StateWrite>>,
+}
+
+#[derive(Debug)]
+pub(crate) enum StateWrite {
+    Explicit(String),
+    Implicit(String),
 }
 
 /// Whether `left` and `right` hold the same values with their keys in the same order.

@@ -212,6 +212,121 @@ func TestASubmitErrorReachesTheResponse(t *testing.T) {
 	assertJSONEqual(t, errors["name"], "The name is taken.")
 }
 
+func TestAnExcludedRepeaterHasNoSubmittedPositionsEvenWhenAnItemHasANumericKey(t *testing.T) {
+	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewRepeater("members").Submitted(false).Schema([]filament.Component{filament.NewTextInput("email")}),
+	}).SubmitUsing(func(*filament.Context, map[string]any) error {
+		var invalid validation.Errors
+		invalid.Add("members.0.email", "No submitted member.")
+
+		return &web.InputError{Fields: invalid}
+	}))
+	submit(client, map[string]any{"members": []string{"0"}, "members.0.email": "Ada"}).AssertOK().
+		AssertExactJSON(map[string]any{"result": nil, "formErrors": []string{"No submitted member."}})
+}
+
+func TestRepeatersSharingAPathSubmitOneListAndMapErrorsOnce(t *testing.T) {
+	var submitted any
+	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewRepeater("members").Key("names").Schema([]filament.Component{filament.NewTextInput("name")}),
+		filament.NewRepeater("members").Key("emails").Schema([]filament.Component{filament.NewTextInput("email")}),
+	}).SubmitUsing(func(_ *filament.Context, values map[string]any) error {
+		submitted = values["members"]
+		var invalid validation.Errors
+		invalid.Add("members.0.email", "Already taken.")
+
+		return &web.InputError{Fields: invalid}
+	}))
+	submit(client, map[string]any{
+		"members":        []string{"1", "0"},
+		"members.1.name": "Ada", "members.1.email": "ada@example.com",
+		"members.0.name": "Bob", "members.0.email": "bob@example.com",
+	}).AssertOK().AssertExactJSON(map[string]any{"result": nil, "errors": map[string]string{"members.1.email": "Already taken."}})
+	assertJSONEqual(t, submitted, []any{
+		map[string]any{"name": "Ada", "email": "ada@example.com"},
+		map[string]any{"name": "Bob", "email": "bob@example.com"},
+	})
+}
+
+func TestSubmitErrorsFollowSimpleRepeaterItemsUnlessTheTransformChangedTheList(t *testing.T) {
+	for _, reorder := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reorder=%t", reorder), func(t *testing.T) {
+			client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+				filament.NewRepeater("groups").Simple(filament.NewRepeater("members").Simple(filament.NewTextInput("email").Required(true)).
+					SubmitUsing(func(_ *filament.Context, value any) (any, error) {
+						if reorder {
+							slices.Reverse(value.([]any))
+						}
+
+						return value, nil
+					})),
+			}).SubmitUsing(func(*filament.Context, map[string]any) error {
+				var invalid validation.Errors
+				invalid.Add("groups.0.1", "Already taken.")
+
+				return &web.InputError{Fields: invalid}
+			}))
+			state := map[string]any{"groups": []string{"new"}, "groups.new.members": []string{"1", "0"}, "groups.new.members.1.email": "First", "groups.new.members.0.email": "Second"}
+			response := submit(client, state).AssertOK()
+			if reorder {
+				response.AssertExactJSON(map[string]any{"result": nil, "formErrors": []string{"Already taken."}})
+			} else {
+				response.AssertExactJSON(map[string]any{"result": nil, "errors": map[string]string{"groups.new.members.0.email": "Already taken."}})
+			}
+			state["groups.new.members.1.email"] = nil
+			assertErrors(t, submit(client, state), "groups.new.members.1.email")
+		})
+	}
+}
+
+type unencodableStatus struct{}
+
+func (unencodableStatus) Node() filament.Node {
+	return filament.Node{Type: "status", Props: map[string]any{"value": make(chan int)}}
+}
+
+func TestASuccessfulSubmitReportsReloadFailuresWithoutReturningState(t *testing.T) {
+	for _, stage := range []string{"fill", "render", "panic", "encode"} {
+		t.Run(stage, func(t *testing.T) {
+			saves := 0
+			failure := web.Errorf(http.StatusForbidden, "Private details")
+			client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+				filament.NewTextInput("name").Default("Private value").Label(func(*filament.Context) (string, error) {
+					if saves > 0 && stage == "render" {
+						return "", failure
+					}
+
+					return "Name", nil
+				}),
+				filament.NewSection("Status").Schema(func(*filament.Context) ([]filament.Component, error) {
+					if saves > 0 && stage == "panic" {
+						panic(failure)
+					}
+					if saves > 0 && stage == "encode" {
+						return []filament.Component{unencodableStatus{}}, nil
+					}
+
+					return nil, nil
+				}),
+			}).FillUsing(func(*filament.Context) (any, error) {
+				if saves > 0 && stage == "fill" {
+					return nil, failure
+				}
+
+				return map[string]any{}, nil
+			}).SubmitUsing(func(*filament.Context, map[string]any) error {
+				saves++
+
+				return nil
+			}))
+			response := submit(client, map[string]any{}).AssertOK().AssertExactJSON(map[string]any{"result": nil, "savedWithoutReload": true})
+			if saves != 1 || len(response.Reported) != 1 {
+				t.Fatalf("got %d saves and %d reports, want one each", saves, len(response.Reported))
+			}
+		})
+	}
+}
+
 func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 	type address struct {
 		City string `json:"city"`
@@ -638,6 +753,12 @@ func (*shaped) Node() filament.Node {
 
 func (*shaped) Methods() map[string]filament.Method {
 	return map[string]filament.Method{
+		"pointer": filament.NewMethod(func(_ *filament.Context, arguments *shapedBase) (*shapedBase, error) {
+			return arguments, nil
+		}),
+		"map": filament.NewMethod(func(_ *filament.Context, arguments map[string]shapedBase) (map[string]shapedBase, error) {
+			return arguments, nil
+		}),
 		"aliases": filament.NewMethod(func(_ *filament.Context, arguments aliasedArguments) (aliasedArguments, error) {
 			return arguments, nil
 		}),
@@ -729,6 +850,30 @@ func TestAMethodNeedsEachRequiredArgumentAsEncodingJSONNamesIt(t *testing.T) {
 	}
 }
 
+func TestRequiredFieldsAreCheckedThroughTopLevelPointersAndMaps(t *testing.T) {
+	client := newPage(t, newShaped(), filament.NewForm("form").Schema([]filament.Component{
+		filament.NewTextInput("row.item"),
+	}).SubmitUsing(func(_ *filament.Context, values map[string]shapedBase) error {
+		if values["row"].Item != "book" {
+			t.Errorf("got %v, want a book", values)
+		}
+
+		return nil
+	}))
+	call := func(method string, arguments map[string]any) *webtest.Response {
+		return client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": method, "arguments": arguments})
+	}
+	for _, invalid := range []map[string]any{{}, {"item": nil}} {
+		call("pointer", invalid).AssertUnprocessable().AssertInvalid("arguments")
+		call("map", map[string]any{"row": invalid}).AssertUnprocessable().AssertInvalid("arguments")
+	}
+	item := map[string]any{"item": "book"}
+	call("pointer", item).AssertOK().AssertJSONPath("result.item", "book")
+	call("map", map[string]any{"row": item}).AssertOK().AssertJSONPath("result.row.item", "book")
+	submit(client, map[string]any{"row.item": ""}).AssertInternalServerError()
+	assertSubmitted(t, submit(client, map[string]any{"row.item": "book"}))
+}
+
 func TestInvalidMethodArgumentValuesStayOutOfDebugLogs(t *testing.T) {
 	client := newPage(t, newShaped())
 	var output bytes.Buffer
@@ -742,6 +887,7 @@ func TestInvalidMethodArgumentValuesStayOutOfDebugLogs(t *testing.T) {
 	}{
 		{"aliases", map[string]any{"count": 3, "names": []string{}, "since": map[string]any{"at": "private-sentinel"}}},
 		{"custom", map[string]any{"value": "private-sentinel"}},
+		{"map", map[string]any{"private-sentinel": nil}},
 	} {
 		output.Reset()
 		client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": test.method, "arguments": test.arguments}).

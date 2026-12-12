@@ -20,6 +20,15 @@ func members() *filament.Repeater {
 	})
 }
 
+func TestADataOnlyRepeaterStillDropsMalformedAndRepeatedKeys(t *testing.T) {
+	var submitted map[string]any
+	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{members().RecordIdentity(true)}))
+	assertSubmitted(t, submit(client, map[string]any{
+		"members": []any{nil, "bad.key", "kept", "kept"}, "members.kept.name": "Ada", "members.kept._record": "existing",
+	}))
+	assertJSONEqual(t, submitted["members"], []any{map[string]any{"name": "Ada", "role": nil, "_record": "existing"}})
+}
+
 func TestARepeaterFillsFromAListAndNestsItsItemsKeysAndStatePaths(t *testing.T) {
 	var submitted map[string]any
 

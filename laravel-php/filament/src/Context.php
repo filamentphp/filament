@@ -13,10 +13,10 @@ use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
 use Illuminate\Http\Request;
+use Illuminate\Support\Reflector;
 use LogicException;
 use ReflectionAttribute;
 use ReflectionFunction;
-use ReflectionNamedType;
 use ReflectionParameter;
 use WeakMap;
 
@@ -272,11 +272,7 @@ class Context
                 continue;
             }
 
-            $type = $parameter->getType();
-
-            if ($type instanceof ReflectionNamedType && ! $type->isBuiltin()) {
-                $class = $type->getName();
-
+            if (($class = Reflector::getParameterClassName($parameter)) !== null) {
                 if (is_a(Get::class, $class, true)) {
                     $arguments[] = $get ??= app(Get::class, ['context' => $this]);
 

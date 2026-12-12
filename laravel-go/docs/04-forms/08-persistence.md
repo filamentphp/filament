@@ -75,7 +75,11 @@ In authorization and save callbacks, `ctx.Subject[models.Post]()` supplies the n
 
 Fields use their name as the column: `NewTextInput("title")` reads and writes `title`. Use `Attribute("title")` to map a differently named field, such as `NewTextInput("headline")`, to that column. A layout's `StatePath()` nests form values without changing the inferred column.
 
-Only server-declared fields included in the validated submission are written; Filament does not mass-assign arbitrary JSON. `Submitted(false)` excludes a field from writes without preventing initial filling. Missing submitted paths leave columns unchanged on update. Writable primary-key mappings are rejected. Normal defaults, conversion, validation, hidden/disabled protection and submitted-state transformations still apply before persistence. Dynamic schemas are snapshotted from the full state that was validated, before helper fields are excluded or submission transformations run.
+When the browser omits an editable field, Filament fills it from the authorized record. This applies both to fields present from the start and to fields that appear during editing, even if you submit before the next live update. A stored `null` counts as a value. The field's `FillUsing()` transformation still runs on the stored value. New records use the field's default. In a relationship repeater, `_record` identifies the stored row even after reordering.
+
+If a hook reveals the field again, Filament keeps any edit the browser sends, including an explicit `null`. A value set by the hook or a writing method takes precedence. Hidden and disabled fields still follow their normal protection rules.
+
+Only server-declared fields included in the validated submission are written; Filament does not mass-assign arbitrary JSON. `Submitted(false)` excludes a field from writes without preventing initial filling. Columns excluded from the validated submission stay unchanged on update. Writable primary-key mappings are rejected. Normal defaults, conversion, validation, hidden/disabled protection and submitted-state transformations still apply before persistence. Dynamic schemas are snapshotted from the full state that was validated, before helper fields are excluded or submission transformations run.
 
 Use `Value()` for a server-controlled column without adding it to form state:
 
@@ -128,11 +132,23 @@ filament.NewForm("post").
 > [!WARNING]
 > Removing an existing collection item deletes its owned record when the form submits successfully. Submitting an empty collection deletes all its existing records. Deletions require the root write permission and any configured child checks.
 
-Related records resolve through the owner's relationship, not a global lookup. Their callbacks receive the related-model subject, with a `nil` record for new items. Custom fields embedding `FieldBase` and layouts embedding `ComponentBase` have the same APIs. Give each relationship a distinct state path within its persistence scope, even when component keys differ.
+If a dynamic schema adds the comments repeater after the form loads, Filament fills it from the post's authorized comments. Submitting the form before the browser has received the repeater leaves the comments unchanged. If a later change reveals a disabled field inside an existing item, Filament restores its value from the selected record, even after reordering.
+
+If an `AfterStateUpdated()` hook reveals the repeater, setting a single field or item keeps the other rows in the order the browser sends. If the browser has no list yet, the hook's edits apply to the loaded comments. For example, `ctx.Set("comments.1.body", "Updated")` edits the comment with item key `1` without clearing its `_record`. Setting `comments` itself chooses which rows to keep, and `ctx.Set("comments", []any{})` clears the list.
+
+When replacing a whole item with `ctx.Set("comments.1", ...)`, include its `_record` to update the existing comment. Omitting `_record` creates a new comment in its place on save. For an existing row with the same item key and `_record`, Filament keeps browser edits and nested drafts for fields the hook leaves out. Reusing a key for a different record does not transfer those drafts.
+
+If a hook switches an item to a different record and then edits a field in a nested repeater, the edit applies to the new record's loaded rows. Setting the nested repeater itself replaces those rows.
+
+Related records resolve through the owner's relationship, not a global lookup. Overriding or clearing `Subject()` on a surrounding layout changes its callbacks' context without changing which record supplies mapped attributes or owns the relationship. Related callbacks receive the related-model subject, with a `nil` record for new items. Custom fields embedding `FieldBase` and layouts embedding `ComponentBase` have the same APIs.
+
+Give each relationship a distinct state path within its persistence scope, even when component keys differ. If a plain repeater shares a path with a relationship repeater, the relationship supplies the rows and record identifiers in either declaration order. Use `Submitted(false)` on the plain repeater unless it also maps to an attribute on the owner.
+
+If the plain repeater is hidden and the browser sends no list, revealing the relationship repeater loads the existing rows. Use a separate state path for a visible helper that can appear before the relationship repeater. Otherwise, the browser can send the helper's empty list, which deletes the existing rows when you save.
 
 The submitted shape determines the write:
 
-- An absent relationship path leaves it unchanged.
+- A relationship path absent from the validated submission stays unchanged. If the browser includes a relationship collection, it must send a list of distinct, valid item keys. Live updates and submissions reject malformed lists with `422` before any records change.
 - A singular object creates or updates the owned record. Explicit `null` deletes it within the root write permission, with `PersistenceOperationDelete` checked when a child authorizer is configured.
 - A collection is a list of objects. An item without `_record` (or with `null`) creates a record. An existing `_record` must select a native ID within this parent's relationship; duplicate or out-of-scope selectors fail. Existing rows omitted from the submitted list are deleted within the root write permission and any optional child checks. An empty list deletes all existing rows on that basis.
 
@@ -255,9 +271,12 @@ Filament replaces the subject of the saved root and refills the form after a suc
 
 <DynamicSetting language="go" methods="AfterSave()" expressions="none" />
 
-To keep editing a newly created record, use `AfterSave()` to store its ID in the session under a key specific to the signed-in user. On the next request, read that ID in your subject's `RecordUsing()` resolver, look up the record within the user's allowed records, and authorize it again. Alternatively, select the record through an edit URL and repeat the same scoped lookup and authorization on every request.
+To keep editing a newly created record, open an edit URL that identifies it. On each request, use `RecordUsing()` on the root `ModelPersistence` to look up the record within the user's allowed records and authorize it again. If you use `AfterSave()` to store the ID in the session instead, remember that tabs share a session. A single selection per user is only suitable when all tabs should edit the same record.
 
-Inside an enclosing transaction, `AfterSave()` waits for the outermost commit; rolling back discards it. An error in the hook cannot roll back committed data and follows native Laravel after-commit error handling: transaction helpers report it through the application's error reporter rather than failing the committed submission. Do not use it for database work that must be atomic with the mapped writes.
+> [!WARNING]
+> If the form can't reload after saving, for example because the user can create a record but can't read it, Filament reports the error on the server and tells the browser the save succeeded without returning any form data. Reload the page before making further changes. Don't retry the write.
+
+Inside an enclosing transaction, `AfterSave()` waits for the outermost commit; rolling back discards it. An error or panic in the hook cannot roll back committed data. Laravel's transaction helpers report it through the application's error reporter rather than failing the committed submission. Do not use it for database work that must be atomic with the mapped writes.
 
 ## Replacing the native write
 

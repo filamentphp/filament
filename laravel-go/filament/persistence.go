@@ -368,8 +368,16 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 				}
 				if p.afterSave != nil {
 					after := *recordContext(rootPersistenceContext(ctx), saved)
-					if err := db.AfterCommit(transaction, func(committed context.Context) error {
+					if err := db.AfterCommit(transaction, func(committed context.Context) (err error) {
+						// Let Laravel report a panic like any other after-commit
+						// error, without failing a write that already committed.
+						defer func() {
+							if caught := recover(); caught != nil {
+								err = postSavePanic(caught)
+							}
+						}()
 						after.Context = committed
+
 						return p.afterSave(&after)
 					}); err != nil {
 						return nil, err
@@ -423,12 +431,43 @@ func (p *ModelPersistence[T]) check() error {
 	paths := map[string]bool{}
 	for _, relation := range p.related {
 		if paths[relation.path] {
-			return errors.New("filament: relationship components must have distinct state paths within their persistence scope")
+			return errDuplicateRelationshipPath
 		}
 		paths[relation.path] = true
 		if err := relation.check(); err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+var errDuplicateRelationshipPath = errors.New("filament: relationship components must have distinct state paths within their persistence scope")
+
+// Check the complete resolved schema before projection can discard one of
+// two relationships. Each relationship starts a new scope for its children.
+func (t *tree) checkRelationshipPaths(start int) error {
+	paths := map[int]map[string]bool{-1: {}}
+	for index := start; index < len(t.entries); index++ {
+		entry := &t.entries[index]
+		if entry.field != nil {
+			if entry.field.relationship == nil {
+				continue
+			}
+		} else if settings := settingsOf(entry.component); settings == nil || settings.relationship == nil {
+			continue
+		}
+
+		owner := entry.parent
+		for paths[owner] == nil {
+			owner = t.entries[owner].parent
+		}
+		path := cmp.Or(entry.path, strings.Join(entry.container, "."))
+		if paths[owner][path] {
+			return errDuplicateRelationshipPath
+		}
+		paths[owner][path] = true
+		paths[index] = map[string]bool{}
 	}
 
 	return nil
@@ -817,7 +856,8 @@ func persistenceContainer(path string) []string {
 	return strings.Split(path, ".")
 }
 
-func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
+func persistenceFieldValue(ctx *Context, entry *entry) (any, bool, error) {
+	field := entry.field
 	if field.relationship != nil {
 		var children []Component
 		if setting := field.ItemSchema(); setting != nil {
@@ -827,7 +867,9 @@ func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
 				children = []Component{&persistenceGroup{componentSettings: componentSettings{schema: *setting}}}
 			}
 		}
-		value, present, err := field.relationship.load(ctx, children)
+		owner := *ctx
+		owner.subject = entry.owner
+		value, present, err := field.relationship.load(&owner, children)
 		if err != nil || !present {
 			return nil, present, err
 		}
@@ -835,18 +877,15 @@ func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
 
 		return value, true, err
 	}
-	if ctx.subject == nil {
-		return nil, false, nil
-	}
-	record := ctx.subject.instance
-	if replacement, ok := ctx.replacements[ctx.subject]; ok {
+	record := entry.owner.instance
+	if replacement, ok := ctx.replacements[entry.owner]; ok {
 		record = replacement
 	}
 	if record == nil {
 		return nil, false, nil
 	}
 	column := cmp.Or(field.attribute, field.name)
-	for _, attribute := range db.Fields(ctx.SubjectType()) {
+	for _, attribute := range db.Fields(entry.owner.subjectType) {
 		if attribute.Column == column {
 			value, err := normalize(attribute.Value(reflect.ValueOf(record).Elem()).Interface())
 			return value, true, err
@@ -857,7 +896,7 @@ func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
 		return nil, false, err
 	}
 
-	return nil, false, fmt.Errorf("filament: %s has no column %q", ctx.SubjectType(), column)
+	return nil, false, fmt.Errorf("filament: %s has no column %q", entry.owner.subjectType, column)
 }
 
 // Configuration is derived on a request-local copy. In particular, resolving a
@@ -1218,7 +1257,7 @@ func (p *ModelPersistence[T]) reconstructedSchema(ctx *Context) ([]Component, er
 			resolved.entries = slices.Clone(source.entries)
 		}
 		start := len(resolved.entries)
-		if err := resolved.walk(p.schema, nil, ctx.where.container, -1, resolveMode{live: true, ctx: ctx, state: state}); err != nil {
+		if err := resolved.walk(p.schema, nil, ctx.where.container, -1, resolveMode{live: true, ctx: ctx, state: state, owner: ctx.subject}); err != nil {
 			return nil, err
 		}
 		resolved.index()
@@ -1241,6 +1280,9 @@ func (p *ModelPersistence[T]) reconstructedSchema(ctx *Context) ([]Component, er
 		}
 		if filled {
 			continue
+		}
+		if err := resolved.checkRelationshipPaths(start); err != nil {
+			return nil, err
 		}
 		submitted := map[int]bool{}
 		excluded := map[int]bool{}

@@ -107,7 +107,7 @@ test('a searchable `Select` filters local options, handles no matches, and prese
     await expect(control).toHaveText('Published')
 })
 
-test('a `Select` limits matches, preserves labels and restores initial options after searching', async (context) => {
+test('a `Select` limits distinct choices, keeps the first enabled label and restores initial options after searching', async (context) => {
     const queries = []
     const release = Promise.withResolvers()
     context.after(() => release.resolve())
@@ -343,6 +343,140 @@ test('a `Select` in a section header submits the new mode even while the header 
     await mode.fill('multiple')
     await expect(choices).toHaveCount(0)
     assert.deepEqual((await save())['header.topics'], [])
+})
+
+test('a disabled `Select` checks changed options when re-enabled', async (context) => {
+    const { page, save } = await renderBoundSelect(context, 'header')
+    const display = page.getByRole('textbox', { name: 'Display' })
+    await display.fill('locked')
+    await expect(page.getByRole('combobox', { name: 'Topics' })).toBeDisabled()
+    assert.deepEqual((await save())['header.topics'], ['published', 'draft'])
+    await display.fill('drafts')
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(1)
+    assert.deepEqual((await save())['header.topics'], ['draft'])
+})
+
+test('a queued submit drops choices removed by a live `Select` render', async (context) => {
+    const page = await renderSelect(context, undefined, '/bound?header&live')
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const requests = []
+    const key = 'form.section.header.topics'
+    await page.route('http://select.test/bound', async (route) => {
+        const request = route.request().postDataJSON()
+        requests.push(request)
+        if (request.method === 'submit') {
+            return route.fulfill({ json: { result: null, errors: {} } })
+        }
+        await release.promise
+        const topics = {
+            type: 'select',
+            key,
+            props: {
+                name: 'header.topics',
+                label: 'Topics',
+                multiple: true,
+                options: [{ value: 'draft', label: 'Draft' }],
+            },
+        }
+
+        return route.fulfill({
+            json: { result: null, nodes: { [key]: topics } },
+        })
+    })
+
+    const display = page.getByRole('textbox', { name: 'Display' })
+    await display.fill('restricted')
+    await display.blur()
+    await expect.poll(() => requests.length).toBe(1)
+    const save = page.getByRole('button', { name: 'Save' })
+    await save.click()
+    await expect(save).toBeDisabled()
+    release.resolve()
+    await expect(save).toBeEnabled()
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(1)
+    assert.equal(requests.length, 2)
+    assert.deepEqual(requests[1].state['header.topics'], ['draft'])
+    assert.deepEqual(requests[1].updated, ['header.topics'])
+    assert.deepEqual(requests[1].old['header.topics'], ['published', 'draft'])
+})
+
+test('a queued submit keeps a `Select` choice made after a live request was sent', async (context) => {
+    const page = await renderSelect(
+        context,
+        undefined,
+        '/bound?blank&debounced',
+    )
+    await page.clock.install()
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const requests = []
+    await page.route('http://select.test/bound', async (route) => {
+        const request = route.request().postDataJSON()
+        requests.push(request)
+        if (request.method === 'submit') {
+            return route.fulfill({ json: { result: null } })
+        }
+
+        await release.promise
+        const topics = {
+            type: 'select',
+            key: 'form.topics',
+            props: {
+                name: 'topics',
+                label: 'Topics',
+                placeholder: 'Choose topics',
+                options:
+                    request.state.display === 'restricted'
+                        ? [{ value: 'archived', label: 'Archived' }]
+                        : [
+                              { value: 'draft', label: 'Draft' },
+                              {
+                                  value: 'review',
+                                  label: 'In review',
+                                  disabled: true,
+                              },
+                              { value: 'published', label: 'Published' },
+                          ],
+            },
+        }
+        return route.fulfill({
+            json: { result: null, nodes: { 'form.topics': topics } },
+        })
+    })
+
+    const display = page.getByRole('textbox', { name: 'Display' })
+    await display.fill('restricted')
+    await page.clock.fastForward(60_000)
+    await expect.poll(() => requests.length).toBe(1)
+    await display.fill('shown')
+    const topics = page.getByRole('combobox', { name: 'Topics' })
+    await topics.click()
+    await page.getByRole('option', { name: 'Published' }).click()
+    const save = page.getByRole('button', { name: 'Save' })
+    await save.click()
+    await expect(save).toBeDisabled()
+    release.resolve()
+    await expect(save).toBeEnabled()
+    assert.deepEqual(
+        requests.map((request) => request.method),
+        ['afterStateUpdated', 'submit'],
+    )
+    assert.equal(requests[1].state.display, 'shown')
+    assert.equal(requests[1].state.topics, 'published')
+    assert.deepEqual(requests[1].updated, ['display', 'topics'])
+    await expect(topics).toHaveText('Published')
+
+    // The next response restores the original options. A choice from the stale list no longer fits.
+    await topics.click()
+    await page.getByRole('option', { name: 'Archived' }).click()
+    await display.fill('all')
+    await page.clock.fastForward(60_000)
+    await expect(topics).toHaveText('Choose topics')
+    await save.click()
+    await expect(save).toBeEnabled()
+    assert.equal(requests.at(-1).state.topics, null)
+    assert.deepEqual(requests.at(-1).updated, ['topics'])
 })
 
 test('hidden selects inside a custom layout leave visible fields at the same paths alone', async (context) => {

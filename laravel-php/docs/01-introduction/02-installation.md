@@ -55,12 +55,12 @@ composer require filament/laravel:dev-main
 
 ## Installing the frontend
 
-Install the Filament Vite plugin from the same source directory, along with its dependencies:
+Install the Filament Vite plugin from the same checkout and pin both UI SDK packages to the versions Filament needs:
 
 ```bash
 npm install --save-dev file:../filament/ui/vite-plugin
 npm install --save-dev @tailwindcss/node@^4.1.0 tailwindcss@^4.1.0
-npm install @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
+npm install --save-exact @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
 ```
 
 Add the `filament-ui` command to your application's `postinstall` script in `package.json`. It copies the React components into `node_modules/@filament-hq/ui` after each installation:
@@ -77,7 +77,7 @@ Run `npm install` after adding the script. If the installed dependencies do not 
 
 ### Configuring Vite
 
-Add the Filament plugin to `vite.config.ts`. Its `path` is relative to the Vite root:
+Add `filament()` to your existing `vite.config.ts`. Its `path` is relative to the Vite root. This example assumes you already use the Laravel, Inertia and React Vite plugins. Keep your other plugins and inputs:
 
 ```ts
 import filament from '@filament-hq/ui-vite-plugin'
@@ -155,4 +155,4 @@ Ensure the provider is listed in `bootstrap/providers.php`. Run `npm run dev` al
 > [!WARNING]
 > Panels have no access control of their own. [Protect the panel with middleware](../02-panels/01-overview.md#protecting-a-panel) before exposing private data.
 
-To add your own pages, see the [pages documentation](../02-panels/02-pages.md).
+Next, build a settings page with the [quickstart](03-quickstart.md), or learn how to [add pages](../02-panels/02-pages.md) to the panel.

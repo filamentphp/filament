@@ -119,13 +119,17 @@ filament.NewForm("settings").
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `FillUsing()` loads.
 
-An empty text input and an empty single select submit `null`, so ordinary scalar fields in the handler's type need a pointer unless they're required. A disabled or hidden field isn't submitted, so its field in the type needs a pointer, or the `omitempty` or `omitzero` tag option. Otherwise, the request fails with a `500` that names the field, since the type doesn't fit the form. It fails the same way when a value doesn't fit its field. Besides pointers, interfaces such as `any` and types with their own `UnmarshalJSON` other than `time.Time` can accept `null`.
+If your handler succeeds but the form can't reload, Filament reports the error on the server and returns `savedWithoutReload: true` without form data. Reload the page before editing again. Retrying the submission could repeat the write.
+
+An empty text input or single select submits `null`, so use a pointer for an optional scalar field. An empty [multiple select](select#choosing-several-options) submits an empty list, so you can use `[]string`.
+
+Hidden and disabled fields are omitted by default. Use a pointer or the `omitempty` or `omitzero` tag option for a field that may be absent. If a field is missing or its value doesn't fit your type, the request fails with a `500` that names the field. Besides pointers, interfaces such as `any` and types with their own `UnmarshalJSON` other than `time.Time` can accept `null`.
 
 Field names bind case-insensitively, and unknown members are ignored, as in `encoding/json`. If several member names match one field, each value must independently satisfy its required-field, `null` and shape rules, even when merging those values could produce a valid final object.
 
 ### Returning validation errors from the submit handler
 
-Any other error fails the request. Return a `*web.InputError` to show messages under fields, by state path, as validation messages do:
+Return a `*web.InputError` to show messages under fields by state path. Other errors fail the request:
 
 ```go
 import (
@@ -146,6 +150,10 @@ filament.NewForm("settings").
 		return nil
 	})
 ```
+
+For a [repeater](repeater), use zero-based positions in the submitted list. For example, `members.0.email` targets the first submitted member's email, even after reordering. Use `teams.0.members.1.email` for a nested list or `invitations.0` for the first value of a simple repeater.
+
+Filament maps these positions back to item keys. If a position is out of range or a repeater's `SubmitUsing()` changes the list, the message appears on the form instead of a potentially unrelated item. Field rules already use item keys and need no conversion.
 
 ### Changing the submit button's label
 
@@ -264,7 +272,9 @@ filament.NewRepeater("members").
 	})
 ```
 
-The container holds every field's value, including fields that aren't [submitted](#leaving-a-field-out-of-the-submission), and the server's value of each disabled field, or field hidden by a fixed value or a callback. A repeater's value is an object of its items' values keyed by item key, as the browser sends them, so `field.Other("members.k1.email")` reads the value that `ctx.Get("members.k1.email")` does. `field.Other()` can't leave the container; read values outside it in a `Rules()` callback instead.
+The container includes fields that aren't [submitted](#leaving-a-field-out-of-the-submission). A disabled field or one hidden by a fixed value or callback contributes its protected server value. A field hidden by an expression retains the browser's value.
+
+The browser sends an ordered list of repeater keys and separate field values. Rules see each repeater as an object keyed by item key, so `field.Other("members.k1.email")` reads the email in item `k1`. `field.Other()` can't leave the container; read values outside it in a `Rules()` callback instead.
 
 Rules that point at another field of a Go struct, such as `rule.Same(&form.Email)`, can't be used, since the form has no struct; compare with `field.Other()` in a `rule.Func` instead. Rules don't support wildcard paths, Laravel's exclusion rules or translated messages. Use [`Submitted()`](#leaving-a-field-out-of-the-submission) and [`Validated()`](#skipping-validation-of-a-field-that-isnt-submitted) instead of exclusion rules.
 
@@ -301,7 +311,7 @@ filament.NewTextInput("username").
 	ValidationAttribute("login name")
 ```
 
-An empty username now shows "The login name field is required.".
+An empty username now shows "The login name field is required."
 
 ### Changing built-in validation messages
 
@@ -340,7 +350,7 @@ filament.NewTextInput("token").
 
 <DynamicSetting language="go" methods="Validated()" expressions="server" />
 
-It applies to the fields inside a [repeater](repeater) too. A submitted field always validates, and a hidden or disabled field that isn't submitted never does.
+`Validated(false)` can't skip validation of a submitted browser value. [Disabled](#disabling-a-field) and [hidden](#hiding-a-field) fields skip validation by default. If you opt into submitting them, Filament validates browser values but skips protected server values. A [repeater](repeater) that skips validation skips the fields inside its items too.
 
 ## Disabling a field
 

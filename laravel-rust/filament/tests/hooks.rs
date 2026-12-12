@@ -5,9 +5,9 @@ mod common;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use filament::Context;
 use filament::forms::{MAX_HOOKED_CHANGES, Repeater, Select, TextInput};
 use filament::schema::{Component, Section};
+use filament::{Context, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Map;
 
@@ -88,6 +88,46 @@ async fn hooks_bubble_to_every_component_around_a_field_once_innermost_first() {
         // Hooks around it may change more than the repeater, so the whole form renders.
         .assert_json_path("schema.0.type", "section");
     assert_eq!(*runs.lock().expect("lock"), ["repeater", "section"]);
+}
+
+#[laravel::test]
+async fn a_bubbled_hook_reads_the_subject_resolved_for_the_new_item_order() {
+    let app = common::form_app(
+        Submitted::default().form().schema([
+            Component::from(
+                Section::new("Members")
+                    .subject(
+                        Subject::of::<String>().resolve_using(|context: Context| async move {
+                            let members = context.get("members");
+                            Ok(members
+                                .as_object()
+                                .and_then(|items| items.keys().next())
+                                .cloned()
+                                .unwrap_or_default())
+                        }),
+                    )
+                    .schema([Repeater::new("members")])
+                    .after_state_updated(|context: Context| async move {
+                        let first = context.subject::<String>()?.expect("first member");
+                        context.set("first", first.as_str());
+                        Ok(())
+                    }),
+            ),
+            TextInput::new("first").into(),
+        ]),
+    );
+
+    app.post(METHODS)
+        .json(common::call(
+            "settings.members",
+            "reorder",
+            json!({ "items": ["b", "a"] }),
+            json!({ "members": ["a", "b"], "first": "" }),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("state.members", json!(["b", "a"]))
+        .assert_json_path("state.first", "b");
 }
 
 #[laravel::test]

@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::future;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -178,6 +178,7 @@ fn fixture() -> Panel {
         persistence::page(),
         record_items(),
         Page::new("text-colors").schema([text_colors()]),
+        Page::new("custom-colors").schema([custom_colors()]),
         selects(),
         option_predicates(),
         text_inputs(),
@@ -997,6 +998,75 @@ fn regressions_page() -> Page {
         ]).fill_using(|_| async { Ok(json!({"single": "0", "multiple": ["0", "00", "01", "1"], "remote": "00", "remotes": ["0", "00", "01", "1"]})) }).into(),
         submission_owners("excluded", ["omitted", "kept"]).into(),
         submission_owners("excluded_reversed", ["kept", "omitted"]).into(),
+        Form::new("account").into(),
+        Form::new("account.profile").schema([TextInput::new("name").default("Ada")]).into(),
+        dynamic_writer().into(),
+        reload_failure().into(),
+        reject_rows().into(),
+    ])
+}
+
+fn reject_rows() -> Form {
+    Form::new("reject_rows")
+        .schema([Repeater::new("teams")
+            .schema([Repeater::new("members").schema([TextInput::new("email")])])])
+        .submit_using(|_, _: Value| async {
+            Err(InvalidInput::new()
+                .with("teams.0.members.1.email", "Already taken.")
+                .with("teams.4.members.0.email", "Unknown team.")
+                .into())
+        })
+}
+
+fn reload_failure() -> Form {
+    let saved = Arc::new(AtomicBool::new(false));
+    let saving = Arc::clone(&saved);
+    Form::new("reload_failure")
+        .fill_using(move |_| {
+            let saved = saved.load(Ordering::SeqCst);
+            async move {
+                if saved {
+                    return Err(laravel::Error::msg("the saved form cannot reload"));
+                }
+                Ok(json!({}))
+            }
+        })
+        .submit_using(move |_, _: Value| {
+            saving.store(true, Ordering::SeqCst);
+            async { Ok(()) }
+        })
+}
+
+fn dynamic_writer() -> Form {
+    Form::new("writer").schema([
+        Component::from(TextInput::new("trigger").after_state_updated(
+            |context: Context| async move {
+                context.set("mode", context.get("trigger"));
+                Ok(())
+            },
+        )),
+        TextInput::new("mode").into(),
+        TextInput::new("marker").into(),
+        Section::new("Tools")
+            .schema(|context: Context| async move {
+                let mode = context.get_string("mode").unwrap_or_default();
+                let tool = CustomComponent::new("tool", json!({}))
+                    .key("tool")
+                    .disabled(mode == "disabled");
+                let tool = match mode.as_str() {
+                    "missing" => tool,
+                    "read" => tool.method("run", |_, _: IgnoredAny| async { Ok("read") }),
+                    _ => tool.write_method("run", move |context: Context, _: IgnoredAny| {
+                        let mode = mode.clone();
+                        async move {
+                            context.set("marker", mode.as_str());
+                            Ok(mode)
+                        }
+                    }),
+                };
+                Ok(vec![tool.into()])
+            })
+            .into(),
     ])
 }
 
@@ -1316,6 +1386,42 @@ fn repeater_simple() -> Page {
                 "tags": ["red", "blue"]
             }))
         }),
+    ])
+}
+
+fn custom_colors() -> Form {
+    Form::new("styling").schema([
+        Component::from(TextInput::new("mode")),
+        Text::new("Fixed")
+            .color(Color::named("navy"))
+            .size(TextSize::Lg)
+            .weight(TextWeight::Bold)
+            .badge(true)
+            .into(),
+        Text::new("Callback")
+            .color(|context: Context| async move {
+                Ok(if context.get_string("mode").as_deref() == Some("brand") {
+                    Color::named("brand")
+                } else {
+                    Color::Indigo
+                })
+            })
+            .into(),
+        Text::new("Expression")
+            .color(when(
+                state("mode").is("brand"),
+                Color::named("brand"),
+                Color::named("navy"),
+            ))
+            .into(),
+        Text::new("Reset")
+            .color(|_: Context| async {
+                Err(laravel::Error::msg("the replaced color callback ran"))
+            })
+            .color(Color::Gray)
+            .badge(true)
+            .badge(false)
+            .into(),
     ])
 }
 

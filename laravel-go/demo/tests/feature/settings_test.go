@@ -23,7 +23,10 @@ func submit(client *laraveltest.Client, state map[string]any) *webtest.Response 
 func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 	client := tests.New(t)
 
-	client.Get(settingsPage).AssertOK().AssertProp("page.schema.0.props.state.site_name", "Filament Demo")
+	client.Get(settingsPage).AssertOK().
+		AssertProp("page.schema.0.props.state.site_name", "Filament Demo").
+		AssertProp("page.schema.0.props.state.contact_by", "email").
+		AssertProp("page.schema.0.props.state.mail_authentication", "password")
 
 	submit(client, map[string]any{
 		"site_name":               " Acme ",
@@ -48,6 +51,8 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 		"billing_type":            "company",
 		"company_name":            "Acme Ltd",
 		"vat_number":              "",
+		"mail_authentication":     "token",
+		"mail_secret":             "not saved",
 	}).AssertJSONMissingPath("errors").AssertJSONPath("submitted.state.site_name", "Acme")
 
 	client.Get(settingsPage).
@@ -77,7 +82,7 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 			"company_name":          "Acme Ltd",
 			"vat_number":            nil,
 			// The secret isn't one of the settings, so it's never filled.
-			"mail_authentication": "password",
+			"mail_authentication": "token",
 			"mail_secret":         "",
 		}).
 		AssertProp("page.schema.0.schema.3.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"}).
@@ -96,6 +101,7 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 
 	client.Get(settingsPage).
 		AssertProp("page.schema.0.props.state.support_email", nil).
+		AssertProp("page.schema.0.props.state.contact_by", nil).
 		AssertProp("page.schema.0.props.state.owner", nil)
 }
 

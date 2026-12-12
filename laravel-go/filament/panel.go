@@ -3,7 +3,9 @@ package filament
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -236,6 +238,9 @@ type methodRequest struct {
 	// Old holds the value each field in Updated had when the server last saw
 	// it.
 	Old map[string]any `json:"old"`
+
+	// Only a successful write changes how a later render failure is reported.
+	saved bool
 }
 
 // maxMethodBody is the largest body, in bytes, of a request that calls a
@@ -274,7 +279,7 @@ func (limit maxBytes) Validate(_ context.Context, field validation.Field) error 
 // of a select. A POST keeps the form's state, which may be sensitive, out of
 // URLs and logs. An unknown component or method is a 404.
 func callMethod(page *Page) web.Handler {
-	return func(r *web.Request) *web.Response {
+	return func(r *web.Request) (result *web.Response) {
 		if err := requireJSON(r); err != nil {
 			return web.Fail(err)
 		}
@@ -288,6 +293,26 @@ func callMethod(page *Page) web.Handler {
 			return web.Fail(err)
 		}
 
+		// Even encoding the reloaded schema can fail. Never invite a retry of
+		// a successful write or return partially refreshed state.
+		if body.Method == submit {
+			defer func() {
+				if !body.saved {
+					return
+				}
+				var failure error
+				if caught := recover(); caught != nil {
+					failure = postSavePanic(caught)
+				} else if result != nil {
+					failure = result.Cause()
+				}
+				if failure != nil {
+					r.Report(web.Errorf(http.StatusInternalServerError, "filament: saved the form but could not reload it: %w", failure))
+					result = web.JSON(map[string]any{"result": nil, "savedWithoutReload": true})
+				}
+			}()
+		}
+
 		response, found, err := page.call(r, &body)
 		if err != nil {
 			return web.Fail(err)
@@ -299,4 +324,12 @@ func callMethod(page *Page) web.Handler {
 
 		return web.JSON(response)
 	}
+}
+
+func postSavePanic(caught any) error {
+	if err, ok := caught.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+		panic(caught)
+	}
+
+	return &web.PanicError{Value: caught, Stack: debug.Stack()}
 }

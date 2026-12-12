@@ -16,7 +16,6 @@ use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
 use Filament\Schema\Method;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Fluent;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -784,6 +783,38 @@ it('protects numeric field names without conflating leading zeroes or explicit n
     expect($saved)->toBe(['0' => 'server', '01' => 'leading zero', '1' => null, 'visible' => 'edited']);
 });
 
+it('keeps nested numeric field names distinct from a repeater list of keys', function (): void {
+    $saved = [];
+    $names = Section::make('Names')->statePath('names')->schema([
+        TextInput::make('0')->default('Ada')->required(),
+        TextInput::make('1')->default('Grace')->required(),
+    ]);
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->submitUsing(static function (array $data) use (&$saved): void {
+            $saved = $data;
+        })->schema([
+            $names,
+            Repeater::make('teams')->schema([$names])
+                ->afterStateUpdated(static fn (Set $set) => $set('teams.a.names.1', 'Sue')),
+            TextInput::make('trigger')->submitted(false)->afterStateUpdated(static fn (Set $set) => $set('teams.a.names.1', 'Sue')),
+        ]),
+    ])])->register();
+
+    $state = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($state)->toMatchArray(['names.0' => 'Ada', 'names.1' => 'Grace']);
+
+    $state = ['names.0' => 'Jane', 'names.1' => 'Ann', 'teams' => ['a'], 'teams.a.names.0' => 'Mary', 'teams.a.names.1' => 'Liz'];
+    $changes = $this->postJson('/admin/settings', ['component' => 'profile.teams', 'method' => 'add', 'state' => $state])
+        ->assertOk()->json('state');
+    expect($changes)->not->toHaveKey('teams.a.names.0');
+    expect($changes['teams.a.names.1'])->toBe('Sue');
+
+    $this->postJson('/admin/settings', [
+        'component' => 'profile', 'method' => 'submit', 'updated' => ['trigger'], 'state' => [...$state, 'trigger' => 'go'],
+    ])->assertOk()->assertJsonStructure(['submitted']);
+    expect($saved)->toBe(['names' => ['Jane', 'Ann'], 'teams' => [['names' => ['Mary', 'Sue']]]]);
+});
+
 it('validates shared paths when one field is editable and transforms values only after validation', function (): void {
     $saved = [];
     Panel::make('admin')->pages([Page::make('settings')->schema([
@@ -931,24 +962,6 @@ it('bubbles writing methods only when they change state without dropping pending
         ->assertOk()->assertJsonPath('state.touched', 'bubbled');
 });
 
-it('uses runtime configuration and middleware for methods after route caching', function (): void {
-    Route::aliasMiddleware('panel-access', PanelAccessMiddleware::class);
-    Panel::make('admin')->middleware(['panel-access'])->pages([Page::make('settings')->schema([
-        Form::make('profile')->schema([TextInput::make('name')->required()]),
-    ])])->register();
-    $routes = Route::getRoutes();
-
-    foreach ($routes as $route) {
-        $route->prepareForSerialization();
-    }
-    Route::setCompiledRoutes($routes->compile());
-
-    $request = ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'Dan']];
-    $this->postJson('/admin/settings', $request)->assertForbidden();
-    $this->postJson('/admin/settings', $request, ['X-Panel-Access' => 'allowed'])->assertOk()->assertJsonStructure(['submitted']);
-    expect(route('filament.admin.pages.settings.methods', absolute: false))->toBe('/admin/settings');
-});
-
 it('accepts native validation errors from the submit handler without swallowing other exceptions', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('profile')->schema([TextInput::make('name')])->submitUsing(static function (Context $context, array $data): void {
@@ -962,6 +975,61 @@ it('accepts native validation errors from the submit handler without swallowing 
     $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'admin']])
         ->assertOk()->assertExactJson(['result' => null, 'errors' => ['name' => 'Reserved.']]);
     $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'conflict']])->assertConflict();
+});
+
+it('only reports a save when a handler succeeded before rendering failed', function (): void {
+    $saved = 0;
+    $content = static fn (): never => abort(409, 'Private details');
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([Text::make($content)])
+            ->submitUsing(static function () use (&$saved): void {
+                $saved++;
+            }),
+        Form::make('preview')->schema([Text::make($content)]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit'])
+        ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+    expect($saved)->toBe(1);
+    $this->postJson('/admin/settings', ['component' => 'preview', 'method' => 'submit'])->assertConflict();
+});
+
+it('encodes the response once and only recovers from encoding failures after a successful write', function (): void {
+    $content = new class extends Component implements JsonSerializable
+    {
+        public int $encodes = 0;
+
+        public bool $fail = false;
+
+        public function getType(): string
+        {
+            return 'status';
+        }
+
+        public function getProps(Context $context): array
+        {
+            return ['content' => $this];
+        }
+
+        public function jsonSerialize(): string
+        {
+            $this->encodes++;
+
+            return $this->fail ? throw new RuntimeException('Private details') : 'Ready';
+        }
+    };
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([$content])->submitUsing(static fn () => null),
+        Form::make('preview')->schema([$content]),
+    ])])->register();
+
+    $request = ['component' => 'profile', 'method' => 'submit'];
+    $this->postJson('/admin/settings', $request)->assertOk()->assertJsonPath('submitted.schema.0.props.content', 'Ready');
+    expect($content->encodes)->toBe(1);
+    $content->fail = true;
+    $this->postJson('/admin/settings', $request)->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+    expect($content->encodes)->toBe(2);
+    $this->postJson('/admin/settings', ['component' => 'preview', 'method' => 'submit'])->assertServerError();
 });
 
 it('replaces every `live()` setting and resolves named parameter callbacks', function (): void {

@@ -60,7 +60,7 @@ func (t *tree) holds(state *FormState) bool {
 	}
 
 	if t.stale {
-		t.same, t.stale = reflect.DeepEqual(state, t.values), false
+		t.same, t.stale = state.sameValues(t.values), false
 	}
 
 	return t.same
@@ -98,6 +98,7 @@ type entry struct {
 	// [ComponentBase.Schema] callback.
 	dynamic      bool
 	subject      *subjectScope
+	owner        *subjectScope
 	itemSubjects map[string]*subjectScope
 }
 
@@ -165,6 +166,22 @@ type resolveMode struct {
 	dynamic bool
 	ctx     context.Context
 	state   *FormState
+	// Only the persistent form and mapped relationships change the owner.
+	// A plain layout can override or clear its callbacks' subject independently.
+	owner *subjectScope
+}
+
+func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipSetting, address string) (*Context, error) {
+	ctx.subject = cmp.Or(m.owner, ctx.subject)
+	bound, err := (subjectSetting{set: true, value: relationship.subject}).context(ctx, address+"/relationship")
+	if err != nil {
+		return nil, err
+	}
+	if m.owner != nil {
+		m.owner = bound.subject
+	}
+
+	return bound, nil
 }
 
 // resolveTree resolves components, inside components whose absolute key has
@@ -178,6 +195,10 @@ func resolveTree(components []Component, keys []string, mode resolveMode) (*tree
 
 	resolved.index()
 	if mode.live {
+		if repeated := resolved.duplicateKeys(); len(repeated) > 0 {
+			return nil, fmt.Errorf("filament: more than one component has the key %q", repeated[0])
+		}
+
 		for path := range resolved.byPath {
 			for parent := path; strings.Contains(parent, "."); {
 				parent = parent[:strings.LastIndex(parent, ".")]
@@ -238,8 +259,8 @@ func (t *tree) settle(components []Component, keys []string, mode resolveMode) e
 		}
 
 		after := copyState(mode.state)
-		if reflect.DeepEqual(before, after) {
-			if !reflect.DeepEqual(t.resolvingValues, after) {
+		if before.sameValues(after) {
+			if !t.resolvingValues.sameValues(after) {
 				clear(t.hiddenUsing)
 			}
 			t.resolvingValues = nil
@@ -297,6 +318,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			}
 		}
 		if mode.live {
+			here.owner = mode.owner
 			setting := subjectSetting{}
 			ownKey := ""
 			if field, ok := component.(Field); ok {
@@ -305,8 +327,15 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			} else if settings := settingsOf(component); settings != nil {
 				setting = settings.subject
 				ownKey = settings.key
-				if !setting.set && settings.relationship != nil {
-					setting = subjectSetting{set: true, value: settings.relationship.subject}
+				if relationship != nil && (!setting.set || mode.owner != nil) {
+					source := at(mode.ctx, where{container: statePath}, copyState(mode.state))
+					bound, err := mode.bindRelationship(source, relationship, strings.Join(keys, ".")+"/"+location+"/"+ownKey)
+					if err != nil {
+						return err
+					}
+					if !setting.set {
+						mode.ctx = bound
+					}
 				}
 			}
 			if setting.set {
@@ -364,7 +393,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				// Items a callback set as a list or an object of their values
 				// get keys, so their fields find their values.
 				if set, ok := setItems(mode.state.Get(here.path)); ok {
-					mode.state.Set(here.path, set)
+					mode.state.set(here.path, set)
 				}
 
 				items = itemKeys(mode.state.Get(here.path))
@@ -375,9 +404,13 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				itemState := with(fieldState, item)
 				itemMode := mode
 				itemSubject := here.subject
-				if mode.live && component.base().relationship != nil {
-					bound, err := (subjectSetting{set: true, value: component.base().relationship.subject}).context(
-						at(mode.ctx, where{container: fieldState, path: strings.Join(itemState, ".")}, mode.state), strings.Join(itemKeys, ".")+"/relationship")
+				if relationship == nil {
+					// Plain items inherit the callback subject, but their fields
+					// aren't attributes of the record containing the list.
+					itemMode.owner = nil
+				} else if mode.live {
+					source := at(mode.ctx, where{container: fieldState, path: strings.Join(itemState, ".")}, mode.state)
+					bound, err := itemMode.bindRelationship(source, relationship, strings.Join(itemKeys, "."))
 					if err != nil {
 						return err
 					}
@@ -455,7 +488,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				childMode.dynamic = true
 
 				if mode.live {
-					if !reflect.DeepEqual(t.resolvingValues, mode.state) {
+					if !t.resolvingValues.sameValues(mode.state) {
 						t.resolvingValues = copyState(mode.state)
 						clear(t.hiddenUsing)
 					}
@@ -618,7 +651,7 @@ func (t *tree) hiddenByCallback(ctx context.Context, index int, state *FormState
 		return hidden.value, nil
 	}
 
-	remembered := t.holds(state) || (t.resolvingValues != nil && reflect.DeepEqual(t.resolvingValues, state))
+	remembered := t.holds(state) || (t.resolvingValues != nil && t.resolvingValues.sameValues(state))
 	if value, ok := t.hiddenUsing[index]; ok && remembered {
 		return value, nil
 	}
@@ -905,6 +938,18 @@ func (t *tree) mayBeDynamic(key string) bool {
 	return false
 }
 
+// A sibling can submit under the same state path without participating in
+// this relationship. Only fields inside the relationship count.
+func (t *tree) hasSubmittedField(index int, submitted map[int]bool) bool {
+	for _, child := range t.entries[index].children {
+		if submitted[child] || t.hasSubmittedField(child, submitted) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // Snapshot the schema that was validated, before projection or transformations
 // can remove a helper value or change a dynamic branch. Each item has its own
 // snapshot; the original item schema remains available for recursive deletion.
@@ -954,17 +999,11 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 				relationship := *local.relationship
 				relationship.source = t.contextFor(ctx, index, copyState(state))
 				local.relationship = &relationship
-				relationship.excluded = true
-				for fieldIndex := range submitted {
-					if path := t.entries[fieldIndex].path; path == entry.path || strings.HasPrefix(path, entry.path+".") {
-						relationship.excluded = false
-						var err error
-						condition, err = local.relationshipCondition.resolve(relationship.source, state)
-						if err != nil {
-							return nil, err
-						}
-
-						break
+				relationship.excluded = !t.hasSubmittedField(index, submitted)
+				if !relationship.excluded {
+					condition, err = local.relationshipCondition.resolve(relationship.source, state)
+					if err != nil {
+						return nil, err
 					}
 				}
 				local.relationshipCondition = fixed(condition)

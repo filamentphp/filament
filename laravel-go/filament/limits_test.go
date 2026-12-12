@@ -3,6 +3,7 @@ package filament_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,6 +66,60 @@ func TestARepeaterHoldsAtMostItsMaxItemsAndTheBrowsersItemKeysAsAList(t *testing
 	if hooks != 1 {
 		t.Fatalf("the hook ran %d times, want 1", hooks)
 	}
+}
+
+func TestRepeatersSharingAPathRespectTheLowestMaxItemsInEitherOrder(t *testing.T) {
+	for _, strictFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("strictFirst=%t", strictFirst), func(t *testing.T) {
+			var submitted map[string]any
+			fields := []filament.Component{
+				filament.NewRepeater("members").Key("strict").MaxItems(2),
+				filament.NewRepeater("members").Key("wide").MaxItems(4),
+			}
+			if !strictFirst {
+				slices.Reverse(fields)
+			}
+
+			client := newRawInputPage(t, recordingForm(&submitted).Schema(fields))
+			state := map[string]any{"members": []string{"a", "b"}}
+			for method, arguments := range map[string]map[string]any{"add": {}, "duplicate": {"item": "a"}} {
+				client.PostJSON(methodsURL, call("form.wide", method, arguments, state)).AssertOK().AssertJSONMissingPath("state")
+
+				response := client.PostJSON(methodsURL, call("form.wide", method, arguments, map[string]any{"members": []string{"a"}})).
+					AssertOK().JSON[map[string]any]()
+				changes, _ := response["state"].(map[string]any)
+				if keys, _ := changes["members"].([]any); len(keys) != 2 {
+					t.Fatalf("got %v after %s, want two members", changes, method)
+				}
+			}
+
+			state["members"] = []string{"a", "b", "c"}
+			client.PostJSON(methodsURL, update("members", state)).AssertUnprocessable().AssertInvalid("members")
+			submit(client, state).AssertUnprocessable().AssertInvalid("members")
+		})
+	}
+}
+
+func TestARepeaterRevealedAfterFillingStillLimitsTheSharedList(t *testing.T) {
+	var submitted map[string]any
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		filament.NewTextInput("mode"),
+		filament.NewRepeater("members").Key("wide").MaxItems(4),
+		filament.NewSection("Extra").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("mode") != "strict" {
+				return nil, nil
+			}
+
+			return []filament.Component{filament.NewRepeater("members").Key("strict").MaxItems(2)}, nil
+		}),
+	}))
+
+	state := map[string]any{"mode": "strict", "members": []string{"a", "b", "c"}}
+	submit(client, state).AssertUnprocessable().AssertInvalid("members")
+
+	state["mode"] = "wide"
+	submit(client, state).AssertOK()
 }
 
 func TestARepeaterAtTheFormsMaxItemsAddsAndDuplicatesNothing(t *testing.T) {

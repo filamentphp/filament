@@ -544,6 +544,68 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
 }
 
 #[laravel::test]
+async fn deleting_a_nested_singular_record_resolves_its_schema_beside_its_own_siblings() {
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("settings")
+            .persistence(
+                mapping().record_using(|_| async { Article::query().first_or_fail().await }),
+            )
+            .schema([Section::new("Editor").state_path("editor").schema([
+                Component::from(TextInput::new("mode").submitted(false)),
+                Section::new("Featured note")
+                    .state_path("featured")
+                    .relationship(Article::featured_note)
+                    .relationship_condition(false)
+                    .schema(|context: Context| async move {
+                        let mut fields = vec![Component::from(TextInput::new(Note::body))];
+                        if context.get_string("mode").as_deref() == Some("annotated") {
+                            fields.push(
+                                Section::new("Annotation")
+                                    .state_path("annotation")
+                                    .relationship(Note::annotation)
+                                    .schema([TextInput::new(Annotation::content)])
+                                    .into(),
+                            );
+                        }
+                        Ok(fields)
+                    })
+                    .into(),
+            ])]),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let note = article
+            .notes()
+            .create()
+            .body("Original note")
+            .await
+            .expect("note");
+        note.annotation()
+            .create()
+            .content("Original annotation")
+            .await
+            .expect("annotation");
+
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "editor.mode": "annotated", "editor.featured.body": "Ignored",
+                "editor.featured.annotation.content": "Ignored"
+            })))
+            .await
+            .assert_submitted();
+        assert_eq!(Note::query().count().await.expect("notes"), 0);
+        assert_eq!(Annotation::query().count().await.expect("annotations"), 0);
+    })
+    .await;
+}
+
+#[laravel::test]
 #[expect(
     clippy::too_many_lines,
     reason = "one transformed collection keeps the original item identities while checking fallback defaults and exclusions"

@@ -23,6 +23,12 @@ laravel({
 })
 ```
 
+Start your theme with this import to keep Filament's component styles:
+
+```css
+@import '@filament-hq/ui/theme.css';
+```
+
 To learn how to write the theme, including its CSS variables and classes and the styles of your custom components, visit the [UI documentation on themes](../../../ui/docs/04-themes.md).
 
 Keep theme imports in the CSS file, not in `resources/js/app.tsx`, so styles load only for the current panel. The theme includes UI SDK's behavior styles and Filament's CSS layers. Write overrides outside a layer so they take priority. Changing panels loads a new document to discard the previous styles.

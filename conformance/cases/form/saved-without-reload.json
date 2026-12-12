@@ -1,0 +1,16 @@
+{
+    "description": "A successful handler followed by a failed reload reports the save without sending stale values or prompting a retry.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": { "component": "reload_failure", "method": "submit" }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": null, "savedWithoutReload": true }
+            }
+        }
+    ]
+}

@@ -48,15 +48,15 @@ Custom fields may override `isLive(Context $context)`, `isLiveOnBlur(Context $co
 
 ## Running a hook when a field changes
 
-`afterStateUpdated()` runs for pending changes in their last-change order, before live rendering or submission. Non-live fields defer hooks until another live change or submission sends them. The browser supplies the changes and prior values; neither establishes authorization. Keep hooks free of external side effects because a browser can replay them.
+`afterStateUpdated()` runs for pending changes in their last-change order. A non-live field waits for the next live update, [writing method](../03-schemas/01-overview.md#adding-server-methods) or submission. Read-only methods, such as select searches, receive the current values without running hooks. The browser supplies the changes and prior values; neither establishes authorization. Keep hooks free of external side effects because a browser can replay them.
 
 <DynamicSetting language="php" methods="afterStateUpdated()" expressions="none" />
 
-Request `$old`, or use `$context->old()`, for the previous value; `null` means none was supplied. Filled old values convert as the field's fill does. Hooks run on shared state, so later hooks see earlier changes. Hidden and disabled fields' hooks do not run. One request permits at most 100 changed fields with their own or an ancestor's hook, checked before any hook runs. See [callback injection](01-overview.md#field-callbacks) for typed utilities and other available arguments.
+Request `$old`, or use `$context->old()`, for the previous value. A missing or `null` value gives you `null`. Filament converts other old values with the field's `toBrowser()` method without running `fillUsing()` again. Hooks run on shared state, so later hooks see earlier changes. Hidden and disabled fields' hooks do not run. One request permits at most 100 changed fields with their own or an ancestor's hook, checked before any hook runs. See [callback injection](01-overview.md#field-callbacks) for typed utilities and other available arguments.
 
 ### Running a hook on a component
 
-Sections and custom components accept `afterStateUpdated()` too. Their hooks run after the changed fields' hooks, once per component, innermost first. A container hook's old value is `null`. Dynamic schemas resolve again as hooks change state, and newly appearing fields get defaults.
+Sections and custom components accept `afterStateUpdated()` too. Their hooks run after the changed fields' hooks, once per component, innermost first. A container hook's old value is `null`. Dynamic schemas resolve again as hooks change state.
 
 ## Rendering only some components again
 
@@ -68,4 +68,6 @@ When several fields change, their requested targets combine. If any requests a f
 
 ## Resolving child schemas
 
-A form's schema stays fixed, but a section or custom component inside it accepts a `schema()` callback. The callback reads state relative to that component's container, and returned fields nest under its `statePath()`. A field removed from the active branch leaves validation and submission; a new field starts with its default. [Repeater item schemas](04-repeater.md#choosing-each-items-fields) can also change based on each item's values. Do not use browser-selected branches as an authorization policy.
+A form's schema stays fixed, but a section or custom component inside it accepts a `schema()` callback. The callback reads state relative to that component's container, and returned fields nest under its `statePath()`. [Repeater item schemas](04-repeater.md#choosing-each-items-fields) can also change based on each item's values. Do not use browser-selected branches as an authorization policy.
+
+Removing a field from the active branch excludes it from validation and submission. When a field appears, a hook or writing method can set its value. Otherwise, [Eloquent edit forms](07-persistence.md#mapping-allowed-attributes) keep any edit the browser sends, including `null`, then look for a stored attribute before falling back to `default()`.

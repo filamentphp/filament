@@ -10,6 +10,7 @@ use Filament\Forms\Items;
 use Filament\Forms\State;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
+use Filament\Subject\SubjectScope;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
@@ -22,6 +23,12 @@ class Tree
     /** @var array<string, list<ResolvedComponent>> */
     protected array $byPath = [];
 
+    /** @var array<string, list<ResolvedComponent>> */
+    private array $children = [];
+
+    /** @var array<string, int> */
+    private array $itemLimits = [];
+
     protected int $itemCount = 0;
 
     public function getItemCount(): int
@@ -29,8 +36,14 @@ class Tree
         return $this->itemCount;
     }
 
+    public function exceedsSharedItemLimit(string $path, State $state): bool
+    {
+        return isset($this->itemLimits[$path]) && count($this->byPath[$path]) > 1
+            && count(Items::fromState($state->get($path))) > $this->itemLimits[$path];
+    }
+
     /** @param list<Component> | Schema $components */
-    public function __construct(array | Schema $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false, protected int $maxItems = 500, protected bool $isBrowserInput = false)
+    public function __construct(array | Schema $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false, protected int $maxItems = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null)
     {
         $this->resolve(Schema::from($components)->getComponents(), $context, $state, $root, '', [], '');
         $keys = [];
@@ -73,6 +86,9 @@ class Tree
      */
     protected function resolve(array $components, Context $context, State $state, string $parentKey, string $container, array $ancestors, string $location): void
     {
+        $parent = $ancestors === [] ? null : $ancestors[array_key_last($ancestors)];
+        $owner = $parent->persistenceOwner ?? $this->persistenceOwner;
+
         foreach ($components as $index => $component) {
             $component->validate();
 
@@ -80,23 +96,33 @@ class Tree
                 throw new LogicException('A simple collection cannot have item identity, which needs items that are arrays.');
             }
 
-            if ($component->getRelationship() !== null) {
+            $isRelationship = $component->getRelationship() !== null;
+
+            if ($isRelationship) {
                 foreach ($ancestors as $ancestor) {
-                    if ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null && $ancestor->component->getRelationship() === null) {
+                    if ($ancestor->isAttributeCollection()) {
                         throw new LogicException('A relationship cannot be nested inside a collection stored as an attribute.');
                     }
                 }
             }
             $key = trim($parentKey . '.' . $component->getKey(), '.');
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
-            $bound = $component instanceof Form ? $context : $component->bindSubjectContext($context->at(clone $state, $container), $key . '/' . $location . '/' . $index);
+            // A layout's `subject()` changes its callbacks, not the record that owns a relationship.
+            $binding = $isRelationship && $owner !== null ? $context->withSubjectScope($owner) : $context;
+            $bound = $component instanceof Form ? $context : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $location . '/' . $index);
             $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $location . '/' . $index, $this);
             $entry->subject = $bound->getSubjectScope();
+            $entry->persistenceOwner = $owner;
 
-            if ($component instanceof Item && $ancestors !== []) {
-                $ancestors[array_key_last($ancestors)]->itemSubjects[$path] = $entry->subject;
+            if ($owner !== null && ($isRelationship || ($component instanceof Item && $parent?->component->getRelationship() !== null))) {
+                $entry->persistenceOwner = $entry->subject;
+            }
+
+            if ($component instanceof Item && $parent !== null) {
+                $parent->itemSubjects[$path] = $entry->subject;
             }
             $this->entries[] = $entry;
+            $this->children[$parent->location ?? ''][] = $entry;
 
             if ($component instanceof Field) {
                 $this->byPath[$path][] = $entry;
@@ -109,9 +135,14 @@ class Tree
             $this->resolve($component->getSlots(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
-                $items = Items::fromState($state->get($path));
-                $this->itemCount += count($items);
+                $items = Items::normalize($state, $path);
+
+                if (! isset($this->itemLimits[$path])) {
+                    $this->itemCount += count($items);
+                }
+
                 $limit = $component->getMaxItems($context);
+                $this->itemLimits[$path] = min($this->itemLimits[$path] ?? $limit, $limit);
                 $error = count($items) > $limit ? $path : ($this->itemCount > $this->maxItems ? 'state' : null);
 
                 if ($error !== null) {
@@ -124,9 +155,6 @@ class Tree
                     throw new LogicException($message);
                 }
 
-                if ($state->has($path)) {
-                    $state->set($path, $items);
-                }
                 $children = [];
 
                 foreach (array_keys($items) as $itemIndex => $item) {
@@ -157,22 +185,27 @@ class Tree
         return array_values(array_filter($this->entries, static fn (ResolvedComponent $entry): bool => $entry->component instanceof Field));
     }
 
+    /** @return iterable<ResolvedComponent> */
+    public function fieldsForFill(): iterable
+    {
+        foreach ($this->byPath as $entries) {
+            if ($this->persistenceOwner === null || count($entries) === 1) {
+                yield $entries[0];
+
+                continue;
+            }
+
+            // A plain repeater sharing a relationship's path cannot supply its rows, selectors or child records.
+            yield array_find($entries, static fn (ResolvedComponent $entry): bool => ! $entry->isAttributeCollection()
+                && ! array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->isAttributeCollection())) ?? $entries[0];
+        }
+    }
+
     public function find(string $key): ?ResolvedComponent
     {
         foreach ($this->entries as $entry) {
             if ($entry->component->getKey() !== null && $entry->component->getKey() !== '' && $entry->key === $key) {
                 return $entry;
-            }
-        }
-
-        return null;
-    }
-
-    public function itemIdentity(string $path): ?string
-    {
-        foreach ($this->byPath[$path] ?? [] as $entry) {
-            if ($entry->component instanceof Field && ($identity = $entry->component->getItemIdentity()) !== null) {
-                return $identity;
             }
         }
 
@@ -222,11 +255,7 @@ class Tree
     {
         $nodes = [];
 
-        foreach ($this->entries as $entry) {
-            if (($entry->ancestors === [] ? null : end($entry->ancestors)) !== $parent) {
-                continue;
-            }
-
+        foreach ($this->children[$parent->location ?? ''] ?? [] as $entry) {
             $nodes[] = $this->renderNode($entry, $context, $state);
         }
 

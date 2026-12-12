@@ -845,7 +845,29 @@ func conformanceFixture() *filament.Panel {
 		filament.NewPage("validation").Schema([]filament.Component{conformanceValidation()}),
 		filament.NewPage("numbers").Title("Numbers").Schema([]filament.Component{conformanceNumbers()}),
 		filament.NewPage("text-colors").Schema([]filament.Component{conformanceTextColors()}),
+		filament.NewPage("custom-colors").Schema([]filament.Component{conformanceCustomColors()}),
 	)
+}
+
+func conformanceCustomColors() *filament.Form {
+	const (
+		navy  filament.Color = "navy"
+		brand filament.Color = "brand"
+	)
+
+	return filament.NewForm("styling").Schema([]filament.Component{
+		filament.NewTextInput("mode"),
+		filament.NewText("Fixed").Color(navy).Size(filament.TextSizeLg).Weight(filament.TextWeightBold).Badge(true),
+		filament.NewText("Callback").Color(func(ctx *filament.Context) (filament.Color, error) {
+			if ctx.String("mode") == "brand" {
+				return brand, nil
+			}
+
+			return filament.ColorIndigo, nil
+		}),
+		filament.NewText("Expression").Color(filament.When(filament.State("mode").Is("brand"), brand, navy)),
+		filament.NewText("Reset").Color(func(*filament.Context) (filament.Color, error) { panic("replaced color callback ran") }).Color(filament.ColorGray).Badge(true).Badge(false),
+	})
 }
 
 func conformanceTextColors() *filament.Form {
@@ -950,6 +972,8 @@ func conformanceRegressionsPage() *filament.Page {
 		return recordingConformanceForm(key, schema...)
 	}
 
+	var saved atomic.Bool
+
 	return filament.NewPage("regressions").Schema([]filament.Component{
 		filament.NewForm("partial").Schema([]filament.Component{
 			filament.NewTextInput("mode").Default("on").Live(true).RendersOnly([]string{"vault.secret", "vault.rows", "control"}).
@@ -982,6 +1006,59 @@ func conformanceRegressionsPage() *filament.Page {
 		}),
 		submissionOwners("excluded", []string{"omitted", "kept"}),
 		submissionOwners("excluded_reversed", []string{"kept", "omitted"}),
+		filament.NewForm("account"),
+		filament.NewForm("account.profile").Schema([]filament.Component{
+			filament.NewTextInput("name").Default("Ada"),
+		}),
+		filament.NewForm("writer").Schema([]filament.Component{
+			filament.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("mode", ctx.Get("trigger"))
+
+				return nil
+			}),
+			filament.NewTextInput("mode"),
+			filament.NewTextInput("marker"),
+			filament.NewSection("Tools").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+				mode := ctx.String("mode")
+				methods := map[string]filament.Method{}
+
+				switch mode {
+				case "missing":
+				case "read":
+					methods["run"] = filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "read", nil })
+				default:
+					methods["run"] = filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+						ctx.Set("marker", mode)
+
+						return mode, nil
+					})
+				}
+
+				return []filament.Component{newConformanceNode("tool", "tool", methods).Disabled(mode == "disabled")}, nil
+			}),
+		}),
+		filament.NewForm("reject_rows").Schema([]filament.Component{
+			filament.NewRepeater("teams").Schema([]filament.Component{
+				filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("email")}),
+			}),
+		}).SubmitUsing(func(*filament.Context, map[string]any) error {
+			var invalid validation.Errors
+			invalid.Add("teams.0.members.1.email", "Already taken.")
+			invalid.Add("teams.4.members.0.email", "Unknown team.")
+
+			return &web.InputError{Fields: invalid}
+		}),
+		filament.NewForm("reload_failure").FillUsing(func(*filament.Context) (any, error) {
+			if saved.Load() {
+				return nil, errors.New("failed to reload")
+			}
+
+			return map[string]any{}, nil
+		}).SubmitUsing(func(*filament.Context, struct{}) error {
+			saved.Store(true)
+
+			return nil
+		}),
 	})
 }
 

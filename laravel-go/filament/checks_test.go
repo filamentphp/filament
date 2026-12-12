@@ -183,6 +183,21 @@ func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 	}
 }
 
+func TestDuplicateFormKeysInADynamicPageSchemaFailBeforeRenderingOrDispatch(t *testing.T) {
+	client := newPage(t, filament.NewSection("Dynamic").Schema(func(*filament.Context) ([]filament.Component, error) {
+		return []filament.Component{
+			filament.NewForm("account").SubmitUsing(func(*filament.Context, struct{}) error {
+				t.Error("a form with an ambiguous key handled the submission")
+				return nil
+			}),
+			filament.NewForm("account"),
+		}, nil
+	}))
+
+	client.Get(editPage).AssertInternalServerError()
+	client.PostJSON(methodsURL, map[string]any{"component": "account", "method": "submit"}).AssertInternalServerError()
+}
+
 func TestPartialRenderTargetsInsideDynamicItemsAreDeferredWithoutRunningCallbacks(t *testing.T) {
 	dynamic := func(name string) *filament.Repeater {
 		return filament.NewRepeater(name).Schema(func(*filament.Context) ([]filament.Component, error) {

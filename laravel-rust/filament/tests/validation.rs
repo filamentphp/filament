@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,7 +15,7 @@ use filament::forms::{
 use filament::props::Props;
 use filament::schema::Component;
 use laravel::testing::prelude::*;
-use laravel::validation::{Field as RuleField, Rule, RuleError, ValidationRule};
+use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
 use serde_json::Value;
 
 use common::{METHODS, Submission, Submitted};
@@ -184,6 +185,138 @@ async fn a_rule_inside_a_repeater_item_reads_the_items_siblings() {
         .await,
         json!({ "members.k2.confirm_email": "The emails must match." })
     );
+}
+
+#[laravel::test]
+async fn a_typed_handlers_list_indexes_follow_nested_simple_items_but_rules_already_use_keys() {
+    let app =
+        common::form_app(
+            Form::new("settings")
+                .schema([Repeater::new("rows").simple(
+                    Repeater::new("meta.cells").simple(
+                        TextInput::new("contact.name")
+                            .rules([Rule::min_length(2).message("Too short.")]),
+                    ),
+                )])
+                .submit_using(|_, rows: BTreeMap<String, Vec<Vec<String>>>| async move {
+                    assert_eq!(rows["rows"][0][1], "Second");
+                    Err(InvalidInput::new().with("rows.0.1", "Taken.").into())
+                }),
+        );
+    let mut state = json!({
+        "rows":["row"], "rows.row.meta.cells":["1", "0"],
+        "rows.row.meta.cells.1.contact.name":"X", "rows.row.meta.cells.0.contact.name":"Second"
+    });
+    app.post(METHODS)
+        .json(common::submit(state.clone()))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "errors",
+            json!({"rows.row.meta.cells.1.contact.name":"Too short."}),
+        );
+    state["rows.row.meta.cells.1.contact.name"] = json!("First");
+    app.post(METHODS)
+        .json(common::submit(state))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "errors",
+            json!({"rows.row.meta.cells.0.contact.name":"Taken."}),
+        );
+}
+
+#[laravel::test]
+async fn two_repeaters_sharing_a_path_submit_the_same_rows_and_keep_their_browser_keys() {
+    let app = common::form_app(
+        Form::new("settings")
+            .schema([
+                Repeater::new("members")
+                    .key("names")
+                    .schema([TextInput::new("name")]),
+                Repeater::new("members")
+                    .key("emails")
+                    .schema([TextInput::new("email")]),
+            ])
+            .submit_using(|_, values: Value| async move {
+                assert_eq!(
+                    values,
+                    json!({"members":[
+                        {"name":"Bob", "email":"bob@example.com"},
+                        {"name":"Ann", "email":"ann@example.com"}
+                    ]})
+                );
+                Err(InvalidInput::new().with("members.0.name", "Taken.").into())
+            }),
+    );
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "members":["1", "0"], "members.1.name":"Bob", "members.0.name":"Ann",
+            "members.1.email":"bob@example.com", "members.0.email":"ann@example.com"
+        })))
+        .await
+        .assert_ok()
+        .assert_json_path("errors", json!({"members.1.name":"Taken."}));
+}
+
+#[laravel::test]
+async fn excluded_lists_and_noncanonical_positions_never_target_matching_browser_keys() {
+    for (submitted, position) in [(false, "0"), (true, "00"), (true, "+0")] {
+        let app = common::form_app(
+            Form::new("settings")
+                .schema([Repeater::new("members")
+                    .submitted(submitted)
+                    .schema([TextInput::new("name")])])
+                .submit_using(move |_, values: Value| async move {
+                    assert_eq!(values.get("members").is_some(), submitted);
+                    Err(InvalidInput::new()
+                        .with(format!("members.{position}.name"), "Taken.")
+                        .into())
+                }),
+        );
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "members":["second","0"], "members.second.name":"Grace", "members.0.name":"Ada"
+            })))
+            .await
+            .assert_ok()
+            .assert_exact_json(json!({"result":null,"formErrors":["Taken."]}));
+    }
+}
+
+#[laravel::test]
+async fn a_list_transform_that_changes_order_keeps_handler_errors_off_unrelated_rows() {
+    for reverse in [false, true] {
+        let app = common::form_app(
+            Form::new("settings")
+                .schema([Repeater::new("members")
+                    .schema([TextInput::new("name")])
+                    .submit_using(move |_, mut items: Value| async move {
+                        if reverse {
+                            items.as_array_mut().expect("list").reverse();
+                        }
+                        Ok(items)
+                    })])
+                .submit_using(|_, _: Value| async {
+                    Err(InvalidInput::new().with("members.0.name", "Taken.").into())
+                }),
+        );
+        let body = app
+            .post(METHODS)
+            .json(common::submit(json!({
+                "members":["second","0"], "members.second.name":"Grace", "members.0.name":"Ada"
+            })))
+            .await
+            .assert_ok()
+            .json();
+        if reverse {
+            assert_eq!(body["formErrors"], json!(["Taken."]));
+            assert!(body.get("errors").is_none());
+        } else {
+            assert_eq!(body["errors"], json!({"members.second.name":"Taken."}));
+            assert!(body.get("formErrors").is_none());
+        }
+    }
 }
 
 /// Rejects the value `admin`.

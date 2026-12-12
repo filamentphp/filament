@@ -59,12 +59,17 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 // methodResponse is what a component's method sends back, as
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
-	Result    any                 `json:"result"`
-	State     map[string]any      `json:"state,omitempty"`
-	Errors    map[string]string   `json:"errors,omitempty"`
+	Result any            `json:"result"`
+	State  map[string]any `json:"state,omitempty"`
+	*submissionErrors
 	Submitted *submittedForm      `json:"submitted,omitempty"`
 	Schema    []wireNode          `json:"schema,omitzero"`
 	Nodes     map[string]wireNode `json:"nodes,omitempty"`
+}
+
+type submissionErrors struct {
+	Errors     map[string]string `json:"errors,omitempty"`
+	FormErrors []string          `json:"formErrors,omitempty"`
 }
 
 // submittedForm is a form after a submit succeeded: its values and
@@ -87,24 +92,33 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		return response, true, err
 	}
 
+	// Prefer an exact form key. A dotted field key can also start with a sibling form's key.
+	owner := -1
 	for index := range resolved.entries {
 		entry := &resolved.entries[index]
-
-		if form := entry.form(); form != nil && entry.key != "" &&
-			(request.Component == entry.key || strings.HasPrefix(request.Component, entry.key+".")) {
-			// A form inside a hidden component can't be used, and one inside
-			// a disabled component is disabled: it can't send changes or
-			// submit, which would pass its handler none of its fields.
-			// The form's own methods, afterStateUpdated and submit, write.
-			_, own := entry.methods()[request.Method]
-
-			usable, disabled, err := resolved.usable(ctx, index, NewFormState(nil), own && request.Component == entry.key)
-			if !usable {
-				return response, err != nil, err
-			}
-
-			return form.call(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, request)
+		if entry.form() == nil || entry.key == "" {
+			continue
 		}
+		if request.Component == entry.key {
+			owner = index
+			break
+		}
+		if owner < 0 && strings.HasPrefix(request.Component, entry.key+".") {
+			owner = index
+		}
+	}
+
+	if owner >= 0 {
+		entry := &resolved.entries[owner]
+		// A disabled ancestor also prevents the form's own writes, which
+		// would otherwise submit without any of its fields.
+		_, own := entry.methods()[request.Method]
+		usable, disabled, err := resolved.usable(ctx, owner, NewFormState(nil), own && request.Component == entry.key)
+		if !usable {
+			return response, err != nil, err
+		}
+
+		return entry.form().call(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, request)
 	}
 
 	index := resolved.indexOf(request.Component)

@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -744,6 +745,40 @@ async fn a_submit_handlers_validation_errors_show_under_the_fields_and_others_fa
         .json(common::submit(json!({ "name": "Dan" })))
         .await
         .assert_status(409);
+}
+
+#[laravel::test]
+async fn a_render_failure_after_a_submit_is_reported_without_returning_the_pending_changes() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted.form().schema([TextInput::new("name")
+            .after_state_updated(|context: Context| async move {
+                context.set("name", "Changed");
+                Ok(())
+            })
+            .placeholder(|_: Context| async {
+                Err::<String, _>(io::Error::other("private render failure").into())
+            })]),
+    );
+
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "submit", "state": { "name": "Original" }, "updated": ["name"] }))
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "result": null, "savedWithoutReload": true }))
+        .assert_reported::<io::Error>();
+    assert_eq!(submitted.get(), Some(json!({ "name": "Changed" })));
+}
+
+#[laravel::test]
+async fn a_failed_reload_without_a_write_does_not_claim_the_form_was_saved() {
+    common::form_app(
+        Form::new("settings").fill_using(|_| async { Err::<Value, _>(laravel::abort(403)) }),
+    )
+    .post(METHODS)
+    .json(common::submit(json!({})))
+    .await
+    .assert_status(403);
 }
 
 #[laravel::test]

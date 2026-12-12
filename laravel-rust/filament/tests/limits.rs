@@ -8,7 +8,7 @@ use filament::schema::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submitted};
+use common::{METHODS, PAGE, Submission, Submitted};
 
 fn limited() -> Application {
     common::form_app(
@@ -76,6 +76,99 @@ async fn adding_or_duplicating_an_item_at_a_repeaters_max_items_changes_nothing(
             .json();
         assert!(response.get("state").is_none(), "{method}: {response}");
     }
+}
+
+#[laravel::test]
+async fn repeaters_sharing_a_path_enforce_the_lower_limit_in_either_order() {
+    for strict_first in [true, false] {
+        let mut fields = [
+            Repeater::new("members").key("wide").max_items(4),
+            Repeater::new("members").key("narrow").max_items(2),
+        ];
+        if strict_first {
+            fields.reverse();
+        }
+        let submitted = Submitted::default();
+        let app = common::form_app(submitted.form().schema(fields.clone()));
+        for (method, arguments) in [("add", json!({})), ("duplicate", json!({"item":"a"}))] {
+            let response = app
+                .post(METHODS)
+                .json(common::call(
+                    "settings.wide",
+                    method,
+                    arguments.clone(),
+                    json!({"members":["a"]}),
+                ))
+                .await
+                .assert_ok()
+                .json();
+            assert_eq!(
+                response["state"]["members"].as_array().map(Vec::len),
+                Some(2)
+            );
+            let response = app
+                .post(METHODS)
+                .json(common::call(
+                    "settings.wide",
+                    method,
+                    arguments,
+                    json!({"members":["a","b"]}),
+                ))
+                .await
+                .assert_ok()
+                .json();
+            assert!(response.get("state").is_none(), "{method}: {response}");
+        }
+
+        app.post(METHODS)
+            .json(common::submit(json!({"members":["a","b","c"]})))
+            .await
+            .assert_status(422)
+            .assert_invalid(&["members"]);
+        assert!(submitted.get().is_none());
+
+        common::form_app(
+            submitted
+                .form()
+                .fill_using(|_| async { Ok(json!({"members":[{}, {}, {}]})) })
+                .schema(fields),
+        )
+        .get(PAGE)
+        .await
+        .assert_status(500);
+    }
+}
+
+#[laravel::test]
+async fn submitting_a_mode_that_adds_a_stricter_repeater_limits_the_shared_rows() {
+    let submitted = Submitted::default();
+    let strict = Section::new("Limits").schema(|context: Context| async move {
+        Ok(if context.get_string("mode").as_deref() == Some("strict") {
+            vec![Repeater::new("members").key("strict").max_items(2).into()]
+        } else {
+            Vec::new()
+        })
+    });
+    let app = common::form_app(submitted.form().schema([
+        Component::from(TextInput::new("mode")),
+        Repeater::new("members").key("wide").max_items(4).into(),
+        strict.into(),
+    ]));
+    let submit = |mode: &str| common::submit(json!({ "mode": mode, "members": ["a", "b", "c"] }));
+
+    app.post(METHODS)
+        .json(submit("wide"))
+        .await
+        .assert_submitted();
+    app.post(METHODS)
+        .json(submit("strict"))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["members"]);
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "mode": "wide", "members": [{}, {}, {}] }))
+    );
 }
 
 #[laravel::test]

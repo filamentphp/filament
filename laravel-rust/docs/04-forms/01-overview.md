@@ -121,11 +121,17 @@ Form::new("settings")
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `fill_using()` loads.
 
-An empty text input and an empty select submit `null`, so their fields in the type need an `Option` unless they're required. A disabled or hidden field isn't submitted, so its field in the type needs `#[serde(default)]` or an `Option`. Otherwise, the request fails with a `500`.
+If the handler succeeds but reloading or rendering the form returns an error, Filament reports the error on the server and tells the user the save succeeded without returning stale form data. Reload the page before making more changes. Retrying the submission could repeat the write.
+
+Return `Err` for failures in your callbacks. If `fill_using()` or rendering panics after the save, Laravel can return `500` even though the write succeeded. A panic that aborts the process prevents any response. Check whether the change was saved before retrying.
+
+An empty text input or single select submits `null`, so use an `Option` unless the field is required. An empty [multiple select](select#choosing-several-options) submits an empty list, so you can use `Vec<String>`.
+
+Hidden and disabled fields are omitted by default. Use `#[serde(default)]` or an `Option` for a field that may be absent. If the submitted data can't be deserialized into your type, the request fails with a `500`.
 
 ### Returning validation errors from the submit handler
 
-Any other error fails the request, such as `laravel::abort(409)`. Return an `InvalidInput` to show messages under fields, by state path, as validation messages do:
+Return an `InvalidInput` to show messages under fields by state path. Other errors, such as `laravel::abort(409)`, fail the request:
 
 ```rust
 use filament::forms::Form;
@@ -148,6 +154,10 @@ Form::new("settings")
         Ok(())
     })
 ```
+
+For a [repeater](repeater), use zero-based positions in the list your handler receives. For example, `teams.0.members.1.email` identifies the second member of the first team, even after reordering. For a simple repeater of email addresses, use `emails.0` for the first address. Filament matches those positions to the items in the browser.
+
+Use `0` for the first position, without a sign or extra zeros. If the position is invalid, the repeater wasn't submitted, or its `submit_using()` changed the list, Filament shows the message on the form instead of guessing which item it belongs to. Rules on the fields inside each item still use the field's own state path.
 
 ### Changing the submit button's label
 
@@ -257,7 +267,7 @@ TextInput::new("seats")
 
 A rule that names another field, such as `Rule::same("email")` or `Rule::required_if("plan", "team")`, or a custom rule that calls `field.get()`, reads it relative to the object holding the field, as `context.get()` does. Inside a [repeater](repeater) item, `Rule::same("email")` reads the item's `email`, not the form's. Rules can't reach a field outside that object, such as with `../`. Read it in a `rules()` closure instead.
 
-Rules read the values the browser sent, after each field's built-in conversion, such as an empty text input to `null`, and before any `submit_using()` callback. They include fields left out of the submission with `submitted(false)`. A hidden or disabled field contributes the value the server holds for it. A repeater inside the object holds its items as an object keyed by item key, not as a list.
+Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `submit_using()` callback. They include fields left out of the submission with `submitted(false)`. A disabled field or one hidden by a fixed value or closure contributes its protected server value. A field hidden by an expression retains the browser's value. A repeater inside the object holds its items as an object keyed by item key, not as a list.
 
 > [!WARNING]
 > Rules see values from the browser. Scope database rules to the records the user may access, and take IDs from the server, as [authorizing users](../security/authorizing-users#validating-with-the-database) explains.
@@ -336,7 +346,7 @@ TextInput::new("token")
     .rules([Rule::min_length(10)])
 ```
 
-A field that is submitted always validates, whatever `validated()` says. A hidden or disabled field that doesn't opt in to submitting never validates, so it doesn't need `validated()`. A repeater that skips validation skips the fields inside its items too.
+`validated(false)` can't skip validation of a submitted browser value. [Disabled](#disabling-a-field) and [hidden](#hiding-a-field) fields skip validation by default. If you opt into submitting them, Filament validates browser values but skips protected server values. A repeater that skips validation skips the fields inside its items too.
 
 ## Disabling a field
 

@@ -75,6 +75,26 @@ it('uses current scoped options for submission and preserves native application 
     expect($submitted)->toBe(['address' => ['country' => 'fr', 'city' => 'PARIS']]);
 });
 
+it('uses literal `in` and `max` messages for built-in select validation', function (): void {
+    app('translator')->handleMissingKeysUsing(static fn (string $key): string => str_contains($key, ':attribute') ? 'Missing translation' : $key);
+
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            Select::make('city')->options(['paris' => 'Paris'])->validationAttribute('destination')
+                ->validationMessages(['in' => 'Pick an available :attribute.']),
+            Select::make('owners')->multiple()->searchOptionsUsing(static fn (): array => [])
+                ->resolveOptionsUsing(static fn (): array => [])
+                ->validationMessages(static fn (): array => ['max' => 'Select at most :max :attribute.']),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'city' => 'london', 'owners' => array_map(strval(...), range(1, 101)),
+    ]])->assertOk()->assertJsonPath('errors', [
+        'city' => 'Pick an available destination.', 'owners' => 'Select at most 100 owners.',
+    ]);
+});
+
 it('rejects malformed, disabled, forged and duplicate browser choices', function (bool $multiple, mixed $value): void {
     $submitted = false;
     Panel::make('admin')->pages([Page::make('settings')->schema([

@@ -75,6 +75,21 @@ func TestRootAuthorizationAllowsOrdinaryOwnedRelationshipsAndTheirDescendants(t 
 		AssertDatabaseCount("persisted_details", 0).AssertDatabaseCount("persisted_notes", 0).AssertDatabaseCount("persisted_annotations", 0)
 }
 
+func TestAReadDeniedAfterCreationReportsTheSaveWithoutExposingTheRecord(t *testing.T) {
+	denied := web.Errorf(http.StatusForbidden, "Cannot read the article")
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+			if operation == filament.PersistenceOperationRead {
+				return denied
+			}
+
+			return nil
+		}).Value("owner", "server")).Schema([]filament.Component{filament.NewTextInput("title")}))
+	submit(client, map[string]any{"title": "Private"}).AssertOK().AssertReported(denied).
+		AssertExactJSON(map[string]any{"result": nil, "savedWithoutReload": true})
+	client.AssertDatabaseCount("persisted_articles", 1).AssertDatabaseHas("persisted_articles", db.Values{"title": "Private"})
+}
+
 func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
 	for _, operation := range []filament.PersistenceOperation{filament.PersistenceOperationRead, filament.PersistenceOperationCreate, filament.PersistenceOperationUpdate} {
 		t.Run(string(operation), func(t *testing.T) {

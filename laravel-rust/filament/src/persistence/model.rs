@@ -63,8 +63,8 @@ impl<M: Model, N: Model> Relationship<M, N> {
         self
     }
 
-    pub(crate) fn into_subject(self, collection: bool) -> RelationshipSubject {
-        (self.bind)(self.persistence, collection)
+    pub(crate) fn into_subject(self, collection: bool) -> Arc<RelationshipSubject> {
+        Arc::new((self.bind)(self.persistence, collection))
     }
 }
 
@@ -111,7 +111,6 @@ pub struct ModelPersistence<M: Model> {
     save: Option<Save<M>>,
     after_save: Option<AfterSave>,
     schema: RetainedSchema,
-    schema_ascend: usize,
     source: Option<Source>,
     plans: Vec<Plan>,
     order_column: Option<Arc<dyn Attribute<M>>>,
@@ -133,7 +132,6 @@ impl<M: Model> ModelPersistence<M> {
             save: None,
             after_save: None,
             schema: RetainedSchema::fixed(Schema::default()),
-            schema_ascend: 0,
             source: None,
             plans: Vec::new(),
             order_column: None,
@@ -572,7 +570,7 @@ impl<M: Model> ModelPersistence<M> {
                 });
                 Box::pin(async move {
                     paths?;
-                    let state = FormState::new((*tree.values).clone());
+                    let state = FormState::new(Arc::clone(&tree.values));
                     let hidden = tree.hidden_schemas(&context, &state, false).await?;
                     mapping.plans = vec![Plan::from_tree(
                         &tree,
@@ -590,6 +588,7 @@ impl<M: Model> ModelPersistence<M> {
                         Some(name) => db::connection(name)?,
                         None => db::default_connection()?,
                     };
+                    let mut written = false;
                     let record = connection
                         .transaction(async |transaction| {
                             let saved = mapping
@@ -600,22 +599,53 @@ impl<M: Model> ModelPersistence<M> {
                                     CreateBuilder::new(),
                                 )
                                 .await?;
-                            if let Some(after_save) = &mapping.after_save {
-                                let after_save = Arc::clone(after_save);
-                                let context =
-                                    context.with_subject(None).for_record(Some(saved.clone()));
-                                transaction
-                                    .after_commit(move || after_save(context))
-                                    .await?;
-                            }
+                            mapping
+                                .register_after_save(transaction, &context, &saved)
+                                .await?;
+                            written = true;
                             Ok(saved)
                         })
-                        .await?;
+                        .await;
+                    // A callback inside `write` may itself have run an unrelated transaction.
+                    let record = match record {
+                        Ok(record) => record,
+                        Err(error) if written && error.is::<db::AfterCommitError>() => {
+                            return Ok(Some(error));
+                        }
+                        Err(error) => return Err(error),
+                    };
                     context.replace_subject(record)?;
-                    Ok(())
+                    Ok(None)
                 })
             }),
         }
+    }
+
+    async fn register_after_save(
+        &self,
+        transaction: &db::AnyTransaction<'_>,
+        context: &Context,
+        saved: &M,
+    ) -> laravel::Result<()> {
+        let Some(after_save) = &self.after_save else {
+            return Ok(());
+        };
+        let after_save = Arc::clone(after_save);
+        let context = context.with_subject(None).for_record(Some(saved.clone()));
+        let deferred = transaction.level() > 1;
+        transaction
+            .after_commit(move || async move {
+                match after_save(context).await {
+                    // The outer transaction commits after the form built its response.
+                    // Report the failure without turning that response into a retry.
+                    Err(error) if deferred => {
+                        laravel::report(error);
+                        Ok(())
+                    }
+                    result => result,
+                }
+            })
+            .await
     }
 
     fn check(&self) -> laravel::Result<()> {
@@ -844,10 +874,10 @@ impl<M: Model> ModelPersistence<M> {
 
         for _ in 0..RESOLVE_LIMIT {
             let before = state.snapshot();
-            let owner =
-                context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
-            let (components, schemas_hidden) =
-                self.schema.resolve(&owner, discover_hidden_schemas).await?;
+            let (components, schemas_hidden) = self
+                .schema
+                .resolve(&context, discover_hidden_schemas)
+                .await?;
             let tree = tree::resolve(
                 &components.components,
                 &[],
@@ -871,7 +901,7 @@ impl<M: Model> ModelPersistence<M> {
                     .base()
                     .attribute
                     .as_ref()
-                    .map(|attribute| attribute.read(&here))
+                    .map(|attribute| attribute.read(&tree.at_owner(&context, index)))
                     .transpose()?
                     .flatten();
                 let normalize = native.is_some() || field.base().fill_using.is_some();
@@ -907,10 +937,11 @@ impl<M: Model> ModelPersistence<M> {
     ) -> laravel::Result<Plan> {
         let writing = submitted_values.is_some();
         let container = context.container_levels();
-        let owner = context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
-        let (components, schemas_hidden) =
-            self.schema.resolve(&owner, discover_hidden_schemas).await?;
-        let state = FormState::new((*values).clone());
+        let (components, schemas_hidden) = self
+            .schema
+            .resolve(context, discover_hidden_schemas)
+            .await?;
+        let state = FormState::new(values);
         let tree = tree::resolve(
             &components.components,
             &[],
@@ -1075,6 +1106,8 @@ type RelatedFactory<M> =
 
 #[derive(Clone)]
 struct RetainedSchema {
+    // Singular schema callbacks read beside their component, not at the persistence root.
+    owner: Option<Vec<String>>,
     body: Prop<Schema>,
     slots: Vec<Component>,
     hidden: Prop<bool>,
@@ -1084,6 +1117,7 @@ struct RetainedSchema {
 impl RetainedSchema {
     fn fixed(schema: Schema) -> Self {
         Self {
+            owner: None,
             body: Prop::fixed(schema),
             slots: Vec::new(),
             hidden: Prop::fixed(false),
@@ -1099,6 +1133,7 @@ impl RetainedSchema {
     ) -> Self {
         match entry.component.as_ref().map(|component| &*component.0) {
             Some(Inner::Node(node)) => Self {
+                owner: Some(entry.container.clone()),
                 body: node.schema.clone(),
                 slots: node.slots.clone(),
                 hidden: node.hidden.clone(),
@@ -1106,6 +1141,7 @@ impl RetainedSchema {
                     || entry.parent.is_some_and(|parent| hidden.contains(&parent)),
             },
             Some(Inner::Field(field)) => Self {
+                owner: None,
                 body: field
                     .item_schema()
                     .cloned()
@@ -1123,6 +1159,8 @@ impl RetainedSchema {
         context: &Context,
         discover_hidden_schemas: bool,
     ) -> laravel::Result<(Schema, bool)> {
+        let owner = self.owner.as_ref().map(|container| context.at(container));
+        let context = owner.as_ref().unwrap_or(context);
         let hidden = !discover_hidden_schemas
             && (self.inherited_hidden
                 || (!self.hidden.is_expression() && self.hidden.resolve(context).await?));
@@ -1252,7 +1290,7 @@ impl Plan {
                     condition: conditions.get(index).copied().unwrap_or(true),
                     attribute: None,
                     relationship: Some((
-                        relationship.clone(),
+                        Arc::clone(relationship),
                         RetainedSchema::from_entry(entry, *index, hidden, inherited_hidden),
                         children,
                     )),
@@ -1339,7 +1377,7 @@ struct Planned {
     path: String,
     condition: bool,
     attribute: Option<ColumnBinding>,
-    relationship: Option<(RelationshipSubject, RetainedSchema, Vec<Plan>)>,
+    relationship: Option<(Arc<RelationshipSubject>, RetainedSchema, Vec<Plan>)>,
 }
 
 type ReadColumn = Arc<dyn Fn(&Context) -> laravel::Result<Option<Value>> + Send + Sync>;
@@ -1383,9 +1421,12 @@ impl fmt::Debug for ColumnBinding {
     }
 }
 
-#[derive(Clone)]
+type LoadItems =
+    dyn Fn(Context, String, RetainedSchema) -> CallbackFuture<Option<Value>> + Send + Sync;
+
 pub(crate) struct RelationshipSubject {
-    factory: Arc<dyn Any + Send + Sync>,
+    factory: Box<dyn Any + Send + Sync>,
+    load_items: Box<LoadItems>,
     pub(crate) subject: Subject,
 }
 
@@ -1450,11 +1491,6 @@ impl RelationshipSubject {
         let factory: RelatedFactory<M> = Arc::new(move |path, schema, plans, source| {
             let mut persistence = persistence.clone();
             persistence.schema = schema;
-            persistence.schema_ascend = if collection {
-                0
-            } else {
-                path.split('.').count()
-            };
             persistence.source = source;
             persistence.plans = plans;
             let mapping = if collection {
@@ -1468,10 +1504,42 @@ impl RelationshipSubject {
                 .next()
                 .expect("one relationship")
         });
+        let load = Arc::clone(&factory);
         Self {
-            factory: Arc::new(factory),
+            factory: Box::new(factory),
+            load_items: Box::new(move |context, path, schema| {
+                let related = load(path, schema, Vec::new(), None);
+                Box::pin(async move {
+                    let Some(parent) = context.subject::<M>()? else {
+                        return Ok(None);
+                    };
+                    if related.connection != M::META.connection {
+                        return Err(laravel::Error::msg(
+                            "a persistence tree must use one database connection",
+                        ));
+                    }
+                    (related.check)()?;
+                    (related.load)(context, (*parent).clone()).await.map(Some)
+                })
+            }),
             subject,
         }
+    }
+
+    /// Loads just the missing collection from the owner already resolved for this item.
+    pub(crate) async fn load_items(
+        &self,
+        tree: &Tree,
+        index: usize,
+        context: &Context,
+    ) -> laravel::Result<Option<Value>> {
+        let entry = &tree.entries[index];
+        let field = entry.field().expect("collection field");
+        let state = FormState::new(Arc::clone(&tree.values));
+        let hidden = tree.hidden_schemas(context, &state, false).await?;
+        let schema = RetainedSchema::from_entry(entry, index, &hidden, false);
+        let owner = tree.at_owner(context, index).with_state(state.snapshot());
+        (self.load_items)(owner, field.name().to_owned(), schema).await
     }
 }
 

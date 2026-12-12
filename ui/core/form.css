@@ -3,7 +3,7 @@
 }
 
 .fi-sc-actions {
-    @apply gap-fi-action flex items-center;
+    @apply gap-fi-action flex flex-wrap items-center;
 }
 
 .fi-fo-actions-message {
@@ -11,5 +11,5 @@
 }
 
 .fi-fo-actions-error {
-    @apply text-fi-tight text-fi-danger m-0;
+    @apply text-fi-tight text-fi-danger m-0 min-w-0 wrap-anywhere;
 }

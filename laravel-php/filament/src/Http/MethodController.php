@@ -5,12 +5,15 @@ namespace Filament\Http;
 use Closure;
 use Filament\Context;
 use Filament\Panel;
+use Filament\Persistence\AfterSaveException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use JsonException;
+use RuntimeException;
 use stdClass;
+use Throwable;
 
 class MethodController
 {
@@ -60,9 +63,25 @@ class MethodController
         $decoded['old'] ??= [];
         $decoded['updated'] ??= [];
 
+        // Associative decoding loses the distinction between an empty object and an explicit empty list.
+        $decoded['wireState'] = (array) ($body->state ?? []);
+
         /** @var Panel $panel */
         $panel = app('filament.panels.' . $filamentPanel);
 
-        return response()->json($panel->getPage($filamentPage)->call(app(Context::class, ['request' => $request]), $decoded));
+        // A hook, rendering or JSON encoding can fail after a successful write. Never imply the caller should retry it.
+        try {
+            return response()->json($panel->getPage($filamentPage)->call(app(Context::class, ['request' => $request]), $decoded));
+        } catch (Throwable $exception) {
+            if ($decoded['method'] !== 'submit' || (! $exception instanceof AfterSaveException && $request->attributes->get('filament.savedForm') !== $decoded['component'])) {
+                throw $exception;
+            }
+
+            report($exception instanceof AfterSaveException ? $exception : new RuntimeException("Form [{$decoded['component']}] was saved but could not reload.", previous: $exception));
+
+            return response()->json(['result' => null, 'savedWithoutReload' => true]);
+        } finally {
+            $request->attributes->remove('filament.savedForm');
+        }
     }
 }

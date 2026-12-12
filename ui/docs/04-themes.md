@@ -105,10 +105,10 @@ With a Tailwind prefix, bridge only the foundations you customize to Filament's 
 | `--radius-md` | `--tw-radius-md` | Corner baseline |
 | `--container-7xl` | `--tw-container-7xl` | Maximum content width |
 | `--color-zinc-*` | `--tw-color-zinc-*` | Default `gray` palette |
-| `--color-amber-*` | `--tw-color-amber-*` | Default `primary` and `warning` palettes |
+| `--color-amber-*` | `--tw-color-amber-*` | Default `warning` palette |
 | `--color-red-*` | `--tw-color-red-*` | Default `danger` palette |
 | `--color-green-*` | `--tw-color-green-*` | Default `success` palette |
-| `--color-blue-*` | `--tw-color-blue-*` | Default `info` palette |
+| `--color-blue-*` | `--tw-color-blue-*` | Default `primary` and `info` palettes |
 
 For example, this prefixed app customizes spacing and the panel font. Tailwind prefixes variables declared in `@theme`; the bridge is ordinary CSS outside that block:
 
@@ -199,26 +199,52 @@ Panel themes remain isolated by loading a new document when a visit crosses from
 
 ## Changing colors
 
+Set `--primary` to change the accent for buttons, field focus and selected indicators. Set `--danger` for validation messages, required marks and invalid fields. You can override either color for one mode:
+
+```css
+:root {
+    --primary: #6741b5;
+    --primary-dark: #c4b5fd;
+    --danger-light: #be123c;
+    --danger-dark: #fda4af;
+}
+```
+
+Filament checks the current mode's value first, then the single color, then the role's numbered shade. The same order applies to `success`, `warning` and `info` text. Keep `gray` as a numbered palette: Filament uses different neutral shades for surfaces, text and controls and ignores `--gray`, `--gray-light` and `--gray-dark`.
+
+Check the contrast of your colors in both modes. CSS uses the values directly for focus, selection and errors. Only [components that measure colors](06-colors.md#selecting-derived-roles-and-preserving-authored-roles) interpret palette aliases and custom shade lists or calculate contrasting labels.
+
+To change the accent in part of a page, add `fi-color-scope` to the container where you set the variables. This recalculates the button, focus, selection and validation defaults there. Set any overrides for those roles on that container too. Inherited mode-specific values still take precedence over a local single color, so override both modes if needed:
+
+```css
+.billing.fi-color-scope {
+    --primary-light: #0f766e;
+    --primary-dark: #5eead4;
+}
+```
+
 Use `--fi-divider-color` for section and input-affix separators, and `--fi-divider-subtle-color` for the lighter separators inside dropdowns. Set both on `:root` for light mode and `:root.dark` for dark mode when overriding the defaults.
 
 Surface and control edges use `--fi-surface-ring-color`, `--fi-control-ring-color` and `--fi-control-hover-ring-color`. Disabled fields use `--fi-control-disabled-bg` for their background. The default edges, dividers, `--fi-hover-fill`, `--fi-track-fill` and `--fi-selected-fill` use translucent neutrals so they adapt to their surface. `--fi-raised-bg` separates an active item from its track. Selected labels stay neutral; `--fi-selected-indicator-color` accents their indicator.
 
 Use `--fi-text-color` for content, `--fi-label-color` for labels, `--fi-muted-color` for supporting text and icons, and `--fi-placeholder-color` for placeholders. Focus uses `--fi-focus-ring-color` and `--fi-focus-halo-color`; invalid fields use `--fi-danger-ring-color` and `--fi-danger-halo-color` alongside `--fi-danger-text-color`.
 
-Schema text uses `--fi-sc-text-color`; colored badges also use `--fi-sc-badge-bg` and `--fi-sc-badge-ring-color`. Its `fi-color-*` hooks select light and dark values from the configured semantic palette. Override these roles on the text hook when you need a component-specific treatment. Gray text and badges retain the shared neutral text and badge appearance.
+Plain schema text uses `--fi-sc-text-color`. Its `fi-color-*` hooks select light and dark values from the configured semantic palette. Schema badges use the same [palette and label selection](06-colors.md#selecting-derived-roles-and-preserving-authored-roles) as standalone badges and the shared `--fi-surface-ring-color` for their outline.
+
+Custom colors use `--fi-color-mode` (`light` or `dark`) to select their mode-specific values and `--fi-color-surface` to measure foreground contrast. The surface defaults to `--fi-body-bg`; sections set it to `--fi-surface-bg`. When you change a containing surface, declare its opaque sRGB color through `--fi-color-surface` on that container. See [using custom colors](06-colors.md) for compositing limits and authored-color diagnostics.
 
 Filament UI's colors are CSS variables with shades from `50` to `950`:
 
 | Color | Default |
 | --- | --- |
 | `--gray-*` | `--color-zinc-*`, falling back to Zinc literals |
-| `--primary-*` | `--color-amber-*`, falling back to Amber literals |
+| `--primary-*` | `--color-blue-*`, falling back to Blue literals |
 | `--danger-*` | `--color-red-*`, falling back to Red literals |
 | `--success-*` | `--color-green-*`, falling back to Green literals |
 | `--warning-*` | `--color-amber-*`, falling back to Amber literals |
 | `--info-*` | `--color-blue-*`, falling back to Blue literals |
 
-Override every shade of a color in your theme's `:root` to change it, such as `primary` to Blue:
+To keep different shades for each role, override the numbered shades on `:root` instead of setting a single color or pair. For example, you can explicitly define the default Blue palette without following the host's `--color-blue-*` values:
 
 ```css
 @import '@filament-hq/ui/theme.css';
@@ -238,18 +264,32 @@ Override every shade of a color in your theme's `:root` to change it, such as `p
 }
 ```
 
-### Setting the button's colors
+### Using a monochrome primary color
 
-The primary button uses `--fi-button-bg`, `--fi-button-hover-bg` and `--fi-button-color`. When you change `primary`, set them so the foreground contrasts with the background, such as white text and a darker hover for Blue:
+To use near-black in light mode and white in dark mode without changing other semantic colors, set a pair for `primary`:
 
 ```css
 :root {
-    --fi-button-color: oklch(1 0 0);
-    --fi-button-hover-bg: var(--primary-700);
+    --primary-light: var(--gray-950);
+    --primary-dark: white;
+}
+
+:root.dark {
+    --fi-button-color: var(--gray-950);
 }
 ```
 
+Once JavaScript runs, solid primary buttons and primary badges use the pair for their backgrounds and choose contrasting labels. Outlined primary buttons use the pair for their text and border instead. The `--fi-button-color` fallback keeps the label readable on a white button before JavaScript runs or when it's disabled.
+
+### Setting the button's colors
+
+Form submit buttons use `primary`. Repeater buttons that add or insert an item use `gray`. You can override these palettes in your theme. Both use the same [color rules as standalone buttons](06-colors.md#coloring-standalone-buttons-and-badges).
+
+The base CSS uses `--fi-button-bg`, `--fi-button-hover-bg` and `--fi-button-color` as fallbacks. To customize the colors that Button selects at runtime, set a single color, a light/dark pair or a palette for `primary`, or change the numbered shades for `gray`.
+
 ## Supporting dark mode
+
+To add exact colors, light/dark pairs or numbered palettes for Text, Button and Badge, see [using colors](06-colors.md).
 
 Dark mode follows the `dark` class on `<html>`. Your application sets this class; the styles don't read or persist a preference. The panel theme also sets `color-scheme` so native controls follow it; component-only imports leave that to your application.
 

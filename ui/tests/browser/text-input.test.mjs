@@ -634,6 +634,60 @@ test('`TextInputField` converts type-changing responses before queued submits wi
     }
 })
 
+test('a submit consumes pending live timers without sending later edits before blur', async (context) => {
+    const title = numberField('title', 'Title', 'text', null, null, 1)
+    title.props.live = { debounce: 1000, onBlur: false }
+    const notes = numberField('notes', 'Notes', 'text', null, null, 1)
+    notes.props.live = { debounce: null, onBlur: true }
+    const requests = []
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'order',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: { title: '', notes: '' },
+                },
+                schema: [title, notes],
+            },
+        ],
+        (request) => {
+            requests.push(request)
+
+            return request.method === 'submit'
+                ? {
+                      result: null,
+                      submitted: {
+                          state: request.state,
+                          schema: [title, notes],
+                      },
+                  }
+                : { result: null }
+        },
+    )
+    await page.clock.install()
+    await page.getByLabel('Title').fill('Invoice')
+    const save = page.getByRole('button', { name: 'Save' })
+    await save.click()
+    await expect(page.getByRole('status')).not.toBeEmpty()
+    const editor = page.getByLabel('Notes')
+    await editor.fill('Incomplete')
+    await page.clock.runFor(1100)
+    await editor.fill('Complete')
+    await editor.blur()
+    await page.clock.runFor(1)
+    await expect.poll(() => requests.at(-1)?.state.notes).toBe('Complete')
+    assert.deepEqual(
+        requests.map(({ method, updated }) => [method, updated]),
+        [
+            ['submit', ['title']],
+            ['afterStateUpdated', ['notes']],
+        ],
+    )
+})
+
 test('`TextInputField` keeps its pending debounce when a local type expression changes', async (context) => {
     const requests = []
     const amount = numberField('amount', 'Amount', 'text', null, null, 0.01)

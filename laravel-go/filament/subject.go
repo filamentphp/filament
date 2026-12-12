@@ -95,7 +95,7 @@ func (setting subjectSetting) context(ctx *Context, address string) (*Context, e
 			parentSame := kept.parent == ctx.subject && kept.parentVersion == parentVersion
 			containerSame := kept.container == strings.Join(ctx.where.container, ".")
 			// An explicit replacement remains authoritative for this request.
-			inputSame := kept.scope.revision > 0 || kept.parentResolution == parentResolution && reflect.DeepEqual(kept.state, ctx.State)
+			inputSame := kept.scope.revision > 0 || kept.parentResolution == parentResolution && kept.state.sameValues(ctx.State)
 			if same && (configuration.resolve == nil || parentSame && containerSame) {
 				if configuration.resolve == nil || inputSame {
 					here.subject = kept.scope

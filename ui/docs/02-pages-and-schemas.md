@@ -49,9 +49,11 @@ A page's `schema` is a tree of component nodes. Each node contains:
 
 Filament renders each node using its [registered component](custom-components#rendering-a-component).
 
-`SchemaComponentProps` maps each built-in `type` to its props, such as `SectionProps`, `TextInputFieldProps` and `SelectFieldProps`. A hidden component renders nothing, but keeps its place, so it shows there again.
+`SchemaComponentProps` maps each built-in `type` to its props, such as `SectionProps`, `TextInputFieldProps` and `SelectFieldProps`. A node's optional `expressions` map updates individual props as form values change.
 
-When rendering a schema directly, pass its count as `<Schema schema={nodes} columns={columns} />`. A replacement node without `schemaColumns` resets its child layout to one column. Form root columns remain fixed while full updates, partial updates and successful submissions replace its child nodes; those responses do not create a new form or layout boundary.
+Both kinds of hidden node keep their place in the schema. With `hidden: true`, the server sends empty `props` and no children. With `hiddenWhen`, the browser receives the props and children even when the expression hides them. Never use `hiddenWhen` to withhold private data.
+
+When rendering a schema directly, pass its column count as `<Schema schema={nodes} columns={columns} />`. A replacement node without `schemaColumns` resets its child layout to one column. Form root columns remain fixed while full updates, partial updates and successful submissions replace its child nodes; those responses do not create a new form or layout boundary.
 
 ### Presenting sections
 
@@ -123,12 +125,12 @@ A `text` node's `TextProps` contains these required props:
 | Prop | Type | Default |
 | --- | --- | --- |
 | `content` | `string`, rendered as escaped text | The builder's content |
-| `color` | `gray \| primary \| success \| info \| warning \| danger` | `gray` |
+| `color` | Semantic, Tailwind or custom color name (`string`) | `gray` |
 | `size` | `xs \| sm \| md \| lg \| xl \| null` | `null` |
 | `weight` | `normal \| medium \| semibold \| bold \| null` | `null` |
 | `badge` | `boolean` | `false` |
 
-A `null` size or weight uses the defaults: body size and normal weight for ordinary text, caption size and medium weight for badges. Explicit sizes and weights apply to both. Gray uses neutral theme colors; other colors use the corresponding theme palette.
+A `null` size or weight uses the defaults: body size and normal weight for ordinary text, caption size and medium weight for badges. Explicit sizes and weights apply to both. Gray uses neutral theme colors; other semantic colors use the corresponding theme palette. Tailwind and custom names use the [shared color rules](06-colors.md#selecting-derived-roles-and-preserving-authored-roles) without changing typography.
 
 Like other component props, each setting may have an entry in the node's `expressions`; the generic schema renderer applies these as form values change. Custom components can use the exported `Color`, `TextSize`, and `TextWeight` types and the same expression mechanism.
 

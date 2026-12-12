@@ -241,7 +241,7 @@ func (r *Repeater) Methods() map[string]Method {
 				}
 			}
 
-			if full, err := r.full(ctx, items); full || err != nil {
+			if full, err := itemsFull(ctx, items); full || err != nil {
 				return nil, err
 			}
 
@@ -286,7 +286,7 @@ func (r *Repeater) Methods() map[string]Method {
 				return nil, nil
 			}
 
-			if full, err := r.full(ctx, items); full || err != nil {
+			if full, err := itemsFull(ctx, items); full || err != nil {
 				return nil, err
 			}
 
@@ -369,10 +369,8 @@ func (r *Repeater) ItemProps(*Context) (map[string]any, error) {
 	return props, nil
 }
 
-// full reports whether items are the most the repeater holds, by its
-// MaxItems, which resolves without the form's state.
-func (r *Repeater) full(ctx *Context, items Items) (bool, error) {
-	maxItems, err := r.maxItems.resolve(ctx, nil)
+func itemsFull(ctx *Context, items Items) (bool, error) {
+	maxItems, err := ctx.where.tree.maxItemsAt(ctx, ctx.where.path)
 
 	return len(items) >= maxItems, err
 }

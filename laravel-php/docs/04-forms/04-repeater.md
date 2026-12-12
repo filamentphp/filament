@@ -47,7 +47,7 @@ Repeater::make('contacts')
 
 The callback reads state inside the item, including nested items. Use `../../` to read fields beside the repeater, or `/` for the form root. Inject `Context` to read `getItemKey()` and `getItemIndex()`: the key follows the item through reordering, while the zero-based index reflects its current position. These selectors are untrusted, not record identities or authorization checks.
 
-A newly appearing field receives its default; an edited field keeps its value. Removed fields leave state, validation and submission. Return a `Schema` to configure each item's columns as well as its components. The last `schema()` call replaces the previous configuration. Callbacks do not run during startup checks; duplicate keys and overlapping field paths fail when the schema resolves. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
+A newly appearing field uses its default if it has no value to fill. In a [relationship repeater](07-persistence.md#mapping-allowed-attributes), Filament checks the selected record's stored attribute first. Existing fields keep their values. Removed fields leave state, validation and submission. Return a `Schema` to configure each item's columns as well as its components. The last `schema()` call replaces the previous configuration. Callbacks do not run during startup checks; duplicate keys and overlapping field paths fail when the schema resolves. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
 
 ## Filling and submitting items
 
@@ -95,6 +95,8 @@ Repeater::make('invitations')
 
 The form's `fillUsing()` loads a list of values, such as `['dan@example.com', 'ryan@example.com']`, and its `submitUsing()` receives one. Each item still has a browser key and holds its value under the field's name, so validation errors show at `invitations.<item key>.email`, and callbacks inside an item read it with `$context->get('email')`. A hook that sets the items sets them that way too, such as `[['email' => 'dan@example.com']]`. The field may be a repeater with `simple()` too, for a list of lists, or a custom field.
 
+When throwing a [validation exception from the form's submit handler](01-overview.md#submitting-a-form), use `invitations.0` for the first email. Omit the field name because the submitted list contains the email addresses directly. For nested lists, use a zero-based index at each level.
+
 Calling `simple()` replaces the `schema()`, and calling `schema()` replaces `simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
 
 Nested simple repeaters keep the same unframed layout. Use an ordinary outer repeater if users need visually distinct groups.
@@ -134,6 +136,8 @@ Repeater::make('comments')
 The relationship name defaults to the field name. Pass `relationship('comments')` explicitly when the field uses a different name. You can pass optional persistence customization by name with `relationship(persistence: $persistence)`.
 
 The repeater preserves an item's `_record` selector through filling, reordering, validation and submission. It remains separate from the browser item key. Existing items retain selectors and new items submit `null`. Duplication is disabled, and direct duplicate requests return 403.
+
+If a hook switches an item to a different record, replace the whole item. Changing only `_record` leaves the item's other values in form state and can save them to the wrong record.
 
 Relationship configuration enables identity automatically. The form must opt into persistence to load and save the collection. Permission to persist the main record covers its configured owned relationships; an optional related `ModelPersistence` object can add checks or customize saving, but cannot bypass a denied main-record write. No Laravel relationship policy runs unless you explicitly configure it. For manual forms, `recordIdentity()` remains available to carry selectors without automatic persistence. It does not load, authorize or save relationships by itself. Treat `_record` as untrusted input and resolve it through the owning relationship.
 
@@ -235,4 +239,6 @@ Repeater::make('members')
 
 <DynamicSetting language="php" methods="maxItems()" expressions="none" />
 
-Exceeding a limit in browser state returns HTTP 422 before expanding those items' schemas. Adding or duplicating past either the field or form limit changes nothing. Exceeding a limit in a server fill or hook is an application error. These limits bound processing; use native Laravel validation rules for business requirements such as a minimum item count.
+When repeaters share a state path, the lowest `maxItems()` limit applies to the shared list. Its items count once toward the form's limit.
+
+Exceeding a limit in browser state returns HTTP 422. Adding or duplicating past either the field or form limit changes nothing. Exceeding a limit in a server fill or hook is an application error. These limits bound processing; use native Laravel validation rules for business requirements such as a minimum item count.

@@ -79,19 +79,25 @@ export function useField({ name, live }: Pick<FieldProps, 'name' | 'live'>) {
     const form = useFormContext()
     const id = useId()
     const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-    const changedSinceBlur = useRef(false)
+    const onBlur = useRef<(() => void) | undefined>(undefined)
 
     useEffect(() => () => clearTimeout(timer.current), [])
 
-    const send = (delay: number) => {
+    const set = (value: FormValue, committed: boolean) => {
+        const update = form.setValue(name, value)
         clearTimeout(timer.current)
-        changedSinceBlur.current = false
-        timer.current = setTimeout(form.update, delay)
-    }
+        onBlur.current = undefined
 
-    const set = (value: FormValue) => {
-        form.setValue(name, value)
-        form.changed(name)
+        if (!live || !update) return
+
+        if (live.onBlur && !committed) {
+            onBlur.current = update
+        } else {
+            timer.current = setTimeout(
+                update,
+                live.debounce ?? (committed ? 0 : 300),
+            )
+        }
     }
 
     return {
@@ -100,25 +106,12 @@ export function useField({ name, live }: Pick<FieldProps, 'name' | 'live'>) {
         errorId: `${id}-error`,
         value: ownValue(form.values, name) ?? null,
         error: ownValue(form.errors, name),
-        setValue: (value: FormValue) => {
-            set(value)
-
-            if (live?.onBlur) {
-                changedSinceBlur.current = true
-            } else if (live) {
-                send(live.debounce ?? 300)
-            }
-        },
-        commit: (value: FormValue) => {
-            set(value)
-
-            if (live) {
-                send(live.debounce ?? 0)
-            }
-        },
+        setValue: (value: FormValue) => set(value, false),
+        commit: (value: FormValue) => set(value, true),
         blurred: () => {
-            if (live?.onBlur && changedSinceBlur.current) {
-                send(0)
+            if (live?.onBlur && onBlur.current) {
+                timer.current = setTimeout(onBlur.current, 0)
+                onBlur.current = undefined
             }
         },
     }

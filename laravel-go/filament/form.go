@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 
 	"go.laravel.com/web"
 )
@@ -131,8 +133,8 @@ func (f *Form) FillUsing(fillUsing func(ctx *Context) (any, error)) *Form {
 //
 // An error that submitUsing returns reaches web.Fail unchanged, so a web.Errorf
 // error sets the response's status, except a *web.InputError, whose
-// messages show under the fields whose state paths it names, as validation
-// messages do.
+// messages use the submitted values' paths. Repeater indexes refer to the
+// submitted order. Messages without a reliable item match stay on the form.
 func (f *Form) SubmitUsing[T any](submitUsing func(ctx *Context, values T) error) *Form {
 	f.submitUsing = func(ctx *Context) error {
 		var values T
@@ -169,13 +171,13 @@ func (f *Form) tree(ctx context.Context, key string, state *FormState) (*tree, e
 		return resolved, nil
 	}
 
-	resolved, err := resolveTree(f.schema, levels(key), resolveMode{live: true, ctx: ctx, state: state})
+	mode := resolveMode{live: true, ctx: ctx, state: state}
+	if f.persistence != nil {
+		mode.owner = ctx.(*Context).subject
+	}
+	resolved, err := resolveTree(f.schema, levels(key), mode)
 	if err != nil {
 		return nil, err
-	}
-
-	if repeated := resolved.duplicateKeys(); len(repeated) > 0 {
-		return nil, fmt.Errorf("filament: more than one component of the form %q has the key %q", key, repeated[0])
 	}
 
 	memoOf(ctx).keepTree(key, resolved)
@@ -229,9 +231,8 @@ func (f *Form) render(ctx context.Context, key string) (wireNode, error) {
 // fields that are submitted, and of the hidden or disabled ones that opt in,
 // nested by state path, to the submit handler, each after its
 // SubmitUsing callback, and each repeater's as a list of its
-// items. It returns the validation messages by state path, or nil
-// once the handler succeeded.
-func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (map[string]string, error) {
+// items. It returns the validation messages, or nil once the handler succeeded.
+func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, input map[string]any) (*submissionErrors, error) {
 	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
 		return nil, err
@@ -240,6 +241,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	values := NewFormState(nil)
 	invalid := map[string]string{}
 	persisted := map[int]bool{}
+	paths := submittedLists{}
 
 	// validating holds the values rules see: each field's after its
 	// SubmittedState, as the submit handler would receive it, including
@@ -257,6 +259,8 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	var checks []ruled
 
 	var leftOut, unvalidated, skipped, repeaters, pending []int
+	repeaterPositions := map[string]int{}
+	transforms := map[string][]int{}
 	submitField := func(index int, here *Context) error {
 		entry := &resolved.entries[index]
 		submittedValue, err := entry.field.applySubmitUsing(newContext(here, state), converted[index])
@@ -281,11 +285,23 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
 		field := entry.field
+		if entry.itemSchema() != nil {
+			// Even a numeric item key isn't a position in an omitted list.
+			paths[entry.path] = nil
+		}
 
 		// The fields inside a hidden or disabled repeater that isn't submitted
 		// aren't either, even when they opt in, since it doesn't submit their
 		// items.
 		if inside(index, skipped) {
+			continue
+		}
+
+		// Loading a newly revealed collection doesn't mean the browser
+		// submitted it. Only an explicit list can replace the stored rows.
+		if _, sent := input[entry.path].([]any); !sent && f.persistence != nil && field.relationship != nil {
+			skipped = append(skipped, index)
+
 			continue
 		}
 
@@ -391,8 +407,17 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 		}
 
 		if entry.itemSchema() != nil {
-			values.Set(entry.path, field.itemSkeleton(value))
-			repeaters = append(repeaters, index)
+			// Keep the parent's position before its nested lists, but let a
+			// submitting relationship supply the shared list's record selectors.
+			if position, shared := repeaterPositions[entry.path]; !shared {
+				repeaterPositions[entry.path] = len(repeaters)
+				repeaters = append(repeaters, index)
+			} else if field.relationship != nil {
+				repeaters[position] = index
+			}
+			if field.submitUsing != nil {
+				transforms[entry.path] = append(transforms[entry.path], index)
+			}
 			persisted[index] = true
 
 			continue
@@ -421,15 +446,23 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	}
 
 	if len(invalid) > 0 {
-		return invalid, nil
+		return &submissionErrors{Errors: invalid}, nil
 	}
 
 	var declared []Component
 	if f.persistence != nil {
+		if err := resolved.checkRelationshipPaths(0); err != nil {
+			return nil, err
+		}
 		declared, err = resolved.persistenceSchema(ctx, state, resolved.roots, persisted)
 		if err != nil {
 			return nil, err
 		}
+	}
+	for _, index := range repeaters {
+		entry := &resolved.entries[index]
+		value, _ := getPath(state, entry.path)
+		values.Set(entry.path, entry.field.itemSkeleton(value))
 	}
 	for _, index := range pending {
 		here, err := resolved.contextAround(ctx, index, state)
@@ -460,13 +493,26 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 			}
 		}
 
-		here := resolved.contextFor(ctx, index, state)
-
-		submittedValue, err := entry.field.applySubmitUsing(newContext(here, state), list)
-		if err != nil {
-			return nil, err
+		var submittedValue any = list
+		for _, owner := range slices.Backward(transforms[entry.path]) {
+			// A callback can reorder the list in place.
+			here := resolved.contextFor(ctx, owner, state)
+			submittedValue, err = resolved.entries[owner].field.applySubmitUsing(newContext(here, state), cloneValue(submittedValue))
+			if err != nil {
+				return nil, err
+			}
+			if !reflect.DeepEqual(list, submittedValue) {
+				items = nil
+			}
 		}
 
+		keys := itemKeys(items)
+		if simple != "" {
+			for position := range keys {
+				keys[position] = join(keys[position], simple)
+			}
+		}
+		paths[entry.path] = keys
 		values.Set(entry.path, submittedValue)
 	}
 
@@ -484,13 +530,17 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	}
 
 	if inputError, ok := errors.AsType[*web.InputError](err); ok && len(inputError.Fields) > 0 {
+		failure := &submissionErrors{Errors: invalid}
 		for path, messages := range inputError.Fields.All() {
-			if _, seen := invalid[path]; !seen && len(messages) > 0 {
-				invalid[path] = messages[0]
+			field, mapped := paths.field(path)
+			if !mapped {
+				failure.FormErrors = append(failure.FormErrors, messages...)
+			} else if _, seen := invalid[field]; !seen && len(messages) > 0 {
+				invalid[field] = messages[0]
 			}
 		}
 
-		return invalid, nil
+		return failure, nil
 	}
 
 	if err == nil {
@@ -498,6 +548,26 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	}
 
 	return nil, err
+}
+
+// Each submitted list maps positions to item keys, including the field name
+// a simple repeater drops. Nested lists are keyed by their browser paths.
+type submittedLists map[string][]string
+
+func (s submittedLists) field(path string) (string, bool) {
+	var field string
+	for segment := range strings.SplitSeq(path, ".") {
+		if keys, list := s[field]; list {
+			position, err := strconv.Atoi(segment)
+			if err != nil || position < 0 || position >= len(keys) || strconv.Itoa(position) != segment {
+				return "", false
+			}
+			segment = keys[position]
+		}
+		field = join(field, segment)
+	}
+
+	return field, true
 }
 
 // call runs a method of the form, whose absolute key is key, or of a
@@ -525,7 +595,8 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	}
 	ctx = bound
 
-	state, err := f.submittedState(ctx, key, request.State, true)
+	input := f.submittedSource(request.State, true)
+	state, err := f.restoreState(ctx, key, true, input)
 	if err != nil {
 		return response, true, err
 	}
@@ -534,8 +605,6 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	if err != nil {
 		return response, true, err
 	}
-
-	var method *Method
 
 	if request.Component == key {
 		if request.Method != afterStateUpdated && request.Method != submit {
@@ -563,11 +632,9 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 
 			return response, true, err
 		}
-
-		method = &found
 	}
 
-	applied, ok, err := f.applyChanges(ctx, key, request, resolved, state, method)
+	applied, ok, err := f.applyChanges(ctx, key, request, resolved, state)
 	if !ok || err != nil {
 		return response, ok, err
 	}
@@ -576,13 +643,13 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	submitting := request.Component == key && request.Method == submit
 
 	if applied.restore {
-		applied.state, err = f.stateAfterChanges(ctx, key, state, applied.state)
+		applied.state, err = f.stateAfterChanges(ctx, key, input, resolved, applied.state)
 		if err != nil {
 			return response, true, err
 		}
 	}
 
-	changes, err := f.changedState(ctx, key, request.State, applied.state)
+	changes, held, err := f.changedState(ctx, key, request.State, applied.state)
 	if err != nil {
 		return response, true, err
 	}
@@ -592,18 +659,20 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	}
 
 	if submitting {
-		if response.Errors, response.Submitted, err = f.submitAndReload(ctx, key, applied.state); err != nil || response.Submitted != nil {
+		response.submissionErrors, err = f.handleSubmit(ctx, key, applied.state, request.State)
+		if err != nil {
+			return response, true, err
+		}
+		if response.submissionErrors == nil {
+			request.saved = f.submitUsing != nil || f.persistence != nil
+			response.Submitted, err = f.reload(ctx, key)
+
 			return response, true, err
 		}
 	}
 
 	if applied.render.any {
-		var held map[string]any
-		if held, err = flat(ctx, resolved, state); err != nil {
-			return response, true, err
-		}
-
-		response.Schema, response.Nodes, err = f.renderAfter(ctx, key, held, changes, applied.render)
+		response.Schema, response.Nodes, err = f.renderAfter(ctx, key, held, applied.render)
 	}
 
 	return response, true, err
@@ -625,12 +694,15 @@ type applied struct {
 
 // applyChanges runs the request's changes in turn, on a copy of state, the
 // values the browser sent, for which resolved holds the form's components:
-// the hooks of the fields in request.Updated, in order, then method, if any,
-// then the hooks of the components around what changed, each once. Then the
-// fields without a value, such as a new item's, get their defaults. ok is
-// false when the hooks removed or hid the method's component.
-func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequest, resolved *tree, state *FormState, method *Method) (applied, bool, error) {
+// the hooks of the fields in request.Updated, in order, then the component's
+// writing method, if any, then the hooks of the components around what changed,
+// each once. Then the fields without a value, such as a new item's, get their
+// defaults. ok is false when the hooks removed or hid the writing method.
+func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequest, resolved *tree, state *FormState) (applied, bool, error) {
 	called := newContext(ctx, state)
+	if f.persistence != nil {
+		called.State.written = map[string]bool{}
+	}
 
 	// A field changed more than once counts in the place of its last change.
 	updated := lastChanges(resolved, request.Updated)
@@ -679,13 +751,14 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 
 	var result any
 
-	if method != nil {
+	writing := request.Component != key
+	if writing {
 		var (
 			changed, ok bool
 			err         error
 		)
 
-		if result, changed, ok, err = f.runMethod(called, key, request, *method, &render); !ok || err != nil {
+		if result, changed, ok, err = f.runMethod(called, key, request, &render); !ok || err != nil {
 			return applied{}, ok, err
 		}
 
@@ -702,30 +775,92 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 
 	return applied{
 		state:   called.State,
-		restore: method != nil || hooked > 0 || !reflect.DeepEqual(state, called.State),
+		restore: writing || hooked > 0 || !state.sameValues(called.State),
 		render:  render,
 		result:  result,
 	}, true, nil
 }
 
-func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after *FormState) (*FormState, error) {
+func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSource, before *tree, after *FormState) (*FormState, error) {
+	written := after.written
+	after.written = nil
+	var helpers map[string]bool
+	if f.persistence != nil {
+		helpers = before.plainLists()
+	}
+
 	// A sibling's default may reveal a field a hook already set. Look up its
 	// value when the field appears, keeping repeater rows keyed for their children.
-	source := func(field *formField, path string) (any, bool) {
+	revealed := map[string]bool{}
+	replaced := map[string]bool{}
+	source := func(field *formField, path string) (any, bool, error) {
 		value, ok := getPath(after, path)
-		if ok && field.ItemSchema() != nil {
-			if items, keyed := setItems(value); keyed {
-				after.Set(path, items)
-				value = items
+		// A hook can reveal fields the browser still holds edits for.
+		// Keep those edits unless the hook supplied a value or changed records.
+		canReplay := f.persistence != nil && !insidePaths(path, replaced)
+		if canReplay {
+			if field.relationship != nil && (!ok || helpers[path] && !insidePaths(path, written) && reflect.DeepEqual(value, before.values.Get(path))) {
+				revealed[path] = true
 			}
-			if field.ItemIdentity() != "" {
-				return field.itemSkeleton(value), true
+			if insidePaths(path, revealed) || !ok && field.ItemSchema() == nil {
+				return input(field, path)
 			}
-
-			return field.flat(value), true
+		}
+		if !ok || field.ItemSchema() == nil {
+			return value, ok, nil
 		}
 
-		return value, ok
+		if items, keyed := setItems(value); keyed {
+			after.Set(path, items)
+			value = items
+		}
+
+		identity := field.ItemIdentity()
+		if identity == "" {
+			return field.flat(value), true, nil
+		}
+
+		// The old owner's browser rows cannot be replayed. A leaf write
+		// still needs the new owner's list unless the hook supplied it.
+		explicit, touched := written[path]
+		implicit := touched && !explicit
+		if !canReplay && field.relationship != nil && implicit {
+			return partialItems(after.itemEdits(path, identity, written)), false, nil
+		}
+
+		items := field.itemSkeleton(value)
+		if canReplay && field.relationship != nil && len(items) > 0 {
+			previous, present := getPath(before.values, path)
+			rows, _ := previous.(Items)
+			var edits Items
+			// Rebuilding a parent can also remove an already visible list from state.
+			if !present || helpers[path] || implicit {
+				retained, sent, err := input(field, path)
+				if err != nil {
+					return nil, false, err
+				}
+				rows, _ = retained.(Items)
+				if implicit || !insidePaths(path, written) {
+					edits = after.itemEdits(path, identity, written)
+					if !sent {
+						// No browser membership yet. Apply edits after the
+						// authorized collection has filled, not in place of it.
+						return partialItems(edits), false, nil
+					}
+				}
+			}
+			selectors := rows.selectors(identity)
+			if edits != nil {
+				items = field.itemSkeleton(rows.withEdits(edits, identity))
+			}
+			for _, item := range items {
+				if selector, present := selectors[item.Key]; !present || fmt.Sprint(selector) != fmt.Sprint(item.Values[identity]) {
+					replaced[path+"."+item.Key] = true
+				}
+			}
+		}
+
+		return items, true, nil
 	}
 
 	// Keep each write's source: a later sibling may change its conversion settings.
@@ -756,7 +891,7 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after 
 			value, has := originals[entry.path]
 			if !has {
 				value, has = getPath(after, entry.path)
-				previous, had := getPath(before, entry.path)
+				previous, had := getPath(before.values, entry.path)
 				if !has || had && reflect.DeepEqual(value, previous) {
 					continue
 				}
@@ -799,7 +934,7 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after 
 // them. It adds what renders again to render. ok is false when the hooks
 // removed or hid the component, and it fails with a 403 when they disabled
 // it.
-func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, method Method, render *rendering) (result any, changed, ok bool, err error) {
+func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, render *rendering) (result any, changed, ok bool, err error) {
 	// The hooks may have changed the components, so the method's is found
 	// again.
 	after, err := f.tree(ctx, key, ctx.State)
@@ -812,12 +947,19 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, metho
 		return nil, false, false, nil
 	}
 
+	// A replacement at the same key can have different methods or settings.
+	method, found := after.entries[index].methods()[request.Method]
+	if !found || !method.writes {
+		return nil, false, false, nil
+	}
+
 	// The hooks may also have hidden or disabled it.
 	if usable, _, err := after.usable(ctx, index, ctx.State, true); !usable {
 		return nil, false, err != nil, err
 	}
 
 	before := copyState(ctx.State)
+	before.written = maps.Clone(ctx.State.written)
 
 	writing := after.contextFor(ctx, index, ctx.State).writing()
 	if result, err = method.call(writing, request.Arguments); err != nil {
@@ -838,7 +980,7 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, metho
 			return nil, false, true, err
 		}
 
-		ctx.State = copyState(before)
+		ctx.State = before
 		result = nil
 	} else {
 		subjectsChanged = rollback != nil
@@ -852,7 +994,7 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, metho
 		render.add(nil)
 	}
 
-	return result, !reflect.DeepEqual(before, ctx.State), true, nil
+	return result, !before.sameValues(ctx.State), true, nil
 }
 
 // overMaxItems reports whether the fields with items of the form, whose
@@ -868,60 +1010,39 @@ func (f *Form) overMaxItems(ctx context.Context, key string, state *FormState) (
 		return false, err
 	}
 
-	total := 0
-
-	for _, index := range resolved.fields() {
-		if entry := &resolved.entries[index]; entry.itemSchema() != nil {
-			total += len(itemKeys(state.Get(entry.path)))
-		}
-	}
-
-	return total > formMax, nil
+	return resolved.itemCount() > formMax, nil
 }
 
-// submitAndReload validates state, the form's values after the request's
-// changes, and passes them to the submit handler. It returns the validation
-// messages by state path, or, once the handler succeeded, the form's values
-// and components as they load again.
-func (f *Form) submitAndReload(ctx context.Context, key string, state *FormState) (map[string]string, *submittedForm, error) {
-	invalid, err := f.handleSubmit(ctx, key, state)
-	if err != nil || invalid != nil {
-		return invalid, nil, err
-	}
-
+func (f *Form) reload(ctx context.Context, key string) (*submittedForm, error) {
 	memoOf(ctx).forget()
 
 	reloaded, err := f.initialState(ctx, key)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	reloadedTree, err := f.tree(ctx, key, reloaded)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	schema, err := reloadedTree.renderRoots(ctx, reloaded)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	reloadedHeld, err := flat(ctx, reloadedTree, reloaded)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	return nil, &submittedForm{State: reloadedHeld, Schema: schema}, nil
+	return &submittedForm{State: reloadedHeld, Schema: schema}, nil
 }
 
-// renderAfter renders the form again once the browser set changes on top of
-// held, the values it sent: the keys render asks for, as Nodes, or the whole
-// form, as its Schema, when render asks for that or one of the keys'
-// components is gone.
-func (f *Form) renderAfter(ctx context.Context, key string, held map[string]any, changes map[string]any, render rendering) ([]wireNode, map[string]wireNode, error) {
-	maps.Copy(held, changes)
-
-	rendered, err := f.submittedState(ctx, key, held, false)
+// Render from the complete post-hook projection. A newly visible collection
+// may have unchanged item keys in neither the old schema nor the delta.
+func (f *Form) renderAfter(ctx context.Context, key string, held map[string]any, render rendering) ([]wireNode, map[string]wireNode, error) {
+	rendered, err := f.restoreState(ctx, key, false, f.submittedSource(held, false))
 	if err != nil {
 		return nil, nil, err
 	}

@@ -27,7 +27,9 @@ if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git fetch --quiet --depth=1 origin "
     run_everything
 fi
 
-changed_files="$(git diff --name-only "$base" HEAD)"
+# Check both sides of moves between packages. Git's quoted filenames also hide
+# the directory prefix from the selectors, for example for a non-ASCII title.
+changed_files="$(git diff --no-renames --name-only -z "$base" HEAD | tr '\0' '\n')"
 printf 'Changed files:\n%s\n' "$changed_files"
 
 # Documentation examples need the owning checks, but not extra database services.

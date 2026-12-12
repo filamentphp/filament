@@ -42,12 +42,6 @@
         font-weight: var(--font-weight-bold, 700);
     }
 
-    & .fi-badge {
-        @apply max-w-full;
-
-        overflow-wrap: anywhere;
-    }
-
     &:is(.fi-size-xs, .fi-size-sm, .fi-size-md, .fi-size-lg, .fi-size-xl)
         .fi-badge {
         font-size: inherit;
@@ -57,11 +51,5 @@
     &:is(.fi-font-normal, .fi-font-medium, .fi-font-semibold, .fi-font-bold)
         .fi-badge {
         font-weight: inherit;
-    }
-
-    &:not(.fi-color-gray) .fi-badge {
-        background-color: var(--fi-sc-badge-bg);
-        outline-color: var(--fi-sc-badge-ring-color);
-        color: var(--fi-sc-text-color);
     }
 }

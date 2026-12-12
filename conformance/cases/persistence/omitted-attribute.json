@@ -1,0 +1,67 @@
+{
+    "description": "An edit form fills a missing mapped field from the record. An explicit null still reaches validation, and a create form has no stored value to fall back to.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/persistence",
+                "json": {
+                    "component": "edit",
+                    "method": "afterStateUpdated",
+                    "state": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "state": { "headline": "Original" }, "$etc": true }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/persistence",
+                "json": { "component": "edit", "method": "submit", "state": {} }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "submitted": {
+                        "state": { "headline": "Original" },
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/persistence",
+                "json": {
+                    "component": "edit",
+                    "method": "submit",
+                    "state": { "headline": null }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "errors": { "headline": "$any" }, "$etc": true }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/persistence",
+                "json": {
+                    "component": "create",
+                    "method": "submit",
+                    "state": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "errors": { "headline": "$any" }, "$etc": true }
+            }
+        }
+    ]
+}

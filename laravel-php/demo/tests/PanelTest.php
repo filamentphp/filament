@@ -42,6 +42,17 @@ it('loads an application theme when the panel selects it with `viteTheme()`', fu
         ->assertDontSee(Vite::asset('node_modules/@filament-hq/ui/core/theme.css'), escape: false);
 });
 
+it('saves the sections example independently of the billing page', function (): void {
+    $page = $this->get('/admin/sections')->assertOk();
+    $data = ['presentation' => 'aside', 'billing_email' => 'finance@example.com', 'reference' => 'ACME-1234'];
+
+    $this->postJson('/admin/sections', ['component' => 'billing', 'method' => 'submit', 'state' => $data])
+        ->assertOk()->assertJsonPath('submitted.state', $data)->assertSessionMissing('billing');
+
+    $this->get('/admin/sections', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page->viewData('page')['version']])
+        ->assertOk()->assertJsonPath('props.page.schema.3.props.state', $data);
+});
+
 it('runs live hooks, displays native validation errors and reloads session-backed settings', function (): void {
     $this->postJson('/admin/settings', [
         'component' => 'settings', 'method' => 'afterStateUpdated', 'updated' => ['site_name'],

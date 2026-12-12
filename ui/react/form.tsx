@@ -6,6 +6,7 @@ import {
     useRef,
     useState,
 } from 'react'
+import { flushSync } from 'react-dom'
 
 import type {
     FormProps,
@@ -13,9 +14,9 @@ import type {
     MethodResponse,
     SchemaComponent,
 } from '../core/contract'
+import { Button } from './button'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { failureMessage, FormUpdates } from './form-updates'
-import { replaceNodes } from './replace-nodes'
 import { Schema } from './schema'
 import { fieldNames, reconcileValues, shownValues } from './schema-values'
 
@@ -27,17 +28,10 @@ interface FormContextValue {
      * `null`.
      */
     shownValues: Record<string, FormValue>
-    setValue: (name: string, value: FormValue) => void
+    applyingChange: FormUpdates['applyingChange']
+    /** Sets a field and returns the live update for this batch of changes. */
+    setValue: (name: string, value: FormValue) => (() => void) | undefined
     errors: Partial<Record<string, string>>
-    /** Adds the field `name` to the changes the form's next update sends. */
-    changed: (name: string) => void
-    /**
-     * Sends the form's changes to the server, whose hooks run, sets each value
-     * they changed that the user hasn't changed since, and renders the form
-     * again. The form shows when it fails, and sends them again next time
-     * unless the server refused them.
-     */
-    update: () => void
     /**
      * Runs the method `method` of the component at the absolute key `key`, with
      * the form's values, and resolves to its result. Methods only read, so
@@ -95,9 +89,10 @@ export function Form({
     const element = useRef<HTMLFormElement>(null)
     const [values, setValuesState] = useState(state)
     const [errors, setErrors] = useState<Partial<Record<string, string>>>({})
-    const [saving, setSaving] = useState(false)
-    // Counts saves, so "Saved." shows for a while after each one.
-    const [saves, setSaves] = useState(0)
+    const [formErrors, setFormErrors] = useState<string[]>([])
+    const [status, setStatus] = useState<
+        'idle' | 'saving' | 'saved' | 'savedWithoutReload'
+    >('idle')
     const [failure, setFailure] = useState<string | null>(null)
     const [schema, setSchema] = useState(initialSchema)
     const revealsInvalidFields = useRef(false)
@@ -107,6 +102,9 @@ export function Form({
     const latestSchema = useRef(initialSchema)
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
+    // A custom layout can omit a field even when it's present in the schema.
+    const messages = [...new Set([...formErrors, ...Object.values(errors)])]
+    const blocked = status === 'saving' || status === 'savedWithoutReload'
 
     // Sets the form's values at once, so a request that starts before React
     // renders sends them.
@@ -138,7 +136,10 @@ export function Form({
             {
                 values: () => latestValues.current,
                 schema: () => latestSchema.current,
-                setValues,
+                // Apply field corrections, such as clearing removed options,
+                // before a queued submit reads the values.
+                setValues: (next, schema) =>
+                    flushSync(() => setValues(next, schema)),
                 send: (request, signal) =>
                     callMethod(
                         methodsUrl,
@@ -152,18 +153,6 @@ export function Form({
                         },
                         signal,
                     ),
-                render: (rendered) => {
-                    // Queued requests can finish before React renders again.
-                    setValues(
-                        latestValues.current,
-                        'schema' in rendered
-                            ? rendered.schema
-                            : replaceNodes(
-                                  latestSchema.current,
-                                  rendered.nodes,
-                              ),
-                    )
-                },
                 failed: (error) => setFailure(failureMessage(error)),
                 succeeded: () => setFailure(null),
             },
@@ -175,14 +164,14 @@ export function Form({
     }, [methodsUrl, componentKey])
 
     useEffect(() => {
-        if (saves === 0) {
+        if (status !== 'saved') {
             return
         }
 
-        const timer = setTimeout(() => setSaves(0), 2000)
+        const timer = setTimeout(() => setStatus('idle'), 2000)
 
         return () => clearTimeout(timer)
-    }, [saves])
+    }, [status])
 
     // Reveal invalid fields' disclosure ancestors before trying to focus them.
     useEffect(() => {
@@ -249,14 +238,19 @@ export function Form({
             value={{
                 values,
                 shownValues: shown,
-                // A callback, so a dot in `name` isn't read as a path into nested data.
-                setValue: (name, value) =>
-                    setValues({ ...latestValues.current, [name]: value }),
                 errors,
-                changed: (name) => updates.current?.changed(name),
-                update: () => {
-                    // The form shows the failure, and the changes wait for the next update.
-                    updates.current?.update().catch(() => {})
+                applyingChange: (name) => updates.current?.applyingChange(name),
+                setValue: (name, value) => {
+                    setValues({ ...latestValues.current, [name]: value })
+                    const pending = updates.current
+                    if (!pending) return
+
+                    const batch = pending.changed(name)
+
+                    return () => {
+                        // The form shows the failure.
+                        pending.update(batch).catch(() => {})
+                    }
                 },
                 write: (key, method, methodArguments) => {
                     const pending = updates.current
@@ -302,7 +296,7 @@ export function Form({
 
                     const pending = updates.current
 
-                    if (saving || !pending) {
+                    if (blocked || !pending) {
                         return
                     }
 
@@ -313,41 +307,49 @@ export function Form({
                         focused:
                             event.currentTarget.ownerDocument.activeElement,
                     }
-                    setSaving(true)
-                    void pending
-                        .submit()
-                        .then(
-                            (response) => {
-                                setErrors(response.errors ?? {})
+                    setStatus('saving')
+                    void pending.submit().then(
+                        (response) => {
+                            setErrors(response.errors ?? {})
+                            setFormErrors(response.formErrors ?? [])
 
-                                if (response.errors) {
-                                    revealsInvalidFields.current = true
-                                } else {
-                                    setSaves((count) => count + 1)
-                                }
-                            },
-                            () => {},
-                        )
-                        .finally(() => setSaving(false))
+                            if (response.savedWithoutReload) {
+                                setStatus('savedWithoutReload')
+                            } else if (
+                                response.errors ||
+                                response.formErrors?.length
+                            ) {
+                                revealsInvalidFields.current = true
+                                setStatus('idle')
+                            } else {
+                                setStatus('saved')
+                            }
+                        },
+                        () => setStatus('idle'),
+                    )
                 }}
             >
                 <Schema schema={schema} columns={columns} />
                 <div className="fi-sc-actions">
-                    {/* Not `disabled`, which would drop focus from the button while it saves. */}
-                    <button
+                    <Button
                         type="submit"
-                        className="fi-btn"
-                        aria-disabled={saving || undefined}
+                        disabled={blocked}
+                        focusableWhenDisabled
                     >
                         {submitActionLabel}
-                    </button>
+                    </Button>
                     {/* Always rendered, so screen readers announce the text when it appears. */}
                     <p className="fi-fo-actions-message" role="status">
-                        {saves > 0 ? 'Saved.' : ''}
+                        {status === 'saved' ? 'Saved.' : ''}
                     </p>
-                    <p className="fi-fo-actions-error" role="alert">
-                        {failure ?? ''}
-                    </p>
+                    <div className="fi-fo-actions-error" role="alert">
+                        {status === 'savedWithoutReload'
+                            ? "Changes saved, but the form couldn't refresh. Reload the page before making more changes."
+                            : (failure ??
+                              messages.map((message) => (
+                                  <div key={message}>{message}</div>
+                              )))}
+                    </div>
                 </div>
             </form>
         </FormContext.Provider>

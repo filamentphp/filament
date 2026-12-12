@@ -22,6 +22,9 @@ type FormState struct {
 	// Every stored container is immutable. Forking a callback copies only
 	// this handle; writes replace the containers along their path.
 	root map[string]any
+	// During hooks and writing methods, true marks explicit writes and
+	// false marks containers created only to reach a descendant.
+	written map[string]bool
 }
 
 // NewFormState creates state detached from values, which may be nil.
@@ -85,7 +88,31 @@ func (s *FormState) String(path string) string {
 // Set sets the value at the state path path, such as nil to clear it. Later
 // reads see it.
 func (s *FormState) Set(path string, value any) {
+	if s.written != nil {
+		if previous, exists := getPath(s, path); exists {
+			switch previous.(type) {
+			case Items, map[string]any:
+				maps.DeleteFunc(s.written, func(key string, _ bool) bool { return strings.HasPrefix(key, path+".") })
+			}
+		}
+		for parent := path; strings.Contains(parent, "."); {
+			parent = parent[:strings.LastIndex(parent, ".")]
+			if _, exists := getPath(s, parent); exists {
+				break
+			}
+			s.written[parent] = false
+		}
+		s.written[path] = true
+	}
+	s.set(path, value)
+}
+
+func (s *FormState) set(path string, value any) {
 	s.root = setIn(s.root, strings.Split(path, "."), cloneStateValue(value)).(map[string]any)
+}
+
+func (s *FormState) sameValues(other *FormState) bool {
+	return reflect.DeepEqual(s.values(), other.values())
 }
 
 // decode copies the values into dst, such as a pointer to a struct with a
@@ -108,13 +135,7 @@ func (s *FormState) decode(dst any) error {
 		return err
 	}
 
-	// A pointer to a struct holds the struct's fields as the struct does.
-	target := reflect.TypeOf(dst).Elem()
-	for target.Kind() == reflect.Pointer {
-		target = target.Elem()
-	}
-
-	if missing := missingArgument(values, target); missing != "" {
+	if missing, invalid := missingArgument(values, reflect.TypeOf(dst).Elem()); invalid {
 		return fmt.Errorf("the field %q is missing or doesn't fit", missing)
 	}
 
@@ -167,6 +188,15 @@ func (i Items) MarshalJSON() ([]byte, error) {
 	buffer.WriteByte('}')
 
 	return buffer.Bytes(), nil
+}
+
+func (i Items) selectors(identity string) map[string]any {
+	selectors := make(map[string]any, len(i))
+	for _, item := range i {
+		selectors[item.Key] = item.Values[identity]
+	}
+
+	return selectors
 }
 
 // itemKeys returns the item keys in value: a repeater's, or a list of them as

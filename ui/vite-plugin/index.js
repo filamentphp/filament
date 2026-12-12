@@ -590,10 +590,8 @@ export default function filament(options = {}) {
                         try {
                             const relativePath = path.relative(source, file)
 
-                            if (
-                                name === packageName &&
-                                relativePath === 'package.json'
-                            ) {
+                            // Package names and component exports are resolved during configuration.
+                            if (relativePath === 'package.json') {
                                 await server.restart()
 
                                 return

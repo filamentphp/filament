@@ -47,12 +47,6 @@ export interface FormUpdatesOptions {
         request: WriteRequest,
         signal: AbortSignal,
     ) => Promise<MethodResponse<unknown>>
-    /** Shows the form the server rendered again: all of it, or some nodes. */
-    render: (
-        rendered:
-            | { schema: SchemaComponent[] }
-            | { nodes: Record<string, SchemaComponent> },
-    ) => void
     /** Reports a failed request. */
     failed: (error: unknown) => void
     /**
@@ -92,11 +86,18 @@ class FormResponseError extends Error {}
 export class FormUpdates {
     // Each changed field's state path, in the order of its last change.
     private changes: string[] = []
+    private batch = 0
     private queue: Promise<unknown> = Promise.resolve()
     private readonly destroyed = new AbortController()
     private readonly options: FormUpdatesOptions
     // The values the server last saw, which tell what changed since.
     private serverValues: Record<string, FormValue>
+    // Only set while rendering a response, before the next write can run.
+    private applying?: {
+        sent: Record<string, FormValue>
+        current: Record<string, FormValue>
+        component?: string
+    }
     // Whether the last request failed with a refusal, which dropped its
     // changes, and hasn't been followed by a success.
     private showsRefusal = false
@@ -109,9 +110,25 @@ export class FormUpdates {
         this.serverValues = serverValues
     }
 
-    /** Adds the field at the state path `name` to the changes to send. */
-    changed(name: string): void {
+    /** Adds `name` to the changes to send and returns their batch for a delayed update. */
+    changed(name: string): number {
         this.changes = [...this.changes.filter((other) => other !== name), name]
+
+        return this.batch
+    }
+
+    /** The field just before the response being applied, for layout effects. */
+    applyingChange(name: string) {
+        if (!this.applying) return
+
+        const { sent, current, component } = this.applying
+        const previous = ownValue(current, name)
+
+        return {
+            component,
+            previous,
+            edited: !sameValue(previous, ownValue(sent, name)),
+        }
     }
 
     /**
@@ -119,13 +136,13 @@ export class FormUpdates {
      * response, or to `null` when there was nothing to send. It fails after
      * 30 seconds without a response.
      */
-    update(): Promise<MethodResponse<unknown> | null> {
-        return this.enqueue({ method: 'afterStateUpdated' })
+    update(batch = this.batch): Promise<MethodResponse<unknown> | null> {
+        return this.enqueue({ method: 'afterStateUpdated' }, batch)
     }
 
     /**
      * Submits the form with the changes when the request's turn comes, and
-     * resolves to the response, which holds `errors` or `submitted`.
+     * resolves to validation messages, a reloaded form or a save without a reload.
      */
     submit(): Promise<MethodResponse<unknown>> {
         return this.enqueue({ method: 'submit' }) as Promise<
@@ -155,8 +172,39 @@ export class FormUpdates {
         this.destroyed.abort()
     }
 
-    private enqueue(call: Call): Promise<MethodResponse<unknown> | null> {
-        const task = this.queue.then(() => this.send(call))
+    private enqueue(
+        call: Call,
+        batch?: number,
+    ): Promise<MethodResponse<unknown> | null> {
+        const schema = call.component && this.options.schema?.()
+        const values = schema && this.options.values()
+
+        // Another request may already have sent this batch by the time a
+        // debounce or blur reaches the front of the queue. Leave newer edits alone.
+        const task = this.queue.then(() => {
+            if (batch !== undefined && batch !== this.batch) return null
+
+            if (schema && values && !this.destroyed.signal.aborted) {
+                const current = this.options.values()
+                const rendered = this.options.schema!()
+
+                if (
+                    (current !== values || rendered !== schema) &&
+                    !sameValue(
+                        writeTarget(call, schema, values) ?? [],
+                        writeTarget(call, rendered, current) ?? [],
+                    )
+                ) {
+                    const failure = new FormResponseError(
+                        'The list changed. Check the items and try again.',
+                    )
+                    this.options.failed(failure)
+                    throw failure
+                }
+            }
+
+            return this.send(call)
+        })
         this.queue = task.catch(() => {})
 
         return task
@@ -191,6 +239,8 @@ export class FormUpdates {
 
             return null
         }
+
+        this.batch++
 
         // Only unmounting, or an update that hangs, ends it, since the server
         // runs the hooks once it's sent. `AbortSignal.any()` is newer than the
@@ -260,6 +310,12 @@ export class FormUpdates {
         // The form may have unmounted while the response was read.
         this.destroyed.signal.throwIfAborted()
 
+        if (response.savedWithoutReload) {
+            // A queued write could repeat a create against the old form.
+            this.destroy()
+            return response
+        }
+
         try {
             // A submit's response holds every value as it loads again, so the
             // values it doesn't hold go; an update's, only those its hooks
@@ -272,15 +328,13 @@ export class FormUpdates {
                     ? replaceNodes(this.options.schema(), response.nodes ?? {})
                     : Object.values(response.nodes ?? {}))
 
+            const current = this.options.values()
+            this.applying = { sent, current, component }
+
             if (reloaded) {
                 this.serverValues = reloaded
                 this.options.setValues(
-                    mergeReloadedState(
-                        this.options.values(),
-                        sent,
-                        reloaded,
-                        returnedSchema,
-                    ),
+                    mergeReloadedState(current, sent, reloaded, returnedSchema),
                     returnedSchema,
                 )
             } else {
@@ -293,8 +347,6 @@ export class FormUpdates {
                 )
 
                 if (changedNames.length > 0) {
-                    const current = this.options.values()
-
                     this.options.setValues(
                         withoutRemovedItems(
                             mergeReturnedState(
@@ -308,13 +360,9 @@ export class FormUpdates {
                         ),
                         returnedSchema,
                     )
+                } else if (schema || response.nodes) {
+                    this.options.setValues(current, returnedSchema)
                 }
-            }
-
-            if (schema) {
-                this.options.render({ schema })
-            } else if (response.nodes) {
-                this.options.render({ nodes: response.nodes })
             }
 
             this.showsRefusal = false
@@ -322,6 +370,11 @@ export class FormUpdates {
 
             return response
         } catch (error) {
+            if (response.submitted) {
+                this.destroyed.abort(error)
+                return { result: response.result, savedWithoutReload: true }
+            }
+
             const failure = new FormResponseError(
                 "The form couldn't be updated. Reload the page to continue.",
                 { cause: error },
@@ -331,7 +384,48 @@ export class FormUpdates {
             this.destroyed.abort(failure)
             this.options.failed(failure)
             throw failure
+        } finally {
+            this.applying = undefined
         }
+    }
+}
+
+/** The item keys and record selectors a queued write depends on, including outer lists. */
+function writeTarget(
+    call: Call,
+    schema: SchemaComponent[],
+    values: Record<string, FormValue>,
+): FormValue[] | undefined {
+    for (const node of schema) {
+        if (node.hidden) continue
+
+        const own = node.key === call.component
+        const target = own ? [] : writeTarget(call, node.schema ?? [], values)
+        if (!target) continue
+
+        // Appending an item doesn't refer to any existing key in this list.
+        if (own && !Object.keys(call.arguments ?? {}).length) return target
+
+        if (
+            'name' in node.props &&
+            typeof node.props.name === 'string' &&
+            node.schema?.some((child) => 'item' in child.props)
+        ) {
+            const { name, itemIdentity } = node.props
+            const items = ownValue(values, name)
+            target.push(name, items ?? null)
+
+            if (typeof itemIdentity === 'string' && Array.isArray(items)) {
+                for (const item of items) {
+                    if (typeof item !== 'string') continue
+
+                    const path = `${name}.${item}.${itemIdentity}`
+                    target.push(ownValue(values, path) ?? null)
+                }
+            }
+        }
+
+        return target
     }
 }
 

@@ -70,6 +70,8 @@ class FilamentServiceProvider extends ServiceProvider
                         Section::make()->description('Delivery notes')->schema([Text::make('A description can stand on its own.')]),
                         Form::make('billing')
                             ->submitActionLabel('Save billing')
+                            ->fillUsing(static fn (Request $request) => $request->session()->get('sections-billing', []))
+                            ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('sections-billing', $data))
                             ->schema([
                                 Select::make('presentation')->options(['card' => 'Standard card', 'aside' => 'Aside', 'headerless' => 'Headerless'])->default('card'),
                                 Section::make('Billing')
