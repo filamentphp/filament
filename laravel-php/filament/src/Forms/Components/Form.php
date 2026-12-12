@@ -175,26 +175,41 @@ class Form extends Component
     {
         $filled = [];
         $filledItems = [];
+        $attributeCollections = [];
         $defaultCollections = [];
         $itemSources = new State;
 
         for ($pass = 0; $pass < 32; $pass++) {
             $tree = $this->tree($context, $state, $key, isBrowserInput: $isBrowserInput);
             $missing = [];
+            $replaced = [];
 
             foreach ($tree->fieldsForFill() as $entry) {
-                $fromFill = array_any($filledItems, static fn (string $parent): bool => str_starts_with($entry->path, $parent . '.'));
+                if ($replaced !== [] && $this->hasAncestorPath($replaced, $entry->path)) {
+                    // Resolve the children again with the relationship's selectors and subjects.
+                    unset($filled[$entry->path], $filledItems[$entry->path], $attributeCollections[$entry->path], $defaults[$entry->path], $defaultCollections[$entry->path]);
+
+                    continue;
+                }
+
+                /** @var Field $field */
+                $field = $entry->component;
+                $fromFill = $filledItems !== [] && $this->hasAncestorPath($filledItems, $entry->path);
                 $filling = $convert || $fromFill;
 
-                if ($filling ? isset($filled[$entry->path]) : $state->has($entry->path)) {
+                // A later schema pass can reveal a relationship where a plain repeater already supplied a value.
+                if (isset($attributeCollections[$entry->path]) && $field->getRelationship() !== null) {
+                    $replaced[$entry->path] = true;
+                    unset($attributeCollections[$entry->path], $defaults[$entry->path], $defaultCollections[$entry->path]);
+                } elseif ($filling ? isset($filled[$entry->path]) : $state->has($entry->path)) {
                     continue;
                 }
 
                 // Place source values first, so defaults can read later filled fields.
-                /** @var Field $field */
-                $field = $entry->component;
-
-                if ($fromFill) {
+                if ($filling && isset($replaced[$entry->path])) {
+                    $has = false;
+                    $value = null;
+                } elseif ($fromFill) {
                     $has = $itemSources->has($entry->path);
                     $value = $itemSources->get($entry->path);
                 } elseif ($source instanceof Closure) {
@@ -262,11 +277,15 @@ class Form extends Component
 
                 $filled[$entry->path] = true;
 
+                if ($this->persistence !== null && $entry->isAttributeCollection()) {
+                    $attributeCollections[$entry->path] = true;
+                }
+
                 if (($filling || ! $has) && ! $cachedDefault && $field->getItemSchema() !== null) {
-                    $filledItems[] = $entry->path;
+                    $filledItems[$entry->path] = true;
 
                     if (! $has) {
-                        $defaultCollections[] = $entry->path;
+                        $defaultCollections[$entry->path] = $entry->path;
                     }
                     $items = Items::keyed($value);
                     $itemSources->set($entry->path, $items);
@@ -526,13 +545,10 @@ class Form extends Component
                 return [false, null];
             }
 
-            // A newly revealed relationship has no initial list. Its authorized item supplies protected values instead.
-            if ($this->persistence !== null && $ancestor->component->getRelationship() !== null && ! $initial->has($prefix)) {
-                return [false, null];
-            }
+            $items = Items::keyed($initial->get($prefix));
             $matched = null;
 
-            foreach (Items::keyed($initial->get($prefix)) as $itemKey => $item) {
+            foreach ($items as $itemKey => $item) {
                 $candidate = $item[$identity] ?? null;
 
                 if ((is_string($selector) || is_int($selector)) && (is_string($candidate) || is_int($candidate)) && (string) $selector === (string) $candidate) {
@@ -543,6 +559,12 @@ class Form extends Component
             }
 
             if ($matched === null) {
+                // A newly revealed relationship may have only a plain helper's rows at its initial path.
+                // Its authorized items supply protected values when there are no initial selectors.
+                if ($this->persistence !== null && $ancestor->component->getRelationship() !== null && ! array_any($items, static fn (array $item): bool => array_key_exists($identity, $item))) {
+                    return [false, null];
+                }
+
                 throw ValidationException::withMessages([$entry->path => 'The record identifier is invalid.']);
             }
             $loaded[$index] = $matched;
@@ -657,6 +679,27 @@ class Form extends Component
 
         // Keep writes separate from defaults: conversion can reveal fields or protect values that defaults read.
         $written = $state;
+
+        // A hook can reveal the relationship between fills. An unchanged helper default is not a list written by the hook.
+        if ($this->persistence !== null && ($subjectsChanged || $before->all() !== $state->all())) {
+            [, , $afterHooks] = $this->resolved($context, $state, $key, $memo);
+            $values = $state->all();
+
+            foreach ($tree->fieldsForFill() as $field) {
+                $path = $field->path;
+
+                if (! $field->isAttributeCollection() || array_key_exists($path, $request['state']) || $before->get($path) !== $state->get($path)) {
+                    continue;
+                }
+
+                if (array_any($afterHooks[$path] ?? [], static fn (ResolvedComponent $entry): bool => $entry->component->getRelationship() !== null)) {
+                    Arr::forget($values, $path);
+                }
+            }
+
+            $written = new State($values);
+        }
+
         $originals = [];
 
         for ($pass = 0; $pass < 32; $pass++) {

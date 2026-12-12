@@ -6,6 +6,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
+use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
@@ -488,6 +489,47 @@ it('retains the mapped rows when a helper repeater shares a revealed relationshi
         ->and($comment->fresh()?->body)->toBe('Edited')
         ->and($post->fresh()->notes)->toBe($submitHelper ? [['_record' => $comment->id, 'body' => 'Edited', 'caption' => 'Caption']] : []);
 })->with(['helper first' => true, 'relationship first' => false])->with(['both submitted' => true, 'relationship only' => false]);
+
+it('reveals a relationship after a hidden helper has already filled its path', function (bool $helperFirst, bool $viaHook): void {
+    $post = PersistedPost::create(['title' => 'Parent', 'notes' => []]);
+    $comment = $post->comments()->create(['body' => 'Stored', 'position' => 7]);
+    $helper = Repeater::make('notes')->key('helper')->hidden()->submitted(false)->schema([TextInput::make('body')]);
+    $section = Section::make('Notes')->schema(static fn (Get $get): array => $get('show') === 'yes' ? [
+        Repeater::make('notes')->key('mapped')->relationship('comments')->schema([
+            TextInput::make('body'),
+            TextInput::make('position')->disabled()->submittedWhenDisabled(),
+        ]),
+    ] : []);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('show')->live()->submitted(false),
+        TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set): void {
+            $set('show', 'yes');
+        }),
+        ...($helperFirst ? [$helper, $section] : [$section, $helper]),
+    ]));
+
+    $initial = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($initial)->not->toHaveKey('notes');
+    $updated = $viaHook ? 'trigger' : 'show';
+    $state = [...$initial, $updated => 'yes'];
+    $changes = $this->postJson('/admin/persistence', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => [$updated], 'state' => $state,
+    ])->assertOk()->json('state');
+    expect($changes)->toMatchArray(['notes' => ['0'], 'notes.0._record' => $comment->id, 'notes.0.body' => 'Stored', 'notes.0.position' => '7']);
+
+    $submit = ['component' => 'form', 'method' => 'submit'];
+    $state = [...$state, ...$changes];
+    $this->postJson('/admin/persistence', [...$submit, 'state' => $state])->assertOk()->assertJsonStructure(['submitted']);
+    expect($comment->fresh()?->body)->toBe('Stored');
+
+    $this->postJson('/admin/persistence', [...$submit, 'state' => [
+        ...$state, 'notes.0.body' => 'Edited', 'notes.0.position' => '99',
+    ]])->assertOk()->assertJsonStructure(['submitted']);
+    expect($comment->fresh()->only(['body', 'position']))->toBe(['body' => 'Edited', 'position' => 7]);
+
+    $this->postJson('/admin/persistence', [...$submit, 'state' => ['show' => 'yes', 'notes' => []]])->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->comments()->count())->toBe(0);
+})->with(['helper first' => true, 'relationship first' => false])->with(['direct' => false, 'hook' => true]);
 
 it('loads a newly revealed nested relationship for the selected parent without replacing its edits', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
