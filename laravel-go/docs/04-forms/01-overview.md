@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `NewForm()`, passing its [key](../schemas/overview#keys), and add it to a page's schema:
+A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `NewForm()`, passing its [key](../schemas/overview#setting-component-keys), and add it to a page's schema:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -37,7 +37,7 @@ func Settings() *filament.Page {
 
 For native model writes, you may opt into [persistence](persistence) instead of `FillUsing()` and `SubmitUsing()`. Each form then creates or updates its own root and mapped owned relationships. [Subjects](subjects) alone remain passive.
 
-## Form fields
+## Adding fields
 
 Filament provides these fields:
 
@@ -47,7 +47,7 @@ Filament provides these fields:
 
 You may also build your own [custom fields](custom-fields).
 
-A field's name is its [state path](../schemas/overview#state-paths) relative to the components around it, and its [key](../schemas/overview#keys) unless you set another.
+A field's name is its [state path](../schemas/overview#nesting-state) relative to the components around it, and its [key](../schemas/overview#setting-component-keys) unless you set another.
 
 ## Filling a form
 
@@ -87,7 +87,7 @@ filament.NewTextInput("slug").
 	})
 ```
 
-The callback receives an isolated, field-scoped context. Return the transformed value; changes to `ctx.State` do not change other fields. It doesn't run on browser-submitted values, values written by hooks or methods, or old-value normalization. A repeater's callback receives the loaded list or object before Filament assigns item keys, and its child fields fill from the transformed items. Calling `FillUsing()` again replaces the previous callback.
+Return the transformed value; changes to the callback's state do not affect other fields. The callback does not run on browser input, hook or method writes, or old-value normalization. On a repeater, it transforms loaded items before they receive keys and their child fields fill. Each `FillUsing()` call replaces the previous callback.
 
 <DynamicSetting language="go" methods="FillUsing()" expressions="none" />
 
@@ -137,10 +137,10 @@ import (
 filament.NewForm("settings").
 	SubmitUsing(func(ctx *filament.Context, submitted settings) error {
 		if submitted.SiteName == "admin" {
-			var invalid validation.Errors
-			invalid.Add("site_name", "This name is reserved.")
+			var validationErrors validation.Errors
+			validationErrors.Add("site_name", "This name is reserved.")
 
-			return &web.InputError{Fields: invalid}
+			return &web.InputError{Fields: validationErrors}
 		}
 
 		return nil
@@ -237,7 +237,7 @@ filament.NewTextInput("username").
 
 Validation stops at a field's first failing check, and each field shows one message. Rules skip a blank value unless they're presence rules such as `rule.Required`. A rule that returns an error other than a `*validation.Failure`, such as a failed query, fails the request. Calling `Rules()` again replaces the previous rules; the built-in checks remain.
 
-Rules check the field's value after its built-in conversion, such as an empty text input's `nil`, and before its `SubmitUsing()` callback. They check it within its container, the repeater item or the component with a [state path](../schemas/overview#state-paths) around it, or the form, so `field.Other()` reads a sibling by its name, as `ctx.Get()` does:
+Rules check the field's value after its built-in conversion, such as an empty text input's `nil`, and before its `SubmitUsing()` callback. They check it within its container, the repeater item or the component with a [state path](../schemas/overview#nesting-state) around it, or the form, so `field.Other()` reads a sibling by its name, as `ctx.Get()` does:
 
 ```go
 import (
@@ -369,9 +369,9 @@ filament.NewTextInput("slug").
 	SubmittedWhenDisabled(true)
 ```
 
-When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
+When a field that isn't disabled shares its [state path](../schemas/overview#nesting-state), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
 
-Keep protection callbacks consistent when a protected value resets to its server value. For example, disabling a status field only when its own value is `approved` can alternate between accepting that value and resetting it. Incoming browser state whose protected values do not settle within 32 passes fails with a `422` error on `state`. A cycle introduced by a hook or writing method remains a server error. Avoid these cycles by reading an independent controlling field or authorized server state instead.
+Do not make a field's protection depend on its own editable value. For example, disabling a status only when it is `approved` can alternate between accepting browser input and restoring the server value. Use an independent controlling field or authorized server state. Browser input that does not settle within 32 passes fails with `422` on `state`; a cycle introduced by a hook or writing method is a server error.
 
 ## Hiding a field
 
@@ -416,15 +416,20 @@ A field that is both hidden and disabled needs both methods. A [repeater](repeat
 You may transform a field's value before the submit handler receives it using the `SubmitUsing()` method, such as to hash a password. It runs only when the form saves, after validation and the field's built-in `SubmittedState()` conversion. Calling it again replaces the previous callback:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/hash"
+)
 
 filament.NewTextInput("password").
 	Password().
+	Submitted(filament.State("password").IsFilled()).
 	SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
-		// Hash `value`...
-		return value, nil
+		return hash.Make(ctx, value.(string))
 	})
 ```
+
+The field validates the value as text before the callback runs. `Submitted()` skips an empty password so it does not overwrite an existing hash.
 
 ### Leaving a field out of the submission
 
@@ -470,4 +475,4 @@ Read and write state through these methods rather than indexing a map. Reading a
 
 Use `ctx.State.All()` when you need an independent map of the whole form, such as to iterate over its values. Changes to that map do not update the form. Prefer `Get()` or `String()` when you only need one value, since `All()` copies the complete state. These values still come from the browser without validation; taking a snapshot does not authorize or validate them.
 
-Native scalars and containers keep their Go types when they can be copied independently. Objects with private reference fields enter state as their JSON data instead, so callbacks cannot share their private buffers: for example, `*big.Int` becomes `json.Number` and `time.Time` becomes an RFC 3339 string. This conversion happens in `Set()` and `NewFormState()`, including for objects inside collections; invalid JSON values still fail at the existing serialization boundary.
+State values must encode to JSON. Ordinary scalars and collections keep their Go types when they can be copied independently. Objects with private reference fields are converted to JSON data instead, including inside collections: for example, `*big.Int` becomes `json.Number` and `time.Time` becomes an RFC 3339 string. Do not rely on preserving such objects' native types in state.

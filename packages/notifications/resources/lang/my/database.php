@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'modal' => [
         'heading' => 'အသိပေးချက်များ',

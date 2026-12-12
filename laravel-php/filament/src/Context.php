@@ -212,7 +212,7 @@ class Context
         }
 
         static::$callbackParameters ??= new WeakMap;
-        $reflectedParameters = static::$callbackParameters[$value] ??= (new ReflectionFunction($value))->getParameters();
+        $reflectedParameters = static::$callbackParameters[$value] ??= new ReflectionFunction($value)->getParameters();
 
         if ($reflectedParameters === []) {
             return $value();

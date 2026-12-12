@@ -42,10 +42,16 @@ const TOO_LARGE: &str = "The POST data is too large.";
 /// Register each panel as a service provider:
 ///
 /// ```no_run
-/// # use laravel::Application;
-/// Application::configure().with_providers(|providers| {
-///     providers.add(filament::Panel::new("admin").pages([filament::Page::new("settings")]));
-/// });
+/// use filament::{Page, Panel};
+/// use laravel::Application;
+///
+/// Application::configure()
+///     .with_providers(|providers| {
+///         providers.add(
+///             Panel::new("admin")
+///                 .pages([Page::new("settings")]),
+///         );
+///     });
 /// ```
 ///
 /// When the app boots, the panel checks its pages, forms, and fields, and stops the app with a

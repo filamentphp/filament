@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Schemas\JsContent;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\Support\Htmlable;

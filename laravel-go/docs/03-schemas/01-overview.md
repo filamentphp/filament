@@ -4,15 +4,18 @@ title: Overview
 
 ## Introduction
 
-A schema is a list of components that make up a page's content, or the content of another component. Each component is sent to the browser as a node with a `type`, which selects the React component that renders it, that component's props, and the nodes of any components inside it:
+A schema is a list of components that make up a page or part of another component:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewPage("dashboard").Schema([]filament.Component{
-	filament.NewSection("Welcome").
-		Schema([]filament.Component{filament.NewText("Choose a page from the navigation to get started.")}),
-})
+filament.NewPage("dashboard").
+	Schema([]filament.Component{
+		filament.NewSection("Welcome").
+			Schema([]filament.Component{
+				filament.NewText("Choose a page from the navigation to get started."),
+			}),
+	})
 ```
 
 Filament provides these components:
@@ -35,9 +38,10 @@ import "github.com/filamentphp/filament-laravel-go"
 filament.NewSection("General").
 	Schema([]filament.Component{
 		filament.NewTextInput("site_name"),
-		filament.NewSelect("country").Options([]filament.SelectOption{
-			filament.NewSelectOption("gb", "United Kingdom"),
-		}),
+		filament.NewSelect("country").
+			Options([]filament.SelectOption{
+				filament.NewSelectOption("gb", "United Kingdom"),
+			}),
 	})
 ```
 
@@ -52,14 +56,15 @@ filament.NewSection("Contact").
 	Schema(filament.NewSchema([]filament.Component{
 		filament.NewTextInput("first_name"),
 		filament.NewTextInput("last_name"),
-	}).Columns(2))
+	}).
+		Columns(2))
 ```
 
 Columns apply at viewport widths of 64rem and above; narrower screens use one column. Component slices remain shorthand for a one-column schema. Columns arrange immediate children; nested schemas configure their layout independently. On a repeater, columns arrange the fields inside each item, not the list of items. `Columns()` panics for zero or negative counts.
 
-A `Schema` is reusable configuration. Assigning it snapshots its columns and component slice, so later calls to `Components()` or `Columns()` don't change earlier assignments. Resolving a callback snapshots its returned configuration too. Components themselves are shared, not cloned. Configure them before serving requests, and don't mutate shared configuration from request callbacks.
+A schema keeps the columns and component list it had when assigned or returned by a callback. Later changes to the `Schema` do not affect earlier assignments. Components themselves remain shared: configure them before serving requests, and do not mutate them from request callbacks.
 
-A `Schema` doesn't introduce a key, state path, subject, execution boundary or persistence scope. Each form still owns its state and persistence independently.
+A `Schema` only configures layout. It does not change component keys, state paths or subjects. Each form still owns its state and persistence independently.
 
 ## Coloring text
 
@@ -117,13 +122,13 @@ filament.NewText("Published").
 	Badge(true)
 ```
 
-The badge uses the shared badge typography unless you set `Size()` or `Weight()` explicitly. Gray badges use the theme's neutral badge colors. A badge is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
+Badges use the theme's badge typography unless you set `Size()` or `Weight()`. They display escaped text, not interactive controls or live announcements. Do not rely on a badge alone to announce a status change to screen reader users.
 
 The `Badge()` setting defaults to `false`. Pass `false` to return to ordinary text.
 
 <DynamicSetting language="go" methods="Badge()" expressions="browser" />
 
-## Keys
+## Setting component keys
 
 A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components#adding-methods) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:
 
@@ -131,11 +136,12 @@ A component's key addresses it on its page: the browser uses it to call the comp
 import "github.com/filamentphp/filament-laravel-go"
 
 // The text input's absolute key is `settings.billing.city`.
-filament.NewForm("settings").Schema([]filament.Component{
-	filament.NewSection("Billing").
-		Key("billing").
-		Schema([]filament.Component{filament.NewTextInput("city")}),
-})
+filament.NewForm("settings").
+	Schema([]filament.Component{
+		filament.NewSection("Billing").
+			Key("billing").
+			Schema([]filament.Component{filament.NewTextInput("city")}),
+	})
 ```
 
 - A form's key is the one you pass to `NewForm()`.
@@ -145,7 +151,7 @@ filament.NewForm("settings").Schema([]filament.Component{
 
 Two components with the same absolute key couldn't be told apart, so the panel reports them when the app starts.
 
-## State paths
+## Nesting state
 
 Keys and state paths are fixed configuration, not callbacks or expressions.
 
@@ -155,11 +161,12 @@ A field's state path says where its value lives in its form's state. It's the fi
 import "github.com/filamentphp/filament-laravel-go"
 
 // The text input's state path is `address.city`.
-filament.NewForm("settings").Schema([]filament.Component{
-	filament.NewSection("Address").
-		StatePath("address").
-		Schema([]filament.Component{filament.NewTextInput("city")}),
-})
+filament.NewForm("settings").
+	Schema([]filament.Component{
+		filament.NewSection("Address").
+			StatePath("address").
+			Schema([]filament.Component{filament.NewTextInput("city")}),
+	})
 ```
 
 The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `StatePath("address")`, the submit handler receives `{ "address": { "city": "York" } }`.
@@ -258,7 +265,8 @@ filament.NewSection("Billing").
 		}
 
 		if ctx.String("billing_type") == "company" {
-			fields = append(fields, filament.NewTextInput("company_name").Required(true))
+			fields = append(fields, filament.NewTextInput("company_name").
+				Required(true))
 		}
 
 		return fields, nil
@@ -269,10 +277,10 @@ Make the fields it reads [`Live()`](../forms/live-updates) to show the change at
 
 Return a `*Schema` instead of a slice to set columns along with its components, such as `return filament.NewSchema(fields).Columns(2), nil`. Section and custom-component schemas accept slices, `*Schema` values, or callbacks returning either, never expressions.
 
-The last `Schema()` call replaces the previous configuration, including when you switch between fixed components and callbacks. Replaced callbacks never run. Page and form schemas accept fixed component slices or `*Schema` values only; use a section inside them for request-dependent children. Callbacks aren't run during startup checks.
+Each `Schema()` call replaces the previous configuration. Page and form schemas accept only fixed component slices or `*Schema` values; put a section inside them for request-dependent content.
 
 <DynamicSetting language="go" methods="Schema()" expressions="none" />
 
-This support applies to sections and custom components. [Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept callbacks, resolved inside each item. Page and form schemas stay fixed.
+[Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept callbacks, resolved inside each item.
 
 A field that appears starts with its default, and one that disappears leaves the form's state, validation and submission. The components it returns can't be checked when the app starts, so two with the same key fail the request instead.

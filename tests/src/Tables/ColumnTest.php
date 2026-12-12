@@ -39,6 +39,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
 use Livewire\Component;
 use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\ExpectationFailedException;
 
 use function Filament\Tests\livewire;
 
@@ -1008,7 +1009,7 @@ describe('column properties and assertions', function (): void {
                 return $column->getPrefix() == 'unpublished';
             }, $unpublishedPost);
 
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('Failed asserting that a column with the name [title] and provided configuration exists on the [' . PostsTable::class . '] component');
 
         livewire(PostsTable::class)
@@ -1176,17 +1177,17 @@ describe('relationship columns', function (): void {
         // Create posts with those authors (posts table has searchable 'title' column)
         $postByAlice = Post::factory()->create([
             'author_id' => $userAlice->id,
-            'title' => 'Alice\'s Post',
+            'title' => "Alice's Post",
         ]);
 
         $postByBob = Post::factory()->create([
             'author_id' => $userBob->id,
-            'title' => 'Bob\'s Post',
+            'title' => "Bob's Post",
         ]);
 
         $postByCharlie = Post::factory()->create([
             'author_id' => $userCharlie->id,
-            'title' => 'Charlie\'s Post',
+            'title' => "Charlie's Post",
         ]);
 
         livewire(PostsTableWithQualifiedColumns::class)

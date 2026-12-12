@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Dotenv\Dotenv;
 
 define('TESTBENCH_WORKING_PATH', dirname(__DIR__));

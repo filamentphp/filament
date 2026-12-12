@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Restableix la teva contrasenya',
@@ -9,7 +11,7 @@ return [
     'actions' => [
 
         'login' => [
-            'label' => 'Tornar a l\'inici de sessió',
+            'label' => "Tornar a l'inici de sessió",
         ],
 
     ],
@@ -33,7 +35,7 @@ return [
     'notifications' => [
 
         'sent' => [
-            'body' => 'Si el teu compte no existeix, no rebràs l\'email.',
+            'body' => "Si el teu compte no existeix, no rebràs l'email.",
         ],
 
         'throttled' => [

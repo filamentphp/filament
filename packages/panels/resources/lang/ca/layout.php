@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'direction' => 'ltr',
@@ -19,7 +21,7 @@ return [
         ],
 
         'open_user_menu' => [
-            'label' => 'Menú de l\'usuari',
+            'label' => "Menú de l'usuari",
         ],
 
         'sidebar' => [

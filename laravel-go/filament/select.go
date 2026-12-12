@@ -32,11 +32,11 @@ func NewSelectOption(value, label string) SelectOption {
 type Select struct {
 	FieldBase[*Select]
 
-	value          Prop[string]
+	value          Prop[any]
 	placeholder    Prop[string]
 	multiple       Prop[bool]
 	searchable     Prop[bool]
-	defaulted      bool
+	hasDefault     bool
 	options        Prop[[]SelectOption]
 	search         func(ctx *Context, search string) ([]SelectOption, error)
 	resolveOptions func(ctx *Context, values []string) ([]SelectOption, error)
@@ -81,16 +81,26 @@ func NewSelect(name string) *Select {
 // ctx each time the form renders, or an [Expression] that the browser follows as
 // the user changes the form, such as a list for each country:
 //
-//	Options(filament.Switch(filament.State("country"), []filament.SelectOption{},
-//		filament.Case("uk", ukCities)))
+//	import "github.com/filamentphp/filament-laravel-go"
+//
+//	filament.NewSelect("city").
+//		Options(filament.Switch(
+//			filament.State("country"),
+//			[]filament.SelectOption{},
+//			filament.Case("uk", []filament.SelectOption{
+//				filament.NewSelectOption("london", "London"),
+//				filament.NewSelectOption("edinburgh", "Edinburgh"),
+//			}),
+//		))
 //
 // A submitted value must be one of them unless you set [Select.SearchOptionsUsing].
 // Then these options appear when the search is empty, and
 // [Select.ResolveOptionsUsing] labels and validates every choice.
 //
-// Make each field a callback reads live with [Select.Live]. Values from
-// ctx.State come from the browser without validation after the page loads,
-// so authorize the user with ctx before querying with them.
+// Make each field a callback reads live with [FieldBase.Live] to refresh its
+// options when that field changes. Read values
+// with [Context.Get]. They come from the browser without validation, so
+// authorize the user with ctx before querying with them.
 func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, error) | Expression[[]SelectOption]](options V) *Select {
 	s.options = NewProp[[]SelectOption](options)
 	if fixedOptions, ok := any(options).([]SelectOption); ok {
@@ -181,14 +191,26 @@ func (s *Select) Multiple[V bool | func(ctx *Context) (bool, error) | Expression
 	return s
 }
 
-// Default sets the value the select starts with when the form has none:
-// a string, or a callback that works it out from ctx, such as from the user's
-// settings. An empty text chooses none. A multiple select starts with no
-// values, ignores a callback's, and can't have a fixed one.
-func (s *Select) Default[V string | func(ctx *Context) (string, error) | Expression[string]](value V) *Select {
-	s.value = NewProp[string](value)
-	text, ok := any(value).(string)
-	s.defaulted = ok && text != ""
+// Default sets the initial choice or ordered choices: text, a list of text,
+// a callback, or an expression. Only a missing value uses the default; explicit
+// nil and empty lists don't. The current mode converts a list to its first
+// choice or text to a one-item list.
+func (s *Select) Default[V string | []string | func(ctx *Context) (string, error) | func(ctx *Context) ([]string, error) | Expression[string] | Expression[[]string]](value V) *Select {
+	s.hasDefault = true
+	switch value := any(value).(type) {
+	case string:
+		s.value = fixed[any](value)
+	case []string:
+		s.value = fixed[any](slices.Clone(value))
+	case func(*Context) (string, error):
+		s.value = Prop[any]{using: func(ctx *Context) (any, error) { return value(ctx) }}
+	case func(*Context) ([]string, error):
+		s.value = Prop[any]{using: func(ctx *Context) (any, error) { return value(ctx) }}
+	case Expression[string]:
+		s.value = Prop[any]{expr: value.node}
+	case Expression[[]string]:
+		s.value = Prop[any]{expr: value.node}
+	}
 
 	return s
 }
@@ -392,17 +414,22 @@ func (s *Select) SubmittedState(ctx *Context, value any) (any, error) {
 
 // DefaultState returns Default's value, or nothing chosen.
 func (s *Select) DefaultState(ctx *Context) (any, error) {
-	multiple, err := s.multiple.resolve(ctx, ctx.State)
-	if err != nil || multiple {
-		return []any{}, err
+	if s.hasDefault {
+		value, err := s.value.resolve(ctx, ctx.State)
+		if err != nil {
+			return nil, err
+		}
+
+		value, err = normalize(value)
+		if err != nil || s.fillUsing != nil {
+			return value, err
+		}
+		if value != "" {
+			return s.BrowserState(ctx, value)
+		}
 	}
 
-	value, err := s.value.resolve(ctx, ctx.State)
-	if err != nil || value == "" {
-		return nil, err
-	}
-
-	return value, nil
+	return s.BrowserState(ctx, nil)
 }
 
 // ValidateState checks each chosen value is one of the options, or one
@@ -474,7 +501,7 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 }
 
 // Problems reports a select that searches the server without
-// ResolveOptionsUsing, or the reverse, and a multiple select with a default.
+// ResolveOptionsUsing, or the reverse.
 func (s *Select) Problems() []string {
 	var problems []string
 
@@ -491,10 +518,6 @@ func (s *Select) Problems() []string {
 
 	if limit, ok := s.optionsLimit.Value(); ok && limit < 0 {
 		problems = append(problems, "its OptionsLimit is negative; use 0 to show every match")
-	}
-
-	if multiple, ok := s.multiple.Value(); ok && multiple && s.defaulted {
-		problems = append(problems, "it has Default, which a multiple select doesn't support")
 	}
 
 	if forms, ok := s.messages.searchResults.Value(); ok && len(forms) > 0 {

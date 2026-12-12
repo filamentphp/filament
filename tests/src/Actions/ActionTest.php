@@ -41,6 +41,7 @@ use Illuminate\Support\Str;
 use Livewire\Attributes\Renderless;
 use Livewire\Component;
 use Livewire\Livewire;
+use PHPUnit\Framework\ExpectationFailedException;
 
 use function Filament\Tests\livewire;
 
@@ -1864,7 +1865,7 @@ describe('mounted action restoration', function (): void {
             ->and($livewire->getSchema('mountedActionSchema1'))->toBeNull();
     })->with(['hidden', 'invisible', 'disabled', 'unauthorized', 'notification', 'tooltip'])->with(['missing', 'registered']);
 
-    it('sends the authorization notification before validating the action\'s `Form` component', function (): void {
+    it("sends the authorization notification before validating the action's `Form` component", function (): void {
         livewire(RestoredFormComponentActions::class)
             ->call('mountAction', 'secret', [], ['schemaComponent' => 'form.details'])
             ->assertNotified('Access revoked')
@@ -1930,11 +1931,11 @@ describe('mounted action restoration', function (): void {
     })->with([
         'restricted before the field update' => [['restriction' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
         'restricted after the field update' => [['mountedActions.0.data.value' => 'changed', 'restriction' => 'unauthorized']],
-        'restricted by another property\'s update hook between field updates' => [['mountedActions.0.data.note' => 'changed', 'nextRestriction' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
-        'restricted by an earlier field\'s update hook' => [['mountedActions.0.data.choice' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
+        "restricted by another property's update hook between field updates" => [['mountedActions.0.data.note' => 'changed', 'nextRestriction' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
+        "restricted by an earlier field's update hook" => [['mountedActions.0.data.choice' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
     ]);
 
-    it('does not run modal field update hooks after the component\'s own update hook makes the action unavailable', function (string $component): void {
+    it("does not run modal field update hooks after the component's own update hook makes the action unavailable", function (string $component): void {
         livewire($component)
             ->mountAction('restricted')
             ->update(updates: [
@@ -1949,7 +1950,7 @@ describe('mounted action restoration', function (): void {
         '`updatedMountedActions0DataNote()`' => RestoredActionsWithUpdatedModalFieldHook::class,
     ]);
 
-    it('does not run modal field update hooks after the component\'s `updated()` hook makes the action unavailable between modal field updates', function (): void {
+    it("does not run modal field update hooks after the component's `updated()` hook makes the action unavailable between modal field updates", function (): void {
         livewire(RestoredActionsWithUpdatedHook::class)
             ->mountAction('restricted')
             ->update(updates: [
@@ -1961,7 +1962,7 @@ describe('mounted action restoration', function (): void {
             ->assertSet('mountedActions', []);
     });
 
-    it('checks the mounted actions once for all of a request\'s modal field updates', function (): void {
+    it("checks the mounted actions once for all of a request's modal field updates", function (): void {
         $component = livewire(RestoredActions::class)->mountAction('restricted');
 
         $countAuthorizationChecks = fn (array $data): int => $component
@@ -2356,7 +2357,7 @@ describe('actions mounted from a URL query parameter', function (): void {
 });
 
 describe('validation', function (): void {
-    it('can validate an action\'s data', function (): void {
+    it("can validate an action's data", function (): void {
         livewire(Actions::class)
             ->callAction('data', data: [
                 'payload' => null,
@@ -2448,7 +2449,7 @@ describe('notifications', function (): void {
             ->callAction('two-notifications')
             ->assertNotified('First notification');
 
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('A notification was not sent');
 
         livewire(Actions::class)
@@ -2482,17 +2483,17 @@ describe('notifications', function (): void {
                 Notification::make()
                     ->title('A notification')
                     ->success(),
-            ))->toThrow('PHPUnit\Framework\ExpectationFailedException', 'The notification with the given configuration was sent');
+            ))->toThrow(ExpectationFailedException::class, 'The notification with the given configuration was sent');
     });
 
     it('rejects `assertNotNotified()` when a matching notification title was sent', function (): void {
         expect(fn () => livewire(Actions::class)
             ->callAction('shows-notification-with-id')
-            ->assertNotNotified('A notification'))->toThrow('PHPUnit\Framework\ExpectationFailedException', 'The notification with the given title was sent');
+            ->assertNotNotified('A notification'))->toThrow(ExpectationFailedException::class, 'The notification with the given title was sent');
     });
 
     it('will raise an exception if a notification was not sent checking notification object', function (): void {
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('A notification was not sent');
 
         livewire(Actions::class)
@@ -2505,7 +2506,7 @@ describe('notifications', function (): void {
     });
 
     it('will raise an exception if a notification was not sent checking notification title', function (): void {
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('A notification was not sent');
 
         livewire(Actions::class)
@@ -2514,7 +2515,7 @@ describe('notifications', function (): void {
     });
 
     it('will raise an exception if a notification was sent checking with a different notification title', function (): void {
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('A notification was not sent');
 
         livewire(Actions::class)
@@ -2535,7 +2536,7 @@ describe('notifications', function (): void {
                     ->success(),
             );
 
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('A notification was not sent');
 
         livewire(Actions::class)

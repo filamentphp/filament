@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Actions\Action;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Concerns\InteractsWithSchemas;

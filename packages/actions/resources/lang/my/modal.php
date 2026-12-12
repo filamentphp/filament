@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'confirmation' => 'ဒီလိုလုပ်ချင်တာသေချာလား',
     'actions' => [

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Infolists\Entries;
 
 use Filament\Actions\Action;
@@ -116,7 +118,7 @@ class EntrySchema
                 ->schema([
                     TextEntry::make('name')
                         ->state('Dan Harrin')
-                        ->belowContent('This is the user\'s full name.'),
+                        ->belowContent("This is the user's full name."),
                 ]),
             Group::make()
                 ->id('componentBelowContent')
@@ -126,7 +128,7 @@ class EntrySchema
                 ->schema([
                     TextEntry::make('name')
                         ->state('Dan Harrin')
-                        ->belowContent(Text::make('This is the user\'s full name.')->weight(FontWeight::Bold)),
+                        ->belowContent(Text::make("This is the user's full name.")->weight(FontWeight::Bold)),
                 ]),
             Group::make()
                 ->id('actionBelowContent')
@@ -148,7 +150,7 @@ class EntrySchema
                         ->state('Dan Harrin')
                         ->belowContent([
                             Icon::make(Heroicon::InformationCircle),
-                            'This is the user\'s full name.',
+                            "This is the user's full name.",
                             Action::make('generate'),
                         ]),
                 ]),
@@ -162,14 +164,14 @@ class EntrySchema
                         ->state('Dan Harrin')
                         ->belowContent(Schema::end([
                             Icon::make(Heroicon::InformationCircle),
-                            'This is the user\'s full name.',
+                            "This is the user's full name.",
                             Action::make('generate'),
                         ])),
                     TextEntry::make('name')
                         ->state('Dan Harrin')
                         ->belowContent(Schema::between([
                             Icon::make(Heroicon::InformationCircle),
-                            'This is the user\'s full name.',
+                            "This is the user's full name.",
                             Action::make('generate'),
                         ])),
                     TextEntry::make('name')
@@ -178,7 +180,7 @@ class EntrySchema
                             Flex::make([
                                 Icon::make(Heroicon::InformationCircle)
                                     ->grow(false),
-                                'This is the user\'s full name.',
+                                "This is the user's full name.",
                             ]),
                             Action::make('generate'),
                         ])),
@@ -193,7 +195,7 @@ class EntrySchema
                         ->state('Dan Harrin')
                         ->aboveLabel([
                             Icon::make(Heroicon::Star),
-                            'This is the content above the entry\'s label',
+                            "This is the content above the entry's label",
                         ]),
                 ]),
             Group::make()
@@ -216,7 +218,7 @@ class EntrySchema
                         ->state('Dan Harrin')
                         ->afterLabel([
                             Icon::make(Heroicon::Star),
-                            'This is the content after the entry\'s label',
+                            "This is the content after the entry's label",
                         ]),
                 ]),
             Group::make()
@@ -229,7 +231,7 @@ class EntrySchema
                         ->state('Dan Harrin')
                         ->afterLabel(Schema::start([
                             Icon::make(Heroicon::Star),
-                            'This is the content after the entry\'s label',
+                            "This is the content after the entry's label",
                         ])),
                 ]),
             Group::make()
@@ -242,7 +244,7 @@ class EntrySchema
                         ->state('Dan Harrin')
                         ->belowLabel([
                             Icon::make(Heroicon::Star),
-                            'This is the content below the entry\'s label',
+                            "This is the content below the entry's label",
                         ]),
                 ]),
             Group::make()
@@ -255,7 +257,7 @@ class EntrySchema
                         ->state('Dan Harrin')
                         ->belowLabel([
                             Icon::make(Heroicon::Star),
-                            'This is the content above the entry\'s content',
+                            "This is the content above the entry's content",
                         ]),
                 ]),
             Group::make()

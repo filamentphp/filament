@@ -50,20 +50,22 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 /// fields implement it, and so does a custom field:
 ///
 /// ```no_run
-/// # use filament::Context;
-/// # use filament::forms::{BoxFuture, Field, FieldBase, ResolvedField};
-/// # use filament::props::{Prop, Props};
+/// use filament::forms::{BoxFuture, Field, FieldBase, FieldName, ResolvedField};
+/// use filament::props::{Prop, Props};
+/// use filament::{Context, field_builders};
+///
 /// #[derive(Clone, Debug)]
 /// pub struct Rating {
 ///     field: FieldBase,
 ///     stars: Prop<u8>,
 /// }
 ///
-/// filament::field_builders!(Rating);
-///
 /// impl Rating {
-///     pub fn new(name: impl Into<filament::forms::FieldName>) -> Self {
-///         Self { field: FieldBase::new("rating", name), stars: Prop::fixed(5) }
+///     pub fn new(name: impl Into<FieldName>) -> Self {
+///         Self {
+///             field: FieldBase::new("rating", name),
+///             stars: Prop::fixed(5),
+///         }
 ///     }
 ///
 ///     /// Sets how many stars the user chooses from: a number, a closure, or an
@@ -84,9 +86,14 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 ///     }
 ///
 ///     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
-///         Box::pin(Props::new().prop("stars", &self.stars, context))
+///         Box::pin(
+///             Props::new()
+///                 .prop("stars", &self.stars, context),
+///         )
 ///     }
 /// }
+///
+/// field_builders!(Rating);
 /// ```
 ///
 /// [`field_builders!`](crate::field_builders) gives it the builders every field has, such as
@@ -156,9 +163,8 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         BTreeMap::new()
     }
 
-    /// What's wrong with the field's setup, each as a sentence about the field, such as
-    /// "it has `default()`, which a multiple select doesn't support". The panel's startup check
-    /// reports them. None by default.
+    /// Each problem with the field's setup, as a sentence about the field. The panel reports
+    /// these at startup. None by default.
     fn problems(&self) -> Vec<String> {
         Vec::new()
     }

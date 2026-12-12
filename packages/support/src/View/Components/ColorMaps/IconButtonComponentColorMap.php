@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Support\View\Components\ColorMaps;
 
 use Filament\Support\Colors\Color;
@@ -7,11 +9,6 @@ use LogicException;
 
 class IconButtonComponentColorMap
 {
-    /**
-     * @var array<int, string>
-     */
-    protected array $palette;
-
     protected float $minContrastRatio = Color::WCAG_AA_NON_TEXT;
 
     protected ?string $lightSurface = null;
@@ -27,10 +24,7 @@ class IconButtonComponentColorMap
     /**
      * @param  array<int, string>  $palette
      */
-    final public function __construct(array $palette)
-    {
-        $this->palette = $palette;
-    }
+    final public function __construct(protected array $palette) {}
 
     /**
      * @param  array<int, string>  $palette

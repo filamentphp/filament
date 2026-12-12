@@ -12,7 +12,7 @@ import "github.com/filamentphp/filament-laravel-go"
 filament.NewTextInput("name")
 ```
 
-An empty text input submits `null`, not an empty string, so the value you save is `nil` when the user leaves it blank:
+An empty text input submits `null`, not an empty string. Use a pointer for optional text in your submit handler's input type:
 
 ```go
 type settings struct {
@@ -23,7 +23,7 @@ type settings struct {
 
 ## Setting the input type
 
-You may set what the input holds using the `InputType()` method, with one of `filament.InputTypeText` (the default), `InputTypeEmail`, `InputTypePassword`, `InputTypeTel`, `InputTypeURL`, `InputTypeNumeric` or `InputTypeInteger`. It sets the HTML input type, so phones show a matching keyboard, and the email, phone and URL types also validate the value. The `Email()`, `Password()`, `Tel()` and `URL()` methods are shortcuts, and [numbers](#accepting-numbers) have their own:
+Use `InputType()` with `filament.InputTypeText` (the default), `InputTypeEmail`, `InputTypePassword`, `InputTypeTel`, `InputTypeURL`, `InputTypeNumeric` or `InputTypeInteger`. The type controls how the browser presents the input; email, phone and URL types also validate the value. `Email()`, `Password()`, `Tel()` and `URL()` are shortcuts, and [numbers](#accepting-numbers) have their own:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -96,7 +96,7 @@ filament.NewTextInput("quantity").
 	MaxValue(100)
 ```
 
-A numeric input submits its number as decimal text, such as `"19.99"`. An integer input submits an `int64`. Either submits `nil` when the user leaves it empty:
+A numeric input submits decimal text, such as `"19.99"`; an integer input submits an `int64`. Both submit `nil` when empty. Required values can use scalars; optional values need pointers:
 
 ```go
 type product struct {
@@ -105,6 +105,8 @@ type product struct {
 	Weight   *string `json:"weight"`
 }
 ```
+
+In this example, make `quantity` and `price` required, while `weight` may be blank.
 
 Decode a numeric value into a `string`, or into a decimal type such as `decimal.Decimal` from `github.com/shopspring/decimal`. To store it as a float, convert it in [`SubmitUsing()`](overview#changing-a-fields-submitted-value).
 
@@ -143,6 +145,25 @@ filament.NewTextInput("price").
 A typed number snaps to the nearest step when the user leaves the input. A step that isn't positive counts as `1`.
 
 <DynamicSetting language="go" methods="Step()" expressions="browser" />
+
+## Copying the input value
+
+Use `Copyable(true)` to show a copy button. Copying requires a secure context, such as HTTPS, a user gesture and browser Clipboard API support. Enable it only for values the user may copy. The button copies the displayed text, including unsaved edits, without the prefix or suffix. Disabled inputs cannot be copied. Users must first reveal a password using the toggle enabled by `Revealable(true)`.
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewTextInput("reference").
+	Copyable(true).
+	CopyMessage("Reference copied").
+	CopyMessageDuration(3000)
+```
+
+Copying is off by default. The success message defaults to `Copied!` and remains visible for `2000` milliseconds. It is announced politely to assistive technology. If copying is unavailable or fails, the field shows guidance to copy manually; it does not report success. Copying does not call a server action, retrieve another value or send a notification.
+
+<DynamicSetting language="go" methods="Copyable() CopyMessage() CopyMessageDuration()" expressions="browser" />
+
+Each setter replaces only its own setting. For example, `Copyable(false)` disables copying without resetting the message or duration; a later `Copyable(true)` uses those settings again. Replaced callbacks do not run. Duration callbacks and expressions return `float64` milliseconds.
 
 ## Setting the default value
 
@@ -254,7 +275,7 @@ The whole list is sent to the browser, so only include values the user may see, 
 
 Browsers decide how suggestions look and which of them match what the user has typed, so they differ between browsers and devices. Password inputs show no suggestions. The list doesn't zoom with the page or follow high-contrast mode, and some screen reader and browser pairs, such as NVDA with Firefox, don't announce it, so don't rely on suggestions to tell users what to type: use a placeholder or [helper text](overview#adding-helper-text) for that.
 
-## Text input validation
+## Validating text input
 
 As well as [the validation every field has](overview#validating-fields), such as `Required()`, the text input validates its own value when the form submits:
 

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'column_manager' => [
@@ -13,11 +15,11 @@ return [
         'text' => [
 
             'actions' => [
-                'collapse_list' => ':counttadan kamroq ko\'rsatish',
-                'expand_list' => ':counttadan ko\'proq ko\'rsatish',
+                'collapse_list' => ":counttadan kamroq ko'rsatish",
+                'expand_list' => ":counttadan ko'proq ko'rsatish",
             ],
 
-            'more_list_items' => 'va :counttadan ko\'proq',
+            'more_list_items' => "va :counttadan ko'proq",
 
         ],
 
@@ -58,7 +60,7 @@ return [
         'summarizers' => [
 
             'average' => [
-                'label' => 'O\'rtacha',
+                'label' => "O'rtacha",
             ],
 
             'count' => [
@@ -114,7 +116,7 @@ return [
         'actions' => [
 
             'remove' => [
-                'label' => 'Filtrni o\'chirish',
+                'label' => "Filtrni o'chirish",
             ],
 
             'remove_all' => [
@@ -123,7 +125,7 @@ return [
             ],
 
             'reset' => [
-                'label' => 'Qayta o\'rnatish',
+                'label' => "Qayta o'rnatish",
             ],
 
         ],
@@ -142,13 +144,13 @@ return [
 
         'trashed' => [
 
-            'label' => 'O\'chirilgan ma\'lumotlar',
+            'label' => "O'chirilgan ma'lumotlar",
 
-            'only_trashed' => 'Faqat o\'chirilgan ma\'lumotlar',
+            'only_trashed' => "Faqat o'chirilgan ma'lumotlar",
 
-            'with_trashed' => 'O\'chirilgan ma\'lumotlar bilan',
+            'with_trashed' => "O'chirilgan ma'lumotlar bilan",
 
-            'without_trashed' => 'O\'chirilgan ma\'lumotlarsiz',
+            'without_trashed' => "O'chirilgan ma'lumotlarsiz",
 
         ],
 
@@ -165,10 +167,10 @@ return [
 
             'direction' => [
 
-                'label' => 'Guruh yo\'nalishi',
+                'label' => "Guruh yo'nalishi",
 
                 'options' => [
-                    'asc' => 'Ko\'tarilish (ASC)',
+                    'asc' => "Ko'tarilish (ASC)",
                     'desc' => 'Tushish (DESC)',
                 ],
 
@@ -178,11 +180,11 @@ return [
 
     ],
 
-    'reorder_indicator' => 'Ma\'lumotlarni tartibda sudrab olib tashlang.',
+    'reorder_indicator' => "Ma'lumotlarni tartibda sudrab olib tashlang.",
 
     'selection_indicator' => [
 
-        'selected_count' => '1ta ma\'lumot tanlangan|:countta ma\'lumotlar tanlangan',
+        'selected_count' => "1ta ma'lumot tanlangan|:countta ma'lumotlar tanlangan",
 
         'actions' => [
 
@@ -211,7 +213,7 @@ return [
                 'label' => 'Saralash',
 
                 'options' => [
-                    'asc' => 'Ko\'tarilish (ASC)',
+                    'asc' => "Ko'tarilish (ASC)",
                     'desc' => 'Tushish (DESC)',
                 ],
 

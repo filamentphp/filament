@@ -12,9 +12,11 @@ use crate::props::Prop;
 /// [`Expression`](crate::expression::Expression), which reads the form's state:
 ///
 /// ```compile_fail
-/// # use filament::expression::{state, when};
-/// # use filament::forms::Repeater;
-/// Repeater::new("members").max_items(when(state("plan").is("pro"), 10, 2));
+/// use filament::expression::{state, when};
+/// use filament::forms::Repeater;
+///
+/// Repeater::new("members")
+///     .max_items(when(state("plan").is("pro"), 10, 2));
 /// ```
 #[derive(Clone)]
 pub struct Limit(Prop<usize>);

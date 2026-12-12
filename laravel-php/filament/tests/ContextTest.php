@@ -18,19 +18,7 @@ it('injects callback objects by type and inputs by name without positional argum
     $context = new Context($request, new State(['address' => ['city' => 'York']]), 'address');
     $component = TextInput::make('city');
 
-    $result = $component->evaluate(static function (
-        string $search,
-        Request $http,
-        Get $read,
-        Context $current,
-        Translator $translator,
-        Component $owner,
-        $old,
-        $value,
-        string $suffix = 'default',
-    ): array {
-        return [$search, $http->path(), $read('city'), $current, $translator, $owner, $old, $value, $suffix, func_num_args()];
-    }, $context, ['search' => 'harbor', 'unused' => 'Never appended']);
+    $result = $component->evaluate(static fn (string $search, Request $http, Get $read, Context $current, Translator $translator, Component $owner, $old, $value, string $suffix = 'default'): array => [$search, $http->path(), $read('city'), $current, $translator, $owner, $old, $value, $suffix, func_num_args()], $context, ['search' => 'harbor', 'unused' => 'Never appended']);
 
     expect($result)->toBe(['harbor', 'settings', 'York', $context, app(Translator::class), $component, null, 'York', 'default', 9]);
 });

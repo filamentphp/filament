@@ -48,10 +48,14 @@ A page can hold any [schema components](../schemas/overview), including [forms](
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewPage("settings").Schema([]filament.Component{
-	filament.NewText("These settings apply to the whole site."),
-	filament.NewForm("settings").Schema([]filament.Component{filament.NewTextInput("site_name")}),
-})
+filament.NewPage("settings").
+	Schema([]filament.Component{
+		filament.NewText("These settings apply to the whole site."),
+		filament.NewForm("settings").
+			Schema([]filament.Component{
+				filament.NewTextInput("site_name"),
+			}),
+	})
 ```
 
-The page itself is the root of its schema: it has no key and no methods, and the keys of the components inside it start from it.
+The page has no component key or methods. Component keys start from the page's schema.

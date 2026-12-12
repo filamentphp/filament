@@ -74,7 +74,7 @@ class ModelPersistence
             throw new LogicException('A relationship requires an Eloquent parent model.');
         }
         $relationship = static::resolveRelationship(app($parentModel), $name);
-        $model = get_class($relationship->getRelated());
+        $model = $relationship->getRelated()::class;
         $mapping = ($persistence ?? static::make())->withModel($model);
         $mapping->relationshipIdentity = $persistence ?? $identity;
         $mapping->authorizeUsing ??= static fn (): bool => true;
@@ -240,7 +240,7 @@ class ModelPersistence
         if (! $record instanceof Model) {
             return null;
         }
-        $configuration = $field->getRelationship(get_class($record));
+        $configuration = $field->getRelationship($record::class);
 
         if ($configuration !== null && $field->getItemSchema() !== null) {
             $mapping = $configuration['mapping']->withSchema($field);
@@ -815,7 +815,7 @@ class ModelPersistence
             throw new LogicException('ModelPersistence requires the mapped native has-one or has-many relationship.');
         }
 
-        if (get_class($relationship->getRelated()) !== $configuration['mapping']->model) {
+        if ($relationship->getRelated()::class !== $configuration['mapping']->model) {
             throw new LogicException('ModelPersistence requires the mapped native has-one or has-many relationship.');
         }
 

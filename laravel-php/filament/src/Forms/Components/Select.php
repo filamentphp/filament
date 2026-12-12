@@ -76,6 +76,8 @@ class Select extends Field
 
     protected ?Closure $disableOptionWhen = null;
 
+    protected bool $hasDefault = false;
+
     public function getType(): string
     {
         return 'select';
@@ -109,6 +111,20 @@ class Select extends Field
     public function isMultiple(Context $context): bool
     {
         return $this->evaluateBoolean($this->isMultiple, $context);
+    }
+
+    public function default(mixed $value): static
+    {
+        $this->hasDefault = true;
+
+        return parent::default($value);
+    }
+
+    public function getDefault(Context $context): mixed
+    {
+        return (! $this->hasDefault && $this->isMultiple($context))
+            ? $this->fillValue($context, [])
+            : parent::getDefault($context);
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
@@ -289,10 +305,6 @@ class Select extends Field
             throw new LogicException('optionsLimit() must be a positive integer, or null for every match.');
         }
 
-        if ($this->isMultiple === true && $this->default !== null && ! ($this->default instanceof Closure) && ! ($this->default instanceof Expression) && $this->default !== '') {
-            throw new LogicException('A multiple select does not support default(); fill the form instead.');
-        }
-
         if (is_array($this->searchResultsMessage) && $this->searchResultsMessage !== []) {
             if (array_diff(array_keys($this->searchResultsMessage), ['zero', 'one', 'two', 'few', 'many', 'other', 'locale']) !== []) {
                 throw new LogicException('searchResultsMessage() only supports the plural categories zero, one, two, few, many and other, and optional locale metadata.');
@@ -302,11 +314,6 @@ class Select extends Field
                 throw new LogicException('searchResultsMessage() requires an "other" form.');
             }
         }
-    }
-
-    public function getDefault(Context $context): mixed
-    {
-        return $this->isMultiple($context) ? $this->fillValue($context, []) : parent::getDefault($context);
     }
 
     /** @return list<array{value: string, label: string, disabled?: bool}> */

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
@@ -467,7 +469,7 @@ return [
                                 'two' => 'Дві',
                                 'three' => 'Три',
                                 'four' => 'Чотири',
-                                'five' => 'П\'ять',
+                                'five' => "П'ять",
                                 'two_start_third' => 'Дві (Початок Третя)',
                                 'two_end_third' => 'Дві (Кінець Третя)',
                                 'two_start_fourth' => 'Дві (Початок Четверта)',

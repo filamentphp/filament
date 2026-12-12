@@ -25,7 +25,7 @@ it('does not store a `Referer` from another host as the intended URL of an unaut
     'no host' => '///example.org/session-expired',
 ]);
 
-it('does not store a `Referer` from another host as the intended URL when a panel uses an `Authenticate` middleware that extends Laravel\'s', function (): void {
+it("does not store a `Referer` from another host as the intended URL when a panel uses an `Authenticate` middleware that extends Laravel's", function (): void {
     Route::post('/laravel-authenticate', fn (): string => 'OK')
         ->middleware(['panel:admin', StartSession::class, LaravelAuthenticate::class]);
 

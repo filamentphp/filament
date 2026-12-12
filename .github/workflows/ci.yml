@@ -29,6 +29,8 @@ jobs:
       ui: ${{ steps.paths.outputs.ui }}
       laravel_rust: ${{ steps.paths.outputs.laravel_rust }}
       laravel_go: ${{ steps.paths.outputs.laravel_go }}
+      docs: ${{ steps.paths.outputs.docs }}
+      neo_databases: ${{ steps.paths.outputs.neo_databases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,6 +42,19 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
           PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
         run: .github/scripts/changed-paths.sh
+
+  docs:
+    name: Neo - Documentation
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check documentation structure and references
+        run: bin/check docs
 
   test-js:
     needs: changes
@@ -449,7 +464,7 @@ jobs:
       fail-fast: false
       matrix:
         # Neither Laravel port has a SQL Server driver.
-        db: [sqlite, mysql, mariadb, pgsql]
+        db: ${{ fromJSON(needs.changes.outputs.neo_databases) }}
     name: Neo - Laravel Rust - DB:${{ matrix.db }}
     # Each entry starts only its own database: a service with an empty image is skipped.
     services: &databases
@@ -532,7 +547,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        db: [sqlite, mysql, mariadb, pgsql]
+        db: ${{ fromJSON(needs.changes.outputs.neo_databases) }}
     name: Neo - Laravel Go - DB:${{ matrix.db }}
     services: *databases
     env:
@@ -584,6 +599,7 @@ jobs:
         laravel-php,
         laravel-rust,
         laravel-go,
+        docs,
         shellcheck,
       ]
     # Run even when jobs fail or are skipped, but not when a newer push cancels the whole run.

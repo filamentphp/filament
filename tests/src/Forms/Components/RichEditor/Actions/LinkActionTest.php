@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Actions\Action;
 use Filament\Forms\Components\RichEditor\Actions\LinkAction;
 use Filament\Tests\TestCase;

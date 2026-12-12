@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'column_manager' => [
         'heading' => 'ကော်လံများ',

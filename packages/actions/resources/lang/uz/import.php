@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => ':labelni import qilish',
@@ -32,7 +34,7 @@ return [
         'actions' => [
 
             'download_example' => [
-                'label' => 'Na\'muna CSV faylni yuklab oling',
+                'label' => "Na'muna CSV faylni yuklab oling",
             ],
 
             'import' => [
@@ -52,7 +54,7 @@ return [
             'actions' => [
 
                 'download_failed_rows_csv' => [
-                    'label' => 'Muvaffaqiyatsiz satr haqida ma\'lumotni yuklab oling|Muvaffaqiyatsiz qatorlar haqida ma\'lumotni yuklab oling',
+                    'label' => "Muvaffaqiyatsiz satr haqida ma'lumotni yuklab oling|Muvaffaqiyatsiz qatorlar haqida ma'lumotni yuklab oling",
                 ],
 
             ],
@@ -61,7 +63,7 @@ return [
 
         'max_rows' => [
             'title' => 'Yuklangan CSV fayl juda katta',
-            'body' => 'Bir vaqtning o\'zida 1 tadan ortiq qatorni import qila olmaysiz.|Bir vaqtning o\'zida :count dan ortiq qatorni import qila olmaysiz.',
+            'body' => "Bir vaqtning o'zida 1 tadan ortiq qatorni import qila olmaysiz.|Bir vaqtning o'zida :count dan ortiq qatorni import qila olmaysiz.",
         ],
 
         'started' => [

@@ -1,16 +1,13 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Support\View\Components\ColorMaps;
 
 use Filament\Support\Colors\Color;
 
 class ComponentColorMap
 {
-    /**
-     * @var array<int, string>
-     */
-    protected array $palette;
-
     /**
      * @var array<string, int>
      */
@@ -19,10 +16,7 @@ class ComponentColorMap
     /**
      * @param  array<int, string>  $palette
      */
-    final public function __construct(array $palette)
-    {
-        $this->palette = $palette;
-    }
+    final public function __construct(protected array $palette) {}
 
     /**
      * @param  array<int, string>  $palette

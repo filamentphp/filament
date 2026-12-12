@@ -7,7 +7,7 @@ title: Expressions
 Each configuration method documents which of these forms it accepts:
 
 - A fixed value, such as `label("Full name")` or `required(true)`.
-- A closure, `|context: Context| async move { Ok(value) }`, which the server runs when it needs the setting. It reads the request and the form's state through the [`Context`](../forms/overview#field-callbacks). A setter accepting several forms needs the closure's argument type, `Context`; it does not inject separate utility arguments as PHP does.
+- A closure, `|context: Context| async move { Ok(value) }`, which the server runs when it needs the setting. It reads the request and the form's state through the [`Context`](../forms/overview#field-callbacks). Include the argument's `Context` type when a setter accepts several forms.
 - An expression, a `filament::expression::Expression`, built from the form's state. The server evaluates it when needed; settings that send the rule to the browser also update without a request.
 
 Here the contact field's label, input type and requirement follow the "Contact by" select in the browser, and the "Agency" section shows once the agency is filled in. The server applies the same rules when it needs these settings:
@@ -17,26 +17,31 @@ use filament::expression::{case, state, switch, when};
 use filament::forms::{InputType, Select, TextInput};
 use filament::schema::{Component, Section};
 
-Section::new("Contact").schema([
-    Component::from(
-        Select::new("contact_by")
-            .label("Contact by")
-            .options([("email", "Email"), ("phone", "Phone")])
-            .default("email"),
-    ),
-    Component::from(
-        TextInput::new("contact")
-            .label(when(state("contact_by").is("phone"), "Phone number", "Email address"))
-            .input_type(switch(state("contact_by"), InputType::Email, [case("phone", InputType::Tel)]))
-            .required(state("contact_by").is_filled()),
-    ),
-    Component::from(TextInput::new("agency").helper_text("Fill in to add its contact.")),
-    Component::from(
-        Section::new("Agency")
-            .visible(state("agency").is_filled())
-            .schema([TextInput::new("agency_contact").required(true)]),
-    ),
-])
+Section::new("Contact")
+    .schema([
+        Component::from(
+            Select::new("contact_by")
+                .label("Contact by")
+                .default("email")
+                .options([("email", "Email"), ("phone", "Phone")]),
+        ),
+        Component::from(
+            TextInput::new("contact")
+                .label(when(state("contact_by").is("phone"), "Phone number", "Email address"))
+                .input_type(switch(state("contact_by"), InputType::Email, [case("phone", InputType::Tel)]))
+                .required(state("contact_by").is_filled()),
+        ),
+        Component::from(
+            TextInput::new("agency")
+                .helper_text("Fill in to add its contact."),
+        ),
+        Component::from(
+            Section::new("Agency")
+                .visible(state("agency").is_filled())
+                .schema([TextInput::new("agency_contact")
+                    .required(true)]),
+        ),
+    ])
 ```
 
 None of these fields needs to be [live](../forms/live-updates). The browser updates the label, the input type, the required marker and the section on its own. The server validates `agency_contact` only while the section is visible.
@@ -98,12 +103,12 @@ TextInput::new("contact")
     ]))
 ```
 
-## Where expressions are followed
+## Following expressions in the browser
 
 The browser follows an expression only when the component sends the rule with its props, using `Props::prop()`, as the [custom component guide](custom-components#following-expressions) explains. A server closure sends its resolved result, not executable Rust. Fields read by a closure need [live updates](../forms/live-updates) when their changes should trigger a new server result.
 
 Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the expression's declared-field state view: server-hidden fields read as `null`. Use a closure when you need protected values or server services.
 
-The support note beside each method states whether expressions update in the browser, run only on the server, or are unsupported. It also links to the typed callback context. Fixed values, closures and expressions share a setter where supported; the last call replaces the previous setting.
+The note beside each method states whether expressions update in the browser, run only on the server, or are unsupported. The last call to a setter replaces its previous value, closure or expression.
 
 A [form](../forms/overview) inside a section that an expression disables doesn't follow that expression in the browser, since its fields only read its own values. The server still disables it and refuses its submit, so the user sees the change once the page renders again. Disable it with a closure, or put the expression on the inner form's fields.

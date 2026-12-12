@@ -1,4 +1,6 @@
-# Repeater
+---
+title: Repeater
+---
 
 ## Introduction
 
@@ -11,7 +13,8 @@ use Filament\Forms\Components\TextInput;
 
 Repeater::make('members')
     ->schema([
-        TextInput::make('name')->required(),
+        TextInput::make('name')
+            ->required(),
         Select::make('role')
             ->options(['member' => 'Member', 'lead' => 'Team lead'])
             ->default('member'),
@@ -31,16 +34,20 @@ use Filament\Forms\Get;
 
 Repeater::make('contacts')
     ->schema(static fn (Get $get): array => [
-        TextInput::make('kind')->default('person')->live(),
+        TextInput::make('kind')
+            ->default('person')
+            ->live(),
         $get('kind') === 'company'
-            ? TextInput::make('company_name')->required()
-            : TextInput::make('name')->required(),
+            ? TextInput::make('company_name')
+                ->required()
+            : TextInput::make('name')
+                ->required(),
     ]);
 ```
 
 The callback reads state inside the item, including nested items. Use `../../` to read fields beside the repeater, or `/` for the form root. Inject `Context` to read `getItemKey()` and `getItemIndex()`: the key follows the item through reordering, while the zero-based index reflects its current position. These selectors are untrusted, not record identities or authorization checks.
 
-A newly appearing field receives its default once; an edited field keeps its value. Removed fields leave state, validation and submission. Add and duplicate resolve each resulting item's schema. Return a `Schema` to configure each item's columns as well as its components. The last `schema()` call replaces the whole configuration, and callbacks do not run during startup checks. Duplicate keys and overlapping field paths still fail at runtime. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
+A newly appearing field receives its default; an edited field keeps its value. Removed fields leave state, validation and submission. Return a `Schema` to configure each item's columns as well as its components. The last `schema()` call replaces the previous configuration. Callbacks do not run during startup checks; duplicate keys and overlapping field paths fail when the schema resolves. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
 
 ## Filling and submitting items
 
@@ -118,7 +125,10 @@ use Filament\Forms\Components\TextInput;
 
 Repeater::make('comments')
     ->relationship()
-    ->schema([TextInput::make('body')->required()]);
+    ->schema([
+        TextInput::make('body')
+            ->required(),
+    ]);
 ```
 
 The relationship name defaults to the field name. Pass `relationship('comments')` explicitly when the field uses a different name. You can pass optional persistence customization by name with `relationship(persistence: $persistence)`.
@@ -127,7 +137,10 @@ The repeater preserves an item's `_record` selector through filling, reordering,
 
 Relationship configuration enables identity automatically. The form must opt into persistence to load and save the collection. Permission to persist the main record covers its configured owned relationships; an optional related `ModelPersistence` object can add checks or customize saving, but cannot bypass a denied main-record write. No Laravel relationship policy runs unless you explicitly configure it. For manual forms, `recordIdentity()` remains available to carry selectors without automatic persistence. It does not load, authorize or save relationships by itself. Treat `_record` as untrusted input and resolve it through the owning relationship.
 
-Protected child fields follow record selectors rather than browser keys. Renaming or reordering browser keys cannot select another record's protected values. To retain row order after saving and reloading, configure an [`orderColumn()` on the related persistence policy](07-persistence.md#saving-owned-relationships). Without an order column, persisted rows load by primary key.
+> [!WARNING]
+> With persistence enabled, removing an existing item deletes its owned record after authorization. Submitting an empty collection deletes all its existing records. See [removing related records](07-persistence.md#removing-related-records).
+
+Protected child fields follow record selectors rather than browser keys. Renaming or reordering browser keys cannot select another record's protected values. To retain row order after saving and reloading, configure an [`orderColumn()` on the related persistence policy](07-persistence.md#saving-related-row-order). Without an order column, Filament retains the relationship's ordering and appends the primary key as a tie-breaker. Reordering is not persisted.
 
 ## Setting the add button label
 
@@ -163,12 +176,12 @@ Repeater::make('members')
 `addable()` and `reorderable()` are evaluated for the whole repeater, and `deletable()` and `duplicable()` for each item, inside it, so `$context->get()` reads the item's own fields:
 
 ```php
-use Filament\Context;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
 
 Repeater::make('members')
-    ->deletable(fn (Context $context): bool => $context->getString('role') !== 'owner')
+    ->deletable(static fn (Get $get): bool => $get('role') !== 'owner')
     ->schema([
         TextInput::make('name'),
         TextInput::make('role'),

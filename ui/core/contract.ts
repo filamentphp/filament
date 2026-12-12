@@ -190,8 +190,18 @@ export interface MethodResponse<Result = unknown> {
 /** A semantic HTML heading level. */
 export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
 
+/** Shared disclosure configuration for mounted, presentation-only collapsing. */
+export interface DisclosureProps {
+    /** Enables a disclosure control. Defaults to false. */
+    collapsible?: boolean
+    /** Initial collapsed state, used until a user choice or stored preference exists. Defaults to false. */
+    collapsed?: boolean
+    /** Explicit, stable identity for opt-in collapse persistence; null or empty disables storage. */
+    collapsePersistenceKey?: string | null
+}
+
 /** The `props` of a `section` component. */
-export interface SectionProps {
+export interface SectionProps extends DisclosureProps {
     heading: string
     description: string | null
     /** The semantic heading element, independent of its appearance. Defaults to `h2`. */
@@ -280,6 +290,12 @@ export interface TextInputFieldProps extends FieldProps {
      * user types, which a disabled field disables.
      */
     revealable: boolean
+    /** Enables copying the displayed text, excluding affixes; concealed passwords cannot be copied. */
+    copyable?: boolean
+    /** Local success feedback, `Copied!` by default. */
+    copyMessage?: string
+    /** Success feedback duration in milliseconds, 2000 by default; nonpositive values use the default. */
+    copyMessageDuration?: number
     /** The lowest number a `numeric` or `integer` input accepts, or `null` for none. */
     minValue: number | null
     /** The highest number a `numeric` or `integer` input accepts, or `null` for none. */

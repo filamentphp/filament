@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'confirmation' => 'Шумо мутмаин ҳастед, ки мехоҳед ин амалро иҷро кунед?',

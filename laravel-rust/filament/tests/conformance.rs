@@ -8,6 +8,8 @@ mod fill_callbacks;
 mod persistence;
 #[path = "conformance/section_slots.rs"]
 mod section_slots;
+#[path = "conformance/select_defaults.rs"]
+mod select_defaults;
 #[path = "conformance/subjects.rs"]
 mod subjects;
 
@@ -182,6 +184,7 @@ fn fixture() -> Panel {
         repeater_operations(),
         repeater_simple(),
         sections(),
+        section_collapse(),
         Page::new("repeater-simple-invalid").schema([Form::new("form").schema([Section::new(
             "Dynamic",
         )
@@ -199,6 +202,7 @@ fn fixture() -> Panel {
         Page::new("validation").schema([validation()]),
         expression_reads(),
         regressions_page(),
+        select_defaults::page(),
         Page::new("protected-defaults").schema([
             Component::from(recording(
                 "form",
@@ -327,6 +331,308 @@ fn fixture() -> Panel {
                     ],
                 )
                 .fill_using(|_| async { Ok(json!({ "plan": "real" })) }),
+            ),
+            Component::from(
+                recording(
+                    "new-defaults",
+                    vec![
+                        TextInput::new("source")
+                            .disabled(|context: Context| async move {
+                                Ok(context.get("phase") == "review")
+                            })
+                            .submitted_when_disabled(true)
+                            .into(),
+                        TextInput::new("secondary_source")
+                            .disabled(
+                                |context: Context| async move { Ok(context.get("choice") == "b") },
+                            )
+                            .submitted_when_disabled(true)
+                            .into(),
+                        TextInput::new("phase")
+                            .submitted(false)
+                            .after_state_updated(|context: Context| async move {
+                                if context.get("phase") == "clear" {
+                                    context.set("choice", Value::Null);
+                                } else if context.get("phase") == "assign" {
+                                    context.set("choice", "a");
+                                    context.set("pick", 7);
+                                }
+
+                                context.set("phase", "review");
+                                Ok(())
+                            })
+                            .into(),
+                        Section::new("Details")
+                            .schema(|context: Context| async move {
+                                if context.get("phase") != "review" {
+                                    return Ok(Vec::new());
+                                }
+
+                                Ok(vec![
+                                    TextInput::new("secondary_choice")
+                                        .default(|context: Context| async move {
+                                            Ok(context
+                                                .get_string("secondary_source")
+                                                .unwrap_or_default())
+                                        })
+                                        .into(),
+                                    Section::new("Choice")
+                                        .schema(|context: Context| async move {
+                                            if context.get("secondary_choice").is_null() {
+                                                return Ok(Vec::new());
+                                            }
+                                            Ok(vec![
+                                                TextInput::new("choice")
+                                                    .default(|context: Context| async move {
+                                                        Ok(context
+                                                            .get_string("source")
+                                                            .unwrap_or_default())
+                                                    })
+                                                    .into(),
+                                            ])
+                                        })
+                                        .into(),
+                                    Select::new("pick")
+                                        .multiple(|context: Context| async move {
+                                            Ok(context.get("secondary_choice") == "c")
+                                        })
+                                        .options([("7", "Seven")])
+                                        .into(),
+                                ])
+                            })
+                            .into(),
+                    ],
+                )
+                .fill_using(|_| async {
+                    Ok(json!({ "source": "b", "secondary_source": "d", "phase": "draft" }))
+                }),
+            ),
+            Component::from(
+                recording(
+                    "converted-defaults",
+                    vec![
+                        TextInput::new("mode").into(),
+                        TextInput::new("source")
+                            .disabled(|context: Context| async move { Ok(context.get("mode") == "7") })
+                            .submitted_when_disabled(true)
+                            .into(),
+                        TextInput::new("phase")
+                            .submitted(false)
+                            .after_state_updated(|context: Context| async move {
+                                if context.get("phase") == "assign" || context.get("phase") == "invalid" {
+                                    context.set("pick", 7);
+                                    context.set("cleared", Value::Null);
+                                    context.set("switching", json!([7, 8]));
+                                    context.set("rows", json!([{ "name": "written", "clear": null }]));
+                                }
+                                if context.get("phase") == "invalid" {
+                                    context.set("confirmation", Value::Null);
+                                }
+                                context.set("mode", 7);
+                                context.set("phase", "review");
+                                Ok(())
+                            })
+                            .into(),
+                        Section::new("Details")
+                            .schema(|context: Context| async move {
+                                if context.get("phase") != "review" {
+                                    return Ok(Vec::new());
+                                }
+                                Ok(vec![
+                                    TextInput::new("choice")
+                                        .default(|context: Context| async move {
+                                            Ok(context.get_string("source").unwrap_or_default())
+                                        })
+                                        .into(),
+                                    Select::new("switching")
+                                        .multiple(|context: Context| async move { Ok(context.get("choice") == "b") })
+                                        .options([("7", "Seven"), ("8", "Eight")])
+                                        .into(),
+                                    Section::new("Converted")
+                                        .schema(|context: Context| async move {
+                                            if context.get("mode") != "7" {
+                                                return Ok(Vec::new());
+                                            }
+                                            Ok(vec![
+                                                TextInput::new("after_conversion")
+                                                    .required(true)
+                                                    .default(|context: Context| async move {
+                                                        Ok(context.get_string("source").unwrap_or_default())
+                                                    })
+                                                    .into(),
+                                                Select::new("pick").options([("7", "Seven")]).default("7").into(),
+                                                EmptyList::new("cleared").into(),
+                                                TextInput::new("confirmation")
+                                                    .required(true)
+                                                    .default("confirmed")
+                                                    .into(),
+                                                Repeater::new("rows")
+                                                    .schema([
+                                                        TextInput::new("name").default("fallback").fill_using(
+                                                            |_: Context, value: Value| async move {
+                                                                Ok(Value::String(format!(
+                                                                    "filled:{}",
+                                                                    value.as_str().unwrap_or_default()
+                                                                )))
+                                                            },
+                                                        ),
+                                                        TextInput::new("clear").default("fallback"),
+                                                        TextInput::new("derived").default(
+                                                            |context: Context| async move {
+                                                                Ok(context
+                                                                    .get_string("../../source")
+                                                                    .unwrap_or_default())
+                                                            },
+                                                        ),
+                                                    ])
+                                                    .into(),
+                                            ])
+                                        })
+                                        .into(),
+                                ])
+                            })
+                            .into(),
+                    ],
+                )
+                .fill_using(|_| async { Ok(json!({ "mode": "draft", "source": "b", "phase": "draft" })) }),
+            ),
+            Component::from(
+                recording(
+                    "protected-numbers",
+                    vec![
+                        TextInput::new("mode").submitted(false).into(),
+                        TextInput::new("phase")
+                            .submitted(false)
+                            .after_state_updated(|context: Context| async move {
+                                context.set("mode", "review");
+
+                                Ok(())
+                            })
+                            .into(),
+                        TextInput::new("source")
+                            .input_type(|context: Context| async move {
+                                Ok(if context.get("mode") == "review"
+                                    && context.get("trigger") == json!(7)
+                                {
+                                    InputType::Integer
+                                } else {
+                                    InputType::Text
+                                })
+                            })
+                            .disabled(|context: Context| async move {
+                                Ok(context.get("mode") == "review")
+                            })
+                            .submitted_when_disabled(true)
+                            .fill_using(|_: Context, value: Value| async move {
+                                let number = value
+                                    .as_str()
+                                    .and_then(|text| text.parse::<i64>().ok())
+                                    .or_else(|| value.as_i64())
+                                    .unwrap_or_default();
+
+                                Ok(Value::from(number + 1))
+                            })
+                            .into(),
+                        Select::new("choices")
+                            .options([("7", "Seven"), ("8", "Eight")])
+                            .multiple(|context: Context| async move {
+                                Ok(context.get("mode") != "review"
+                                    || context.get("trigger") == json!(7))
+                            })
+                            .disabled(|context: Context| async move {
+                                Ok(context.get("mode") == "review")
+                            })
+                            .submitted_when_disabled(true)
+                            .into(),
+                        TextInput::new("trigger")
+                            .input_type(|context: Context| async move {
+                                Ok(if context.get("mode") == "review" {
+                                    InputType::Integer
+                                } else {
+                                    InputType::Text
+                                })
+                            })
+                            .disabled(|context: Context| async move {
+                                Ok(context.get("mode") == "review")
+                            })
+                            .submitted(false)
+                            .into(),
+                        TextInput::new("reverse")
+                            .input_type(|context: Context| async move {
+                                Ok(if context.get("mode") == "review" {
+                                    InputType::Text
+                                } else {
+                                    InputType::Integer
+                                })
+                            })
+                            .hidden(|context: Context| async move {
+                                Ok(context.get("mode") == "review")
+                            })
+                            .submitted_when_hidden(true)
+                            .into(),
+                        Repeater::new("rows")
+                            .disabled(|context: Context| async move {
+                                Ok(context.get("mode") == "review")
+                            })
+                            .submitted_when_disabled(true)
+                            .schema([TextInput::new("quantity").input_type(
+                                |context: Context| async move {
+                                    Ok(if context.get("../../mode") == "review" {
+                                        InputType::Integer
+                                    } else {
+                                        InputType::Text
+                                    })
+                                },
+                            )])
+                            .into(),
+                        Section::new("Details")
+                            .schema(|context: Context| async move {
+                                if context.get("mode") != "review" {
+                                    return Ok(Vec::new());
+                                }
+
+                                Ok(vec![
+                                    TextInput::new("derived")
+                                        .default(|context: Context| async move {
+                                            Ok(if context.get("source") == json!(7)
+                                                && context.get("reverse") == "23"
+                                                && context.get("rows.0.quantity") == json!(11)
+                                            {
+                                                "converted"
+                                            } else {
+                                                "stale"
+                                            }
+                                            .to_owned())
+                                        })
+                                        .into(),
+                                    TextInput::new("protected_derived")
+                                        .disabled(true)
+                                        .submitted_when_disabled(true)
+                                        .default(|context: Context| async move {
+                                            Ok(if context.get("source") == json!(7) {
+                                                "converted"
+                                            } else {
+                                                "stale"
+                                            }
+                                            .to_owned())
+                                        })
+                                        .into(),
+                                    TextInput::new("confirmation").required(true).into(),
+                                ])
+                            })
+                            .into(),
+                    ],
+                )
+                .fill_using(|_| async {
+                    Ok(json!({
+                        "mode": "draft",
+                        "source": "6",
+                        "choices": [7, 8],
+                        "trigger": "7",
+                        "reverse": 23,
+                        "rows": [{ "quantity": "11" }],
+                    }))
+                }),
             ),
         ]),
     ])
@@ -768,6 +1074,67 @@ fn text_inputs() -> Page {
     };
 
     Page::new("text-inputs").schema([
+        Form::new("clipboard")
+            .schema([
+                Component::from(TextInput::new("mode").live(true)),
+                TextInput::new("defaults").into(),
+                TextInput::new("fixed")
+                    .copyable(true)
+                    .copy_message("Reference copied")
+                    .copy_message_duration(3500.5)
+                    .into(),
+                TextInput::new("callback")
+                    .copyable(|context: Context| async move {
+                        Ok(context.get_string("mode").as_deref() == Some("enabled"))
+                    })
+                    .copy_message(|context: Context| async move {
+                        Ok(
+                            if context.get_string("mode").as_deref() == Some("enabled") {
+                                "Ready"
+                            } else {
+                                "Waiting"
+                            }
+                            .to_owned(),
+                        )
+                    })
+                    .copy_message_duration(|context: Context| async move {
+                        Ok(
+                            if context.get_string("mode").as_deref() == Some("enabled") {
+                                3000.0
+                            } else {
+                                1000.0
+                            },
+                        )
+                    })
+                    .into(),
+                TextInput::new("expression")
+                    .copyable(state("mode").is("enabled"))
+                    .copy_message(when(state("mode").is("enabled"), "Ready", "Waiting"))
+                    .copy_message_duration(when(state("mode").is("enabled"), 3000.0, 1000.0))
+                    .into(),
+                TextInput::new("reset")
+                    .copyable(|_: Context| async {
+                        Err(laravel::Error::msg("replaced clipboard callback ran"))
+                    })
+                    .copy_message(|_: Context| async {
+                        Err(laravel::Error::msg("replaced message callback ran"))
+                    })
+                    .copy_message_duration(|_: Context| async {
+                        Err(laravel::Error::msg("replaced duration callback ran"))
+                    })
+                    .copyable(true)
+                    .copy_message("Copied!")
+                    .copy_message_duration(2000)
+                    .into(),
+                TextInput::new("disabled")
+                    .copyable(true)
+                    .copy_message("Kept")
+                    .copy_message_duration(4000)
+                    .copyable(false)
+                    .disabled(true)
+                    .into(),
+            ])
+            .into(),
         Component::from(recording(
             "suggestions",
             vec![
@@ -1403,6 +1770,76 @@ fn sections() -> Page {
             ])
             .into(),
     ])
+}
+
+fn section_collapse() -> Page {
+    Page::new("section-collapse").schema([recording(
+        "collapse",
+        vec![
+            TextInput::new("mode").default("closed").live(true).into(),
+            Section::new("Fixed")
+                .key("fixed")
+                .collapsible(true)
+                .collapsed(true)
+                .collapse_persistence_key("billing")
+                .header([TextInput::new("note").default("Header").required(true)])
+                .schema([TextInput::new("name")
+                    .default("Ada")
+                    .fill_using(|_, value: Value| async move {
+                        Ok(json!(format!(
+                            "Filled {}",
+                            value.as_str().unwrap_or_default()
+                        )))
+                    })
+                    .required(true)])
+                .footer([TextInput::new("note").default("Footer").required(true)])
+                .into(),
+            Section::new("Initial only")
+                .collapsed(true)
+                .collapsible(false)
+                .into(),
+            Section::new("Toggle only")
+                .collapsible(true)
+                .collapsed(false)
+                .into(),
+            Section::new("Reset")
+                .collapsible(|_| async { Err(laravel::Error::msg("replaced collapsible ran")) })
+                .collapsible(false)
+                .collapsed(|_| async { Err(laravel::Error::msg("replaced collapsed ran")) })
+                .collapsed(false)
+                .collapse_persistence_key(|_| async {
+                    Err(laravel::Error::msg("replaced persistence key ran"))
+                })
+                .collapse_persistence_key(None)
+                .into(),
+            Section::new("Empty")
+                .collapse_persistence_key(String::new())
+                .into(),
+            Section::new("Expression")
+                .key("expression")
+                .collapsible(state("mode").is("closed"))
+                .collapsed(state("mode").is("closed"))
+                .collapse_persistence_key(when(
+                    state("mode").is("closed"),
+                    Some("dynamic".to_owned()),
+                    None,
+                ))
+                .into(),
+            Section::new("Callback")
+                .key("callback")
+                .collapsible(|context: Context| async move {
+                    Ok(context.get_string("mode").as_deref() == Some("closed"))
+                })
+                .collapsed(|context: Context| async move {
+                    Ok(context.get_string("mode").as_deref() == Some("closed"))
+                })
+                .collapse_persistence_key(|context: Context| async move {
+                    Ok((context.get_string("mode").as_deref() == Some("closed"))
+                        .then(|| "dynamic".to_owned()))
+                })
+                .into(),
+        ],
+    )])
 }
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text
@@ -2302,6 +2739,43 @@ impl Field for Bag {
 
     fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async { Ok(Props::new()) })
+    }
+}
+
+#[derive(Clone, Debug)]
+struct EmptyList {
+    field: FieldBase,
+}
+
+filament::field_builders!(EmptyList);
+
+impl EmptyList {
+    fn new(name: &str) -> Self {
+        Self {
+            field: FieldBase::new("emptyList", name),
+        }
+    }
+}
+
+impl Field for EmptyList {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+
+    fn default_state<'a>(&'a self, _: &'a Context) -> BoxFuture<'a, Value> {
+        Box::pin(async { Ok(json!(["fallback"])) })
+    }
+
+    fn browser_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move { Ok(if value.is_null() { json!([]) } else { value }) })
     }
 }
 

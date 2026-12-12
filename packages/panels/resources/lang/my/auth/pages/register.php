@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'title' => 'စာရင်းသွင်းရန်',
     'heading' => 'အကောင့်ဖွင့်ရန်',

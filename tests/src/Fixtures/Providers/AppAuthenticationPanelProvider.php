@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Fixtures\Providers;
 
 use Filament\Auth\MultiFactor\App\AppAuthentication;

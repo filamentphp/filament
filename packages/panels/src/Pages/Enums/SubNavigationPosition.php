@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Pages\Enums;
 
 enum SubNavigationPosition: string

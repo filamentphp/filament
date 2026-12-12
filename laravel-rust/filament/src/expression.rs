@@ -8,10 +8,20 @@
 //! use filament::forms::{InputType, TextInput};
 //! use filament::schema::Section;
 //!
-//! Section::new("Company").visible(state("has_company").is_true());
+//! Section::new("Company")
+//!     .visible(state("has_company").is_true());
+//!
 //! TextInput::new("contact")
-//!     .label(when(state("contact_by").is("phone"), "Phone number", "Email address"))
-//!     .input_type(switch(state("contact_by"), InputType::Email, [case("phone", InputType::Tel)]));
+//!     .label(when(
+//!         state("contact_by").is("phone"),
+//!         "Phone number",
+//!         "Email address",
+//!     ))
+//!     .input_type(switch(
+//!         state("contact_by"),
+//!         InputType::Email,
+//!         [case("phone", InputType::Tel)],
+//!     ));
 //! ```
 //!
 //! The browser applies it as the user types, and the server applies the same rule each time it
@@ -261,9 +271,14 @@ pub fn case<T: Serialize>(when: impl Serialize, then: T) -> Case<T> {
 /// type for each contact method:
 ///
 /// ```no_run
-/// # use filament::expression::{case, state, switch};
-/// # use filament::forms::InputType;
-/// switch(state("contact_by"), InputType::Email, [case("phone", InputType::Tel)]);
+/// use filament::expression::{case, state, switch};
+/// use filament::forms::InputType;
+///
+/// switch(
+///     state("contact_by"),
+///     InputType::Email,
+///     [case("phone", InputType::Tel)],
+/// );
 /// ```
 #[must_use]
 pub fn switch<T: Serialize>(

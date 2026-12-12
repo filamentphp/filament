@@ -706,6 +706,21 @@
         "SectionProps": {
             "type": "object",
             "properties": {
+                "collapsible": {
+                    "type": "boolean",
+                    "description": "Enables a disclosure control. Defaults to false."
+                },
+                "collapsed": {
+                    "type": "boolean",
+                    "description": "Initial collapsed state, used until a user choice or stored preference exists. Defaults to false."
+                },
+                "collapsePersistenceKey": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Explicit, stable identity for opt-in collapse persistence; null or empty disables storage."
+                },
                 "heading": {
                     "type": "string"
                 },
@@ -939,6 +954,18 @@
                 "revealable": {
                     "type": "boolean",
                     "description": "Whether a `password` input has a button that reveals and hides what the user types, which a disabled field disables."
+                },
+                "copyable": {
+                    "type": "boolean",
+                    "description": "Enables copying the displayed text, excluding affixes; concealed passwords cannot be copied."
+                },
+                "copyMessage": {
+                    "type": "string",
+                    "description": "Local success feedback, `Copied!` by default."
+                },
+                "copyMessageDuration": {
+                    "type": "number",
+                    "description": "Success feedback duration in milliseconds, 2000 by default; nonpositive values use the default."
                 },
                 "minValue": {
                     "type": [
@@ -1506,6 +1533,28 @@
             ],
             "additionalProperties": false,
             "description": "Each built-in schema component `type` that Filament backends send, and the `props` of the React component that renders it. Custom components register their own with `registerComponents()`."
+        },
+        "DisclosureProps": {
+            "type": "object",
+            "properties": {
+                "collapsible": {
+                    "type": "boolean",
+                    "description": "Enables a disclosure control. Defaults to false."
+                },
+                "collapsed": {
+                    "type": "boolean",
+                    "description": "Initial collapsed state, used until a user choice or stored preference exists. Defaults to false."
+                },
+                "collapsePersistenceKey": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Explicit, stable identity for opt-in collapse persistence; null or empty disables storage."
+                }
+            },
+            "additionalProperties": false,
+            "description": "Shared disclosure configuration for mounted, presentation-only collapsing."
         },
         "FieldProps": {
             "type": "object",

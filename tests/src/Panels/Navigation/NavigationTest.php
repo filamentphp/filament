@@ -277,7 +277,7 @@ describe('registration and ordering', function (): void {
 });
 
 describe('navigation parent-child', function (): void {
-    it('can group a navigation item under a resource\'s default item by referencing the resource class name', function (): void {
+    it("can group a navigation item under a resource's default item by referencing the resource class name", function (): void {
         // `UserResource`'s default navigation item is automatically keyed
         // with `->key(static::class)`, so it can now be targeted as a parent
         // by class name alone, without needing to match its label.
@@ -500,7 +500,7 @@ describe('navigation item key', function (): void {
         expect($item->getKey())->toBe('settings-page-key');
     });
 
-    it('gives a resource\'s default navigation item a key matching the resource class', function (): void {
+    it("gives a resource's default navigation item a key matching the resource class", function (): void {
         $items = UserResource::getNavigationItems();
 
         expect($items)->toHaveCount(1);

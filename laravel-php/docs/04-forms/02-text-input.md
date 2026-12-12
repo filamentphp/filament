@@ -18,7 +18,7 @@ See [forms](01-overview.md) for filling, submitting, visibility, labels and call
 
 ## Setting the input type
 
-`inputType()` accepts `text`, `email`, `password`, `tel`, `url`, `numeric` or `integer`. The `email()`, `password()`, `tel()` and `url()` shortcuts select the same types, and [numbers](#accepting-numbers) have their own. Email and HTTP/HTTPS URLs use Laravel's native validation rules. Phone numbers use the same format check as the Laravel Rust and Laravel Go implementations: leading `+` characters, an optional bracket around the first group of one to four digits, then digits, whitespace, `-`, `.` or `/`. For example, use `+44 20 1234-5678` or `(020) 1234-5678`; brackets after the first digit group, as in `+44 (20) 1234-5678`, do not pass this format check. This checks syntax, not whether the number exists.
+`inputType()` accepts `text`, `email`, `password`, `tel`, `url`, `numeric` or `integer`. Use `email()`, `password()`, `tel()` or `url()` for a fixed type, or the [number methods](#accepting-numbers) for numeric values. Email and HTTP/HTTPS URLs use Laravel's native validation rules:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -33,11 +33,30 @@ Switching between text and numbers converts the existing value. Invalid decimal 
 
 The `email()`, `password()`, `tel()` and `url()` shortcuts take no arguments. Configure a dynamic type with `inputType()` instead.
 
+Phone validation accepts leading `+` characters, an optional pair of brackets around the first group of one to four digits, then digits, whitespace, `-`, `.` or `/`. For example, `+44 20 1234-5678` and `(020) 1234-5678` pass, but `+44 (20) 1234-5678` does not. This checks syntax, not whether the number exists.
+
 ### Hiding what the user types
 
 `password()` masks text on screen. `revealable()` adds a button to show or hide it. Neither protects a value sent to the browser: leave existing passwords out of the fill and hash new ones in your submit handler or with the field's `submitUsing()`.
 
 <DynamicSetting language="php" methods="revealable()" expressions="browser" />
+
+## Copying the input value
+
+Use `copyable()` to show a copy button. Copying requires a secure context, such as HTTPS, a user gesture and browser Clipboard API support. Enable it only for values the user may copy. The button copies the displayed text, including unsaved edits, without the prefix or suffix. Disabled inputs cannot be copied. Users must first reveal a password using the toggle enabled by `revealable()`.
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('reference')
+    ->copyable(copyMessage: 'Reference copied', copyMessageDuration: 3000);
+```
+
+Copying is off by default. The success message defaults to `Copied!` and remains visible for `2000` milliseconds. It is announced politely to assistive technology. If copying is unavailable or fails, the field shows guidance to copy manually; it does not report success. Copying does not call a server action, retrieve another value or send a notification.
+
+<DynamicSetting language="php" methods="copyable()" expressions="browser" />
+
+Each argument (`condition`, `copyMessage` and `copyMessageDuration`) accepts a fixed value, contextual callback or expression. Each `copyable()` call replaces all three settings, including omitted defaults: `copyable(false)` disables copying and resets the message and duration; a later `copyable()` enables it with the defaults. Replaced callbacks do not run.
 
 ## Setting the default value
 

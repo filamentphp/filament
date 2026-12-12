@@ -6,8 +6,6 @@ title: Quickstart
 
 This guide builds a settings page: a form that loads the site's settings, lets a logged-in user change them, and saves them when the user submits. It assumes you've [installed Filament](installation) and that your app already lets users log in.
 
-The [`laravel-rust/demo`](https://github.com/filamentphp/filament/tree/5.x/laravel-rust/demo) app in the Filament repository is a working reference for Filament for Laravel Rust covering everything here, and more.
-
 ## Creating the panel
 
 Define the panel in `src/filament.rs`, and protect it with your app's `Authenticate` middleware, so only logged-in users can open it:
@@ -51,7 +49,7 @@ pub async fn save(settings: Settings) -> laravel::Result<()> {
 }
 ```
 
-An empty text input submits `null`, so `support_email`, which isn't required, is an `Option`.
+Declare `mod settings;` in `src/lib.rs`. An empty text input submits `null`, so `support_email`, which isn't required, is an `Option`.
 
 ## Building the page
 
@@ -81,8 +79,8 @@ pub fn page() -> Page {
 
 Each field's name is the name of its value in `Settings`. Visit `/admin/settings` to see the form, filled with the current settings. When the user submits, Filament validates the values, shows any errors under their fields, and otherwise calls `save()`.
 
-## Next steps
+## Continuing with Filament
 
-- Learn what else a [form](../forms/overview) and its [fields](../forms/overview#form-fields) can do.
+- Learn what else a [form](../forms/overview) and its [fields](../forms/overview#adding-fields) can do.
 - Make fields follow each other's values with [expressions](../schemas/expressions).
 - Check what each user may change, as [authorizing users](../security/authorizing-users) explains.

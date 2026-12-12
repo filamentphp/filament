@@ -24,7 +24,7 @@ Page::make('dashboard')
     ]);
 ```
 
-The shared React frontend renders every panel page as `filament/Page`. You do not need to create a React page for each PHP page. The page is its schema's root and has no component key.
+You do not need to create a React page for each PHP page. Filament renders the schema using its shared `filament/Page` frontend page.
 
 ## Defining a page class
 
@@ -79,7 +79,7 @@ Panel::make('admin')
     ->register();
 ```
 
-Filament resolves page classes through Laravel's container. You can also pass `Settings::make()` or an instance you resolved yourself. An overridden getter controls its value; the fluent setter supplies the default only when you use the base getter or call `parent::getTitle()` or `parent::getSchema()` from your override.
+Filament resolves page classes through Laravel's container. You can also pass `Settings::make()` or an instance you resolve yourself. Overridden getters take precedence over fluent setters, unless the override calls the parent getter.
 
 Return a `Schema` to configure the page's immediate layout, for example `Schema::make()->columns(2)->components([...])`. The fluent `schema()` setter accepts either a `Schema` or an array, which uses the default one-column layout. See [configuring the layout](../03-schemas/01-overview.md#configuring-the-layout).
 

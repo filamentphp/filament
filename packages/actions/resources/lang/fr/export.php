@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Exporter :label',
@@ -73,7 +75,7 @@ return [
         ],
 
         'max_rows' => [
-            'title' => 'L\'exportation est trop volumineuse',
+            'title' => "L'exportation est trop volumineuse",
             'body' => 'Vous ne pouvez pas exporter plus d’une ligne à la fois.|Vous ne pouvez pas exporter plus de :count lignes à la fois',
         ],
 
