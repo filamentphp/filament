@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'confirmation' => 'මෙය කිරීමට ඔබට විශ්වාසද?',
