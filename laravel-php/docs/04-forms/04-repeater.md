@@ -237,4 +237,6 @@ Repeater::make('members')
 
 <DynamicSetting language="php" methods="maxItems()" expressions="none" />
 
-Exceeding a limit in browser state returns HTTP 422 before expanding those items' schemas. Adding or duplicating past either the field or form limit changes nothing. Exceeding a limit in a server fill or hook is an application error. These limits bound processing; use native Laravel validation rules for business requirements such as a minimum item count.
+When repeaters share a state path, the lowest `maxItems()` limit applies to the shared list. Its items count once toward the form's limit.
+
+Exceeding a limit in browser state returns HTTP 422. Adding or duplicating past either the field or form limit changes nothing. Exceeding a limit in a server fill or hook is an application error. These limits bound processing; use native Laravel validation rules for business requirements such as a minimum item count.
