@@ -161,7 +161,10 @@
                         },
                         {
                             "$etc": true,
-                            "props": { "$etc": true, "optionLabels": { "missing": "missing" } }
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": { "missing": "missing" }
+                            }
                         },
                         {
                             "$etc": true,

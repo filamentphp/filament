@@ -741,59 +741,62 @@ fn selects() -> Page {
     )
     .fill_using(|_| async { Ok(json!({ "initial": "7", "limited": "b" })) });
 
-    Page::new("selects").schema([Component::from(accepting(
-        "messages",
-        vec![
-            Component::from(TextInput::new("mode")),
-            Select::new("plain").options([("a", "A")]).into(),
-            Select::new("worded")
-                .clearable(false)
-                .no_options_message("No statuses yet.")
-                .no_search_results_message("No matching statuses.")
-                .search_prompt("Type a status.")
-                .searching_message("Looking for statuses…")
-                .search_failed_message("The statuses didn't load.")
-                .search_results_message([
-                    ("locale", "en"),
-                    ("one", ":count status"),
-                    ("other", ":count statuses"),
-                ])
-                .search_placeholder("Find a status")
-                .search_input_label("Find :label")
-                .remove_option_action_label("Drop :label")
-                .clear_action_label("Empty :label")
-                .into(),
-            Select::new("computed")
-                .clearable(|context: Context| async move {
-                    Ok(context.get_string("mode").as_deref() != Some("pt"))
-                })
-                .no_options_message(|context: Context| async move {
-                    Ok(if context.get_string("mode").as_deref() == Some("pt") {
-                        "Sem opções."
-                    } else {
-                        "No options."
-                    }
-                    .to_owned())
-                })
-                .search_results_message(|context: Context| async move {
-                    Ok(if context.get_string("mode").as_deref() == Some("pt") {
-                        plural("pt", ":count resultado", ":count resultados")
-                    } else {
-                        plural("en", ":count result", ":count results")
+    Page::new("selects").schema([
+        Component::from(accepting(
+            "messages",
+            vec![
+                Component::from(TextInput::new("mode")),
+                Select::new("plain").options([("a", "A")]).into(),
+                Select::new("worded")
+                    .clearable(false)
+                    .no_options_message("No statuses yet.")
+                    .no_search_results_message("No matching statuses.")
+                    .search_prompt("Type a status.")
+                    .searching_message("Looking for statuses…")
+                    .search_failed_message("The statuses didn't load.")
+                    .search_results_message([
+                        ("locale", "en"),
+                        ("one", ":count status"),
+                        ("other", ":count statuses"),
+                    ])
+                    .search_placeholder("Find a status")
+                    .search_input_label("Find :label")
+                    .remove_option_action_label("Drop :label")
+                    .clear_action_label("Empty :label")
+                    .into(),
+                Select::new("computed")
+                    .clearable(|context: Context| async move {
+                        Ok(context.get_string("mode").as_deref() != Some("pt"))
                     })
-                })
-                .into(),
-            Select::new("following")
-                .clearable(portuguese())
-                .no_search_results_message(when(portuguese(), "Nenhuma opção.", ""))
-                .search_results_message(when(
-                    portuguese(),
-                    plural("pt", ":count resultado", ":count resultados"),
-                    BTreeMap::new(),
-                ))
-                .into(),
-        ],
-    )), Component::from(tuning)])
+                    .no_options_message(|context: Context| async move {
+                        Ok(if context.get_string("mode").as_deref() == Some("pt") {
+                            "Sem opções."
+                        } else {
+                            "No options."
+                        }
+                        .to_owned())
+                    })
+                    .search_results_message(|context: Context| async move {
+                        Ok(if context.get_string("mode").as_deref() == Some("pt") {
+                            plural("pt", ":count resultado", ":count resultados")
+                        } else {
+                            plural("en", ":count result", ":count results")
+                        })
+                    })
+                    .into(),
+                Select::new("following")
+                    .clearable(portuguese())
+                    .no_search_results_message(when(portuguese(), "Nenhuma opção.", ""))
+                    .search_results_message(when(
+                        portuguese(),
+                        plural("pt", ":count resultado", ":count resultados"),
+                        BTreeMap::new(),
+                    ))
+                    .into(),
+            ],
+        )),
+        Component::from(tuning),
+    ])
 }
 
 fn option_predicates() -> Page {

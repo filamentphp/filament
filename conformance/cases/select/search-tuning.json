@@ -27,7 +27,14 @@
                                             "expressions": {
                                                 "optionsLimit": {
                                                     "if": [
-                                                        { "eq": [{ "state": "limited" }, { "value": "b" }] },
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "limited"
+                                                                },
+                                                                { "value": "b" }
+                                                            ]
+                                                        },
                                                         { "value": 0 },
                                                         { "value": 2 }
                                                     ]
@@ -38,10 +45,18 @@
                                                 "searchable": true,
                                                 "searchesServer": true,
                                                 "options": [
-                                                    { "value": "1", "label": "Ada" },
-                                                    { "value": "2", "label": "Grace" }
+                                                    {
+                                                        "value": "1",
+                                                        "label": "Ada"
+                                                    },
+                                                    {
+                                                        "value": "2",
+                                                        "label": "Grace"
+                                                    }
                                                 ],
-                                                "optionLabels": { "7": "User 7" },
+                                                "optionLabels": {
+                                                    "7": "User 7"
+                                                },
                                                 "clearable": true,
                                                 "searchDebounce": 500,
                                                 "optionsLimit": null,
@@ -53,7 +68,10 @@
                                             "key": "tuning.limited",
                                             "expressions": {
                                                 "caseSensitiveSearch": {
-                                                    "eq": [{ "state": "initial" }, { "value": "7" }]
+                                                    "eq": [
+                                                        { "state": "initial" },
+                                                        { "value": "7" }
+                                                    ]
                                                 }
                                             },
                                             "props": {
@@ -61,8 +79,14 @@
                                                 "searchable": true,
                                                 "searchesServer": false,
                                                 "options": [
-                                                    { "value": "a", "label": "Alpha" },
-                                                    { "value": "b", "label": "Beta" }
+                                                    {
+                                                        "value": "a",
+                                                        "label": "Alpha"
+                                                    },
+                                                    {
+                                                        "value": "b",
+                                                        "label": "Beta"
+                                                    }
                                                 ],
                                                 "optionLabels": { "b": "Beta" },
                                                 "searchDebounce": 300,
