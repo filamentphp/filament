@@ -75,7 +75,9 @@ it('uses current scoped options for submission and preserves native application 
     expect($submitted)->toBe(['address' => ['country' => 'fr', 'city' => 'PARIS']]);
 });
 
-it('uses Laravel `in` and `max` messages for built-in select validation', function (): void {
+it('uses literal `in` and `max` messages for built-in select validation', function (): void {
+    app('translator')->handleMissingKeysUsing(static fn (string $key): string => str_contains($key, ':attribute') ? 'Missing translation' : $key);
+
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->schema([
             Select::make('city')->options(['paris' => 'Paris'])->validationAttribute('destination')
