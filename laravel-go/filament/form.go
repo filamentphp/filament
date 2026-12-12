@@ -174,10 +174,6 @@ func (f *Form) tree(ctx context.Context, key string, state *FormState) (*tree, e
 		return nil, err
 	}
 
-	if repeated := resolved.duplicateKeys(); len(repeated) > 0 {
-		return nil, fmt.Errorf("filament: more than one component of the form %q has the key %q", key, repeated[0])
-	}
-
 	memoOf(ctx).keepTree(key, resolved)
 
 	return resolved, nil

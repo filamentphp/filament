@@ -178,6 +178,10 @@ func resolveTree(components []Component, keys []string, mode resolveMode) (*tree
 
 	resolved.index()
 	if mode.live {
+		if repeated := resolved.duplicateKeys(); len(repeated) > 0 {
+			return nil, fmt.Errorf("filament: more than one component has the key %q", repeated[0])
+		}
+
 		for path := range resolved.byPath {
 			for parent := path; strings.Contains(parent, "."); {
 				parent = parent[:strings.LastIndex(parent, ".")]
