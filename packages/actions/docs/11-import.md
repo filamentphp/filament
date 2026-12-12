@@ -806,7 +806,12 @@ The `Import` model exposes the column mapping and options the user selected via 
 
 ## Customizing how failed rows are downloaded
 
-By default, failed rows are compiled into a CSV and returned as a streamed response. You may customize how they are downloaded for an importer by overriding the `getFailedRowsDownloader()` method:
+By default, failed rows are compiled into a CSV and returned as a streamed response. The CSV includes an error column using the `filament-actions::import.failure_csv.error_header` translation for the download's locale, such as `error` in English or `Fehler` in German. When a failed rows CSV is corrected and imported again, the next download replaces the column with that header with the latest error messages. Error columns from other locales are left unchanged.
+
+> [!WARNING]
+> An uploaded column with the same header as the download's error column is replaced, even if it contains source data. Use a different CSV header for source data that must be preserved in failed rows downloads.
+
+You may customize how failed rows are downloaded for an importer by overriding the `getFailedRowsDownloader()` method:
 
 ```php
 use App\Filament\Imports\Downloaders\CustomFailedRowsDownloader;
@@ -1164,9 +1169,9 @@ The restored context covers row processing and importer lifecycle hooks, not cus
 
 ### CSV formula injection
 
-When rows fail validation during import, Filament compiles them into a downloadable CSV for the user to review. This failure CSV contains the original data from the uploaded file exactly as it was submitted, without any transformation. If the uploaded CSV contains values beginning with characters like `=`, `+`, `-`, or `@`, they will appear unchanged in the failure CSV. When opened in spreadsheet software such as Microsoft Excel or Google Sheets, these values may be interpreted as formulas, which could pose a security risk if the original CSV was provided by an untrusted source. You should ensure that your users are aware of this risk when reviewing failure CSVs, or implement sanitization in your importer's lifecycle hooks to neutralize potentially dangerous values before they are stored as failed rows.
+When rows fail validation during import, Filament compiles them into a downloadable CSV for the user to review. By default, Filament does not escape formula-triggering values in the source columns included in this file. If these columns contain values beginning with characters like `=`, `+`, `-`, or `@`, they will appear unchanged in the failure CSV. When opened in spreadsheet software such as Microsoft Excel or Google Sheets, these values may be interpreted as formulas, which could pose a security risk if the original CSV was provided by an untrusted source. You should ensure that your users are aware of this risk when reviewing failure CSVs, or implement sanitization in your importer's lifecycle hooks to neutralize potentially dangerous values before they are stored as failed rows.
 
-Alternatively, you may opt in to Filament's built-in protection for the failure CSV. When enabled, any cell that begins with a formula-triggering character (`=`, `+`, `-`, `@`, a tab, or a carriage return) is prefixed with a single quote (`'`) so that spreadsheet software treats it as plain text. Purely numeric strings beginning with `+` or `-`, such as `+42` or `-5`, remain unchanged. Cells beginning with a byte order mark (BOM) are prefixed as well, since a BOM at the start of a CSV file is dropped when the file is written, which would otherwise leave the character after it at the start of the cell. Because the failure CSV includes every column from the uploaded file — even columns that are not mapped to an `ImportColumn` — this protection is applied to the whole file rather than to individual columns.
+Alternatively, you may opt in to Filament's built-in protection for the failure CSV. When enabled, any cell that begins with a formula-triggering character (`=`, `+`, `-`, `@`, a tab, or a carriage return) is prefixed with a single quote (`'`) so that spreadsheet software treats it as plain text. Purely numeric strings beginning with `+` or `-`, such as `+42` or `-5`, remain unchanged. Cells beginning with a byte order mark (BOM) are prefixed as well, since a BOM at the start of a CSV file is dropped when the file is written, which would otherwise leave the character after it at the start of the cell. This protection applies to the whole generated file, including headers, error messages, and source columns that are not mapped to an `ImportColumn`.
 
 To enable it for a single importer, set the `$shouldPreventFormulaInjection` property on your importer class:
 
