@@ -650,7 +650,7 @@ for (const opening of ['validation', 'trigger', 'interrupted', 'typing']) {
         if (opening === 'typing') await mode.press('Enter')
         else await save.click()
         await expect(
-            page.getByText(
+            page.getByRole('region', { name: 'Advanced' }).getByText(
                 `Validation response ${opening === 'validation' ? 2 : 1}`,
                 { exact: true },
             ),
