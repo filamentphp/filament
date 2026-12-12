@@ -2,7 +2,7 @@
 
 Filament for Laravel PHP builds admin panels with Laravel, Inertia and React. This implementation is experimental and unpublished, with no compatibility guarantees.
 
-Start with the [installation guide](docs/01-introduction/02-installation.md) to add Filament to your own Laravel application.
+Start with the [installation guide](docs/01-introduction/02-installation.md) to add Filament to your own Laravel application. Then build a settings form with the [quickstart](docs/01-introduction/03-quickstart.md).
 
 ## Keeping the scope experimental
 

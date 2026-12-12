@@ -8,7 +8,10 @@ This guide builds a settings page: a form that loads the site's settings, lets a
 
 ## Creating the panel
 
-Define the panel in `src/filament.rs`, and protect it with your app's `Authenticate` middleware, so only logged-in users can open it:
+Update the panel in `src/filament.rs`. `pages()` replaces the default dashboard with the settings page you'll build below. `Authenticate` requires users to sign in.
+
+> [!WARNING]
+> This example lets every signed-in user change the same site settings. If only administrators should have access, [check their permissions](../security/authorizing-users) before using it in your application.
 
 ```rust
 use filament::Panel;
@@ -21,11 +24,11 @@ pub fn panel() -> Panel {
 }
 ```
 
-Declare the `pages` module in `src/filament.rs` and the `settings` module in `src/filament/pages.rs`, and register the panel in `src/app.rs`, as the [installation guide](installation#creating-a-panel) explains.
+Add `pub mod pages;` to `src/filament.rs` and `pub mod settings;` to `src/filament/pages.rs`. Keep the panel registration in `src/app.rs` from the [installation guide](installation#creating-a-panel).
 
 ## Loading and saving the settings
 
-The form loads its values from a struct, and passes the submitted values back as one. Keep the settings wherever your app keeps its data. This example keeps them in the cache, in `src/settings.rs`:
+The form loads its values from a struct and passes the submitted values back as one. This example uses the cache and requires `serde` with its `derive` feature. Create `src/settings.rs`:
 
 ```rust
 use laravel::cache;
@@ -50,6 +53,9 @@ pub async fn save(settings: Settings) -> laravel::Result<()> {
 ```
 
 Declare `mod settings;` in `src/lib.rs`. An empty text input submits `null`, so `support_email`, which isn't required, is an `Option`.
+
+> [!NOTE]
+> Cache entries can expire or be evicted. Use durable storage for settings you cannot afford to lose.
 
 ## Building the page
 
@@ -77,7 +83,7 @@ pub fn page() -> Page {
 }
 ```
 
-Each field's name is the name of its value in `Settings`. Visit `/admin/settings` to see the form, filled with the current settings. When the user submits, Filament validates the values, shows any errors under their fields, and otherwise calls `save()`.
+Each field's name matches a field in `Settings`. Sign in and visit `/admin/settings`. Try submitting without a site name. Filament shows the error under the field and skips `save()`. Enter a name and submit again. Filament calls `save()` with the validated settings, then calls `load()` again to show the saved values.
 
 ## Continuing with Filament
 

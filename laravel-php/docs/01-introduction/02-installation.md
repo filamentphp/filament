@@ -155,4 +155,4 @@ Ensure the provider is listed in `bootstrap/providers.php`. Run `npm run dev` al
 > [!WARNING]
 > Panels have no access control of their own. [Protect the panel with middleware](../02-panels/01-overview.md#protecting-a-panel) before exposing private data.
 
-To add your own pages, see the [pages documentation](../02-panels/02-pages.md).
+Next, build a settings page with the [quickstart](03-quickstart.md), or learn how to [add pages](../02-panels/02-pages.md) to the panel.

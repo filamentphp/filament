@@ -8,7 +8,10 @@ This guide builds a settings page: a form that loads the site's settings, lets a
 
 ## Creating the panel
 
-Define the panel in `filament/panel.go`, and protect it with your app's `auth.Authenticate` middleware, so only logged-in users can open it:
+Update the panel in `filament/panel.go`. `Pages()` replaces the default dashboard with the settings page you'll build below. `auth.Authenticate` requires users to sign in.
+
+> [!WARNING]
+> This example lets every signed-in user change the same site settings. If only administrators should have access, [check their permissions](../security/authorizing-users) before using it in your application.
 
 ```go
 package filament
@@ -27,7 +30,7 @@ func Panel() *filament.Panel {
 }
 ```
 
-Register the panel in `bootstrap/app.go`, as the [installation guide](installation#creating-a-panel) explains.
+Keep the panel registration in `bootstrap/app.go` from the [installation guide](installation#creating-a-panel).
 
 ## Loading and saving the settings
 
@@ -101,7 +104,7 @@ func Settings() *filament.Page {
 }
 ```
 
-Each field's name is the `json` name of its value in `Settings`. Visit `/admin/settings` to see the form, filled with the current settings. When the user submits, Filament validates the values, shows any errors under their fields, and otherwise calls `Save()`.
+Each field's name is the `json` name of its value in `Settings`. Sign in and visit `/admin/settings`. Try submitting without a site name. Filament shows the error under the field and skips `Save()`. Enter a name and submit again. Filament calls `Save()` with the validated settings, then calls `Load()` again to show the saved values.
 
 ## Next steps
 
