@@ -6,30 +6,37 @@ title: Installation
 
 This guide installs Filament's Go module and React components into an existing [Laravel Go](https://laravel.com/go) app, then creates a panel.
 
+> [!WARNING]
+> Filament for Laravel Go is unreleased and experimental, with no compatibility or production-readiness guarantees. Use the same checkout for the Go module and the frontend.
+
 ## Checking the requirements
 
 Filament for Laravel Go needs:
 
-- A [Laravel Go](https://laravel.com/go) application with an Inertia + React + TypeScript frontend
+- A [Laravel Go](https://laravel.com/go) 0.2 application with an Inertia + React + TypeScript frontend
 - Go 1.27 or later
 - Node.js 22 or later
 
+Keep your application's Inertia middleware in the `web` middleware group. The examples use `app` as the module path. If yours differs, replace `app` in local imports with the `module` path from your `go.mod`.
+
 ## Installing the module
 
-Add the `github.com/filamentphp/filament-laravel-go` module to your app. Its package is `filament`:
+From your application's root, clone the [Filament repository](https://github.com/filamentphp/filament) beside your app. Use a `replace` directive to load the `filament` package from that checkout:
 
 ```bash
-go get github.com/filamentphp/filament-laravel-go
+git clone --branch 5.x https://github.com/filamentphp/filament.git ../filament
+go mod edit -replace github.com/filamentphp/filament-laravel-go=../filament/laravel-go/filament
+go get github.com/filamentphp/filament-laravel-go@v0.0.0
 ```
 
 ## Installing the frontend
 
-Filament's React components are the `@filament-hq/ui` package, in the `ui` directory of the [Filament repository](https://github.com/filamentphp/filament). The `@filament-hq/ui-vite-plugin` package copies them into your app's `node_modules`. Neither is published yet, so check out the Filament repository beside your app, and install the plugin from it, along with the versions of UI SDK that Filament needs:
+The `@filament-hq/ui-vite-plugin` package copies Filament's React components into `node_modules/@filament-hq/ui`. Install the plugin from the same checkout and pin both UI SDK packages to the versions Filament needs:
 
 ```bash
 npm install --save-dev file:../filament/ui/vite-plugin
 npm install --save-dev @tailwindcss/node@^4.1.0 tailwindcss@^4.1.0
-npm install @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
+npm install --save-exact @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
 ```
 
 Filament also needs React 19, `react-dom` 19 and `@inertiajs/react` 3.8 or later within version 3. Check your app's installed versions before continuing.
@@ -44,11 +51,11 @@ Then copy the components on every `npm install`, by adding the plugin's `filamen
 }
 ```
 
-If the versions your app installed don't match the ones Filament needs, the plugin fails with the `npm install` command that fixes them.
+Run `npm install` after adding the script. If the installed dependencies do not match Filament's requirements, the plugin reports the command that fixes them.
 
 ### Configuring Vite
 
-Add the plugin to `vite.config.ts`, with the same `path`, relative to the Vite root. It copies the components again on each Vite run, and adds Filament's default theme to the build:
+Add `filament()` to your existing `vite.config.ts`, with the same `path`, relative to the Vite root. This example assumes you already use the Laravel, Inertia and React Vite plugins. Keep your other plugins and inputs, including any Tailwind plugin for your application's CSS:
 
 ```ts
 import filament from '@filament-hq/ui-vite-plugin'
@@ -71,7 +78,7 @@ export default defineConfig({
 
 ### Resolving Filament's pages
 
-Filament's pages are Inertia pages that the package provides. Pass `createPageResolver()` your own page resolver, and it resolves Filament's pages itself:
+In `resources/js/app.tsx`, wrap your existing Inertia page resolver in `createPageResolver()`. It resolves Filament's pages alongside your own:
 
 ```tsx
 import { createPageResolver } from '@filament-hq/ui/pages'
@@ -158,7 +165,9 @@ laravel.Options{
 
 The example imports your app's `filament` package as `apppanel`; the dependency's package is `filament`.
 
-Visit `/admin` to see the panel's dashboard. To add your own pages, visit the [pages documentation](../panels/pages).
+Run `npm run dev` alongside your Laravel server, or build assets with `npm run build`. Visit `/admin` to see the panel's dashboard.
 
 > [!WARNING]
 > Panels have no access control of their own, so anyone can open them until you [add middleware](../panels/overview#protecting-a-panel) that checks the user.
+
+Next, build a settings page with the [quickstart](quickstart), or learn how to [add pages](../panels/pages) to the panel.
