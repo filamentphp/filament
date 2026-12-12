@@ -155,7 +155,7 @@ Form::new("settings")
 
 For a [repeater](repeater), use zero-based positions in the list your handler receives. For example, `teams.0.members.1.email` identifies the second member of the first team, even after reordering. For a simple repeater of email addresses, use `emails.0` for the first address. Filament matches those positions to the items in the browser.
 
-If a position is out of range or a repeater's `submit_using()` changes its list, Filament shows the message on the form instead of guessing which item it belongs to. Rules on the fields inside each item still use the field's own state path.
+Use `0` for the first position, without a sign or extra zeros. If the position is invalid, the repeater wasn't submitted, or its `submit_using()` changed the list, Filament shows the message on the form instead of guessing which item it belongs to. Rules on the fields inside each item still use the field's own state path.
 
 ### Changing the submit button's label
 

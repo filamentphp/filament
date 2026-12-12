@@ -515,6 +515,14 @@ impl Form {
                 return Err(error);
             };
 
+            // Excluded lists have no submitted positions. A numeric browser key
+            // there must never be mistaken for a handler's index.
+            for (_, field, path) in tree.fields() {
+                if field.item_schema().is_some() {
+                    lists.entry(path).or_default();
+                }
+            }
+
             for (path, messages) in handler_invalid.errors() {
                 if let Some(message) = messages.first() {
                     if let Some(path) = handler_path(path, &lists) {
@@ -1094,6 +1102,7 @@ struct SubmissionErrors {
     form: Vec<String>,
 }
 
+#[derive(Default)]
 struct SubmittedList<'a> {
     keys: Vec<String>,
     simple: Option<&'a str>,
@@ -1106,6 +1115,9 @@ fn handler_path(path: &str, lists: &HashMap<&str, SubmittedList<'_>>) -> Option<
     for part in path.split('.') {
         if let Some(list) = lists.get(browser.as_str()) {
             let position = part.parse::<usize>().ok()?;
+            if part != position.to_string() {
+                return None;
+            }
             browser = join(&browser, list.keys.get(position)?);
             if let Some(name) = list.simple {
                 browser = join(&browser, name);

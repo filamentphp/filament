@@ -260,6 +260,31 @@ async fn two_repeaters_sharing_a_path_submit_the_same_rows_and_keep_their_browse
 }
 
 #[laravel::test]
+async fn excluded_lists_and_noncanonical_positions_never_target_matching_browser_keys() {
+    for (submitted, position) in [(false, "0"), (true, "00"), (true, "+0")] {
+        let app = common::form_app(
+            Form::new("settings")
+                .schema([Repeater::new("members")
+                    .submitted(submitted)
+                    .schema([TextInput::new("name")])])
+                .submit_using(move |_, values: Value| async move {
+                    assert_eq!(values.get("members").is_some(), submitted);
+                    Err(InvalidInput::new()
+                        .with(format!("members.{position}.name"), "Taken.")
+                        .into())
+                }),
+        );
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "members":["second","0"], "members.second.name":"Grace", "members.0.name":"Ada"
+            })))
+            .await
+            .assert_ok()
+            .assert_exact_json(json!({"result":null,"formErrors":["Taken."]}));
+    }
+}
+
+#[laravel::test]
 async fn a_list_transform_that_changes_order_keeps_handler_errors_off_unrelated_rows() {
     for reverse in [false, true] {
         let app = common::form_app(
