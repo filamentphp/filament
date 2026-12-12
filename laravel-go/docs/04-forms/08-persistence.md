@@ -75,11 +75,11 @@ In authorization and save callbacks, `ctx.Subject[models.Post]()` supplies the n
 
 Fields use their name as the column: `NewTextInput("title")` reads and writes `title`. Use `Attribute("title")` to map a differently named field, such as `NewTextInput("headline")`, to that column. A layout's `StatePath()` nests form values without changing the inferred column.
 
-When a dynamic schema reveals an editable field, Filament fills it from the authorized record if the browser sent no value. This applies on live updates and when you save directly. A stored `null` counts as a value. The field's `FillUsing()` transformation still runs on the stored value. New records use the field's default. In a relationship repeater, the selected record follows `_record` even after reordering.
+When the browser omits an editable field, Filament fills it from the authorized record. This applies both to fields present from the start and to fields that appear during editing, even if you submit before the next live update. A stored `null` counts as a value. The field's `FillUsing()` transformation still runs on the stored value. New records use the field's default. In a relationship repeater, `_record` identifies the stored row even after reordering.
 
 If a hook reveals the field again, Filament keeps any edit the browser sends, including an explicit `null`. A value set by the hook or a writing method takes precedence. Hidden and disabled fields still follow their normal protection rules.
 
-Only server-declared fields included in the validated submission are written; Filament does not mass-assign arbitrary JSON. `Submitted(false)` excludes a field from writes without preventing initial filling. Missing submitted paths leave columns unchanged on update. Writable primary-key mappings are rejected. Normal defaults, conversion, validation, hidden/disabled protection and submitted-state transformations still apply before persistence. Dynamic schemas are snapshotted from the full state that was validated, before helper fields are excluded or submission transformations run.
+Only server-declared fields included in the validated submission are written; Filament does not mass-assign arbitrary JSON. `Submitted(false)` excludes a field from writes without preventing initial filling. Columns excluded from the validated submission stay unchanged on update. Writable primary-key mappings are rejected. Normal defaults, conversion, validation, hidden/disabled protection and submitted-state transformations still apply before persistence. Dynamic schemas are snapshotted from the full state that was validated, before helper fields are excluded or submission transformations run.
 
 Use `Value()` for a server-controlled column without adding it to form state:
 

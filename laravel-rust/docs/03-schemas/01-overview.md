@@ -353,4 +353,6 @@ The last `schema()` call replaces the previous configuration. Page and form sche
 
 [Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept closures, resolved inside each item.
 
-A field that appears starts with its default, and one that disappears leaves the form's state, validation and submission. The components it returns can't be checked when the app starts, so two with the same key fail the request instead.
+A field that appears uses its default only if it has no value to fill. When editing a [persisted record](../forms/persistence#mapping-allowed-attributes), Filament checks the stored attribute before using the default. A field that disappears leaves the form's state, validation and submission.
+
+Filament can't check the components returned by a closure when the app starts, so two with the same key fail the request instead.
