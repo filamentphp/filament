@@ -50,7 +50,11 @@
                     "component": "reactive",
                     "method": "afterStateUpdated",
                     "updated": ["mode"],
-                    "state": { "mode": "single", "first": null, "choice": ["a", "b"] }
+                    "state": {
+                        "mode": "single",
+                        "first": null,
+                        "choice": ["a", "b"]
+                    }
                 }
             },
             "response": {
@@ -70,7 +74,11 @@
                     "component": "reactive",
                     "method": "afterStateUpdated",
                     "updated": ["mode"],
-                    "state": { "mode": "multiple", "first": null, "choice": "a" }
+                    "state": {
+                        "mode": "multiple",
+                        "first": null,
+                        "choice": "a"
+                    }
                 }
             },
             "response": {

@@ -239,7 +239,8 @@ test('transition and form action consumers publish repeated clipboard feedback',
                                   writeText: (text) => {
                                       window.clipboardWrites.push({
                                           text,
-                                          active: navigator.userActivation.isActive,
+                                          active: navigator.userActivation
+                                              .isActive,
                                       })
                                       return mode === 'success'
                                           ? Promise.resolve()

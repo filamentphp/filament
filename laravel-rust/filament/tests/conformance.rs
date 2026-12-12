@@ -8,10 +8,10 @@ mod fill_callbacks;
 mod persistence;
 #[path = "conformance/section_slots.rs"]
 mod section_slots;
-#[path = "conformance/subjects.rs"]
-mod subjects;
 #[path = "conformance/select_defaults.rs"]
 mod select_defaults;
+#[path = "conformance/subjects.rs"]
+mod subjects;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -1747,19 +1747,30 @@ fn section_collapse() -> Page {
                 .schema([TextInput::new("name")
                     .default("Ada")
                     .fill_using(|_, value: Value| async move {
-                        Ok(json!(format!("Filled {}", value.as_str().unwrap_or_default())))
+                        Ok(json!(format!(
+                            "Filled {}",
+                            value.as_str().unwrap_or_default()
+                        )))
                     })
                     .required(true)])
                 .footer([TextInput::new("note").default("Footer").required(true)])
                 .into(),
-            Section::new("Initial only").collapsed(true).collapsible(false).into(),
-            Section::new("Toggle only").collapsible(true).collapsed(false).into(),
+            Section::new("Initial only")
+                .collapsed(true)
+                .collapsible(false)
+                .into(),
+            Section::new("Toggle only")
+                .collapsible(true)
+                .collapsed(false)
+                .into(),
             Section::new("Reset")
                 .collapsible(|_| async { Err(laravel::Error::msg("replaced collapsible ran")) })
                 .collapsible(false)
                 .collapsed(|_| async { Err(laravel::Error::msg("replaced collapsed ran")) })
                 .collapsed(false)
-                .collapse_persistence_key(|_| async { Err(laravel::Error::msg("replaced persistence key ran")) })
+                .collapse_persistence_key(|_| async {
+                    Err(laravel::Error::msg("replaced persistence key ran"))
+                })
                 .collapse_persistence_key(None)
                 .into(),
             Section::new("Empty")
@@ -1769,18 +1780,23 @@ fn section_collapse() -> Page {
                 .key("expression")
                 .collapsible(state("mode").is("closed"))
                 .collapsed(state("mode").is("closed"))
-                .collapse_persistence_key(when(state("mode").is("closed"), Some("dynamic".to_owned()), None))
+                .collapse_persistence_key(when(
+                    state("mode").is("closed"),
+                    Some("dynamic".to_owned()),
+                    None,
+                ))
                 .into(),
             Section::new("Callback")
                 .key("callback")
-                .collapsible(
-                    |context: Context| async move { Ok(context.get_string("mode").as_deref() == Some("closed")) },
-                )
-                .collapsed(
-                    |context: Context| async move { Ok(context.get_string("mode").as_deref() == Some("closed")) },
-                )
+                .collapsible(|context: Context| async move {
+                    Ok(context.get_string("mode").as_deref() == Some("closed"))
+                })
+                .collapsed(|context: Context| async move {
+                    Ok(context.get_string("mode").as_deref() == Some("closed"))
+                })
                 .collapse_persistence_key(|context: Context| async move {
-                    Ok((context.get_string("mode").as_deref() == Some("closed")).then(|| "dynamic".to_owned()))
+                    Ok((context.get_string("mode").as_deref() == Some("closed"))
+                        .then(|| "dynamic".to_owned()))
                 })
                 .into(),
         ],

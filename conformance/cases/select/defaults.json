@@ -35,7 +35,10 @@
                                             "key": "form.derived",
                                             "props": {
                                                 "$etc": true,
-                                                "optionLabels": { "a": "A", "b": "B" }
+                                                "optionLabels": {
+                                                    "a": "A",
+                                                    "b": "B"
+                                                }
                                             }
                                         },
                                         "$any"
