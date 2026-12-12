@@ -37,6 +37,7 @@ it('restores gray when a callback or expression returns `null` without losing th
     $page = Page::make('colors')->schema([
         Text::make('Callback')->color(static fn (): ?string => null),
         Text::make('Expression')->color(Expression::when(Expression::state('plan')->is('pro'), then: 'brand', otherwise: null)),
+        Text::make('Plan')->color(Expression::switch(Expression::state('plan'), otherwise: null, cases: [[null, Color::Indigo], ['free', null]])),
     ]);
 
     $schema = $page->getProps(app(Context::class), '/colors')['schema'];
@@ -44,7 +45,10 @@ it('restores gray when a callback or expression returns `null` without losing th
     expect($schema[0]['props']->color)->toBe('gray')
         ->and($schema[1]['props']->color)->toBe('gray')
         ->and($schema[1]['expressions']->color['if'][1])->toBe(['value' => 'brand'])
-        ->and($schema[1]['expressions']->color['if'][2])->toBe(['value' => null]);
+        ->and($schema[1]['expressions']->color['if'][2])->toBe(['value' => 'gray'])
+        ->and($schema[2]['props']->color)->toBe('indigo')
+        ->and($schema[2]['expressions']->color['cases'])->toBe([[null, ['value' => 'indigo']], ['free', ['value' => 'gray']]])
+        ->and($schema[2]['expressions']->color['otherwise'])->toBe(['value' => 'gray']);
 });
 
 it('rejects malformed names and integer-backed colors', function (): void {

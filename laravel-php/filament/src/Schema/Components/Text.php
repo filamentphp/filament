@@ -43,7 +43,7 @@ class Text extends Component
     /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null $color */
     public function color(string | BackedEnum | Expression | Closure | null $color): static
     {
-        $this->color = $color;
+        $this->color = $color instanceof Expression ? $color->orIfNull('gray') : $color;
 
         return $this;
     }

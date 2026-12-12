@@ -173,7 +173,9 @@ Text::make('Enterprise')
     ->badge();
 ```
 
-Callbacks and expressions can also return names or enum cases. Names must start with a lowercase ASCII letter and contain only lowercase ASCII letters, digits and hyphens. Filament checks the resolved name when rendering, not whether the stylesheet defines it.
+Callbacks and expressions can also return names or enum cases. Expressions use each case's JSON representation. If your enum customizes that representation, pass the backing value instead, such as `PlanColor::Enterprise->value`.
+
+Names must start with a lowercase ASCII letter and contain only lowercase ASCII letters, digits and hyphens. Filament checks the resolved name when rendering, not whether the stylesheet defines it.
 
 ## Sizing and weighting text
 

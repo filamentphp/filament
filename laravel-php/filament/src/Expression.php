@@ -113,4 +113,23 @@ class Expression extends Operand
     {
         return new self('if', arguments: [$this->isFilled(), $this, self::value($fallback)]);
     }
+
+    /**
+     * @internal
+     *
+     * @return self<TValue | string>
+     */
+    public function orIfNull(string $fallback): self
+    {
+        $result = static fn (Operand $operand): Operand => $operand->operation === 'value' && $operand->literal === null ? self::value($fallback) : $operand;
+
+        return match ($this->operation) {
+            'if' => new self('if', arguments: [$this->arguments[0], $result($this->arguments[1]), $result($this->arguments[2])]),
+            'switch' => new self('switch', arguments: [$this->arguments[0], $result($this->arguments[1])], cases: array_map(
+                static fn (array $case): array => [$case[0], $result($case[1])],
+                $this->cases,
+            )),
+            default => $this,
+        };
+    }
 }
