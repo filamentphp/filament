@@ -22,6 +22,9 @@ class Tree
     /** @var array<string, list<ResolvedComponent>> */
     protected array $byPath = [];
 
+    /** @var array<string, list<ResolvedComponent>> */
+    private array $children = [];
+
     protected int $itemCount = 0;
 
     public function getItemCount(): int
@@ -73,6 +76,8 @@ class Tree
      */
     protected function resolve(array $components, Context $context, State $state, string $parentKey, string $container, array $ancestors, string $location): void
     {
+        $parent = $ancestors === [] ? null : $ancestors[array_key_last($ancestors)];
+
         foreach ($components as $index => $component) {
             $component->validate();
 
@@ -93,10 +98,11 @@ class Tree
             $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $location . '/' . $index, $this);
             $entry->subject = $bound->getSubjectScope();
 
-            if ($component instanceof Item && $ancestors !== []) {
-                $ancestors[array_key_last($ancestors)]->itemSubjects[$path] = $entry->subject;
+            if ($component instanceof Item && $parent !== null) {
+                $parent->itemSubjects[$path] = $entry->subject;
             }
             $this->entries[] = $entry;
+            $this->children[$parent->location ?? ''][] = $entry;
 
             if ($component instanceof Field) {
                 $this->byPath[$path][] = $entry;
@@ -222,11 +228,7 @@ class Tree
     {
         $nodes = [];
 
-        foreach ($this->entries as $entry) {
-            if (($entry->ancestors === [] ? null : end($entry->ancestors)) !== $parent) {
-                continue;
-            }
-
+        foreach ($this->children[$parent->location ?? ''] ?? [] as $entry) {
             $nodes[] = $this->renderNode($entry, $context, $state);
         }
 
