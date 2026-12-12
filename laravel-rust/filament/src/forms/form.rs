@@ -613,6 +613,7 @@ impl Form {
             .await?;
         let tree = self.tree(context, key, &state).await?;
 
+        let submitting = component == key && name == SUBMIT;
         let write = if component == key {
             if name != AFTER_STATE_UPDATED && name != SUBMIT {
                 return Ok(None);
@@ -646,8 +647,8 @@ impl Form {
             }
 
             Some(Write {
-                component: component.clone(),
-                method,
+                component,
+                name,
                 arguments,
             })
         };
@@ -677,8 +678,7 @@ impl Form {
             response["state"] = Value::Object(changes.clone());
         }
 
-        if component == key
-            && name == SUBMIT
+        if submitting
             && self
                 .submit_into(&mut response, context, key, &after)
                 .await?
@@ -746,20 +746,22 @@ impl Form {
         let mut result = Value::Null;
 
         if let Some(write) = write {
-            // The hooks may have changed the components, so the method's is found again.
+            // A schema callback may have replaced the method without changing the key.
             let tree = self.tree(called, key, called.state()).await?;
             let Some(index) = tree.index_of(&write.component) else {
                 return Ok(None);
             };
+            let Some(method) = tree.entries[index].methods().remove(&write.name) else {
+                return Ok(None);
+            };
 
-            // The hooks may also have hidden or disabled it.
-            if !tree.usable(index, called, called.state(), true).await? {
+            if !method.writes || !tree.usable(index, called, called.state(), true).await? {
                 return Ok(None);
             }
 
             let before = called.state().snapshot();
             let writing = tree.at(called, index).writing();
-            result = write.method.call(writing.clone(), write.arguments).await?;
+            result = method.call(writing.clone(), write.arguments).await?;
             // Preserve the writing scope while the item check resolves the changed state.
             let rollback = writing.publish_subject();
 
@@ -1024,7 +1026,7 @@ impl From<Form> for Component {
 /// arguments the browser sent.
 struct Write {
     component: String,
-    method: Method,
+    name: String,
     arguments: Map<String, Value>,
 }
 

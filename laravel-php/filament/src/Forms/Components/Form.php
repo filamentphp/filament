@@ -627,7 +627,7 @@ class Form extends Component
             $entry = $this->resolved($context, $state, $key, $memo)[1]->find($request['component']);
             $method = $entry?->component->getMethods()[$request['method']] ?? null;
 
-            if ($entry === null || $method === null || $entry->isHidden($context, $state)) {
+            if ($entry === null || ! $method?->isWriting() || $entry->isHidden($context, $state)) {
                 abort(404);
             }
             abort_if($isDisabled || $entry->isDisabled($context, $state), 403, 'This component is disabled.');

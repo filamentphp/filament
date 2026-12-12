@@ -591,6 +591,27 @@ class ConformanceFixture
             ])->fillUsing(static fn (): array => ['single' => '0', 'multiple' => ['0', '00', '01', '1'], 'remote' => '00', 'remotes' => ['0', '00', '01', '1']]),
             $submissionOwners('excluded', ['omitted', 'kept']),
             $submissionOwners('excluded_reversed', ['kept', 'omitted']),
+            Form::make('writer')->schema([
+                TextInput::make('trigger')->afterStateUpdated(static fn (Context $context) => $context->set('mode', $context->get('trigger'))),
+                TextInput::make('mode'),
+                TextInput::make('marker'),
+                Section::make('Tools')->schema(static function (Context $context): array {
+                    $mode = $context->getString('mode');
+                    $tool = new ConformanceNode('tool')->key('tool')->disabled($mode === 'disabled');
+
+                    $method = match ($mode) {
+                        'missing' => null,
+                        'read' => Method::make(static fn (): string => 'read'),
+                        default => Method::write(static function (Context $context) use ($mode): string {
+                            $context->set('marker', $mode);
+
+                            return $mode;
+                        }),
+                    };
+
+                    return [$tool->methods($method === null ? [] : ['run' => $method])];
+                }),
+            ]),
         ]);
     }
 

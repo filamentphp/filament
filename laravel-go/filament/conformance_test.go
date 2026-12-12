@@ -982,6 +982,33 @@ func conformanceRegressionsPage() *filament.Page {
 		}),
 		submissionOwners("excluded", []string{"omitted", "kept"}),
 		submissionOwners("excluded_reversed", []string{"kept", "omitted"}),
+		filament.NewForm("writer").Schema([]filament.Component{
+			filament.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("mode", ctx.Get("trigger"))
+
+				return nil
+			}),
+			filament.NewTextInput("mode"),
+			filament.NewTextInput("marker"),
+			filament.NewSection("Tools").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+				mode := ctx.String("mode")
+				methods := map[string]filament.Method{}
+
+				switch mode {
+				case "missing":
+				case "read":
+					methods["run"] = filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "read", nil })
+				default:
+					methods["run"] = filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+						ctx.Set("marker", mode)
+
+						return mode, nil
+					})
+				}
+
+				return []filament.Component{newConformanceNode("tool", "tool", methods).Disabled(mode == "disabled")}, nil
+			}),
+		}),
 	})
 }
 

@@ -997,6 +997,40 @@ fn regressions_page() -> Page {
         ]).fill_using(|_| async { Ok(json!({"single": "0", "multiple": ["0", "00", "01", "1"], "remote": "00", "remotes": ["0", "00", "01", "1"]})) }).into(),
         submission_owners("excluded", ["omitted", "kept"]).into(),
         submission_owners("excluded_reversed", ["kept", "omitted"]).into(),
+        dynamic_writer().into(),
+    ])
+}
+
+fn dynamic_writer() -> Form {
+    Form::new("writer").schema([
+        Component::from(TextInput::new("trigger").after_state_updated(
+            |context: Context| async move {
+                context.set("mode", context.get("trigger"));
+                Ok(())
+            },
+        )),
+        TextInput::new("mode").into(),
+        TextInput::new("marker").into(),
+        Section::new("Tools")
+            .schema(|context: Context| async move {
+                let mode = context.get_string("mode").unwrap_or_default();
+                let tool = CustomComponent::new("tool", json!({}))
+                    .key("tool")
+                    .disabled(mode == "disabled");
+                let tool = match mode.as_str() {
+                    "missing" => tool,
+                    "read" => tool.method("run", |_, _: IgnoredAny| async { Ok("read") }),
+                    _ => tool.write_method("run", move |context: Context, _: IgnoredAny| {
+                        let mode = mode.clone();
+                        async move {
+                            context.set("marker", mode.as_str());
+                            Ok(mode)
+                        }
+                    }),
+                };
+                Ok(vec![tool.into()])
+            })
+            .into(),
     ])
 }
 

@@ -535,8 +535,6 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 		return response, true, err
 	}
 
-	var method *Method
-
 	if request.Component == key {
 		if request.Method != afterStateUpdated && request.Method != submit {
 			return response, false, nil
@@ -563,11 +561,9 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 
 			return response, true, err
 		}
-
-		method = &found
 	}
 
-	applied, ok, err := f.applyChanges(ctx, key, request, resolved, state, method)
+	applied, ok, err := f.applyChanges(ctx, key, request, resolved, state)
 	if !ok || err != nil {
 		return response, ok, err
 	}
@@ -625,11 +621,11 @@ type applied struct {
 
 // applyChanges runs the request's changes in turn, on a copy of state, the
 // values the browser sent, for which resolved holds the form's components:
-// the hooks of the fields in request.Updated, in order, then method, if any,
-// then the hooks of the components around what changed, each once. Then the
-// fields without a value, such as a new item's, get their defaults. ok is
-// false when the hooks removed or hid the method's component.
-func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequest, resolved *tree, state *FormState, method *Method) (applied, bool, error) {
+// the hooks of the fields in request.Updated, in order, then the component's
+// writing method, if any, then the hooks of the components around what changed,
+// each once. Then the fields without a value, such as a new item's, get their
+// defaults. ok is false when the hooks removed or hid the writing method.
+func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequest, resolved *tree, state *FormState) (applied, bool, error) {
 	called := newContext(ctx, state)
 
 	// A field changed more than once counts in the place of its last change.
@@ -679,13 +675,14 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 
 	var result any
 
-	if method != nil {
+	writing := request.Component != key
+	if writing {
 		var (
 			changed, ok bool
 			err         error
 		)
 
-		if result, changed, ok, err = f.runMethod(called, key, request, *method, &render); !ok || err != nil {
+		if result, changed, ok, err = f.runMethod(called, key, request, &render); !ok || err != nil {
 			return applied{}, ok, err
 		}
 
@@ -702,7 +699,7 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 
 	return applied{
 		state:   called.State,
-		restore: method != nil || hooked > 0 || !reflect.DeepEqual(state, called.State),
+		restore: writing || hooked > 0 || !reflect.DeepEqual(state, called.State),
 		render:  render,
 		result:  result,
 	}, true, nil
@@ -799,7 +796,7 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, before, after 
 // them. It adds what renders again to render. ok is false when the hooks
 // removed or hid the component, and it fails with a 403 when they disabled
 // it.
-func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, method Method, render *rendering) (result any, changed, ok bool, err error) {
+func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, render *rendering) (result any, changed, ok bool, err error) {
 	// The hooks may have changed the components, so the method's is found
 	// again.
 	after, err := f.tree(ctx, key, ctx.State)
@@ -809,6 +806,12 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, metho
 
 	index := after.indexOf(request.Component)
 	if index < 0 {
+		return nil, false, false, nil
+	}
+
+	// A replacement at the same key can have different methods or settings.
+	method, found := after.entries[index].methods()[request.Method]
+	if !found || !method.writes {
 		return nil, false, false, nil
 	}
 
