@@ -37,6 +37,7 @@ Keep package identities and public imports stable unless changing them is the ta
 
 ## Integration and verification
 
+- At final review, compare the simplest realistic call sites for the same task side by side in Classic and each affected Neo implementation. Include this comparison in any Oracle review of the API. Even when the output matches, flag extra nesting, boilerplate and missing shortcuts. Simplify the common path or explain what the difference buys the developer.
 - Built-ins use the same public extension points as custom components. The shared base owns keys, visibility and children. Extend the common field contract rather than checking a concrete field type in the core.
 - GET renders the page. POST runs methods at the server-advertised URL with the same query context, separate handlers and limits. Preserve authentication, CSRF and JSON boundaries. Never put form state in the URL.
 - `ui/core/contract.ts` owns wire types. After changing it, run `npm run schema` in `conformance/` and commit `contract.schema.json`. Derive expected HTTP behaviour from the contract and supported usage. Add shared cases per `conformance/README.md`, update fixtures together and run all three conformance suites.
