@@ -56,7 +56,10 @@ pub fn page() -> Page {
                         .submit_action_label("Save post")
                         .schema([
                             Component::from(
-                                TextInput::new(Post::title).required(true).max_length(255),
+                                TextInput::new("headline")
+                                    .attribute(Post::title)
+                                    .required(true)
+                                    .max_length(255),
                             ),
                             TextInput::new(Post::body).into(),
                             Text::new("")

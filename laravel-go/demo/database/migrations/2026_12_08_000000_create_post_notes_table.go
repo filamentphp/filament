@@ -11,5 +11,6 @@ func createPostNotesTable(ctx context.Context) error {
 		table.ID()
 		table.ForeignID("post_id").Constrained().CascadeOnDelete()
 		table.Text("body")
+		table.Integer("position").Default(0)
 	})
 }
