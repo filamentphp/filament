@@ -1,21 +1,36 @@
 package filament_test
 
 import (
-	"strconv"
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
 )
 
-func TestSchemaColumnsRejectNonPositiveCounts(t *testing.T) {
-	for _, count := range []int{0, -1} {
-		t.Run(strconv.Itoa(count), func(t *testing.T) {
+func TestSchemaLayoutRejectsInvalidSettings(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		configure func()
+	}{
+		{"zero columns", func() { filament.NewSchema(nil).Columns(0) }},
+		{"negative columns", func() { filament.NewSchema(nil).Columns(-1) }},
+		{"empty columns", func() { filament.NewSchema(nil).Columns(filament.Columns{}) }},
+		{"unknown breakpoint", func() { filament.NewSchema(nil).Columns(filament.Columns{"xs": 1}) }},
+		{"zero at breakpoint", func() { filament.NewSchema(nil).Columns(filament.Columns{"sm": 2, "lg": 0}) }},
+		{"unknown gap", func() { filament.NewSchema(nil).Gap("wide") }},
+		{"zero span", func() { filament.NewForm("edit").ColumnSpan(0) }},
+		{"negative span", func() { newRating("score").ColumnSpan(-1) }},
+		{"empty spans", func() { newCard().ColumnSpan(filament.ColumnSpans{}) }},
+		{"unknown span breakpoint", func() { newCard().ColumnSpan(filament.ColumnSpans{"xs": {Full: true}}) }},
+		{"empty span", func() { newCard().ColumnSpan(filament.ColumnSpans{"default": {}}) }},
+		{"conflicting span", func() { newCard().ColumnSpan(filament.ColumnSpans{"sm": {Count: 1, Full: true}}) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			defer func() {
 				if recovered := recover(); recovered == nil {
-					t.Fatal("got no panic for non-positive columns")
+					t.Fatal("got no panic for invalid layout")
 				}
 			}()
-			filament.NewSchema(nil).Columns(count)
+			test.configure()
 		})
 	}
 }
@@ -119,30 +134,61 @@ func TestTextAcceptsEmptyFixedSchemas(t *testing.T) {
 func TestSchemaAssignmentsSnapshotConfigurationWithoutCloningComponents(t *testing.T) {
 	text := filament.NewText("Original")
 	components := []filament.Component{text}
-	schema := filament.NewSchema(components).Columns(2)
+	columns := filament.Columns{"default": 2, "sm": 1, "2xl": 4}
+	schema := filament.NewSchema(components).Columns(columns).Gap(filament.GapCompact)
+	columns["sm"] = 3
 	components[0] = filament.NewText("Replaced in source slice")
 	section := filament.NewSection("Section").Schema(schema)
 	form := filament.NewForm("form").Schema(schema)
 	repeater := filament.NewRepeater("rows").Schema(schema)
 	page := filament.NewPage("edit").Schema(schema)
-	schema.Components([]filament.Component{filament.NewText("Replaced in schema")}).Columns(4)
+	schema.Components([]filament.Component{filament.NewText("Replaced in schema")}).Columns(4).Gap(filament.GapNone)
 	text.Content("Shared component")
 
+	layout := map[string]any{"columns": map[string]int{"default": 2, "sm": 1, "2xl": 4}, "gap": "compact"}
 	client := newClient(t, filament.NewPanel("admin").Pages(page))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schemaColumns", 2).
+		AssertProp("page.schemaLayout", layout).
 		AssertProp("page.schema.0.props.content", "Shared component")
 	client = newPage(t, section, form, filament.NewForm("collection").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"rows": map[string]any{"i1": map[string]any{}}}, nil
 		}).Schema([]filament.Component{repeater}))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schemaColumns", 2).
+		AssertProp("page.schema.0.schemaLayout", layout).
 		AssertProp("page.schema.0.schema.0.props.content", "Shared component").
-		AssertProp("page.schema.1.schemaColumns", 2).
+		AssertProp("page.schema.1.schemaLayout", layout).
 		AssertProp("page.schema.1.schema.0.props.content", "Shared component").
-		AssertProp("page.schema.2.schema.0.schema.0.schemaColumns", 2).
+		AssertProp("page.schema.2.schema.0.schema.0.schemaLayout", layout).
 		AssertProp("page.schema.2.schema.0.schema.0.schema.0.props.content", "Shared component")
+}
+
+func TestLayoutSettersReplaceOnlyTheirOwnSetting(t *testing.T) {
+	spans := filament.ColumnSpans{"default": {Full: true}, "md": {Count: 1}, "2xl": {Count: 2}}
+	card := newCard().ColumnSpan(3).ColumnSpan(spans).
+		Schema(filament.NewSchema(nil).Columns(3).Gap(filament.GapCompact).Columns(1))
+	clear(spans)
+	client := newPage(t, card,
+		filament.NewForm("edit").ColumnSpanFull().ColumnSpan(2).
+			Schema(filament.NewSchema([]filament.Component{
+				newRating("score").ColumnSpan(2).ColumnSpanFull().Stars(3),
+				newRating("bonus").ColumnSpanFull().ColumnSpan(1),
+				filament.NewTextInput("private").ColumnSpanFull().Hidden(true),
+			}).Columns(3).Columns(filament.Columns{"xl": 1}).Gap(filament.GapNone).Gap(filament.GapDefault)),
+		filament.NewSection("Reset").ColumnSpanFull().ColumnSpan(1).
+			Schema(filament.NewSchema(nil).Columns(filament.Columns{"sm": 2}).Columns(1)),
+	)
+	client.Get(editPage).AssertOK().
+		AssertPropMissing("page.schemaLayout").
+		AssertProp("page.schema.0.columnSpan", map[string]any{"default": "full", "md": 1, "2xl": 2}).
+		AssertProp("page.schema.0.schemaLayout", map[string]string{"gap": "compact"}).
+		AssertProp("page.schema.1.columnSpan", map[string]int{"lg": 2}).
+		AssertProp("page.schema.1.schemaLayout", map[string]any{"columns": map[string]int{"xl": 1}}).
+		AssertProp("page.schema.1.schema.0.columnSpan", map[string]string{"default": "full"}).
+		AssertPropMissing("page.schema.1.schema.1.columnSpan").
+		AssertPropMissing("page.schema.1.schema.2.columnSpan").
+		AssertPropMissing("page.schema.2.columnSpan").
+		AssertPropMissing("page.schema.2.schemaLayout")
 }
 
 func TestSchemaCallbacksAreDeferredAndLastAssignmentWins(t *testing.T) {
@@ -159,7 +205,7 @@ func TestSchemaCallbacksAreDeferredAndLastAssignmentWins(t *testing.T) {
 		t.Fatalf("got %d startup callback calls, want 0", calls)
 	}
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schemaColumns", 3).
+		AssertProp("page.schema.0.schemaLayout", map[string]any{"columns": map[string]int{"lg": 3}}).
 		AssertProp("page.schema.0.schema.0.props.content", "Dynamic").
 		AssertProp("page.schema.1.schema.0.props.content", "Fixed")
 	if calls != 1 {

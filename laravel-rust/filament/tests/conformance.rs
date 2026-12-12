@@ -29,7 +29,8 @@ use filament::forms::{
 };
 use filament::props::{Prop, Props};
 use filament::schema::{
-    Component, CustomComponent, HeadingLevel, Section, Text, TextSize, TextWeight,
+    Breakpoint, Component, CustomComponent, Gap, HeadingLevel, Section, Span, Text, TextSize,
+    TextWeight,
 };
 use filament::{Color, Context, Page, Panel, Schema};
 use laravel::testing::TestResponse;
@@ -649,10 +650,12 @@ fn schema_layout() -> Page {
             ),
             Section::new("Hidden")
                 .key("hidden")
+                .column_span_full()
                 .hidden(true)
                 .schema(Schema::new([Text::new("Never sent")]).columns(4))
                 .into(),
             Form::new("layout")
+                .column_span_full()
                 .fill_using(|_| async { Ok(json!({ "contacts": { "i1": {} } })) })
                 .schema(
                     Schema::new([
@@ -664,18 +667,21 @@ fn schema_layout() -> Page {
                         ),
                         Section::new("Details")
                             .key("details")
+                            .column_span([
+                                (Breakpoint::Md, Span::Count(2)),
+                                (Breakpoint::Xl, Span::Full),
+                            ])
                             .schema(|context: Context| async move {
-                                Ok(Schema::new([
-                                    TextInput::new("first").default("Ada"),
+                                let schema = Schema::new([
+                                    TextInput::new("first").default("Ada").column_span(2),
                                     TextInput::new("last").default("Lovelace"),
-                                ])
-                                .columns(
-                                    if context.get_string("mode").as_deref() == Some("wide") {
-                                        3
-                                    } else {
-                                        1
-                                    },
-                                ))
+                                ]);
+
+                                Ok(if context.get_string("mode").as_deref() == Some("wide") {
+                                    schema.columns(3).gap(Gap::Compact)
+                                } else {
+                                    schema
+                                })
                             })
                             .into(),
                         Repeater::new("contacts")
@@ -688,14 +694,16 @@ fn schema_layout() -> Page {
                             )
                             .into(),
                     ])
-                    .columns(2),
+                    .columns([(Breakpoint::Md, 2)])
+                    .gap(Gap::None),
                 )
                 .into(),
             Form::new("other")
                 .schema([TextInput::new("first").default("Separate")])
                 .into(),
         ])
-        .columns(2),
+        .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
+        .gap(Gap::Compact),
     )
 }
 

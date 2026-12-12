@@ -17,12 +17,15 @@ function details(columns) {
         type: 'section',
         key: 'settings.details',
         props: { heading: 'Details' },
-        ...(columns && { schemaColumns: columns }),
+        ...(columns && {
+            schemaLayout: { columns: { lg: columns }, gap: 'compact' },
+            columnSpan: { lg: 2 },
+        }),
         schema: [field('first', 'First name'), field('last', 'Last name')],
     }
 }
 
-test('schema grids isolate nested defaults, render raw children and reset partial layout without resetting form state', async (context) => {
+async function schemaPage(context) {
     const dependencies = resolve('laravel-php/demo/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/schema.tsx'],
@@ -47,6 +50,11 @@ test('schema grids isolate nested defaults, render raw children and reset partia
     const page = await browser.newPage({
         viewport: { width: 1280, height: 900 },
     })
+    return { page, bundle }
+}
+
+test('schema grids isolate nested defaults, render raw children and reset partial layout without resetting form state', async (context) => {
+    const { page, bundle } = await schemaPage(context)
     const prototypeNames = ['constructor', 'toString', '__proto__']
     const fields = [
         field('mode', 'Mode', { onBlur: true }),
@@ -76,7 +84,7 @@ test('schema grids isolate nested defaults, render raw children and reset partia
             {
                 type: 'form',
                 key: 'settings',
-                schemaColumns: 2,
+                schemaLayout: { columns: { lg: 2 } },
                 props: {
                     submitActionLabel: 'Save',
                     state: { mode: 'wide', first: 'Ada', last: 'Lovelace' },
@@ -95,7 +103,7 @@ test('schema grids isolate nested defaults, render raw children and reset partia
                     {
                         type: 'raw',
                         props: {},
-                        schemaColumns: 2,
+                        schemaLayout: { columns: { lg: 2 } },
                         schema: [
                             {
                                 type: 'text',
@@ -132,6 +140,9 @@ test('schema grids isolate nested defaults, render raw children and reset partia
     const position = (locator) => locator.boundingBox()
 
     await expect(first).toHaveValue('Ada')
+    const section = page.getByRole('region', { name: 'Details' })
+    const form = page.locator('form')
+    expect((await position(section)).width).toBe((await position(form)).width)
     await expect
         .poll(
             async () => (await position(first)).y === (await position(last)).y,
@@ -208,6 +219,10 @@ test('schema grids isolate nested defaults, render raw children and reset partia
         .toBe(true)
     await expect(first).toHaveValue('Grace')
     await expect(last).toHaveValue('Lovelace')
+    await expect(first).toBeFocused()
+    expect((await position(section)).width).toBeLessThan(
+        (await position(form)).width / 2,
+    )
     await expect
         .poll(
             async () =>
@@ -216,31 +231,112 @@ test('schema grids isolate nested defaults, render raw children and reset partia
         .toBe(true)
 })
 
-test('named section slots preserve form state, expressions, errors and focus through partial renders', async (context) => {
-    const dependencies = resolve('laravel-php/demo/node_modules')
-    const bundle = await build({
-        entryPoints: ['ui/tests/browser/fixtures/schema.tsx'],
-        outfile: 'schema.js',
-        bundle: true,
-        write: false,
-        jsx: 'automatic',
-        nodePaths: [dependencies],
-        alias: {
-            '@filament-hq/ui/react': resolve('ui/react/index.ts'),
-            '@filament-hq/ui/theme.css': resolve(
-                dependencies,
-                '@filament-hq/ui/core/theme.css',
-            ),
-            react: resolve(dependencies, 'react'),
-            'react-dom': resolve(dependencies, 'react-dom'),
+test('responsive spans follow the immediate grid without changing contact field order', async (context) => {
+    const { page, bundle } = await schemaPage(context)
+    await page.setContent(
+        '<!doctype html><html lang="en"><title>Contact</title><body><div id="root"></div></body></html>',
+    )
+    await page.evaluate(
+        (schema) => {
+            window.exampleSchema = schema
         },
-        define: { 'process.env.NODE_ENV': '"development"' },
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { submitActionLabel: 'Save', state: {} },
+                columnSpan: { default: 'full' },
+                schemaLayout: { columns: { sm: 2 }, gap: 'none' },
+                schema: [
+                    {
+                        type: 'raw',
+                        props: {},
+                        columnSpan: { default: 3 },
+                        schemaLayout: {
+                            columns: { md: 2, xl: 4, '2xl': 3 },
+                            gap: 'compact',
+                        },
+                        schema: [
+                            field('first', 'First name'),
+                            { type: 'text', props: {}, hidden: true },
+                            { type: 'metadata', props: {} },
+                            field('last', 'Last name'),
+                            {
+                                ...field('email', 'Email'),
+                                columnSpan: { default: 'full', xl: 2 },
+                            },
+                        ],
+                    },
+                    field('city', 'City'),
+                    field('country', 'Country'),
+                ],
+            },
+        ],
+    )
+    await page.addStyleTag({
+        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
+            .text,
     })
-    const browser = await chromium.launch()
-    context.after(() => browser.close())
-    const page = await browser.newPage({
-        viewport: { width: 1280, height: 900 },
+    await page.addScriptTag({
+        content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
+            .text,
     })
+
+    const [first, last, email, city, country] = [
+        'First name',
+        'Last name',
+        'Email',
+        'City',
+        'Country',
+    ].map((name) => page.getByRole('textbox', { name, exact: true }))
+    await first.fill('Grace')
+    for (const width of [390, 640, 767, 768, 1024, 1280, 1536]) {
+        await page.setViewportSize({ width, height: 900 })
+        const [firstBox, lastBox, emailBox, cityBox, countryBox] =
+            await Promise.all(
+                [first, last, email, city, country].map((control) =>
+                    control.boundingBox(),
+                ),
+            )
+        const formWidth = (await page.locator('form').boundingBox()).width
+        expect(formWidth).toBe(
+            (await page.getByRole('main').boundingBox()).width,
+        )
+        expect(cityBox.y === countryBox.y).toBe(width >= 640)
+        if (width >= 640)
+            expect(countryBox.x - cityBox.x).toBeCloseTo(cityBox.width, 1)
+        expect(firstBox.y === lastBox.y).toBe(width >= 768)
+        if (width >= 768)
+            expect(lastBox.x - firstBox.x - firstBox.width).toBeCloseTo(12, 1)
+        expect(emailBox.y === firstBox.y).toBe(width === 1280)
+        expect(emailBox.width).toBeCloseTo(
+            width < 1280 ? formWidth : 2 * firstBox.width + 12,
+            1,
+        )
+        await expect(first).toBeFocused()
+    }
+
+    await page.evaluate(() => {
+        document.documentElement.dir = 'rtl'
+    })
+    expect((await first.boundingBox()).x).toBeGreaterThan(
+        (await last.boundingBox()).x,
+    )
+    await expect(first).toHaveValue('Grace')
+    for (const control of [
+        last,
+        email,
+        city,
+        country,
+        page.getByRole('button', { name: 'Save' }),
+    ]) {
+        await page.keyboard.press('Tab')
+        await expect(control).toBeFocused()
+    }
+})
+
+test('named section slots preserve form state, expressions, errors and focus through partial renders', async (context) => {
+    const { page, bundle } = await schemaPage(context)
     const header = field('billing.header.note', 'Header reference', {
         onBlur: true,
     })
@@ -350,7 +446,13 @@ test('named section slots preserve form state, expressions, errors and focus thr
                                     },
                                 ],
                             },
-                            footer,
+                            {
+                                ...footer,
+                                schemaLayout: {
+                                    columns: { md: 2 },
+                                    gap: 'compact',
+                                },
+                            },
                             field('customer', 'Customer'),
                         ],
                     },
@@ -371,6 +473,11 @@ test('named section slots preserve form state, expressions, errors and focus thr
     const customerInput = page.getByRole('textbox', { name: 'Customer' })
     await expect(headerInput).toHaveValue('INV-42')
     await expect(footerInput).toHaveValue('Accounts')
+    const customerWidth = (await customerInput.boundingBox()).width
+    expect((await footerInput.boundingBox()).width * 2 + 12).toBeCloseTo(
+        customerWidth,
+        1,
+    )
     await expect
         .poll(
             async () =>
@@ -390,6 +497,8 @@ test('named section slots preserve form state, expressions, errors and focus thr
     await customerInput.focus()
     await update
     await expect(page.getByText('Tax calculated at checkout.')).toBeVisible()
+    expect((await footerInput.boundingBox()).width).toBe(customerWidth)
+    expect((await customerInput.boundingBox()).width).toBe(customerWidth)
     await expect(customerInput).toBeFocused()
     await expect(customerInput).toHaveValue('Edited customer')
     await expect(footerInput).toHaveValue('Finance')

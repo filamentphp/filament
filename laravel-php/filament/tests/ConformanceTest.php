@@ -19,6 +19,7 @@ use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\Gap;
 use Filament\Schema\HeadingLevel;
 use Filament\Schema\Method;
 use Illuminate\Database\Eloquent\Model;
@@ -1427,15 +1428,21 @@ class ConformanceFixture
 
     protected static function schemaLayoutPage(): Page
     {
-        return Page::make('schema-layout')->schema(Schema::make()->columns(2)->components([
+        return Page::make('schema-layout')->schema(Schema::make()->columns(['md' => 2, 'xl' => 3])->gap(Gap::Compact)->components([
             Section::make('Empty')->key('empty')->schema(Schema::make()->columns(4)),
-            Section::make('Hidden')->key('hidden')->hidden()->schema(Schema::make()->columns(4)->components([Text::make('Never sent')])),
-            Form::make('layout')->fillUsing(static fn (): array => ['contacts' => ['i1' => []]])
-                ->schema(Schema::make()->columns(2)->components([
+            Section::make('Hidden')->key('hidden')->hidden()->columnSpanFull()->schema(Schema::make()->columns(4)->components([Text::make('Never sent')])),
+            Form::make('layout')->columnSpanFull()->fillUsing(static fn (): array => ['contacts' => ['i1' => []]])
+                ->schema(Schema::make()->columns(['md' => 2])->gap(Gap::None)->components([
                     TextInput::make('mode')->default('wide')->live()->rendersOnly(['details']),
-                    Section::make('Details')->key('details')->schema(static fn (Context $context): Schema => Schema::make()
-                        ->columns($context->getString('mode') === 'wide' ? 3 : 1)
-                        ->components([TextInput::make('first')->default('Ada'), TextInput::make('last')->default('Lovelace')])),
+                    Section::make('Details')->key('details')->columnSpan(['md' => 2, 'xl' => 'full'])
+                        ->schema(static function (Context $context): Schema {
+                            $schema = Schema::make()->components([
+                                TextInput::make('first')->columnSpan(2)->default('Ada'),
+                                TextInput::make('last')->default('Lovelace'),
+                            ]);
+
+                            return $context->getString('mode') === 'wide' ? $schema->columns(3)->gap(Gap::Compact) : $schema;
+                        }),
                     Repeater::make('contacts')->schema(Schema::make()->columns(2)->components([
                         TextInput::make('city')->default('York'), TextInput::make('country')->default('GB'),
                     ])),

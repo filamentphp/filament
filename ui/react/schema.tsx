@@ -1,9 +1,11 @@
 import { type CSSProperties, Fragment, type ReactNode, useContext } from 'react'
 
 import type {
+    ColumnSpan,
     FormValue,
     SchemaComponent,
     SchemaComponentProps,
+    SchemaLayout,
 } from '../core/contract'
 import { evaluate } from '../core/expression'
 import {
@@ -26,7 +28,7 @@ registerBuiltIns({
         children,
         _schema,
         key,
-        _columns,
+        _layout,
         slots,
     ) => (
         <Section
@@ -44,10 +46,8 @@ registerBuiltIns({
         _children,
         schema,
         key,
-        columns,
-    ) => (
-        <Form {...props} componentKey={key} schema={schema} columns={columns} />
-    ),
+        layout,
+    ) => <Form {...props} componentKey={key} schema={schema} layout={layout} />,
     'text-input': Object.assign(
         (props: SchemaComponentProps['text-input']) => (
             <TextInputField {...props} />
@@ -81,6 +81,27 @@ registerBuiltIns({
 
 const noValues: Record<string, FormValue> = {}
 
+const breakpoints = ['default', 'sm', 'md', 'lg', 'xl', '2xl'] as const
+
+// Carry the requested span forward, not the clamped span: the grid may grow again.
+function gridStyle(
+    columns: SchemaLayout['columns'],
+    span?: ColumnSpan,
+): CSSProperties {
+    const style: Record<string, number> = {}
+    let count = 1
+    let requested: number | 'full' = 1
+
+    for (const breakpoint of breakpoints) {
+        count = columns?.[breakpoint] ?? count
+        requested = span?.[breakpoint] ?? requested
+        style[`--fi-sc-${breakpoint}`] =
+            !span || requested === 'full' ? count : Math.min(count, requested)
+    }
+
+    return style
+}
+
 /**
  * Renders the components of a schema that a Filament page sends, applying
  * their expressions to the values of the form around them that the server
@@ -88,10 +109,10 @@ const noValues: Record<string, FormValue> = {}
  */
 export function Schema({
     schema,
-    columns = 1,
+    layout,
 }: {
     schema: SchemaComponent[]
-    columns?: number
+    layout?: SchemaLayout
 }) {
     const values = useContext(FormContext)?.shownValues ?? noValues
     const keys = renderKeys(schema)
@@ -102,7 +123,9 @@ export function Schema({
     return (
         <div
             className="fi-sc"
-            style={{ '--fi-sc-columns': columns } as CSSProperties}
+            data-gap={layout?.gap}
+            data-columns={layout?.columns && ''}
+            style={layout?.columns && gridStyle(layout.columns)}
         >
             {schema.map((component, index) => {
                 const render = components.get(component.type) as
@@ -146,21 +169,29 @@ export function Schema({
                 }
 
                 return (
-                    <Fragment key={keys[index]}>
+                    <div
+                        key={keys[index]}
+                        className="fi-sc-item"
+                        data-span={component.columnSpan && ''}
+                        style={
+                            component.columnSpan &&
+                            gridStyle(layout?.columns, component.columnSpan)
+                        }
+                    >
                         {render(
                             props,
                             body.some(isVisible) && (
                                 <Schema
                                     schema={body}
-                                    columns={component.schemaColumns}
+                                    layout={component.schemaLayout}
                                 />
                             ),
                             body,
                             component.key ?? '',
-                            component.schemaColumns ?? 1,
+                            component.schemaLayout,
                             slots,
                         )}
-                    </Fragment>
+                    </div>
                 )
             })}
         </div>

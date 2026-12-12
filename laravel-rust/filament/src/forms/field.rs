@@ -11,7 +11,7 @@ use super::{
     item_keys, non_empty, skeleton,
 };
 use crate::props::{Prop, Props};
-use crate::schema::{Component, Inner, Method, Node, Schema};
+use crate::schema::{Component, Inner, Method, Node, Responsive, Schema, SchemaLayout, Span};
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Context, Subject};
 
@@ -176,7 +176,7 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// and each item's values under `<state path>.<item key>`, renders a `repeater-item` node
     /// for each item, and submits them as a list. [`Field::browser_state`],
     /// [`Field::default_state`] and [`Field::submitted_state`] aren't called.
-    /// Return `Some` even for an empty schema to keep collection semantics. Its columns
+    /// Return `Some` even for an empty schema to keep collection semantics. Its columns and gap
     /// configure each item's children, not the list of items. A callback resolves inside each
     /// item, with its subject and current values, and is skipped during startup checks.
     fn item_schema(&self) -> Option<&Prop<Schema>> {
@@ -235,6 +235,8 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub key: Option<String>,
     #[doc(hidden)]
+    pub column_span: Responsive<Span>,
+    #[doc(hidden)]
     pub label: Prop<String>,
     #[doc(hidden)]
     pub helper_text: Prop<String>,
@@ -291,6 +293,7 @@ impl FieldBase {
             kind: kind.into(),
             label: Prop::fixed(default_label(&name.name)),
             key: None,
+            column_span: Responsive::default(),
             name: name.name,
             helper_text: Prop::fixed(String::new()),
             required: Prop::fixed(false),
@@ -719,7 +722,8 @@ impl dyn Field {
             props: Map::new(),
             expressions: Map::new(),
             schema: Vec::new(),
-            schema_columns: None,
+            schema_layout: SchemaLayout::default(),
+            column_span: Responsive::default(),
         };
 
         if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
@@ -795,6 +799,7 @@ impl dyn Field {
         props.extend(shared);
         node.hidden = false;
         node.hidden_when.clone_from(&own.hidden_when);
+        node.column_span.clone_from(&base.column_span);
         node.props = props.values;
         node.expressions = props.expressions;
 

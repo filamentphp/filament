@@ -141,7 +141,7 @@ class Form extends Component
         return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItems($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
     }
 
-    /** @return array{props: array{state: object, submitActionLabel: string}, schema: list<array<string, mixed>>, schemaColumns?: int} */
+    /** @return array{props: array{state: object, submitActionLabel: string}, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string}} */
     public function render(Context $context, string $key, bool $isDisabled = false): array
     {
         $context = $this->bindSubjectContext($context->at(new State)->withSubjectScope(null), $key);
@@ -153,7 +153,7 @@ class Form extends Component
         return [
             'props' => ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label],
             'schema' => $tree->render($context, $state),
-            ...($this->getSchema()->getColumns() === 1 ? [] : ['schemaColumns' => $this->getSchema()->getColumns()]),
+            ...$this->getSchema()->getLayoutProps(),
         ];
     }
 

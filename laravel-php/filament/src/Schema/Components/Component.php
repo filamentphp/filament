@@ -9,6 +9,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
+use Filament\Schema\Columns;
 use Filament\Schema\Method;
 use Filament\Schema\Slot;
 use Filament\Subject;
@@ -60,6 +61,9 @@ abstract class Component
     }
 
     protected ?string $key = null;
+
+    /** @var array<string, int | 'full'> */
+    protected array $columnSpan = [];
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isHidden = false;
@@ -192,6 +196,25 @@ abstract class Component
     public function getKey(): ?string
     {
         return $this->key;
+    }
+
+    /** @param array<string, int | 'full'> | int $span */
+    public function columnSpan(array | int $span): static
+    {
+        $this->columnSpan = Columns::normalize($span, allowFull: true);
+
+        return $this;
+    }
+
+    public function columnSpanFull(): static
+    {
+        return $this->columnSpan(['default' => 'full']);
+    }
+
+    /** @return array<string, int | 'full'> */
+    public function getColumnSpan(): array
+    {
+        return $this->columnSpan;
     }
 
     /** @param bool | Expression<bool> | Closure $condition */

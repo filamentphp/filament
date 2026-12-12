@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::props::{Prop, Props};
-use filament::schema::{Component, CustomComponent, Section, Text};
+use filament::schema::{Breakpoint, Component, CustomComponent, Gap, Section, Span, Text};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
@@ -258,6 +258,8 @@ async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_i
                 Component::from(Callout::new().key("fixed").schema([Text::new("Inside")])),
                 Callout::new()
                     .key("followed")
+                    .column_span_full()
+                    .column_span(2)
                     .state_path("alert")
                     .tone(when(state("alert.level").is("high"), "danger", "info"))
                     .hidden(state("alert.level").is_blank())
@@ -280,6 +282,7 @@ async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_i
             }),
         )
         .equals("page.schema.0.schema.1.key", json!("settings.followed"))
+        .equals("page.schema.0.schema.1.columnSpan", json!({ "lg": 2 }))
         .equals("page.schema.0.schema.1.props", json!({ "tone": "danger" }))
         .equals(
             "page.schema.0.schema.1.expressions.tone",
@@ -298,6 +301,52 @@ async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_i
             "page.schema.0.schema.2",
             json!({ "type": "callout", "key": "settings.gone", "hidden": true, "props": {} }),
         );
+}
+
+#[laravel::test]
+async fn layout_builders_replace_each_setting_independently_and_preserve_explicit_ones() {
+    let layout = Schema::default()
+        .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 4)])
+        .gap(Gap::Compact);
+    let app = app(vec![
+        CustomComponent::new("card", ())
+            .column_span(3)
+            .column_span([
+                (Breakpoint::Sm, Span::Full),
+                (Breakpoint::TwoXl, Span::Count(1)),
+            ])
+            .schema(
+                layout
+                    .clone()
+                    .columns([(Breakpoint::Default, 2), (Breakpoint::Lg, 1)]),
+            )
+            .into(),
+        CustomComponent::new("card", ())
+            .column_span_full()
+            .column_span(1)
+            .schema(layout.clone().columns(1).gap(Gap::None))
+            .into(),
+        CustomComponent::new("card", ())
+            .schema(layout.clone().gap(Gap::Default).columns(1))
+            .into(),
+        CustomComponent::new("card", ())
+            .schema(layout.gap(Gap::Default))
+            .into(),
+    ]);
+
+    app.get("/admin/home").await.assert_inertia().equals(
+        "page.schema",
+        json!([
+            {
+                "type": "card", "props": {},
+                "columnSpan": { "sm": "full", "2xl": 1 },
+                "schemaLayout": { "columns": { "default": 2, "lg": 1 }, "gap": "compact" },
+            },
+            { "type": "card", "props": {}, "schemaLayout": { "gap": "none" } },
+            { "type": "card", "props": {} },
+            { "type": "card", "props": {}, "schemaLayout": { "columns": { "md": 2, "xl": 4 } } },
+        ]),
+    );
 }
 
 #[laravel::test]

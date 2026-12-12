@@ -40,7 +40,7 @@
                                 {
                                     "$etc": true,
                                     "key": "items.rows.a",
-                                    "schemaColumns": 2,
+                                    "schemaLayout": { "columns": { "lg": 2 } },
                                     "schema": [
                                         "$any",
                                         {
@@ -214,7 +214,7 @@
                                 {
                                     "$etc": true,
                                     "key": "items.rows.a",
-                                    "schemaColumns": 2,
+                                    "schemaLayout": { "columns": { "lg": 2 } },
                                     "schema": [
                                         "$any",
                                         {
@@ -346,7 +346,7 @@
                                 {
                                     "$etc": true,
                                     "type": "repeater-item",
-                                    "schemaColumns": 2,
+                                    "schemaLayout": { "columns": { "lg": 2 } },
                                     "schema": [
                                         "$any",
                                         "$any",

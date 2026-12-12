@@ -20,7 +20,9 @@ use crate::forms::{
     AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component,
     item_keys, keyed_items,
 };
-use crate::schema::{Component, CustomComponent, Inner, Method, Node, NodeProps};
+use crate::schema::{
+    Component, CustomComponent, Inner, Method, Node, NodeProps, Responsive, SchemaLayout,
+};
 use crate::subject::{Scope, Subjects};
 
 /// How a walk finds the components inside others.
@@ -64,7 +66,7 @@ pub(crate) struct Entry {
     pub(crate) parent: Option<usize>,
     pub(crate) children: Vec<usize>,
     /// Presentation resolved together with these children, never by rendering them again.
-    pub(crate) schema_columns: Option<usize>,
+    schema_layout: SchemaLayout,
     /// Whether the components inside it come from a `schema()` callback.
     pub(crate) dynamic: bool,
     // Construction lacks settled item paths, so final withholding evaluates
@@ -94,7 +96,7 @@ impl Entry {
             location,
             parent,
             children: Vec::new(),
-            schema_columns: None,
+            schema_layout: SchemaLayout::default(),
             dynamic: false,
             hidden_by_closure: None,
         }
@@ -868,7 +870,8 @@ impl Tree {
                     expressions: props.expressions,
                     props: props.values,
                     schema: self.render_all(&entry.children, context, state).await?,
-                    schema_columns: entry.schema_columns,
+                    schema_layout: entry.schema_layout.clone(),
+                    column_span: Responsive::default(),
                 });
             };
 
@@ -889,7 +892,8 @@ impl Tree {
                             props: Map::new(),
                             expressions: Map::new(),
                             schema: Vec::new(),
-                            schema_columns: None,
+                            schema_layout: SchemaLayout::default(),
+                            column_span: Responsive::default(),
                         });
                     }
 
@@ -909,7 +913,8 @@ impl Tree {
                         props,
                         expressions,
                         schema: self.render_all(&entry.children, context, state).await?,
-                        schema_columns: entry.schema_columns,
+                        schema_layout: entry.schema_layout.clone(),
+                        column_span: node.column_span.clone(),
                     })
                 }
                 Inner::Form(form) => {
@@ -1348,7 +1353,7 @@ async fn walk_node(
         }
         (None, Mode::Static) => crate::schema::Schema::default(),
     };
-    entries[index].schema_columns = schema.wire_columns();
+    entries[index].schema_layout = schema.layout;
     if node.slots.is_empty() {
         return walk(
             entries,
@@ -1501,7 +1506,7 @@ async fn walk_items(
                 dynamic: field
                     .item_schema()
                     .is_some_and(|schema| schema.value().is_none()),
-                schema_columns: schema.wire_columns(),
+                schema_layout: schema.layout,
                 ..Entry::new(None, keys, state, format!("{location}/{item}"), Some(index))
             },
         );

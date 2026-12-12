@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
-use filament::schema::{Component, CustomComponent, Section, Text};
+use filament::schema::{Breakpoint, Component, CustomComponent, Section, Span, Text};
 use filament::{Context, Page, Panel, Schema};
 use serde::de::IgnoredAny;
 use serde_json::json;
@@ -57,6 +57,39 @@ async fn a_well_configured_panel_boots() {
 #[should_panic(expected = "schema columns must be positive")]
 fn schema_columns_must_be_positive() {
     let _ = Schema::default().columns(0);
+}
+
+#[test]
+#[should_panic(expected = "schema columns must be positive")]
+fn every_responsive_column_count_must_be_positive() {
+    let _ = Schema::default().columns([(Breakpoint::Sm, 2), (Breakpoint::Xl, 0)]);
+}
+
+#[test]
+#[should_panic(expected = "at least one breakpoint")]
+fn responsive_columns_cannot_be_empty() {
+    let _ = Schema::default().columns([]);
+}
+
+#[test]
+#[should_panic(expected = "column spans must be positive")]
+fn column_spans_must_be_positive() {
+    let _ = TextInput::new("name").column_span(0);
+}
+
+#[test]
+#[should_panic(expected = "column spans must be positive")]
+fn every_responsive_column_span_must_be_positive() {
+    let _ = Section::new("Details").column_span([
+        (Breakpoint::Sm, Span::Full),
+        (Breakpoint::Xl, Span::Count(0)),
+    ]);
+}
+
+#[test]
+#[should_panic(expected = "at least one breakpoint")]
+fn responsive_column_spans_cannot_be_empty() {
+    let _ = Form::new("settings").column_span([]);
 }
 
 #[laravel::test]

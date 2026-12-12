@@ -43,7 +43,9 @@
                                                     "props": {
                                                         "slot": "header"
                                                     },
-                                                    "schemaColumns": 2,
+                                                    "schemaLayout": {
+                                                        "columns": { "lg": 2 }
+                                                    },
                                                     "schema": [
                                                         {
                                                             "$etc": true,
@@ -346,7 +348,7 @@
                             "type": "slot",
                             "key": "slots.billing.header",
                             "props": { "slot": "header" },
-                            "schemaColumns": 2
+                            "schemaLayout": { "columns": { "lg": 2 } }
                         }
                     }
                 }

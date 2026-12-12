@@ -7,6 +7,7 @@ import "slices"
 type componentSettings struct {
 	key                   string
 	statePath             string
+	columnSpan            wireColumnSpan
 	schema                Prop[*Schema]
 	slots                 []*slot
 	afterUpdated          func(ctx *Context) error
@@ -80,6 +81,20 @@ func (c *ComponentBase[Self]) StatePath(path string) Self {
 	c.statePath = path
 
 	return c.self
+}
+
+// ColumnSpan replaces the component's span in its parent schema. An int
+// applies from 64rem, with one restoring the default. [ColumnSpans] sets
+// individual breakpoints. Invalid spans and empty maps panic.
+func (c *ComponentBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
+	c.columnSpan = columnSpan(span)
+
+	return c.self
+}
+
+// ColumnSpanFull spans every column in the parent schema at all widths.
+func (c *ComponentBase[Self]) ColumnSpanFull() Self {
+	return c.ColumnSpan(ColumnSpans{"default": {Full: true}})
 }
 
 // Schema sets the components inside the component: a slice, a [Schema], or

@@ -41,10 +41,12 @@ Each registered function renders one node. It receives six arguments:
 2. Its child components, already rendered, as `children`.
 3. The child nodes themselves, as `schema`.
 4. The node's absolute `key`, or `''` when it has none.
-5. The immediate child schema's `columns`, normalized to one when omitted.
+5. The immediate child schema's `layout` (`SchemaLayout` or `undefined`).
 6. Its named `slots`, a record of already-rendered content, separate from the body.
 
-Rendered `children` already include their layout. If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} columns={columns} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
+The parent grid applies your component's `columnSpan` automatically. Rendered `children` already include their [layout](pages-and-schemas#laying-out-a-schema). If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} layout={layout} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
+
+If you return text alongside hidden inputs, wrap the text in an element such as `<span>`. When every top-level element has the `hidden` attribute or is an `<input type="hidden">`, the grid leaves the cell out and cannot apply a span to bare text. Use the schema's visibility setting to hide a whole component.
 
 ```tsx
 import { registerComponents } from '@filament-hq/ui/react'
@@ -81,7 +83,7 @@ The registry separates these nodes from body `children` and raw body `schema`, t
 import { registerComponents } from '@filament-hq/ui/react'
 
 registerComponents({
-    card: (_props, children, _schema, _key, _columns, slots) => (
+    card: (_props, children, _schema, _key, _layout, slots) => (
         <article className="app-card">
             {slots.header}
             {children}

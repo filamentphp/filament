@@ -149,6 +149,27 @@ class FilamentServiceProvider extends ServiceProvider
                                     ])),
                             ]),
                     ]),
+                Page::make('contact')
+                    ->title('Contact')
+                    ->schema([
+                        Form::make('contact')
+                            ->submitActionLabel('Save contact')
+                            ->fillUsing(static fn (Request $request): array => [
+                                'first_name' => $request->session()->get('contact.first_name', 'Ada'),
+                                'last_name' => $request->session()->get('contact.last_name', 'Lovelace'),
+                                'email' => $request->session()->get('contact.email', 'ada@example.com'),
+                            ])
+                            ->schema([
+                                Section::make('Contact details')
+                                    ->description('Who should receive updates about this workspace?')
+                                    ->schema(Schema::make()->columns(['md' => 2])->components([
+                                        TextInput::make('first_name')->required(),
+                                        TextInput::make('last_name')->required(),
+                                        TextInput::make('email')->email()->required()->columnSpanFull(),
+                                    ])),
+                            ])
+                            ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('contact', $data)),
+                    ]),
                 Page::make('publishing')
                     ->title('Publishing')
                     ->schema([
