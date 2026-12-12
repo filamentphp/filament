@@ -146,6 +146,94 @@ test('scoped theme colors reach selection, focus and errors without component Ja
     }
 })
 
+test('dark controls keep one edge without a highlight inside their ring', async (context) => {
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage({ reducedMotion: 'reduce' })
+    const css = readFileSync(
+        'node_modules/@filament-hq/ui/core/components.css',
+        'utf8',
+    )
+    await page.setContent(`<style>${css}</style>
+        <div class="fi-fo-field"><div class="fi-input-wrp"><input class="fi-input" /></div></div>
+        <div class="fi-fo-field"><button class="fi-select-input-btn">Draft</button></div>
+        <button class="fi-btn fi-btn-solid" id="solid">Save</button>
+        <button class="fi-btn fi-btn-solid fi-btn-secondary" id="secondary">Cancel</button>`)
+    const shadows = () =>
+        page.evaluate(() =>
+            Object.fromEntries(
+                [
+                    '.fi-input-wrp',
+                    '.fi-select-input-btn',
+                    '#solid',
+                    '#secondary',
+                ].map((selector) => [
+                    selector,
+                    getComputedStyle(document.querySelector(selector))
+                        .boxShadow,
+                ]),
+            ),
+        )
+    const insets = (shadow) => shadow.match(/inset/g)?.length ?? 0
+
+    // Light controls keep their soft outer elevation.
+    for (const shadow of Object.values(await shadows())) {
+        assert.match(shadow, /0px 1px 2px/)
+    }
+
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    const dark = await shadows()
+    assert.equal(insets(dark['.fi-input-wrp']), 0)
+    assert.equal(insets(dark['.fi-select-input-btn']), 0)
+    assert.equal(insets(dark['#secondary']), 0)
+    // The solid button keeps its own edge treatment, with nothing stacked on it.
+    const edge = await page.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue(
+            '--fi-button-edge-shadow',
+        ),
+    )
+    assert.ok(insets(edge) > 0)
+    assert.equal(insets(dark['#solid']), insets(edge))
+
+    await page.locator('input').focus()
+    const focused = await shadows()
+    assert.equal(insets(focused['.fi-input-wrp']), 0)
+    assert.match(focused['.fi-input-wrp'], /0px 0px 0px 3px/)
+})
+
+test('fields in a schema row keep their labels beside their controls when a neighbour is taller', async (context) => {
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage({
+        viewport: { width: 1280, height: 600 },
+    })
+    const css = readFileSync(
+        'node_modules/@filament-hq/ui/core/components.css',
+        'utf8',
+    )
+    await page.setContent(`<style>${css}</style>
+        <div class="fi-sc" style="--fi-sc-columns: 2">
+            <div class="fi-fo-field" id="plain"><label class="fi-fo-field-label">Name</label><div class="fi-input-wrp"><input class="fi-input" /></div></div>
+            <div class="fi-fo-field"><label class="fi-fo-field-label">Email</label><div class="fi-input-wrp"><input class="fi-input" /></div><p class="fi-fo-field-wrp-error-message">Enter a complete email address.</p></div>
+        </div>`)
+    const layout = await page.evaluate(() => {
+        const top = (element) => element.getBoundingClientRect().top
+        const plain = document.querySelector('#plain')
+        const [first, second] = document.querySelectorAll('.fi-input-wrp')
+
+        return {
+            controls: [top(first), top(second)],
+            gap:
+                top(first) -
+                plain.querySelector('label').getBoundingClientRect().bottom,
+            rowGap: parseFloat(getComputedStyle(plain).rowGap),
+        }
+    })
+
+    assert.equal(layout.controls[0], layout.controls[1])
+    assert.equal(layout.gap, layout.rowGap)
+})
+
 test('density varies control and layout roles independently without scaling typography or icons', async (context) => {
     const root = process.cwd()
     const browser = await chromium.launch()
