@@ -18,7 +18,7 @@ it('creates a project with owned tasks and continues editing through a server se
     expect(session('project-id'))->toBe($project->id);
 
     $this->postJson('/admin/projects', ['component' => 'project', 'method' => 'submit', 'state' => [
-        'name' => 'Release preparation', 'id' => 999, 'tasks' => ['retained', 'new'],
+        'name' => 'Release preparation', 'id' => 999, 'tasks' => ['new', 'retained'],
         'tasks.retained._record' => $task->id, 'tasks.retained.name' => 'Approve the changelog', 'tasks.new.name' => 'Publish release notes',
     ]])->assertOk()->assertJsonMissingPath('errors');
     expect(Project::count())->toBe(1)->and($project->fresh()->name)->toBe('Release preparation')
@@ -26,7 +26,8 @@ it('creates a project with owned tasks and continues editing through a server se
     $page = $this->get('/admin/projects')->assertOk();
     $response = $this->get('/admin/projects', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page->viewData('page')['version']])->assertOk();
     $state = $response->json('props.page.schema.0.schema.0.props.state');
-    expect($state['tasks.0._record'])->toBe($task->id)->and($state['tasks.0.name'])->toBe('Approve the changelog');
+    expect($state['tasks.0.name'])->toBe('Publish release notes')
+        ->and($state['tasks.1._record'])->toBe($task->id)->and($state['tasks.1.name'])->toBe('Approve the changelog');
 
     $this->postJson('/admin/projects', ['component' => 'project', 'method' => 'submit', 'state' => ['name' => 'Release preparation', 'tasks' => []]])->assertOk();
     expect(Task::count())->toBe(0);

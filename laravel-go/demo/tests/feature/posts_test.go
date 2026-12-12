@@ -43,10 +43,11 @@ func TestCreatingAPostReplacesItsSubjectAndReauthorizesItOnTheNextRequest(t *tes
 	browser.PostJSON("/app/posts", map[string]any{
 		"component": "post", "method": "submit", "state": map[string]any{
 			"headline": "Updated post", "body": "A note",
-			"notes": []string{"retained", "new"}, "notes.retained._record": note.ID,
+			"notes": []string{"new", "retained"}, "notes.retained._record": note.ID,
 			"notes.retained.body": "Reviewed", "notes.new.body": "Publish tomorrow",
 		},
-	}).AssertOK().AssertJSONPath("submitted.state.headline", "Updated post")
+	}).AssertOK().AssertJSONPath("submitted.state.headline", "Updated post").
+		AssertJSONFragment(map[string]any{"notes.0.body": "Publish tomorrow", "notes.1._record": note.ID})
 	client.AssertDatabaseCount("posts", 1).AssertDatabaseHas("posts", db.Values{"title": "Updated post", "body": "A note"})
 	client.AssertDatabaseCount("post_notes", 2).AssertDatabaseHas("post_notes", db.Values{"id": note.ID, "body": "Reviewed"})
 	browser.PostJSON("/app/posts", map[string]any{

@@ -45,7 +45,8 @@ class Projects extends Page
                     ->subject($selected === null ? Project::class : static fn (): Project => Project::query()->where('owner', $owner)->whereKey($selected)->firstOrFail())
                     ->submitActionLabel('Save project')->persistence($mapping)->schema([
                         TextInput::make('name')->label('Project name')->required()->maxLength(100),
-                        Repeater::make('tasks')->relationship()
+                        Repeater::make('tasks')
+                            ->relationship(persistence: ModelPersistence::make()->orderColumn('position'))
                             ->addActionLabel('Add task')->maxItems(20)->schema([
                                 TextInput::make('name')->label('Task name')->required()->maxLength(100),
                             ]),
