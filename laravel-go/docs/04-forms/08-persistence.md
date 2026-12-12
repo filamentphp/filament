@@ -128,7 +128,7 @@ filament.NewForm("post").
 > [!WARNING]
 > Removing an existing collection item deletes its owned record when the form submits successfully. Submitting an empty collection deletes all its existing records. Deletions require the root write permission and any configured child checks.
 
-If a dynamic schema adds the comments repeater after the form loads, Filament fills it from the post's authorized comments. Submitting the form before the browser has received the repeater leaves the comments unchanged. Once the browser has the list, Filament keeps its item keys and unsaved edits. If a later change reveals a disabled field inside an existing item, Filament restores its value from the selected record, even after reordering.
+If a dynamic schema adds the comments repeater after the form loads, Filament fills it from the post's authorized comments. Submitting the form before the browser has received the repeater leaves the comments unchanged. If an `AfterStateUpdated()` hook reveals the repeater again, Filament keeps the item keys, edits and removals the browser sends, unless the hook replaces the list. If a later change reveals a disabled field inside an existing item, Filament restores its value from the selected record, even after reordering.
 
 Related records resolve through the owner's relationship, not a global lookup. Overriding or clearing `Subject()` on a surrounding layout changes its callbacks' context without changing which record supplies mapped attributes or owns the relationship. Related callbacks receive the related-model subject, with a `nil` record for new items. Custom fields embedding `FieldBase` and layouts embedding `ComponentBase` have the same APIs.
 

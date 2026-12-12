@@ -788,10 +788,9 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 	revealed := map[string]bool{}
 	source := func(field *formField, path string) (any, bool, error) {
 		value, ok := getPath(after, path)
-		// A hook can reveal a relationship without changing its helper. Read
-		// the list and its children as submitted, before the helper dropped
-		// record selectors or supplied an empty default for an absent list.
-		if field.relationship != nil && helpers[path] && reflect.DeepEqual(value, before.values.Get(path)) {
+		// The browser can retain edits or a clear while a collection is
+		// absent from the schema. Replay them unless the hook set the list.
+		if f.persistence != nil && field.relationship != nil && (!ok || helpers[path] && reflect.DeepEqual(value, before.values.Get(path))) {
 			revealed[path] = true
 		}
 		if insidePaths(path, revealed) {
