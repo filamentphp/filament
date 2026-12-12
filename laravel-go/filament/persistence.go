@@ -454,10 +454,11 @@ func (t *tree) checkRelationshipPaths(start int) error {
 		for paths[owner] == nil {
 			owner = t.entries[owner].parent
 		}
-		if paths[owner][entry.path] {
+		path := cmp.Or(entry.path, strings.Join(entry.container, "."))
+		if paths[owner][path] {
 			return errDuplicateRelationshipPath
 		}
-		paths[owner][entry.path] = true
+		paths[owner][path] = true
 		paths[index] = map[string]bool{}
 	}
 

@@ -287,6 +287,20 @@ func TestPersistenceRejectsDuplicateRelationshipPathsRegardlessOfSchemaOrder(t *
 	}
 }
 
+func TestRelationshipLayoutsInheritDistinctStatePathsFromTheirContainers(t *testing.T) {
+	section := func(path string) *filament.Section {
+		return filament.NewSection(path).Key(path).StatePath(path).Schema([]filament.Component{
+			filament.NewSection("Details").Relationship[persistedArticle, persistedDetails]("Details").
+				Schema([]filament.Component{filament.NewTextInput("summary").Submitted(false)}),
+		})
+	}
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).Value("owner", "Owner")).
+		Schema([]filament.Component{filament.NewTextInput("title"), section("first"), section("second")}))
+	assertSubmitted(t, submit(client, map[string]any{"title": "New", "first.summary": "Ignored", "second.summary": "Ignored"}))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "New"}).AssertDatabaseCount("persisted_details", 0)
+}
+
 func TestPersistenceRejectsExcludedRelationshipPathCollisionsBeforeWriting(t *testing.T) {
 	for _, reconstructed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reconstructed=%t", reconstructed), func(t *testing.T) {
