@@ -4,13 +4,18 @@ use Filament\Forms\ComponentContainer;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
+use Filament\Forms\Form;
 use Filament\Tests\Forms\Fixtures\Livewire;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+
+use function Filament\Tests\livewire;
 
 uses(TestCase::class);
 
@@ -968,3 +973,68 @@ test('the `doesntEndWith()` rule can be conditionally validated', function () {
     expect($fails)
         ->toBeEmpty();
 });
+
+test('a form cannot be validated from a client-side call', function (string $method) {
+    livewire(TestComponentWithValidatedForm::class)
+        ->fillForm(['title' => ''])
+        ->call($method, ...(($method === 'validateOnly') ? ['data.title'] : []))
+        ->assertForbidden();
+})->with(['validate', 'validateOnly']);
+
+test('a form cannot be validated from a client-side call alongside another method', function () {
+    $livewire = livewire(TestComponentWithValidatedForm::class)
+        ->fillForm(['title' => 'Title']);
+
+    $lastState = (new ReflectionProperty($livewire, 'lastState'))->getValue($livewire);
+
+    // Both calls are sent in one request, so that only guarding the first call would fail.
+    $this->withHeaders(['X-Livewire' => true])
+        ->post(app('livewire')->getUpdateUri(), [
+            'components' => [
+                [
+                    'snapshot' => json_encode($lastState->getSnapshot()),
+                    'updates' => [],
+                    'calls' => [
+                        ['method' => 'submit', 'params' => [], 'path' => ''],
+                        ['method' => 'validateOnly', 'params' => ['data.title'], 'path' => ''],
+                    ],
+                ],
+            ],
+        ])
+        ->assertForbidden();
+});
+
+test('a form can still be validated by the component itself', function () {
+    livewire(TestComponentWithValidatedForm::class)
+        ->fillForm(['title' => ''])
+        ->call('submit')
+        ->assertHasFormErrors(['title' => ['required']]);
+
+    livewire(TestComponentWithValidatedForm::class)
+        ->fillForm(['title' => 'Title'])
+        ->call('submit')
+        ->assertHasNoFormErrors();
+});
+
+class TestComponentWithValidatedForm extends Livewire
+{
+    public function form(Form $form): Form
+    {
+        return $form
+            ->schema([
+                TextInput::make('title')
+                    ->required(),
+            ])
+            ->statePath('data');
+    }
+
+    public function submit(): void
+    {
+        $this->form->validate();
+    }
+
+    public function render(): View
+    {
+        return view('forms.fixtures.form');
+    }
+}
