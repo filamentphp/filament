@@ -1127,6 +1127,19 @@ it('reports a failed read after creation without returning form state or implyin
     Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getPrevious() instanceof HttpException && $exception->getPrevious()->getStatusCode() === 403);
 });
 
+it('reports a successful insert even when encoding the reloaded form fails', function (): void {
+    Exceptions::fake();
+    registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        Text::make(static fn (?PersistedPost $subject): string => substr($subject?->title ?? '', 0, 1)),
+    ]));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Émile']])
+        ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+    expect(PersistedPost::sole()->title)->toBe('Émile');
+    Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getPrevious() instanceof InvalidArgumentException);
+});
+
 it('defers `afterSave()` until the outermost native commit and discards rolled-back hooks', function (): void {
     $committed = [];
     registerPersistenceForm(Form::make('form')->schema([TextInput::make('headline')->attribute('title')->required()])->subject(PersistedPost::class)

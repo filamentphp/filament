@@ -994,6 +994,44 @@ it('only reports a save when a handler succeeded before rendering failed', funct
     $this->postJson('/admin/settings', ['component' => 'preview', 'method' => 'submit'])->assertConflict();
 });
 
+it('encodes the response once and only recovers from encoding failures after a successful write', function (): void {
+    $content = new class extends Component implements JsonSerializable
+    {
+        public int $encodes = 0;
+
+        public bool $fail = false;
+
+        public function getType(): string
+        {
+            return 'status';
+        }
+
+        public function getProps(Context $context): array
+        {
+            return ['content' => $this];
+        }
+
+        public function jsonSerialize(): string
+        {
+            $this->encodes++;
+
+            return $this->fail ? throw new RuntimeException('Private details') : 'Ready';
+        }
+    };
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([$content])->submitUsing(static fn () => null),
+        Form::make('preview')->schema([$content]),
+    ])])->register();
+
+    $request = ['component' => 'profile', 'method' => 'submit'];
+    $this->postJson('/admin/settings', $request)->assertOk()->assertJsonPath('submitted.schema.0.props.content', 'Ready');
+    expect($content->encodes)->toBe(1);
+    $content->fail = true;
+    $this->postJson('/admin/settings', $request)->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+    expect($content->encodes)->toBe(2);
+    $this->postJson('/admin/settings', ['component' => 'preview', 'method' => 'submit'])->assertServerError();
+});
+
 it('replaces every `live()` setting and resolves named parameter callbacks', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('profile')->schema([

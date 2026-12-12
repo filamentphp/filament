@@ -18,8 +18,6 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\ValidationRuleParser;
 use LogicException;
-use RuntimeException;
-use Throwable;
 
 class Form extends Component
 {
@@ -776,17 +774,7 @@ class Form extends Component
             $errors = $this->handleSubmit($context, $state, $key, $request['state']);
 
             if ($errors === []) {
-                try {
-                    $rendered = $this->render($context, $key);
-                } catch (Throwable $exception) {
-                    if ($this->submitUsing === null && $this->persistence === null) {
-                        throw $exception;
-                    }
-
-                    report(new RuntimeException("Form [{$key}] was saved but could not reload.", previous: $exception));
-
-                    return ['result' => null, 'savedWithoutReload' => true];
-                }
+                $rendered = $this->render($context, $key);
                 $response['submitted'] = ['state' => $rendered['props']['state'], 'schema' => $rendered['schema']];
 
                 return $response;
@@ -1053,6 +1041,7 @@ class Form extends Component
                     $this->evaluate($this->submitUsing, $writing, ['data' => $values->all()]);
                 }
                 $writing->publishSubjects();
+                $context->request->attributes->set('filament.savedForm', $key);
             }
         } catch (ValidationException $exception) {
             $messages = $exception->validator->errors();

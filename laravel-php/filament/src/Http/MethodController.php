@@ -10,7 +10,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use JsonException;
+use RuntimeException;
 use stdClass;
+use Throwable;
 
 class MethodController
 {
@@ -63,6 +65,19 @@ class MethodController
         /** @var Panel $panel */
         $panel = app('filament.panels.' . $filamentPanel);
 
-        return response()->json($panel->getPage($filamentPage)->call(app(Context::class, ['request' => $request]), $decoded));
+        // Rendering and JSON encoding can both fail after a successful write. Never imply the caller should retry it.
+        try {
+            return response()->json($panel->getPage($filamentPage)->call(app(Context::class, ['request' => $request]), $decoded));
+        } catch (Throwable $exception) {
+            if ($decoded['method'] !== 'submit' || $request->attributes->get('filament.savedForm') !== $decoded['component']) {
+                throw $exception;
+            }
+
+            report(new RuntimeException("Form [{$decoded['component']}] was saved but could not reload.", previous: $exception));
+
+            return response()->json(['result' => null, 'savedWithoutReload' => true]);
+        } finally {
+            $request->attributes->remove('filament.savedForm');
+        }
     }
 }
