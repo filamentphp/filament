@@ -23,6 +23,18 @@ it('injects callback objects by type and inputs by name without positional argum
     expect($result)->toBe(['harbor', 'settings', 'York', $context, app(Translator::class), $component, null, 'York', 'default', 9]);
 });
 
+it('resolves `self` and `parent` in callbacks declared by custom components', function (): void {
+    $component = new class('city') extends TextInput
+    {
+        public function configureLabel(): static
+        {
+            return $this->label(static fn (self $input, parent $field): string => $input === $field ? $input->getName() : 'Different components');
+        }
+    };
+
+    expect($component->configureLabel()->getLabel(new Context(Request::create('/'))))->toBe('city');
+});
+
 it('resolves native Laravel contextual attributes before service types and defaults', function (): void {
     $user = new User;
     $user->id = 7;
