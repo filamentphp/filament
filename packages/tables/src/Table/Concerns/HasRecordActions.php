@@ -134,7 +134,7 @@ trait HasRecordActions
             return $position;
         }
 
-        if (! ($this->getContentGrid() || $this->hasColumnsLayout())) {
+        if (! $this->getContentGrid() && ! $this->hasColumnsLayout()) {
             return RecordActionsPosition::AfterColumns;
         }
 
