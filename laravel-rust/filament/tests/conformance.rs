@@ -1002,15 +1002,20 @@ fn regressions_page() -> Page {
         Form::new("account.profile").schema([TextInput::new("name").default("Ada")]).into(),
         dynamic_writer().into(),
         reload_failure().into(),
-        Form::new("reject_rows")
-            .schema([Repeater::new("teams").schema([Repeater::new("members").schema([TextInput::new("email")])])])
-            .submit_using(|_, _: Value| async {
-                Err(InvalidInput::new()
-                    .with("teams.0.members.1.email", "Already taken.")
-                    .with("teams.4.members.0.email", "Unknown team.")
-                    .into())
-            }).into(),
+        reject_rows().into(),
     ])
+}
+
+fn reject_rows() -> Form {
+    Form::new("reject_rows")
+        .schema([Repeater::new("teams")
+            .schema([Repeater::new("members").schema([TextInput::new("email")])])])
+        .submit_using(|_, _: Value| async {
+            Err(InvalidInput::new()
+                .with("teams.0.members.1.email", "Already taken.")
+                .with("teams.4.members.0.email", "Unknown team.")
+                .into())
+        })
 }
 
 fn reload_failure() -> Form {
