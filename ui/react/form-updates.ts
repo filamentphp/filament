@@ -142,7 +142,7 @@ export class FormUpdates {
 
     /**
      * Submits the form with the changes when the request's turn comes, and
-     * resolves to the response, which holds `errors` or `submitted`.
+     * resolves to validation messages, a reloaded form or a save without a reload.
      */
     submit(): Promise<MethodResponse<unknown>> {
         return this.enqueue({ method: 'submit' }) as Promise<
@@ -288,6 +288,12 @@ export class FormUpdates {
         // The form may have unmounted while the response was read.
         this.destroyed.signal.throwIfAborted()
 
+        if (response.savedWithoutReload) {
+            // A queued write could repeat a create against the old form.
+            this.destroy()
+            return response
+        }
+
         try {
             // A submit's response holds every value as it loads again, so the
             // values it doesn't hold go; an update's, only those its hooks
@@ -342,6 +348,11 @@ export class FormUpdates {
 
             return response
         } catch (error) {
+            if (response.submitted) {
+                this.destroyed.abort(error)
+                return { result: response.result, savedWithoutReload: true }
+            }
+
             const failure = new FormResponseError(
                 "The form couldn't be updated. Reload the page to continue.",
                 { cause: error },

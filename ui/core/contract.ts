@@ -176,6 +176,10 @@ export interface MethodResponse<Result = unknown> {
     state?: Record<string, FormValue>
     /** Validation messages by state path, from a form's `submit` that didn't save. */
     errors?: Record<string, string>
+    /** Validation messages that cannot be assigned to a specific field. */
+    formErrors?: string[]
+    /** The write succeeded, but the form couldn't reload. Stop further writes. */
+    savedWithoutReload?: true
     /**
      * From a form's `submit` that succeeded: its values and components as
      * they load again.

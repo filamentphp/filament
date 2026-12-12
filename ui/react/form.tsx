@@ -88,8 +88,10 @@ export function Form({
     const element = useRef<HTMLFormElement>(null)
     const [values, setValuesState] = useState(state)
     const [errors, setErrors] = useState<Partial<Record<string, string>>>({})
-    const [saving, setSaving] = useState(false)
-    const [saved, setSaved] = useState(false)
+    const [formErrors, setFormErrors] = useState<string[]>([])
+    const [status, setStatus] = useState<
+        'idle' | 'saving' | 'saved' | 'savedWithoutReload'
+    >('idle')
     const [failure, setFailure] = useState<string | null>(null)
     const [schema, setSchema] = useState(initialSchema)
     const revealsInvalidFields = useRef(false)
@@ -99,6 +101,14 @@ export function Form({
     const latestSchema = useRef(initialSchema)
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
+    const messages = [...formErrors]
+    if (Object.keys(errors).length) {
+        const visible = fieldNames(schema, shown)
+        for (const [name, message] of Object.entries(errors)) {
+            if (message && !visible.has(name)) messages.push(message)
+        }
+    }
+    const blocked = status === 'saving' || status === 'savedWithoutReload'
 
     // Sets the form's values at once, so a request that starts before React
     // renders sends them.
@@ -158,14 +168,14 @@ export function Form({
     }, [methodsUrl, componentKey])
 
     useEffect(() => {
-        if (!saved) {
+        if (status !== 'saved') {
             return
         }
 
-        const timer = setTimeout(() => setSaved(false), 2000)
+        const timer = setTimeout(() => setStatus('idle'), 2000)
 
         return () => clearTimeout(timer)
-    }, [saved])
+    }, [status])
 
     // Reveal invalid fields' disclosure ancestors before trying to focus them.
     useEffect(() => {
@@ -290,7 +300,7 @@ export function Form({
 
                     const pending = updates.current
 
-                    if (saving || !pending) {
+                    if (blocked || !pending) {
                         return
                     }
 
@@ -301,23 +311,26 @@ export function Form({
                         focused:
                             event.currentTarget.ownerDocument.activeElement,
                     }
-                    setSaved(false)
-                    setSaving(true)
-                    void pending
-                        .submit()
-                        .then(
-                            (response) => {
-                                setErrors(response.errors ?? {})
+                    setStatus('saving')
+                    void pending.submit().then(
+                        (response) => {
+                            setErrors(response.errors ?? {})
+                            setFormErrors(response.formErrors ?? [])
 
-                                if (response.errors) {
-                                    revealsInvalidFields.current = true
-                                } else {
-                                    setSaved(true)
-                                }
-                            },
-                            () => {},
-                        )
-                        .finally(() => setSaving(false))
+                            if (response.savedWithoutReload) {
+                                setStatus('savedWithoutReload')
+                            } else if (
+                                response.errors ||
+                                response.formErrors?.length
+                            ) {
+                                revealsInvalidFields.current = true
+                                setStatus('idle')
+                            } else {
+                                setStatus('saved')
+                            }
+                        },
+                        () => setStatus('idle'),
+                    )
                 }}
             >
                 <Schema schema={schema} columns={columns} />
@@ -326,17 +339,22 @@ export function Form({
                     <button
                         type="submit"
                         className="fi-btn"
-                        aria-disabled={saving || undefined}
+                        aria-disabled={blocked || undefined}
                     >
                         {submitActionLabel}
                     </button>
                     {/* Always rendered, so screen readers announce the text when it appears. */}
                     <p className="fi-fo-actions-message" role="status">
-                        {saved ? 'Saved.' : ''}
+                        {status === 'saved' ? 'Saved.' : ''}
                     </p>
-                    <p className="fi-fo-actions-error" role="alert">
-                        {failure ?? ''}
-                    </p>
+                    <div className="fi-fo-actions-error" role="alert">
+                        {status === 'savedWithoutReload'
+                            ? "Changes saved, but the form couldn't refresh. Reload the page before making more changes."
+                            : (failure ??
+                              messages.map((message, index) => (
+                                  <div key={index}>{message}</div>
+                              )))}
+                    </div>
                 </div>
             </form>
         </FormContext.Provider>

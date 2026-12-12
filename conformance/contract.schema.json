@@ -1638,6 +1638,18 @@
                     },
                     "description": "Validation messages by state path, from a form's `submit` that didn't save."
                 },
+                "formErrors": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Validation messages that cannot be assigned to a specific field."
+                },
+                "savedWithoutReload": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "The write succeeded, but the form couldn't reload. Stop further writes."
+                },
                 "submitted": {
                     "type": "object",
                     "properties": {

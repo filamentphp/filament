@@ -22,7 +22,15 @@ When the server changes a value, the form takes it unless the user has edited it
 
 After a successful submit, the form uses the values the server reloads. Edits made while saving stay, except inside a list whose item keys changed, where a key may now belong to another item.
 
+If the save succeeds but the form can't reload, the user sees a persistent confirmation and must reload the page before making further changes. The form stops queued writes, including additional submissions. If you build a custom backend, return `{ "result": null, "savedWithoutReload": true }` only when you know the save succeeded. A lost connection alone doesn't tell you whether a write succeeded.
+
 Expressions and `hiddenWhen` can read fields hidden by expressions. A field hidden by a fixed value or a callback sends no props, so expressions read its value as `null` on both the server and the browser unless another field exposes the same state path.
+
+### Showing validation messages
+
+A failed validation returns `errors` by field state path. For a repeater, use the item's browser key, such as `members.k3f9.email`, even if the submit handler receives the member at index `0`. The backend maps the submitted index to that key. Field rules already use the key.
+
+The form opens collapsed sections to reveal invalid fields. Messages without a matching visible field appear beside the submit button. A custom backend can also return `formErrors`, a list of messages for the whole form, when it can't identify a field reliably.
 
 ### Preserving record identity
 

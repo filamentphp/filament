@@ -932,6 +932,27 @@ test('a live update queued behind a failed submit leaves the error and later edi
     assert.deepEqual(await form.nextUpdated(), ['title', 'notes'])
 })
 
+test('a save without a reload blocks queued and subsequent writes without losing later edits', async () => {
+    const form = harness({ title: 'Submitted' })
+    const submit = form.updates.submit()
+    await tick()
+    form.set('title', 'Still typing')
+    const writes = [
+        form.updates.update(),
+        form.updates.write('settings.members', 'add', {}),
+        form.updates.submit(),
+    ]
+    const settled = Promise.allSettled(writes)
+    form.requests[0].resolve({ result: null, savedWithoutReload: true })
+    assert.equal((await submit).savedWithoutReload, true)
+    await tick()
+    assert.equal(form.requests.length, 1)
+    assert.ok((await settled).every((write) => write.status === 'rejected'))
+    await assert.rejects(form.updates.submit())
+    assert.deepEqual(form.values(), { title: 'Still typing' })
+    assert.deepEqual(form.renders, [])
+})
+
 test('`FormUpdates` keeps showing a refusal when the next update has nothing left to send', async () => {
     for (const status of [401, 403, 419, 422, 500]) {
         const form = harness({ title: 'a' })
