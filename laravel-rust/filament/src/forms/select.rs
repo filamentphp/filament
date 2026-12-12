@@ -118,7 +118,6 @@ pub struct Select {
     resolve_options: Option<ResolveFn>,
     disable_option: Option<DisableOptionFn>,
     search_debounce: Prop<Duration>,
-    preload: Prop<bool>,
     options_limit: Prop<Option<u32>>,
     case_sensitive_search: Prop<bool>,
     pub(super) clearable: Prop<bool>,
@@ -180,7 +179,6 @@ impl Select {
             resolve_options: None,
             disable_option: None,
             search_debounce: Prop::fixed(Duration::from_millis(300)),
-            preload: Prop::fixed(false),
             options_limit: Prop::fixed(None),
             case_sensitive_search: Prop::fixed(false),
             clearable: Prop::fixed(true),
@@ -286,7 +284,9 @@ impl Select {
     /// Sets the options: a list, such as `[("draft", "Draft"), ("published", "Published")]`, a
     /// closure that loads them from the [`Context`] each time the form renders, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows as the user changes the form, such
-    /// as a list for each country. A submitted value must be one of them.
+    /// as a list for each country. A local select accepts only enabled options from this list.
+    /// With [`Select::search_options_using`], this list appears when the search is empty and
+    /// [`Select::resolve_options_using`] supplies selected labels and validates submitted values.
     ///
     /// A closure runs again only when a [`live()`](Select::live) field changes, so make each
     /// field it reads live. It reads the values from [`Context::state`]; after the page loads,
@@ -332,15 +332,6 @@ impl Select {
         self
     }
 
-    /// Sets whether a select that searches the server runs its search with an empty text when
-    /// the form renders, and shows those results until the user types: a `bool` or a closure.
-    /// Bound the results in the search callback, which receives `""`.
-    #[must_use]
-    pub fn preload(mut self, preload: impl Into<Prop<bool>>) -> Self {
-        self.preload = preload.into();
-        self
-    }
-
     /// Sets the most matching options the list shows while the user can filter it, such as
     /// `20`, `None` for every match, a closure, or an [`Expression`](crate::expression::Expression).
     /// It limits what the browser shows, not what a search callback returns, and chosen values
@@ -352,8 +343,8 @@ impl Select {
     }
 
     /// Sets whether filtering loaded options matches letter case, which it doesn't until this
-    /// is `true`: a `bool`, a closure, or an [`Expression`](crate::expression::Expression). Matching
-    /// ignores accents either way. A server search matches in its own callback.
+    /// is `true`: a `bool`, a closure, or an [`Expression`](crate::expression::Expression). Default
+    /// matching follows the user's language. A server search matches in its own callback.
     #[must_use]
     pub fn case_sensitive_search(mut self, case_sensitive: impl Into<Prop<bool>>) -> Self {
         self.case_sensitive_search = case_sensitive.into();
@@ -419,18 +410,7 @@ impl Select {
         self
     }
 
-    /// The options the page shows. A select that searches the server shows its preloaded
-    /// results, an empty search, or none.
     async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
-        if let Some(search) = &self.search {
-            if !self.preload.resolve(context).await? {
-                return Ok(Vec::new());
-            }
-
-            let options = search(context.with_state(context.state().snapshot()), String::new()).await?;
-            return self.apply_option_disabling(context, options).await;
-        }
-
         self.apply_option_disabling(context, self.options.resolve(context).await?)
             .await
     }
@@ -530,6 +510,9 @@ impl Select {
         for value in values {
             if let Some(label) = labels.get(value) {
                 option_labels.insert(value.to_owned(), Value::String((*label).to_owned()));
+            } else if self.search.is_some() {
+                // Override any label remembered from an earlier search.
+                option_labels.insert(value.to_owned(), Value::String(value.to_owned()));
             }
         }
 
@@ -572,6 +555,12 @@ impl Field for Select {
 
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
+            let debounce = self.search_debounce.resolve(context).await?;
+            if !debounce.is_zero() && debounce < Duration::from_millis(1) {
+                return Err(laravel::Error::msg(
+                    "search debounce must be zero or at least one millisecond",
+                ));
+            }
             let options = self.loaded_options(context).await?;
             let option_labels = self.option_labels(context, field, &options).await?;
             let messages = &self.messages;
@@ -641,8 +630,7 @@ impl Field for Select {
                 .insert("optionLabels", option_labels)
                 .insert(
                     "searchDebounce",
-                    u32::try_from(self.search_debounce.resolve(context).await?.as_millis())
-                        .unwrap_or(u32::MAX),
+                    u32::try_from(debounce.as_millis()).unwrap_or(u32::MAX),
                 )
                 .prop_map("optionsLimit", &self.options_limit, context, |limit| {
                     limit.filter(|limit| *limit > 0)
@@ -651,13 +639,12 @@ impl Field for Select {
                 .prop("caseSensitiveSearch", &self.case_sensitive_search, context)
                 .await?;
 
-            // A select that searches the server always filters, and its options come from each
-            // search.
-            if self.search.is_some() {
-                return Ok(props.insert("searchable", true).insert("options", options));
-            }
+            let props = if self.search.is_some() {
+                props.insert("searchable", true)
+            } else {
+                props.prop("searchable", &self.searchable, context).await?
+            };
 
-            let props = props.prop("searchable", &self.searchable, context).await?;
             Ok(if self.disable_option.is_some() {
                 props.insert("options", options)
             } else {
@@ -848,15 +835,12 @@ impl Field for Select {
         }
 
         if self.options_limit.value() == Some(&Some(0)) {
-            problems.push(
-                "its options_limit() is 0; use None to show every match".to_owned(),
-            );
+            problems.push("its options_limit() is 0; use None to show every match".to_owned());
         }
 
-        if self.search.is_none() && self.preload.value() != Some(&false) {
+        if self.search_debounce.is_expression() {
             problems.push(
-                "it has preload() without search_options_using(), whose options are already loaded"
-                    .to_owned(),
+                "search_debounce() takes a duration or a closure, not an expression".to_owned(),
             );
         }
 

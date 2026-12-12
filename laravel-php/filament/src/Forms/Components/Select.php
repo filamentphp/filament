@@ -64,8 +64,6 @@ class Select extends Field
 
     protected int | Closure $searchDebounce = 300;
 
-    protected bool | Closure $isPreloaded = false;
-
     /** @var int | Expression<int> | Closure | null */
     protected int | Expression | Closure | null $optionsLimit = null;
 
@@ -130,25 +128,13 @@ class Select extends Field
 
     public function getSearchDebounce(Context $context): int
     {
-        $milliseconds = $this->evaluate($this->searchDebounce, $context);
+        $milliseconds = $context->prop('searchDebounce', $this->searchDebounce, $this);
 
         if (! is_int($milliseconds) || $milliseconds < 0) {
             throw new LogicException('searchDebounce() must be a non-negative integer number of milliseconds.');
         }
 
         return $milliseconds;
-    }
-
-    public function preload(bool | Closure $condition = true): static
-    {
-        $this->isPreloaded = $condition;
-
-        return $this;
-    }
-
-    public function isPreloaded(Context $context): bool
-    {
-        return (bool) $this->evaluate($this->isPreloaded, $context);
     }
 
     /** @param int | Expression<int> | Closure | null $limit */
@@ -303,10 +289,6 @@ class Select extends Field
             throw new LogicException('optionsLimit() must be a positive integer, or null for every match.');
         }
 
-        if ($this->isPreloaded !== false && $this->searchOptionsUsing === null) {
-            throw new LogicException('preload() only applies to a select that searches the server with searchOptionsUsing(); local options are already loaded.');
-        }
-
         if ($this->isMultiple === true && $this->default !== null && ! ($this->default instanceof Closure) && ! ($this->default instanceof Expression) && $this->default !== '') {
             throw new LogicException('A multiple select does not support default(); fill the form instead.');
         }
@@ -333,14 +315,7 @@ class Select extends Field
         $isolated = clone $context;
         $isolated->state = clone $context->state;
 
-        if (! $this->searchesServer()) {
-            return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->options, $isolated)));
-        }
-
-        // Preloaded results are an empty search, which the callback bounds like any other.
-        return $this->isPreloaded($context)
-            ? $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->searchOptionsUsing, $isolated, ['search' => ''])))
-            : [];
+        return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->options, $isolated)));
     }
 
     /**
@@ -517,6 +492,9 @@ class Select extends Field
         foreach ($values as $value) {
             if (isset($labels[$value])) {
                 $optionLabels[$value] = $labels[$value];
+            } elseif ($this->searchesServer()) {
+                // Override any label remembered from an earlier search.
+                $optionLabels[$value] = $value;
             }
         }
 
@@ -529,7 +507,7 @@ class Select extends Field
         // A callback or expression without a positive limit shows every match, as `null` does.
         $optionsLimit = $optionsLimit !== null && $optionsLimit > 0 ? $optionsLimit : null;
 
-        if (! $this->searchesServer() && $this->disableOptionWhen === null && $this->options instanceof Expression) {
+        if ($this->disableOptionWhen === null && $this->options instanceof Expression) {
             $context->prop('options', $this->options, $this);
         }
 

@@ -4,8 +4,10 @@ mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use filament::Context;
+use filament::expression::{state, when};
 use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schema::{Component, CustomComponent};
 use laravel::testing::prelude::*;
@@ -130,6 +132,15 @@ async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
         submitted.get(),
         Some(json!({ "plan": "solo", "tags": "a", "role": "viewer" }))
     );
+}
+
+#[laravel::test]
+async fn a_select_rejects_a_positive_search_debounce_below_one_millisecond() {
+    let field =
+        Select::new("owner").search_debounce(|_: Context| async { Ok(Duration::from_nanos(1)) });
+    let app = common::form_app(Form::new("settings").schema([field]));
+
+    app.get(PAGE).await.assert_status(500);
 }
 
 #[laravel::test]
@@ -313,12 +324,19 @@ fn people(lookups: &Arc<AtomicUsize>) -> Select {
 }
 
 #[laravel::test]
-async fn a_select_that_searches_the_server_validates_and_labels_with_its_label_callback() {
+async fn a_remote_select_uses_its_resolver_even_for_values_in_its_initial_options() {
     let lookups = Arc::new(AtomicUsize::new(0));
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "owners": [3, "nope"] })) })
-            .schema([people(&lookups)]),
+            .schema([people(&lookups).options(when(
+                state("owners").is_filled(),
+                vec![
+                    SelectOption::new("3", "Suggested"),
+                    SelectOption::new("5000", "Unavailable"),
+                ],
+                Vec::new(),
+            ))]),
     );
 
     app.get(PAGE)
@@ -326,10 +344,20 @@ async fn a_select_that_searches_the_server_validates_and_labels_with_its_label_c
         .assert_inertia()
         .equals("page.schema.0.schema.0.props.searchesServer", true)
         .equals("page.schema.0.schema.0.props.searchable", true)
-        .equals("page.schema.0.schema.0.props.options", json!([]))
+        .equals(
+            "page.schema.0.schema.0.props.options",
+            json!([
+                { "value": "3", "label": "Suggested" },
+                { "value": "5000", "label": "Unavailable" },
+            ]),
+        )
+        .equals(
+            "page.schema.0.schema.0.expressions.options.if.0",
+            json!({ "filled": { "state": "owners" } }),
+        )
         .equals(
             "page.schema.0.schema.0.props.optionLabels",
-            json!({ "3": "Person 3" }),
+            json!({ "3": "Person 3", "nope": "nope" }),
         );
 
     app.post(METHODS)
@@ -348,7 +376,10 @@ async fn a_multiple_select_rejects_duplicates_and_bounds_resolution_batches() {
     let lookups = Arc::new(AtomicUsize::new(0));
     let app = common::form_app(Form::new("settings").schema([people(&lookups)]));
 
-    app.get(PAGE).await.assert_ok();
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.options", json!([]));
     app.post(METHODS)
         .json(common::submit(json!({ "owners": [] })))
         .await

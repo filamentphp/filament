@@ -107,13 +107,18 @@ test('a searchable `Select` filters local options, handles no matches, and prese
     await expect(control).toHaveText('Published')
 })
 
-test('a `Select` limits its matches, keeps the chosen label, ignores accents, matches case when asked, and preloads remote options until its debounce passes', async (context) => {
+test('a `Select` limits matches, preserves labels and restores initial options after searching', async (context) => {
     const queries = []
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
     const page = await renderSelect(
         context,
-        (route) => {
-            const { query } = route.request().postDataJSON()
-            queries.push(query)
+        async (route) => {
+            const { query, startedAt } = route.request().postDataJSON()
+            queries.push({ query, startedAt })
+            if (query === 'slow') {
+                await release.promise
+            }
 
             return route.fulfill({
                 json: [{ value: query, label: `Person ${query}` }],
@@ -135,6 +140,8 @@ test('a `Select` limits its matches, keeps the chosen label, ignores accents, ma
     )
     await countrySearch.fill('osterr')
     await expect(page.getByRole('option')).toHaveText(['Österreich'])
+    await countrySearch.fill('foroyar')
+    await expect(page.getByRole('option')).toHaveText(['Føroyar'])
     await page.keyboard.press('Escape')
 
     await page.getByRole('combobox', { name: 'Code', exact: true }).click()
@@ -142,15 +149,66 @@ test('a `Select` limits its matches, keeps the chosen label, ignores accents, ma
     await expect(page.getByRole('option')).toHaveText(['abc'])
     await page.keyboard.press('Escape')
 
-    await page.getByRole('combobox', { name: 'Owner', exact: true }).click()
+    const owner = page.getByRole('combobox', { name: 'Owner', exact: true })
+    await expect(owner).toHaveText('Grace Hopper')
+    await owner.click()
     await expect(page.getByRole('option')).toHaveText(['Ada'])
     await expect(page.getByText('Start typing to search.')).toHaveCount(0)
-    await page.getByLabel('Search owner', { exact: true }).fill('Gr')
-    await page.clock.runFor(400)
-    assert.deepEqual(queries, [])
-    await page.clock.runFor(300)
+    const input = page.getByLabel('Search owner', { exact: true })
+    const start = await page.evaluate(() => Date.now() + 1000)
+    await page.clock.pauseAt(start)
+    await input.fill('Gr')
+    await page.clock.runFor(600)
     await expect(page.getByRole('option')).toHaveText(['Person Gr'])
-    assert.deepEqual(queries, ['Gr'])
+    assert.deepEqual(queries, [{ query: 'Gr', startedAt: start + 600 }])
+    for (const action of ['clear', 'switch to local']) {
+        const pending = page.waitForRequest('**/search')
+        await input.fill('slow')
+        await page.clock.runFor(600)
+        const request = await pending
+        const aborted = page.waitForEvent(
+            'requestfailed',
+            (failed) => failed === request,
+        )
+        if (action === 'clear') {
+            await input.clear()
+            await expect(page.getByRole('option')).toHaveText(['Ada'])
+            await page.clock.runFor(600)
+            assert.deepEqual(
+                queries.map(({ query }) => query),
+                ['Gr', 'slow'],
+            )
+        } else {
+            await input.press('F3')
+        }
+        await aborted
+    }
+    release.resolve()
+
+    await input.fill('Ad')
+    await expect(page.getByRole('option')).toHaveText(['Ada'])
+    await input.press('F3')
+    await page.clock.runFor(600)
+    await expect(page.getByRole('option')).toHaveText(['Person Ad'])
+    await input.press('F2')
+    await expect(
+        page.getByRole('button', { name: 'Remove Grace Hopper' }),
+    ).toBeVisible()
+    await owner.click()
+    await expect(owner).toHaveValue('')
+    await expect(page.getByRole('option')).toHaveText(['Ada'])
+    await page.getByRole('option', { name: 'Ada' }).click()
+    await expect(
+        page.getByRole('button', { name: 'Remove Ada Lovelace' }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Mark Ada unavailable' }).click()
+    await expect(
+        page.getByRole('group', { name: 'ada', exact: true }),
+    ).toHaveText('ada')
+    await expect(
+        page.getByRole('button', { name: 'Remove ada', exact: true }),
+    ).toBeVisible()
 })
 
 test('a multiple `Select` filters, adds and removes chips, restores its placeholder, and resets', async (context) => {

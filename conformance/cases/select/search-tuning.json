@@ -1,5 +1,5 @@
 {
-    "description": "A select sends its search debounce, options limit and case-sensitive matching, which default to 300 milliseconds, every match and ignoring case. A select that searches the server preloads the results of an empty search as its options, still searches for typed text, and labels a chosen value it didn't preload. A local select's limit leaves every option and the chosen value's label on the wire, and doesn't limit what it accepts.",
+    "description": "A remote select sends initial options independently of typed search results and resolves a chosen value outside both lists. A local select's display limit leaves every option and the chosen value's label on the wire and doesn't limit what it accepts. Search defaults to a 300 millisecond debounce, every match and ignoring case.",
     "steps": [
         {
             "request": {
@@ -23,7 +23,16 @@
                                     "schema": [
                                         {
                                             "$etc": true,
-                                            "key": "tuning.preloaded",
+                                            "key": "tuning.initial",
+                                            "expressions": {
+                                                "optionsLimit": {
+                                                    "if": [
+                                                        { "eq": [{ "state": "limited" }, { "value": "b" }] },
+                                                        { "value": 0 },
+                                                        { "value": 2 }
+                                                    ]
+                                                }
+                                            },
                                             "props": {
                                                 "$etc": true,
                                                 "searchable": true,
@@ -33,6 +42,7 @@
                                                     { "value": "2", "label": "Grace" }
                                                 ],
                                                 "optionLabels": { "7": "User 7" },
+                                                "clearable": true,
                                                 "searchDebounce": 500,
                                                 "optionsLimit": null,
                                                 "caseSensitiveSearch": false
@@ -41,6 +51,11 @@
                                         {
                                             "$etc": true,
                                             "key": "tuning.limited",
+                                            "expressions": {
+                                                "caseSensitiveSearch": {
+                                                    "eq": [{ "state": "initial" }, { "value": "7" }]
+                                                }
+                                            },
                                             "props": {
                                                 "$etc": true,
                                                 "searchable": true,
@@ -68,7 +83,7 @@
                 "method": "POST",
                 "path": "/admin/selects",
                 "json": {
-                    "component": "tuning.preloaded",
+                    "component": "tuning.initial",
                     "method": "search",
                     "arguments": { "search": "Ada" }
                 }
@@ -85,7 +100,7 @@
                 "json": {
                     "component": "tuning",
                     "method": "submit",
-                    "state": { "preloaded": "3", "limited": "b" }
+                    "state": { "initial": "3", "limited": "b" }
                 }
             },
             "response": {

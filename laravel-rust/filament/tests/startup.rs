@@ -3,7 +3,9 @@
 mod common;
 
 use std::future::Ready;
+use std::time::Duration;
 
+use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
 use filament::schema::{Component, CustomComponent, Section, Text};
 use filament::{Context, Page, Panel, Schema};
@@ -236,8 +238,14 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         Select::new("status")
             .resolve_options_using(|_, _| async { Ok(Vec::new()) })
             .into(),
-        Select::new("eager").preload(true).into(),
         Select::new("narrow").options_limit(0).into(),
+        Select::new("dynamic")
+            .search_debounce(when(
+                state("city").is("Paris"),
+                Duration::ZERO,
+                Duration::from_secs(1),
+            ))
+            .into(),
         Select::new("counts")
             .search_results_message([
                 ("one", ":count result"),
@@ -262,8 +270,8 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             r#"panel "admin", page "settings", form "settings", field "city": renders_only() names "region", which isn't a component in the form"#,
             r#"panel "admin", page "settings", form "settings", field "tags": it has default(), which a multiple select doesn't support"#,
             r#"panel "admin", page "settings", form "settings", field "status": it has resolve_options_using() without search_options_using(), which is the only kind of select that uses it"#,
-            r#"panel "admin", page "settings", form "settings", field "eager": it has preload() without search_options_using(), whose options are already loaded"#,
             r#"panel "admin", page "settings", form "settings", field "narrow": its options_limit() is 0; use None to show every match"#,
+            r#"panel "admin", page "settings", form "settings", field "dynamic": search_debounce() takes a duration or a closure, not an expression"#,
             r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has the form "lots", which isn't one of zero, one, two, few, many, other"#,
             r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has the form "plenty", which isn't one of zero, one, two, few, many, other"#,
             r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has no "other" form, which every language uses"#,

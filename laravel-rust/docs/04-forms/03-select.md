@@ -81,7 +81,7 @@ Select::new("city").options(|context: Context| async move {
 })
 ```
 
-Make each field it reads [`live()`](live-updates), so the options follow it as the user changes it. When the new options don't include a chosen value, the select drops it.
+Make each field it reads [`live()`](live-updates), so the options follow it as the user changes it. When the new options don't include a chosen value, a local select drops it.
 
 > [!WARNING]
 > After the page loads, the values the closure reads come from the browser unvalidated, so authorize the user from the request before querying with them, as [authorizing users](../security/authorizing-users) explains.
@@ -111,7 +111,7 @@ Select::new("country")
     .searchable(true)
 ```
 
-Matching ignores accents and letter case. Use `case_sensitive_search()` when case distinguishes options, such as codes:
+By default, matching follows the user's language, ignoring case and accents that the language treats as equivalent. Use `case_sensitive_search()` when case distinguishes options, such as codes:
 
 ```rust
 use filament::forms::Select;
@@ -176,36 +176,20 @@ The resolver receives exact string IDs as a vector, even for a single select. Re
 
 Return options in any order: Filament matches exact returned IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored, identical duplicate results coalesce, and conflicting labels or disabled flags for the same ID raise an error. Missing results retain the selected state with a raw-ID display fallback during hydration, but fail submission. Disabled results retain their labels and fail submission too. Callback errors propagate rather than being treated as missing results. Source and predicate writes are isolated from each other and the form.
 
-Remote selects always allow searching and ignore `options()`. They send no initial options unless they [preload](#preloading-the-first-results) them. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Search-result flags alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `disable_option_when()` for the shared rule.
+Remote selects always allow searching. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Flags on initial options or search results alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `disable_option_when()` for the shared rule.
 
 > [!WARNING]
 > The search and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them. Bound search queries in your application; Filament does not add a result limit.
 
-#### Preloading the first results
+#### Showing initial options
 
-`preload()` runs the search callback with an empty search when the form renders, and shows those results until the user types. Clearing the search shows them again:
+To suggest choices before the user types, add `.options([("1", "Ada Lovelace")])` to the example above. You can also pass a closure or an expression, just as for a local select. Keep the list small and use the same authorization scope as the search.
 
-```rust
-use filament::forms::{Select, SelectOption};
-
-Select::new("owner")
-    .search_options_using(|_, search: String| async move {
-        // Bound the empty search too, such as to the first 20 records.
-        Ok(vec![SelectOption::new("1", format!("Ada Lovelace {search}"))])
-    })
-    .resolve_options_using(|_, values: Vec<String>| async move {
-        Ok(values.into_iter().map(|value| SelectOption::new(value, "Ada Lovelace")).collect())
-    })
-    .preload(true)
-```
-
-<DynamicSetting language="rust" methods="preload()" expressions="none" />
-
-The callback runs on every render of the select, including live partial renders, so keep the empty search bounded and cheap. Preloading applies `disable_option_when()` like any search. It only applies to a select that searches the server; a local select's options are already loaded, and `preload()` without `search_options_using()` is reported when the panel starts.
+Filament doesn't run `search_options_using()` to load initial options. As the user types, search results replace the initial list. `resolve_options_using()` still supplies selected labels and validates submitted values, even for IDs in the initial list.
 
 #### Changing the search debounce
 
-A select that searches the server waits until typing pauses for 300 milliseconds before it sends a search. Use `search_debounce()` to change the delay:
+A select that searches the server waits until typing pauses for 300 milliseconds before it sends a search. Use `search_debounce()` to set a delay of zero or at least one millisecond:
 
 ```rust
 use std::time::Duration;
@@ -305,12 +289,12 @@ Messages appear in the open options panel, outside the input. Each setting descr
 | --- | --- | --- |
 | `no_options_message()` | A local select has no options and no search text. | `No options available.` |
 | `no_search_results_message()` | A nonempty search has no matching options, for either local or server search. | `No options match your search.` |
-| `search_prompt()` | A select that searches the server has an empty search input, both before typing and after clearing the search. | `Start typing to search.` |
+| `search_prompt()` | A remote select has an empty search input and no initial options. | `Start typing to search.` |
 | `searching_message()` | A server search is loading. | `Searching…` |
 | `search_failed_message()` | A server search failed. | `The search failed. Try again.` |
 | `search_results_message()` | A server search has results; the status announces their count. See [counting search results](#counting-search-results). | `1 result` or `:count results` |
 
-The search prompt is a panel message for both single and multiple selects. It is independent of whether an option is chosen. An empty search does not call the server; clearing the search removes the previous results and restores the prompt without clearing the chosen value.
+Clearing the search restores the initial options or, if there are none, the search prompt. It makes no new request and keeps the chosen values in both single and multiple selects.
 
 `search_placeholder()` instead sets the hint inside a single select's empty search input, which appears in its open panel when local or server search is enabled. It defaults to `Search…` and disappears as the user types. A remote single select can show this placeholder and the search prompt at the same time. A local select does not use `search_prompt()`.
 

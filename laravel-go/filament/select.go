@@ -42,7 +42,6 @@ type Select struct {
 	resolveOptions func(ctx *Context, values []string) ([]SelectOption, error)
 	disableOption  func(ctx *Context, value, label string) (bool, error)
 	searchDebounce Prop[time.Duration]
-	preload        Prop[bool]
 	optionsLimit   Prop[int]
 	caseSensitive  Prop[bool]
 	clearable      Prop[bool]
@@ -85,11 +84,13 @@ func NewSelect(name string) *Select {
 //	Options(filament.Switch(filament.State("country"), []filament.SelectOption{},
 //		filament.Case("uk", ukCities)))
 //
-// A submitted value must be one of them. A callback runs again only when a
-// [Select.Live] field changes, so make each field it reads live. Read the
-// values from ctx.State. After the page loads, they come from the browser
-// without validation, so authorize the user with ctx before querying with
-// them.
+// A submitted value must be one of them unless you set [Select.SearchOptionsUsing].
+// Then these options appear when the search is empty, and
+// [Select.ResolveOptionsUsing] labels and validates every choice.
+//
+// Make each field a callback reads live with [Select.Live]. Values from
+// ctx.State come from the browser without validation after the page loads,
+// so authorize the user with ctx before querying with them.
 func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, error) | Expression[[]SelectOption]](options V) *Select {
 	s.options = NewProp[[]SelectOption](options)
 	if fixedOptions, ok := any(options).([]SelectOption); ok {
@@ -128,16 +129,6 @@ func (s *Select) SearchDebounce[V time.Duration | func(ctx *Context) (time.Durat
 	return s
 }
 
-// Preload sets whether a select that searches the server runs its search
-// with an empty text when the form renders, and shows those results until
-// the user types: a bool or a callback. Bound the results in the search
-// callback, which receives "".
-func (s *Select) Preload[V bool | func(ctx *Context) (bool, error)](preload V) *Select {
-	s.preload = NewProp[bool](preload)
-
-	return s
-}
-
 // OptionsLimit sets the most matching options the list shows while the
 // user can filter it, such as 20: an int, a callback, or an [Expression] the
 // browser follows. Zero shows every match. It limits what the browser
@@ -151,7 +142,7 @@ func (s *Select) OptionsLimit[V int | func(ctx *Context) (int, error) | Expressi
 
 // CaseSensitiveSearch sets whether filtering loaded options matches letter
 // case, which it doesn't until this is true: a bool, a callback, or an
-// [Expression] the browser follows. Matching ignores accents either way. A
+// [Expression] the browser follows. The default follows the user's language. A
 // server search matches in its own callback.
 func (s *Select) CaseSensitiveSearch[V bool | func(ctx *Context) (bool, error) | Expression[bool]](caseSensitive V) *Select {
 	s.caseSensitive = NewProp[bool](caseSensitive)
@@ -241,7 +232,7 @@ func (s *Select) NoSearchResultsMessage[V string | func(ctx *Context) (string, e
 }
 
 // SearchPrompt sets the message a select that searches the server shows
-// before the user types.
+// when the search is empty and there are no initial options.
 func (s *Select) SearchPrompt[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
 	s.messages.searchPrompt = NewProp[string](message)
 
@@ -502,10 +493,6 @@ func (s *Select) Problems() []string {
 		problems = append(problems, "its OptionsLimit is negative; use 0 to show every match")
 	}
 
-	if preload, ok := s.preload.Value(); s.search == nil && (!ok || preload) {
-		problems = append(problems, "it has Preload without SearchOptionsUsing, whose options are already loaded")
-	}
-
 	if multiple, ok := s.multiple.Value(); ok && multiple && s.defaulted {
 		problems = append(problems, "it has Default, which a multiple select doesn't support")
 	}
@@ -567,6 +554,9 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	for _, value := range values {
 		if label, ok := available[value]; ok {
 			labels[value] = label
+		} else if s.search != nil {
+			// Override any label remembered from an earlier search.
+			labels[value] = value
 		}
 	}
 
@@ -575,16 +565,20 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		return nil, err
 	}
 
+	if debounce < 0 || debounce > 0 && debounce < time.Millisecond {
+		return nil, errors.New("filament: search debounce must be zero or at least one millisecond")
+	}
+
 	props := map[string]any{
-		"searchDebounce":      max(debounce.Milliseconds(), 0),
+		"searchDebounce":      debounce.Milliseconds(),
 		"optionsLimit":        MapProp(s.optionsLimit, limitOrNull),
 		"caseSensitiveSearch": s.caseSensitive,
 		"placeholder":         MapProp(s.placeholder, textOrNull),
-		"multiple":       s.multiple,
-		"searchable":     s.searchable,
-		"searchesServer": s.search != nil,
-		"options":        ResolvedProp(options, s.options),
-		"optionLabels":   labels,
+		"multiple":            s.multiple,
+		"searchable":          s.searchable,
+		"searchesServer":      s.search != nil,
+		"options":             ResolvedProp(options, s.options),
+		"optionLabels":        labels,
 
 		"clearable":               s.clearable,
 		"noOptionsMessage":        MapProp(s.messages.noOptions, textOrNull),
@@ -601,8 +595,8 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 
 	if s.search != nil {
 		props["searchable"] = true
-		props["options"] = options
-	} else if s.disableOption != nil {
+	}
+	if s.disableOption != nil {
 		props["options"] = options
 	}
 
@@ -618,23 +612,7 @@ func limitOrNull(limit int) any {
 	return limit
 }
 
-// loadedOptions returns the options the page shows. A select that searches
-// the server shows its preloaded results, an empty search, or none.
 func (s *Select) loadedOptions(ctx context.Context, state *FormState) ([]SelectOption, error) {
-	if s.search != nil {
-		preload, err := s.preload.resolve(ctx, state)
-		if err != nil || !preload {
-			return []SelectOption{}, err
-		}
-
-		options, err := s.search(newContext(ctx, state), "")
-		if err != nil {
-			return nil, err
-		}
-
-		return s.applyOptionDisabling(ctx, options, state)
-	}
-
 	options, err := s.options.resolve(ctx, state)
 	if err != nil {
 		return nil, err

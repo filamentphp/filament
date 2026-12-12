@@ -1,3 +1,4 @@
+import { matchRanges } from '@ui-sdk/core/text-match'
 import { useAsyncOptions } from '@ui-sdk/react/async-options'
 import {
     Field,
@@ -54,7 +55,7 @@ export interface SelectProps {
     /** The ID of the error, which describes the control while it shows. */
     errorId?: string
     options?: SelectOption[]
-    /** Labels of chosen values that aren't in `options`, such as earlier search results. */
+    /** Resolved labels of chosen values, including those outside the current search results. */
     optionLabels?: Record<string, string>
     /** The chosen value, or values with `multiple`. Pass it to control the select. */
     value?: string | string[] | null
@@ -72,7 +73,7 @@ export interface SelectProps {
     searchDebounce?: number
     /** The most matching options the list shows while the user can filter it. */
     optionsLimit?: number | null
-    /** Whether filtering `options` matches letter case. It ignores accents either way. */
+    /** Whether filtering `options` matches letter case instead of using the default language-aware search. */
     caseSensitiveSearch?: boolean
     placeholder?: string
     helperText?: string
@@ -86,7 +87,7 @@ export interface SelectProps {
     noOptionsMessage?: string | null
     /** Shown when no option matches the search. */
     noSearchResultsMessage?: string | null
-    /** Shown before the user types in a select that searches. */
+    /** Shown before the user types when there are no initial options. */
     searchPrompt?: string | null
     /** Shown while a search loads. */
     searchingMessage?: string | null
@@ -118,7 +119,7 @@ export function Select({
     multiple = false,
     searchable = false,
     search,
-    searchDebounce,
+    searchDebounce = 300,
     optionsLimit,
     caseSensitiveSearch = false,
     placeholder,
@@ -143,13 +144,21 @@ export function Select({
             search ? search(query, signal) : Promise.resolve([]),
         {
             debounce:
-                Number.isFinite(searchDebounce) && searchDebounce! >= 0
+                Number.isFinite(searchDebounce) && searchDebounce >= 0
                     ? searchDebounce
                     : 300,
             minLength: 1,
         },
     )
     const [query, setQuery] = useState('')
+    // Switching between a select and a combobox mounts a fresh search input.
+    useEffect(() => {
+        setQuery('')
+    }, [multiple])
+    const remoteQuery = search ? query : ''
+    useEffect(() => {
+        results.setQuery(remoteQuery)
+    }, [remoteQuery])
     // Remembers the labels of options the user chose, which a new search may not include.
     const [chosenLabels, setChosenLabels] = useState<Record<string, string>>({})
     // Whether an uncontrolled multiple select has chosen values, to hide the placeholder.
@@ -170,10 +179,13 @@ export function Select({
           ? matchOptions(options, query, caseSensitiveSearch)
           : options
     const items =
-        filterable && Number.isInteger(optionsLimit) && optionsLimit! > 0
-            ? matches.slice(0, optionsLimit!)
+        filterable &&
+        optionsLimit != null &&
+        Number.isInteger(optionsLimit) &&
+        optionsLimit > 0
+            ? matches.slice(0, optionsLimit)
             : matches
-    // The server's labels come last, so they replace remembered ones when it sends new ones.
+    // Local options can change in the browser independently of the last server response.
     const labels: Record<string, string> = {
         ...chosenLabels,
         ...optionLabels,
@@ -181,6 +193,8 @@ export function Select({
             options.map((option) => [option.value, option.label]),
         ),
     }
+    const selectedLabel = (chosen: string, fallback: string) =>
+        search ? (ownValue(optionLabels, chosen) ?? fallback) : fallback
     const root = {
         items,
         required,
@@ -207,10 +221,6 @@ export function Select({
             // Text an input method is still composing keeps the current matches.
             if (!details?.composing) {
                 setQuery(next)
-            }
-
-            if (search) {
-                results.setQuery(next, details)
             }
         },
     }
@@ -278,33 +288,38 @@ export function Select({
                         <ComboboxValue>
                             {(state) =>
                                 (state.value as string[]).map(
-                                    (chosen, index) => (
-                                        <ComboboxChip
-                                            key={chosen}
-                                            value={chosen}
-                                            className="fi-badge"
-                                        >
-                                            {state.labels[index]}
-                                            <ComboboxChipRemove
-                                                className="fi-badge-delete-btn"
-                                                aria-label={
-                                                    removeOptionActionLabel
-                                                        ? fill(
-                                                              removeOptionActionLabel,
-                                                              state.labels[
-                                                                  index
-                                                              ],
-                                                          )
-                                                        : `Remove ${state.labels[index]}`
-                                                }
+                                    (chosen, index) => {
+                                        const chosenLabel = selectedLabel(
+                                            chosen,
+                                            state.labels[index],
+                                        )
+                                        return (
+                                            <ComboboxChip
+                                                key={chosen}
+                                                value={chosen}
+                                                aria-label={chosenLabel}
+                                                className="fi-badge"
                                             >
-                                                <span
-                                                    className="fi-badge-delete-btn-icon"
-                                                    aria-hidden="true"
-                                                />
-                                            </ComboboxChipRemove>
-                                        </ComboboxChip>
-                                    ),
+                                                {chosenLabel}
+                                                <ComboboxChipRemove
+                                                    className="fi-badge-delete-btn"
+                                                    aria-label={
+                                                        removeOptionActionLabel
+                                                            ? fill(
+                                                                  removeOptionActionLabel,
+                                                                  chosenLabel,
+                                                              )
+                                                            : `Remove ${chosenLabel}`
+                                                    }
+                                                >
+                                                    <span
+                                                        className="fi-badge-delete-btn-icon"
+                                                        aria-hidden="true"
+                                                    />
+                                                </ComboboxChipRemove>
+                                            </ComboboxChip>
+                                        )
+                                    },
                                 )
                             }
                         </ComboboxValue>
@@ -347,7 +362,16 @@ export function Select({
                 >
                     <div className="fi-select-input-ctn">
                         <SelectTrigger id={id} className="fi-select-input-btn">
-                            <SelectValue className="fi-select-input-value-ctn" />
+                            <SelectValue className="fi-select-input-value-ctn">
+                                {(state) =>
+                                    state.placeholder
+                                        ? placeholder
+                                        : selectedLabel(
+                                              state.value as string,
+                                              state.label,
+                                          )
+                                }
+                            </SelectValue>
                         </SelectTrigger>
                         {clearable && (
                             <SelectClear
@@ -422,22 +446,31 @@ export function Select({
     )
 }
 
-/** The options whose labels contain the query, ignoring accents, and case unless `caseSensitive`. */
 function matchOptions(
     options: SelectOption[],
     query: string,
     caseSensitive: boolean,
 ) {
-    const fold = (text: string) => {
-        const bare = text.normalize('NFD').replace(/\p{M}/gu, '')
+    const search = query.trim()
 
-        return caseSensitive ? bare : bare.toLocaleLowerCase()
+    if (!search) {
+        return options
     }
-    const needle = fold(query.trim())
 
-    return needle
-        ? options.filter((option) => fold(option.label).includes(needle))
-        : options
+    if (!caseSensitive) {
+        return options.filter(
+            (option) =>
+                matchRanges(option.label, search, 'contains').length > 0,
+        )
+    }
+
+    const stripAccents = (text: string) =>
+        text.normalize('NFD').replace(/\p{M}/gu, '')
+    const needle = stripAccents(search)
+
+    return options.filter((option) =>
+        stripAccents(option.label).includes(needle),
+    )
 }
 
 function fill(message: string, label: string) {
@@ -524,8 +557,7 @@ export function SelectField({
 
     // When the form renders again with other options, drop chosen values that
     // they don't include, as the user's own change, so the server hears of it.
-    // A select that searches the server has none, and a disabled one keeps its
-    // value on the server anyway.
+    // Initial remote options aren't exhaustive, and a disabled field keeps its value.
     useEffect(() => {
         if (
             optionValues === renderedOptions.current ||

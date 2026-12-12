@@ -1215,14 +1215,22 @@ func conformanceSelects() *filament.Page {
 			NoSearchResultsMessage(filament.When(portuguese(), "Nenhuma opção.", "")).
 			SearchResultsMessage(filament.When(portuguese(), plural("pt", ":count resultado", ":count resultados"), map[string]string{})),
 	), acceptingConformanceForm("tuning",
-		filament.NewSelect("preloaded").
-			SearchDebounce(500*time.Millisecond).
-			Preload(true).
-			SearchOptionsUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
-				if search == "" {
-					return []filament.SelectOption{filament.NewSelectOption("1", "Ada"), filament.NewSelectOption("2", "Grace")}, nil
-				}
+		filament.NewSelect("initial").
+			OptionsLimit(filament.When(filament.State("limited").Is("b"), 0, 2)).
+			SearchDebounce(func(ctx *filament.Context) (time.Duration, error) {
+				ctx.Set("limited", "debounce")
 
+				return 500 * time.Millisecond, nil
+			}).
+			Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+				ctx.Set("limited", "options")
+
+				return []filament.SelectOption{filament.NewSelectOption("1", "Ada"), filament.NewSelectOption("2", "Grace")}, nil
+			}).
+			Clearable(func(ctx *filament.Context) (bool, error) {
+				return ctx.String("limited") == "b", nil
+			}).
+			SearchOptionsUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
 				return []filament.SelectOption{filament.NewSelectOption("3", "Match "+search)}, nil
 			}).
 			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
@@ -1236,10 +1244,10 @@ func conformanceSelects() *filament.Page {
 		filament.NewSelect("limited").
 			Searchable(true).
 			OptionsLimit(1).
-			CaseSensitiveSearch(true).
+			CaseSensitiveSearch(filament.State("initial").Is("7")).
 			Options([]filament.SelectOption{filament.NewSelectOption("a", "Alpha"), filament.NewSelectOption("b", "Beta")}),
 	).FillUsing(func(*filament.Context) (any, error) {
-		return map[string]any{"preloaded": "7", "limited": "b"}, nil
+		return map[string]any{"initial": "7", "limited": "b"}, nil
 	})})
 }
 

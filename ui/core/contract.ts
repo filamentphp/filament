@@ -306,12 +306,9 @@ export interface SelectFieldProps extends FieldProps {
     searchable: boolean
     /** Whether typing searches the server instead of filtering `options`. */
     searchesServer: boolean
-    /**
-     * The options. A select that searches the server sends the results it
-     * preloaded, which show until the user types, or none.
-     */
+    /** The full local list, or the initial options shown while a server search is empty. */
     options: SelectOption[]
-    /** Labels of chosen values that aren't in `options`, such as server search results. */
+    /** Labels of chosen values, using the ID itself for unresolved remote choices. */
     optionLabels: Record<string, string>
     /** How long typing must pause before a server search runs. */
     searchDebounce: SelectSearchDebounce
@@ -320,7 +317,7 @@ export interface SelectFieldProps extends FieldProps {
      * it, or `null` for every match. Chosen values keep their labels.
      */
     optionsLimit: SelectOptionsLimit | null
-    /** Whether filtering `options` matches letter case. It ignores accents either way. */
+    /** Whether filtering `options` matches letter case instead of using the default language-aware search. */
     caseSensitiveSearch: boolean
     /**
      * Whether a single select has a button that returns it to nothing
@@ -331,7 +328,7 @@ export interface SelectFieldProps extends FieldProps {
     noOptionsMessage: string | null
     /** Shown when no option matches the search. */
     noSearchResultsMessage: string | null
-    /** Shown before the user types in a select that searches the server. */
+    /** Shown before the user types when there are no initial options. */
     searchPrompt: string | null
     /** Shown while a server search loads. */
     searchingMessage: string | null

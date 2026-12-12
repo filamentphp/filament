@@ -1054,14 +1054,14 @@
                     "items": {
                         "$ref": "#/definitions/SelectOption"
                     },
-                    "description": "The options. A select that searches the server sends the results it preloaded, which show until the user types, or none."
+                    "description": "The full local list, or the initial options shown while a server search is empty."
                 },
                 "optionLabels": {
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
                     },
-                    "description": "Labels of chosen values that aren't in `options`, such as server search results."
+                    "description": "Labels of chosen values, using the ID itself for unresolved remote choices."
                 },
                 "searchDebounce": {
                     "$ref": "#/definitions/SelectSearchDebounce",
@@ -1080,7 +1080,7 @@
                 },
                 "caseSensitiveSearch": {
                     "type": "boolean",
-                    "description": "Whether filtering `options` matches letter case. It ignores accents either way."
+                    "description": "Whether filtering `options` matches letter case instead of using the default language-aware search."
                 },
                 "clearable": {
                     "type": "boolean",
@@ -1105,7 +1105,7 @@
                         "string",
                         "null"
                     ],
-                    "description": "Shown before the user types in a select that searches the server."
+                    "description": "Shown before the user types when there are no initial options."
                 },
                 "searchingMessage": {
                     "type": [

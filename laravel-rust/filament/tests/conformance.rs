@@ -399,15 +399,24 @@ fn selects() -> Page {
     let tuning = accepting(
         "tuning",
         vec![
-            Select::new("preloaded")
-                .search_debounce(std::time::Duration::from_millis(500))
-                .preload(true)
+            Select::new("initial")
+                .options_limit(when(state("limited").is("b"), Some(0), Some(2)))
+                .search_debounce(|context: Context| async move {
+                    context.set("limited", "debounce");
+                    Ok(Duration::from_millis(500))
+                })
+                .options(|context: Context| async move {
+                    context.set("limited", "options");
+                    Ok(vec![
+                        SelectOption::new("1", "Ada"),
+                        SelectOption::new("2", "Grace"),
+                    ])
+                })
+                .clearable(|context: Context| async move {
+                    Ok(context.get_string("limited").as_deref() == Some("b"))
+                })
                 .search_options_using(|_, search: String| async move {
-                    Ok(if search.is_empty() {
-                        vec![SelectOption::new("1", "Ada"), SelectOption::new("2", "Grace")]
-                    } else {
-                        vec![SelectOption::new("3", format!("Match {search}"))]
-                    })
+                    Ok(vec![SelectOption::new("3", format!("Match {search}"))])
                 })
                 .resolve_options_using(|_, values: Vec<String>| async move {
                     Ok(values
@@ -419,12 +428,12 @@ fn selects() -> Page {
             Select::new("limited")
                 .searchable(true)
                 .options_limit(1)
-                .case_sensitive_search(true)
+                .case_sensitive_search(state("initial").is("7"))
                 .options([("a", "Alpha"), ("b", "Beta")])
                 .into(),
         ],
     )
-    .fill_using(|_| async { Ok(json!({ "preloaded": "7", "limited": "b" })) });
+    .fill_using(|_| async { Ok(json!({ "initial": "7", "limited": "b" })) });
 
     Page::new("selects").schema([Component::from(accepting(
         "messages",

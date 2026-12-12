@@ -127,12 +127,20 @@ it('normalizes outgoing select state without normalizing malformed input before 
 
 it('searches with injected search text and scoped protected state without running hooks or rendering', function (): void {
     $labels = 0;
+    $renders = 0;
+    $searches = [];
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->schema([
             Section::make('Address')->key('address')->statePath('address')->schema([
                 TextInput::make('country')->default('fr')->disabled()->afterStateUpdated(static fn (): never => throw new RuntimeException('Read ran a hook')),
-                Select::make('owner')->searchable(false)->options(static fn (): never => throw new RuntimeException('Remote options loaded'))
-                    ->searchOptionsUsing(static function (Get $get, Context $context, string $search): array {
+                Select::make('owner')->searchable(false)
+                    ->options(static function (Get $get) use (&$renders): array {
+                        $renders++;
+
+                        return ['2' => 'Recent in ' . $get('country')];
+                    })
+                    ->searchOptionsUsing(static function (Get $get, Context $context, string $search) use (&$searches): array {
+                        $searches[] = $search;
                         $country = $get('country');
                         $context->set('country', 'changed');
 
@@ -147,7 +155,10 @@ it('searches with injected search text and scoped protected state without runnin
         ]),
     ])])->register();
 
-    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.searchable', true);
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.searchable', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.options', [['value' => '2', 'label' => 'Recent in fr']]);
+    expect($searches)->toBe([]);
 
     foreach (['Ada', ''] as $search) {
         $this->postJson('/admin/settings', [
@@ -155,11 +166,32 @@ it('searches with injected search text and scoped protected state without runnin
             'state' => ['address.country' => 'forged', 'address.owner' => '1'], 'updated' => ['address.country'],
         ])->assertOk()->assertExactJson(['result' => [['value' => '1', 'label' => $search . ' in fr']]]);
     }
-    expect($labels)->toBe(0);
+    expect($labels)->toBe(0)
+        ->and($renders)->toBe(1)
+        ->and($searches)->toBe(['Ada', '']);
 
     foreach ([[], ['search' => 1], ['search' => null], ['search' => []]] as $arguments) {
         $this->postJson('/admin/settings', ['component' => 'form.address.owner', 'method' => 'search', 'arguments' => (object) $arguments])->assertUnprocessable()->assertJsonValidationErrors('arguments.search');
     }
+});
+
+it('uses the remote resolver for labels and eligibility even for initial options', function (): void {
+    $initial = [SelectOption::make('1', 'Ada'), SelectOption::make('2', 'Grace')];
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            Select::make('owner')->default('1')
+                ->options(Expression::when(Expression::state('owner')->isFilled(), then: $initial, otherwise: []))
+                ->searchOptionsUsing(static fn (): array => [])
+                ->resolveOptionsUsing(static fn (): array => ['1' => 'Ada Lovelace']),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.expressions.options.if.1.value.0.label', 'Ada')
+        ->assertJsonPath('props.page.schema.0.schema.0.props.optionLabels.1', 'Ada Lovelace');
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['owner' => '2']])
+        ->assertOk()->assertJsonPath('errors.owner', 'The selected owner is invalid.');
 });
 
 it('bounds label queries and rejects oversized or duplicate submissions before looking up labels', function (): void {
@@ -269,13 +301,11 @@ it('leaves callback settings unevaluated at startup and checks dynamically intro
     $this->withoutExceptionHandling()->get('/admin/settings');
 })->throws(LogicException::class, 'A select must configure searchOptionsUsing() and resolveOptionsUsing() together');
 
-it('rejects `preload()` without server search and a fixed `optionsLimit()` below 1 at startup', function (Select $select, string $message): void {
-    expect(fn () => Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$select])])])->register())
-        ->toThrow(LogicException::class, $message);
-})->with([
-    'preload' => [fn (): Select => Select::make('owner')->options(['1' => 'Ada'])->preload(), 'preload() only applies'],
-    'limit' => [fn (): Select => Select::make('owner')->options(['1' => 'Ada'])->optionsLimit(0), 'optionsLimit() must be a positive integer'],
-]);
+it('rejects a fixed `optionsLimit()` below 1 at startup', function (): void {
+    $select = Select::make('owner')->optionsLimit(0);
+
+    Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$select])])])->register();
+})->throws(LogicException::class, 'optionsLimit() must be a positive integer');
 
 it('protects search methods with field and ancestor visibility and disabling', function (bool $hidden, bool $disabled, bool $ancestor, int $status): void {
     $select = Select::make('owner')->searchOptionsUsing(static fn (): array => ['1' => 'Ada'])->resolveOptionsUsing(static fn (): array => ['1' => 'Ada']);
