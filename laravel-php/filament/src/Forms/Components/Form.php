@@ -878,6 +878,7 @@ class Form extends Component
         $leftOut = [];
         $unvalidated = [];
         $itemPaths = [];
+        $itemIdentities = [];
 
         foreach ($tree->fields() as $entry) {
             /** @var Field $field */
@@ -971,10 +972,21 @@ class Form extends Component
                 }
             }
 
-            if ($field->isSubmitted($here)) {
-                $submitted[] = [$entry, $value];
-            } else {
+            if (! $field->isSubmitted($here)) {
                 $excluded[$entry->location] = true;
+
+                continue;
+            }
+
+            if (array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => isset($excluded[$ancestor->location]))) {
+                continue;
+            }
+
+            $submitted[] = [$entry, $value];
+
+            // A later repeater sharing this path may supply the row selectors.
+            if ($field->getItemSchema() !== null) {
+                $itemIdentities[$entry->path] ??= $field->getItemIdentity();
             }
         }
 
@@ -986,10 +998,6 @@ class Form extends Component
         $submittedLocations = [];
 
         foreach ($submitted as [$entry, $value]) {
-            if (array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => isset($excluded[$ancestor->location]))) {
-                continue;
-            }
-
             if ($this->persistence !== null) {
                 foreach ([...$entry->ancestors, $entry] as $owner) {
                     $submittedLocations[$owner->location] = true;
@@ -1001,7 +1009,7 @@ class Form extends Component
 
             if ($field->getItemSchema() !== null) {
                 if (! isset($collections[$entry->path])) {
-                    $values->set($entry->path, Items::skeleton(Items::keyed($value), $field->getItemIdentity()));
+                    $values->set($entry->path, Items::skeleton(Items::keyed($value), $itemIdentities[$entry->path]));
                 }
                 $collections[$entry->path][] = $entry;
             } else {

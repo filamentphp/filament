@@ -31,6 +31,8 @@ class PersistedPost extends Model
 
     protected $guarded = [];
 
+    protected $casts = ['notes' => 'array'];
+
     public $timestamps = false;
 
     public function comments(): HasMany
@@ -103,6 +105,7 @@ beforeEach(function (): void {
         $table->string('title');
         $table->string('owner')->default('original');
         $table->string('untouched')->default('kept');
+        $table->json('notes')->nullable();
     });
     Schema::create('comments', static function (Blueprint $table): void {
         $table->id();
@@ -455,10 +458,10 @@ it('loads and submits relationships through the persistence owner when a layout 
     expect($comment->fresh()->body)->toBe('Edited')->and($other->comments()->sole()->body)->toBe('Unrelated');
 })->with(['class only' => true, 'different record' => false]);
 
-it('retains the mapped rows when a helper repeater shares a revealed relationship path', function (bool $helperFirst): void {
-    $post = PersistedPost::create(['title' => 'Parent']);
+it('retains the mapped rows when a helper repeater shares a revealed relationship path', function (bool $helperFirst, bool $submitHelper): void {
+    $post = PersistedPost::create(['title' => 'Parent', 'notes' => []]);
     $comment = $post->comments()->create(['body' => 'Stored']);
-    $helper = Repeater::make('notes')->key('helper')->submitted(false)->schema([TextInput::make('body')]);
+    $helper = Repeater::make('notes')->key('helper')->submitted($submitHelper)->schema([TextInput::make('body'), TextInput::make('caption')]);
     $mapped = Repeater::make('notes')->key('mapped')->relationship('comments')->schema([
         TextInput::make('body')->fillUsing(static fn (string $value): string => strtoupper($value)),
     ]);
@@ -478,12 +481,13 @@ it('retains the mapped rows when a helper repeater shares a revealed relationshi
         ->and($changes['notes.0.body'])->toBe('STORED');
 
     $this->postJson('/admin/persistence', [
-        'component' => 'form', 'method' => 'submit', 'state' => [...$state, ...$changes, 'notes.0.body' => 'Edited'],
+        'component' => 'form', 'method' => 'submit', 'state' => [...$state, ...$changes, 'notes.0.body' => 'Edited', 'notes.0.caption' => 'Caption'],
     ])->assertOk()->assertJsonStructure(['submitted']);
 
     expect($post->comments()->count())->toBe(1)
-        ->and($comment->fresh()?->body)->toBe('Edited');
-})->with(['helper first' => true, 'relationship first' => false]);
+        ->and($comment->fresh()?->body)->toBe('Edited')
+        ->and($post->fresh()->notes)->toBe($submitHelper ? [['_record' => $comment->id, 'body' => 'Edited', 'caption' => 'Caption']] : []);
+})->with(['helper first' => true, 'relationship first' => false])->with(['both submitted' => true, 'relationship only' => false]);
 
 it('loads a newly revealed nested relationship for the selected parent without replacing its edits', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
