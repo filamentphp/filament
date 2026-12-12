@@ -14,15 +14,16 @@ import (
 // siteSettings are the site's settings. The demo keeps them in the cache, so
 // each test app has its own.
 type siteSettings struct {
-	SiteName     string   `json:"site_name"`
-	SupportEmail *string  `json:"support_email"`
-	Satisfaction *int     `json:"satisfaction"`
-	Country      *string  `json:"country"`
-	City         *string  `json:"city"`
-	Owner        *string  `json:"owner"`
-	Tags         []string `json:"tags"`
-	Members      []member `json:"members"`
-	BillingType  *string  `json:"billing_type"`
+	SiteName           string   `json:"site_name"`
+	SupportEmail       *string  `json:"support_email"`
+	Satisfaction       *int     `json:"satisfaction"`
+	Country            *string  `json:"country"`
+	City               *string  `json:"city"`
+	Owner              *string  `json:"owner"`
+	Tags               []string `json:"tags"`
+	Members            []member `json:"members"`
+	MailAuthentication *string  `json:"mail_authentication"`
+	BillingType        *string  `json:"billing_type"`
 	// Only the fields of the billing type are submitted.
 	BillingName *string `json:"billing_name"`
 	CompanyName *string `json:"company_name"`
@@ -55,7 +56,12 @@ func loadSettings(ctx context.Context) (siteSettings, error) {
 		return settings, err
 	}
 
-	return siteSettings{SiteName: "Filament Demo", Tags: []string{}}, nil
+	return siteSettings{
+		SiteName:           "Filament Demo",
+		Tags:               []string{},
+		ContactBy:          new("email"),
+		MailAuthentication: new("password"),
+	}, nil
 }
 
 var countries = []filament.SelectOption{
@@ -115,8 +121,7 @@ func Settings() *filament.Page {
 				filament.NewSection("Contact").Schema([]filament.Component{
 					filament.NewSelect("contact_by").
 						Label("Contact by").
-						Options([]filament.SelectOption{filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")}).
-						Default("email"),
+						Options([]filament.SelectOption{filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")}),
 					filament.NewTextInput("contact").
 						Label(filament.When(filament.State("contact_by").Is("phone"), "Phone number", "Email address")).
 						InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail, filament.Case("phone", filament.InputTypeTel))).
@@ -225,8 +230,7 @@ func Settings() *filament.Page {
 							filament.NewSelectOption("password", "Password"),
 							filament.NewSelectOption("token", "API token"),
 							filament.NewSelectOption("none", "None"),
-						}).
-						Default("password"),
+						}),
 					filament.NewTextInput("mail_secret").
 						Label("Secret").
 						InputType(filament.When(filament.State("mail_authentication").Is("token"), filament.InputTypeText, filament.InputTypePassword)).

@@ -42,6 +42,8 @@ struct Settings {
     agency: Option<String>,
     #[serde(default)]
     agency_contact: Option<String>,
+    #[serde(default)]
+    mail_authentication: Option<String>,
 }
 
 impl Default for Settings {
@@ -59,10 +61,11 @@ impl Default for Settings {
             company_name: None,
             vat_number: None,
             satisfaction: None,
-            contact_by: None,
+            contact_by: Some("email".to_owned()),
             contact: None,
             agency: None,
             agency_contact: None,
+            mail_authentication: Some("password".to_owned()),
         }
     }
 }
@@ -149,8 +152,7 @@ pub fn page() -> Page {
                     Component::from(
                         Select::new("contact_by")
                             .label("Contact by")
-                            .options([("email", "Email"), ("phone", "Phone")])
-                            .default("email"),
+                            .options([("email", "Email"), ("phone", "Phone")]),
                     ),
                     Component::from(
                         TextInput::new("contact")
@@ -303,8 +305,7 @@ pub fn page() -> Page {
                                 ("password", "Password"),
                                 ("token", "API token"),
                                 ("none", "None"),
-                            ])
-                            .default("password"),
+                            ]),
                     ),
                     Component::from(
                         TextInput::new("mail_secret")
