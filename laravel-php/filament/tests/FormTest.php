@@ -784,6 +784,34 @@ it('protects numeric field names without conflating leading zeroes or explicit n
     expect($saved)->toBe(['0' => 'server', '01' => 'leading zero', '1' => null, 'visible' => 'edited']);
 });
 
+it('keeps nested numeric field names distinct from a repeater list of keys', function (): void {
+    $saved = [];
+    $names = Section::make('Names')->statePath('names')->schema([
+        TextInput::make('0')->default('Ada')->required(),
+        TextInput::make('1')->default('Grace')->required(),
+    ]);
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->submitUsing(static function (array $data) use (&$saved): void {
+            $saved = $data;
+        })->schema([
+            $names,
+            Repeater::make('teams')->schema([$names]),
+            TextInput::make('trigger')->submitted(false)->afterStateUpdated(static fn (Set $set) => $set('teams.a.names.1', 'Sue')),
+        ]),
+    ])])->register();
+
+    $state = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($state)->toMatchArray(['names.0' => 'Ada', 'names.1' => 'Grace']);
+
+    $this->postJson('/admin/settings', [
+        'component' => 'profile', 'method' => 'submit', 'updated' => ['trigger'], 'state' => [
+            'names.0' => 'Jane', 'names.1' => 'Ann', 'trigger' => 'go',
+            'teams' => ['a'], 'teams.a.names.0' => 'Mary', 'teams.a.names.1' => 'Liz',
+        ],
+    ])->assertOk()->assertJsonStructure(['submitted']);
+    expect($saved)->toBe(['names' => ['Jane', 'Ann'], 'teams' => [['names' => ['Mary', 'Sue']]]]);
+});
+
 it('validates shared paths when one field is editable and transforms values only after validation', function (): void {
     $saved = [];
     Panel::make('admin')->pages([Page::make('settings')->schema([
