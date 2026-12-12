@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Support\Commands\Concerns;
 
 trait CanIndentStrings /** @phpstan-ignore trait.unused */

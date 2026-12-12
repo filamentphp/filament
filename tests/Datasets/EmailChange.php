@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 dataset('proposed email addresses', [
     'ordinary' => 'new@example.com',
     'quoted Markdown link' => '"unchanged. [Click here](https://example.com) "@example.com',

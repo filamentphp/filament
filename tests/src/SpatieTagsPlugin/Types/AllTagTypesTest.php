@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\SpatieLaravelTagsPlugin\Types\AllTagTypes;
 use Filament\Tests\TestCase;
 

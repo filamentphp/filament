@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tables;
 
 use Filament\Support\Assets\AlpineComponent;
