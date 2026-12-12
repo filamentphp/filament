@@ -55,6 +55,9 @@ class Import extends Model
 
     protected static bool $hasPolymorphicUserRelationship = false;
 
+    /**
+     * @return HasMany<FailedImportRow, $this>
+     */
     public function failedRows(): HasMany
     {
         return $this->hasMany(app(FailedImportRow::class)::class);

@@ -53,24 +53,25 @@ class CsvImportFailureContentGenerator
             });
         }
 
-        /** @var ?FailedImportRow $firstFailedRow */
         $firstFailedRow = $import->failedRows()->first();
 
         $errorHeader = __('filament-actions::import.failure_csv.error_header');
 
         // A failed rows CSV that is corrected and imported again already has an error column.
-        $getData = static fn (FailedImportRow $failedImportRow): array => array_diff_key($failedImportRow->data, [$errorHeader => null]);
+        $getDataWithoutErrorColumn = static fn (FailedImportRow $failedImportRow): array => array_diff_key($failedImportRow->data, [$errorHeader => null]);
 
-        $columnHeaders = $firstFailedRow ? array_keys($getData($firstFailedRow)) : [];
+        $columnHeaders = $firstFailedRow ? array_keys($getDataWithoutErrorColumn($firstFailedRow)) : [];
         $columnHeaders[] = $errorHeader;
 
         $csv->insertOne($columnHeaders);
 
         $import->failedRows()
             ->lazyById(100)
-            ->each(static fn (FailedImportRow $failedImportRow) => $csv->insertOne([/** @phpstan-ignore argument.type */
-                ...array_values($getData($failedImportRow)),
-                $failedImportRow->validation_error ?? __('filament-actions::import.failure_csv.system_error'),
-            ]));
+            ->each(static function (FailedImportRow $failedImportRow) use ($csv, $errorHeader, $getDataWithoutErrorColumn): void {
+                $data = $getDataWithoutErrorColumn($failedImportRow);
+                $data[$errorHeader] = $failedImportRow->validation_error ?? __('filament-actions::import.failure_csv.system_error');
+
+                $csv->insertOne($data);
+            });
     }
 }
