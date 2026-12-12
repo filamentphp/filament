@@ -45,7 +45,7 @@ func entriesConformancePage() *filament.Page {
 		),
 		filament.NewSection("Account").Key("account").Schema(filament.NewSchema([]filament.Component{
 			filament.NewSection("Contacts").Schema(filament.NewSchema([]filament.Component{
-				filament.NewTextEntry("name"),
+				filament.NewTextEntry("name").ColumnSpanFull(),
 				filament.NewTextEntry("region").Default("Local").
 					Tooltip(func(ctx *filament.Context) (string, error) { return fmt.Sprintf("Region: %v", ctx.EntryValue()), nil }),
 				filament.NewTextEntry("name").Data(map[string]any{"name": "Override"}).InlineLabel(false),
@@ -53,7 +53,7 @@ func entriesConformancePage() *filament.Page {
 				newScore("rating").Value(4).Maximum(5),
 				filament.NewTextEntry("secret").Hidden(func(*filament.Context) (bool, error) { return true, nil }).
 					Value(func(*filament.Context) (any, error) { return nil, errors.New("hidden value evaluated") }),
-			}).EntryDataPath("contacts.0")),
+			}).EntryDataPath("contacts.0").Columns(filament.Columns{"md": 2}).Gap(filament.GapCompact)),
 		}).EntryDataPath("account").InlineLabel(true)),
 		filament.NewTextEntry("name"),
 		filament.NewTextEntry("account.contacts.00.name"),

@@ -455,8 +455,8 @@ class ConformanceFixture
                     ->label(Expression::when(Expression::state('city')->is('York'), then: 'Office', otherwise: 'Location')),
             ], initial: ['city' => 'Bath']),
             Section::make('Account')->key('account')->schema(Schema::make()->entryDataPath('account')->inlineLabel()->components([
-                Section::make('Contacts')->schema(Schema::make()->entryDataPath('contacts.0')->components([
-                    TextEntry::make('name'),
+                Section::make('Contacts')->schema(Schema::make()->entryDataPath('contacts.0')->columns(['md' => 2])->gap(Gap::Compact)->components([
+                    TextEntry::make('name')->columnSpanFull(),
                     TextEntry::make('region')->default('Local')->tooltip(static fn (string $value): string => 'Region: ' . $value),
                     TextEntry::make('name')->data(['name' => 'Override'])->inlineLabel(false),
                     TextEntry::make('name')->value('   ')->placeholder('Unknown'),

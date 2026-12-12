@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use filament::expression::{state, when};
 use filament::forms::{Alignment, TextInput};
-use filament::schema::{Component, CustomComponent, Entry, Section, Text, TextEntry};
+use filament::schema::{
+    Breakpoint, Component, CustomComponent, Entry, Gap, Section, Text, TextEntry,
+};
 use filament::{Context, Page, Schema};
 use serde_json::{Value, json};
 
@@ -110,7 +112,7 @@ pub(super) fn page() -> Page {
 
 fn account() -> Section {
     let contacts = Schema::new([
-        Component::from(TextEntry::new("name")),
+        Component::from(TextEntry::new("name").column_span_full()),
         TextEntry::new("region")
             .default("Local")
             .tooltip(|context: Context| async move {
@@ -137,7 +139,9 @@ fn account() -> Section {
             .value(|_| async { Err(laravel::Error::msg("hidden value evaluated")) })
             .into(),
     ])
-    .entry_data_path("contacts.0");
+    .entry_data_path("contacts.0")
+    .columns([(Breakpoint::Md, 2)])
+    .gap(Gap::Compact);
 
     Section::new("Account").key("account").schema(
         Schema::new([Section::new("Contacts").schema(contacts)])
