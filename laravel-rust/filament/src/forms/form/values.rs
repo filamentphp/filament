@@ -205,7 +205,7 @@ impl Form {
                         helper_counts.insert(path.to_owned(), items.len());
                     }
                     total += items.len();
-                    let max = field.max_items(&here).await?;
+                    let max = tree.max_items_at(context, path).await?;
                     check_items(path, key, items.len(), max, total, form_max, browser)?;
                 }
 

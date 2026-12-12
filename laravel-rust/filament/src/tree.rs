@@ -431,6 +431,21 @@ impl Tree {
             .filter_map(|index| Some((*index, self.entries[*index].field()?)))
     }
 
+    /// Every field sharing the rows must be able to hold them.
+    pub(crate) async fn max_items_at(
+        &self,
+        context: &Context,
+        path: &str,
+    ) -> laravel::Result<usize> {
+        let mut max = usize::MAX;
+        for (index, field) in self.fields_at(path) {
+            if field.item_schema().is_some() {
+                max = max.min(field.max_items(&self.at(context, index)).await?);
+            }
+        }
+        Ok(max)
+    }
+
     /// Whether a component with the absolute key `key` may be among those that a
     /// `schema()` callback returns, which a static tree doesn't hold.
     pub(crate) fn may_be_dynamic(&self, key: &str) -> bool {

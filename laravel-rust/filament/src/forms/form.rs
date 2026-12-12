@@ -832,9 +832,8 @@ impl Form {
             // Preserve the writing scope while the item check resolves the changed state.
             let rollback = writing.publish_subject();
 
-            // A method that adds items past the form's own limit, such as a repeater's `add`,
-            // changes nothing, as one at its field's limit does.
-            let too_many = match self.holds_too_many_items(called, key).await {
+            // Roll back additions past the form's limit or a sibling repeater's limit.
+            let too_many = match self.holds_too_many_items(called, key, &before).await {
                 Ok(too_many) => too_many,
                 Err(error) => {
                     if let Some(rollback) = rollback {
@@ -879,15 +878,26 @@ impl Form {
         Ok(Some((result, render)))
     }
 
-    /// Whether the fields with items of the form, whose absolute key is `key`, hold more items
-    /// together, in the state of `context`, than its `max_items()`.
-    async fn holds_too_many_items(&self, context: &Context, key: &str) -> laravel::Result<bool> {
+    async fn holds_too_many_items(
+        &self,
+        context: &Context,
+        key: &str,
+        before: &Map<String, Value>,
+    ) -> laravel::Result<bool> {
         let tree = self.tree(context, key, context.state()).await?;
-        let total: usize = tree
-            .state_fields()
-            .filter(|(_, field, _)| field.item_schema().is_some())
-            .map(|(_, _, path)| item_keys(&context.state().get(path)).count())
-            .sum();
+        let mut total = 0;
+        for (_, field, path) in tree.state_fields() {
+            if field.item_schema().is_none() {
+                continue;
+            }
+            let count = item_keys(&context.state().get(path)).count();
+            total += count;
+            if count > get_path(before, path).map_or(0, |value| item_keys(value).count())
+                && count > tree.max_items_at(context, path).await?
+            {
+                return Ok(true);
+            }
+        }
 
         Ok(total > self.max_items.resolve(context).await?)
     }

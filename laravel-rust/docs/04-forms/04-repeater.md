@@ -192,6 +192,8 @@ Repeater::new("members")
 
 Its closure works out the limit from the request each time it's needed, without the form's state, since a limit read from the browser's state would let the user raise it.
 
+When repeaters share a state path, the lowest `max_items()` limit applies to the shared list. Its items count once toward the form's limit.
+
 Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DEFAULT_FORM_MAX_ITEMS`, so nested repeaters can't multiply. You may change that limit using the form's `max_items()` method:
 
 ```rust
