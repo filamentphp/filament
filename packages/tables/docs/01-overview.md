@@ -504,6 +504,8 @@ public function table(Table $table): Table
 }
 ```
 
+When the table is paginated, filtered or searched while reordering, the records that are shown swap the positions that they already have. The positions of the other records do not change, unless some of the records that are shown do not have their own position yet. In that case, all records of the table are given a new position.
+
 ### Customizing the reordering trigger action
 
 To customize the reordering trigger button, you may use the `reorderRecordsTriggerAction()` method, passing a closure that returns an action. All methods that are available to [customize action trigger buttons](../actions/overview) can be used:

@@ -7,6 +7,7 @@ use Filament\Support\Components\Attributes\Unexposed;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -65,6 +66,12 @@ trait CanReorderRecords
                         ->all();
                 }
 
+                [$order, $positions] = $this->getTableReorderPositions(
+                    $order,
+                    $relationship->qualifyPivotColumn($keyColumn),
+                    $relationship->qualifyPivotColumn($orderColumn),
+                );
+
                 $pivotQuery = $relationship->newPivotQuery()->whereIn($keyColumn, $order);
                 $pivotKeyName = app($relationship->getPivotClass())->getKeyName();
                 $pivotConstraintKeyName = in_array($pivotKeyName, $relationship->getPivotColumns(), true)
@@ -72,7 +79,7 @@ trait CanReorderRecords
                     : $keyColumn;
                 $qualifiedPivotConstraintKeyName = $relationship->qualifyPivotColumn($pivotConstraintKeyName);
 
-                $admittedPivotKeys = $this->getFilteredTableQuery()
+                $admittedPivotKeys = $this->getTable()->getQuery()
                     ->whereIn($relationship->qualifyPivotColumn($keyColumn), $order)
                     ->toBase()
                     ->addSelect("{$qualifiedPivotConstraintKeyName} as filament_pivot_key")
@@ -81,7 +88,7 @@ trait CanReorderRecords
                 $pivotQuery->whereIn($pivotConstraintKeyName, $admittedPivotKeys);
 
                 $pivotQuery->update([
-                    $orderColumn => $this->makeTableReorderColumnExpression($order, $connection->getQueryGrammar()->wrap($keyColumn), $connection),
+                    $orderColumn => $this->makeTableReorderColumnExpression($order, $connection->getQueryGrammar()->wrap($keyColumn), $connection, $positions),
                 ]);
 
                 return;
@@ -106,9 +113,14 @@ trait CanReorderRecords
                 return;
             }
 
-            $query->update([
-                $orderColumn => $this->makeTableReorderColumnExpression($order, $connection->getQueryGrammar()->wrap($modelKeyName), $connection),
-            ]);
+            [$order, $positions] = $this->getTableReorderPositions($order, $modelKeyName, $model->qualifyColumn($orderColumn));
+
+            $this->getTable()
+                ->getQuery()
+                ->whereIn($modelKeyName, $order)
+                ->update([
+                    $orderColumn => $this->makeTableReorderColumnExpression($order, $connection->getQueryGrammar()->wrap($modelKeyName), $connection, $positions),
+                ]);
         });
 
         $this->flushCachedTableRecords();
@@ -146,13 +158,61 @@ trait CanReorderRecords
     }
 
     /**
+     * The table only shows some of its records when it is filtered, searched or paginated. They
+     * swap the positions that they already have, so that they do not take the positions of the
+     * records that are not shown.
+     *
      * @param  array<int | string>  $order
+     * @return array{array<int | string>, array<int> | null}
      */
-    protected function makeTableReorderColumnExpression(array $order, string $wrappedKeyColumn, Connection $connection): Expression
+    protected function getTableReorderPositions(array $order, string $qualifiedKeyColumn, string $qualifiedOrderColumn): array
+    {
+        $getQuery = fn (): QueryBuilder => $this->getTable()->getQuery()->toBase()->reorder();
+
+        if ($getQuery()->whereNotIn($qualifiedKeyColumn, $order)->doesntExist()) {
+            return [$order, null];
+        }
+
+        $positions = $getQuery()
+            ->whereIn($qualifiedKeyColumn, $order)
+            ->addSelect(["{$qualifiedKeyColumn} as filament_record_key", "{$qualifiedOrderColumn} as filament_record_position"])
+            ->pluck('filament_record_position', 'filament_record_key');
+
+        $order = array_values(array_filter($order, $positions->has(...)));
+
+        $positions = $positions
+            ->map(static fn (mixed $position): int | false => filter_var($position, FILTER_VALIDATE_INT))
+            ->reject(static fn (int | false $position): bool => $position === false)
+            ->unique()
+            ->sort()
+            ->values();
+
+        if ($positions->count() === count($order)) {
+            return [$order, $positions->all()];
+        }
+
+        // Some of the records do not have their own position yet, so all records get a new one.
+        $allKeys = $getQuery()
+            ->addSelect("{$qualifiedKeyColumn} as filament_record_key")
+            ->orderBy($qualifiedOrderColumn, $this->getTable()->getReorderDirection())
+            ->orderBy($qualifiedKeyColumn)
+            ->pluck('filament_record_key');
+
+        $shownKeys = array_flip($order);
+        $shownKeyIndexes = $allKeys->filter(static fn (int | string $key): bool => array_key_exists($key, $shownKeys))->keys();
+
+        return [$allKeys->replace($shownKeyIndexes->combine($order))->all(), null];
+    }
+
+    /**
+     * @param  array<int | string>  $order
+     * @param  array<int> | null  $positions
+     */
+    protected function makeTableReorderColumnExpression(array $order, string $wrappedKeyColumn, Connection $connection, ?array $positions = null): Expression
     {
         return new Expression(
             'case ' . $this->getTableReorderKeys($order)
-                ->map(fn (int | string $recordKey, int $recordIndex): string => 'when ' . $wrappedKeyColumn . ' = ' . ((is_string($recordKey) && ($connection->getDriverName() === 'sqlsrv')) ? 'N' : '') . $connection->escape($recordKey) . ' then ' . ($recordIndex + 1))
+                ->map(fn (int | string $recordKey, int $recordIndex): string => 'when ' . $wrappedKeyColumn . ' = ' . ((is_string($recordKey) && ($connection->getDriverName() === 'sqlsrv')) ? 'N' : '') . $connection->escape($recordKey) . ' then ' . ($positions[$recordIndex] ?? ($recordIndex + 1)))
                 ->implode(' ') . ' end',
         );
     }

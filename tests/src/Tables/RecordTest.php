@@ -7,6 +7,7 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\TextInputColumn;
 use Filament\Tables\Table;
+use Filament\Tests\Fixtures\Livewire\PaginatedPostsReorderableTable;
 use Filament\Tests\Fixtures\Livewire\PostsReorderableTable;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Livewire\ScopedTicketDepartmentsTable;
@@ -377,7 +378,7 @@ describe('reordering', function (): void {
             ->assertSet('afterReorderingOrder', $order);
 
         $expectedKeys = $direction === 'desc' ? array_reverse($order) : $order;
-        $expectedSorts = $usesUnsupportedDriver ? [1, 2, 3] : ($direction === 'desc' ? [2, 4, 3] : [3, 1, 2]);
+        $expectedSorts = $usesUnsupportedDriver ? [1, 2, 3] : ($direction === 'desc' ? [1, 3, 2] : [3, 1, 2]);
 
         expect($component->get('reordered'))->toBe($usesUnsupportedDriver ? ['keyColumn' => 'id', 'orderColumn' => 'sort', 'orderedKeys' => $expectedKeys] : null)
             ->and($component->get('matchingKeys'))->toEqualCanonicalizing($usesUnsupportedDriver ? $posts->modelKeys() : [])
@@ -603,6 +604,69 @@ describe('reordering', function (): void {
         }
     });
 
+    it('only moves the records that are shown when the table is filtered or paginated', function (string $direction, string $mode): void {
+        $positions = range(1, 8);
+        $posts = collect($direction === 'asc' ? $positions : array_reverse($positions))
+            ->map(static fn (int $position): Post => Post::factory()->create(['sort' => $position * 10, 'is_published' => ($position % 2) === 0]));
+
+        $component = livewire(PaginatedPostsReorderableTable::class, ['direction' => $direction])
+            ->call('toggleTableReordering');
+
+        $mode === 'filtered' ? $component->filterTable('published') : $component->call('gotoPage', 2);
+
+        $shownKeys = $component->instance()->getTableRecords()->modelKeys();
+        $component->call('moveTableRecord', (string) $shownKeys[0], 'down');
+
+        $expectedKeys = $posts->map->getKey()->all();
+        $firstIndex = array_search($shownKeys[0], $expectedKeys);
+        $secondIndex = array_search($shownKeys[1], $expectedKeys);
+        [$expectedKeys[$firstIndex], $expectedKeys[$secondIndex]] = [$expectedKeys[$secondIndex], $expectedKeys[$firstIndex]];
+
+        expect(Post::query()->orderBy('sort', $direction)->pluck('id')->all())->toBe($expectedKeys)
+            ->and(Post::query()->orderBy('sort')->pluck('sort')->all())->toEqual([10, 20, 30, 40, 50, 60, 70, 80]);
+    })->with(['asc', 'desc'])->with(['filtered', 'paginated']);
+
+    it('gives every record a position when the records that are shown do not have one', function (?int $position): void {
+        $posts = Post::factory()->count(5)->create(['sort' => $position]);
+
+        $component = livewire(PaginatedPostsReorderableTable::class)
+            ->call('toggleTableReordering')
+            ->call('gotoPage', 2);
+
+        expect($component->instance()->getTableRecords()->modelKeys())->toBe([$posts[3]->getKey(), $posts[4]->getKey()]);
+
+        $component->call('moveTableRecord', (string) $posts[4]->getKey(), 'up');
+
+        expect(Post::query()->orderBy('sort')->pluck('id')->all())->toBe([
+            $posts[0]->getKey(),
+            $posts[1]->getKey(),
+            $posts[2]->getKey(),
+            $posts[4]->getKey(),
+            $posts[3]->getKey(),
+        ])->and(Post::query()->orderBy('sort')->pluck('sort')->all())->toEqual([1, 2, 3, 4, 5]);
+    })->with(['null' => null, 'same position' => 0]);
+
+    it('only moves the `BelongsToMany` pivot records that are shown', function (bool $duplicates, bool $hasPositions): void {
+        $ticket = Ticket::factory()->create();
+        $departments = collect(['Sales A', 'Support', 'Sales B', 'Billing'])
+            ->map(static fn (string $name): Department => Department::factory()->create(['name' => $name]));
+
+        foreach ($departments as $index => $department) {
+            $ticket->departments()->attach($department, ['sort' => $hasPositions ? (($index + 1) * 10) : 0]);
+        }
+
+        $component = livewire(TicketDepartmentsReorderableTable::class, ['ticketKey' => $ticket->getKey(), 'duplicates' => $duplicates])
+            ->call('toggleTableReordering')
+            ->searchTableColumns(['name' => 'Sales']);
+
+        $component->call('moveTableRecord', $component->instance()->getTableRecordKey($component->instance()->getTableRecords()->first()), 'down');
+
+        expect(pivotSortKeyedByDepartment($ticket))->toEqual(array_combine(
+            $departments->map->getKey()->all(),
+            $hasPositions ? [30, 20, 10, 40] : [3, 2, 1, 4],
+        ));
+    })->with([false, true])->with([false, true]);
+
     it('normalizes associative reorder payloads before assigning positions', function (): void {
         $posts = Post::factory()->count(2)->create();
 
@@ -632,6 +696,8 @@ describe('reordering', function (): void {
 
     it('reorders records in a constant number of queries regardless of record count', function (): void {
         $measure = function (int $recordCount): int {
+            Post::query()->forceDelete();
+
             $posts = Post::factory()->count($recordCount)->create();
 
             $order = $posts->pluck('id')->reverse()->values()->all();
