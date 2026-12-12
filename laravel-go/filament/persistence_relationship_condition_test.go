@@ -1187,6 +1187,9 @@ func TestAHookRevealingRowsRetainsNestedDraftsOnlyUnderTheSameRecord(t *testing.
 			row["body"] = "Written"
 		}
 		ctx.Set("notes", map[string]any{"mine": row})
+		if ctx.String("trigger") == "write" {
+			ctx.Set("notes.mine.annotations.extra.content", "Added")
+		}
 
 		return nil
 	})
@@ -1210,8 +1213,14 @@ func TestAHookRevealingRowsRetainsNestedDraftsOnlyUnderTheSameRecord(t *testing.
 		"show": "yes", "notes.mine._record": nil, "notes.mine.body": "Default", "notes.mine.annotations": []string{},
 	})
 	state["trigger"] = "write"
+	visible := holding(state, map[string]any{"show": "yes"})
+	client.PostJSON(methodsURL, update("trigger", visible)).AssertOK().AssertJSONPath("state", map[string]any{
+		"notes.mine.body": "Written", "notes.mine.annotations": []string{"draft", "extra"},
+		"notes.mine.annotations.extra._record": nil, "notes.mine.annotations.extra.content": "Added",
+	})
 	assertSubmitted(t, submitWith(client, state, "trigger"))
 	client.AssertDatabaseHas("persisted_notes", db.Values{"id": first.ID, "body": "Written"}).
+		AssertDatabaseHas("persisted_annotations", db.Values{"note_id": first.ID, "content": "Added"}).
 		AssertDatabaseHas("persisted_annotations", db.Values{"note_id": first.ID, "content": "First's draft"})
 }
 

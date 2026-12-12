@@ -822,7 +822,9 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 
 		// The old owner's browser rows cannot be replayed. A leaf write
 		// still needs the new owner's list unless the hook supplied it.
-		if explicit, touched := written[path]; !canReplay && field.relationship != nil && touched && !explicit {
+		explicit, touched := written[path]
+		implicit := touched && !explicit
+		if !canReplay && field.relationship != nil && implicit {
 			return partialItems(after.itemEdits(path, identity, written)), false, nil
 		}
 
@@ -831,15 +833,14 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 			previous, present := getPath(before.values, path)
 			rows, _ := previous.(Items)
 			var edits Items
-			// When a hook supplies a previously absent list, only the browser
-			// still has the selectors that identify its retained drafts.
-			if !present || helpers[path] {
+			// Rebuilding a parent can also remove an already visible list from state.
+			if !present || helpers[path] || implicit {
 				retained, sent, err := input(field, path)
 				if err != nil {
 					return nil, false, err
 				}
 				rows, _ = retained.(Items)
-				if !insidePaths(path, written) {
+				if implicit || !insidePaths(path, written) {
 					edits = after.itemEdits(path, identity, written)
 					if !sent {
 						// No browser membership yet. Apply edits after the
