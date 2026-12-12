@@ -101,6 +101,8 @@ Repeater::make('comments')
 
 > [!WARNING]
 > Submitting an empty collection deletes all its existing records after authorization. If a dynamic schema adds the Repeater during submission and the browser didn't send the collection, Filament leaves the existing records unchanged. A live update that reveals the Repeater loads the authorized records for editing.
+>
+> Give a visible helper Repeater a separate state path if it can appear before the relationship Repeater. Even with `submitted(false)`, the browser sends the helper's current list. An empty list at the shared path clears the relationship.
 
 Declare relationships as public, non-static model methods with no required parameters and a single `HasOne` or `HasMany` return type, or a subclass of either. Untyped methods, union return types, inherited Eloquent operations and magic methods are not supported.
 
