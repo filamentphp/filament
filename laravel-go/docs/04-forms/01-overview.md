@@ -119,6 +119,8 @@ filament.NewForm("settings").
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `FillUsing()` loads.
 
+If your handler succeeds but the form can't reload, Filament reports the error on the server and returns `savedWithoutReload: true` without form data. Reload the page before editing again. Retrying the submission could repeat the write.
+
 An empty text input or single select submits `null`, so use a pointer for an optional scalar field. An empty [multiple select](select#choosing-several-options) submits an empty list, so you can use `[]string`.
 
 Hidden and disabled fields are omitted by default. Use a pointer or the `omitempty` or `omitzero` tag option for a field that may be absent. If a field is missing or its value doesn't fit your type, the request fails with a `500` that names the field. Besides pointers, interfaces such as `any` and types with their own `UnmarshalJSON` other than `time.Time` can accept `null`.

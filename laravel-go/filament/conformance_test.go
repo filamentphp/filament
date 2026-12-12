@@ -972,6 +972,8 @@ func conformanceRegressionsPage() *filament.Page {
 		return recordingConformanceForm(key, schema...)
 	}
 
+	var saved atomic.Bool
+
 	return filament.NewPage("regressions").Schema([]filament.Component{
 		filament.NewForm("partial").Schema([]filament.Component{
 			filament.NewTextInput("mode").Default("on").Live(true).RendersOnly([]string{"vault.secret", "vault.rows", "control"}).
@@ -1034,6 +1036,17 @@ func conformanceRegressionsPage() *filament.Page {
 
 				return []filament.Component{newConformanceNode("tool", "tool", methods).Disabled(mode == "disabled")}, nil
 			}),
+		}),
+		filament.NewForm("reload_failure").FillUsing(func(*filament.Context) (any, error) {
+			if saved.Load() {
+				return nil, errors.New("failed to reload")
+			}
+
+			return map[string]any{}, nil
+		}).SubmitUsing(func(*filament.Context, struct{}) error {
+			saved.Store(true)
+
+			return nil
 		}),
 	})
 }

@@ -587,7 +587,14 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	}
 
 	if submitting {
-		if response.Errors, response.Submitted, err = f.submitAndReload(ctx, key, applied.state); err != nil || response.Submitted != nil {
+		response.Errors, err = f.handleSubmit(ctx, key, applied.state)
+		if err != nil {
+			return response, true, err
+		}
+		if response.Errors == nil {
+			request.saved = f.submitUsing != nil || f.persistence != nil
+			response.Submitted, err = f.reload(ctx, key)
+
 			return response, true, err
 		}
 	}
@@ -881,39 +888,30 @@ func (f *Form) overMaxItems(ctx context.Context, key string, state *FormState) (
 	return total > formMax, nil
 }
 
-// submitAndReload validates state, the form's values after the request's
-// changes, and passes them to the submit handler. It returns the validation
-// messages by state path, or, once the handler succeeded, the form's values
-// and components as they load again.
-func (f *Form) submitAndReload(ctx context.Context, key string, state *FormState) (map[string]string, *submittedForm, error) {
-	invalid, err := f.handleSubmit(ctx, key, state)
-	if err != nil || invalid != nil {
-		return invalid, nil, err
-	}
-
+func (f *Form) reload(ctx context.Context, key string) (*submittedForm, error) {
 	memoOf(ctx).forget()
 
 	reloaded, err := f.initialState(ctx, key)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	reloadedTree, err := f.tree(ctx, key, reloaded)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	schema, err := reloadedTree.renderRoots(ctx, reloaded)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	reloadedHeld, err := flat(ctx, reloadedTree, reloaded)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	return nil, &submittedForm{State: reloadedHeld, Schema: schema}, nil
+	return &submittedForm{State: reloadedHeld, Schema: schema}, nil
 }
 
 // renderAfter renders the form again once the browser set changes on top of

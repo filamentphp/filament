@@ -212,6 +212,54 @@ func TestASubmitErrorReachesTheResponse(t *testing.T) {
 	assertJSONEqual(t, errors["name"], "The name is taken.")
 }
 
+type unencodableStatus struct{}
+
+func (unencodableStatus) Node() filament.Node {
+	return filament.Node{Type: "status", Props: map[string]any{"value": make(chan int)}}
+}
+
+func TestASuccessfulSubmitReportsReloadFailuresWithoutReturningState(t *testing.T) {
+	for _, stage := range []string{"fill", "render", "panic", "encode"} {
+		t.Run(stage, func(t *testing.T) {
+			saves := 0
+			failure := web.Errorf(http.StatusForbidden, "Private details")
+			client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+				filament.NewTextInput("name").Default("Private value").Label(func(*filament.Context) (string, error) {
+					if saves > 0 && stage == "render" {
+						return "", failure
+					}
+
+					return "Name", nil
+				}),
+				filament.NewSection("Status").Schema(func(*filament.Context) ([]filament.Component, error) {
+					if saves > 0 && stage == "panic" {
+						panic(failure)
+					}
+					if saves > 0 && stage == "encode" {
+						return []filament.Component{unencodableStatus{}}, nil
+					}
+
+					return nil, nil
+				}),
+			}).FillUsing(func(*filament.Context) (any, error) {
+				if saves > 0 && stage == "fill" {
+					return nil, failure
+				}
+
+				return map[string]any{}, nil
+			}).SubmitUsing(func(*filament.Context, map[string]any) error {
+				saves++
+
+				return nil
+			}))
+			response := submit(client, map[string]any{}).AssertOK().AssertExactJSON(map[string]any{"result": nil, "savedWithoutReload": true})
+			if saves != 1 || len(response.Reported) != 1 {
+				t.Fatalf("got %d saves and %d reports, want one each", saves, len(response.Reported))
+			}
+		})
+	}
+}
+
 func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 	type address struct {
 		City string `json:"city"`
