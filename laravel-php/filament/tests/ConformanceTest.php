@@ -549,6 +549,7 @@ class ConformanceFixture
 
     protected static function regressionsPage(): Page
     {
+        $saved = false;
         $options = [SelectOption::make('0', 'Zero'), SelectOption::make('00', 'Double zero'), SelectOption::make('01', 'Leading one'), SelectOption::make('1', 'One')];
         $resolve = static fn (): array => $options;
         $owners = static function (string $key, array $order): Form {
@@ -605,6 +606,11 @@ class ConformanceFixture
             ])->fillUsing(static fn (): array => ['single' => '0', 'multiple' => ['0', '00', '01', '1'], 'remote' => '00', 'remotes' => ['0', '00', '01', '1']]),
             $submissionOwners('excluded', ['omitted', 'kept']),
             $submissionOwners('excluded_reversed', ['kept', 'omitted']),
+            Form::make('reload_failure')->fillUsing(static function () use (&$saved): array {
+                return $saved ? throw new RuntimeException('Reload failed.') : [];
+            })->submitUsing(static function () use (&$saved): void {
+                $saved = true;
+            }),
             Form::make('account'),
             Form::make('account.profile')->schema([
                 TextInput::make('name')->default('Ada'),

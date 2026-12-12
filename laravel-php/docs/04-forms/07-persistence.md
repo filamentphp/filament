@@ -217,7 +217,7 @@ Filament replaces the subject of the saved root and refills the form after succe
 To keep editing a newly created record, open an edit URL that identifies it. On each request, use `subject()` to look up the record within the user's allowed records and authorize it again. If you use `afterSave()` to store the ID in the session instead, remember that tabs share a session. A single selection per user is only suitable when all tabs should edit the same record.
 
 > [!WARNING]
-> An error while reloading the form doesn't undo a committed write. For example, a user who can create a record but can't read it may see an error after the insert. Check whether the record exists before retrying a create operation.
+> A failed reload doesn't undo a committed write. For example, a user might be allowed to create a record but not read it. Filament reports the reload exception to Laravel and tells the browser the save succeeded without returning the record. Don't retry the insert.
 
 An exception from `afterSave()` cannot undo committed data and follows native Laravel after-commit handling. Put work that must roll back with the mapped writes inside the transaction instead.
 

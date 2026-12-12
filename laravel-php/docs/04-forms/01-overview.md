@@ -59,6 +59,8 @@ The form runs pending hooks, validates fields and calls your handler. An empty t
 
 The submit label reads the form's initial state when the page renders.
 
+If your handler succeeds but the form fails to reload or render, Filament reports the exception to Laravel and tells the browser the save succeeded without returning form data. Reload the page before editing again. Retrying the submission could duplicate the write.
+
 Throw Laravel's `ValidationException` from the handler to return field errors without reloading the form:
 
 ```php

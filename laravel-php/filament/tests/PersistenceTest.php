@@ -17,8 +17,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class PersistedPost extends Model
 {
@@ -1081,6 +1083,18 @@ it('gives a removed row\'s subject-bound section its own subject before authoriz
         ->and($comment->fresh())->not->toBeNull()
         ->and($reply->fresh())->not->toBeNull();
 })->with(['without foreign keys' => [false], 'with restricting foreign keys' => [true]]);
+
+it('reports a failed read after creation without returning form state or implying the write failed', function (): void {
+    Exceptions::fake();
+    registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)
+        ->persistence(ModelPersistence::make()->authorizeUsing(static fn (Operation $operation): bool => $operation === Operation::Create))
+        ->schema([TextInput::make('title')->default('Private title')]));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit'])
+        ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+    expect(PersistedPost::sole()->title)->toBe('Private title');
+    Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getPrevious() instanceof HttpException && $exception->getPrevious()->getStatusCode() === 403);
+});
 
 it('defers `afterSave()` until the outermost native commit and discards rolled-back hooks', function (): void {
     $committed = [];

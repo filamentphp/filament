@@ -977,6 +977,23 @@ it('accepts native validation errors from the submit handler without swallowing 
     $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'conflict']])->assertConflict();
 });
 
+it('only reports a save when a handler succeeded before rendering failed', function (): void {
+    $saved = 0;
+    $content = static fn (): never => abort(409, 'Private details');
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([Text::make($content)])
+            ->submitUsing(static function () use (&$saved): void {
+                $saved++;
+            }),
+        Form::make('preview')->schema([Text::make($content)]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit'])
+        ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+    expect($saved)->toBe(1);
+    $this->postJson('/admin/settings', ['component' => 'preview', 'method' => 'submit'])->assertConflict();
+});
+
 it('replaces every `live()` setting and resolves named parameter callbacks', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('profile')->schema([
