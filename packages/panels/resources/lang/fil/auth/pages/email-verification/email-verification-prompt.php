@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'title' => 'I-verify ang email address mo',
     'heading' => 'I-verify ang email address mo',

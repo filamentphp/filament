@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'បង្កើតកូដសង្គ្រោះឡើងវិញ',

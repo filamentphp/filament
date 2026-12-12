@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'label' => 'စီစဉ်သတ်မှတ်ရန်',
     'modal' => [

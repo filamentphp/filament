@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'title' => 'Nastavte dvoufázové ověření (2FA)',
 

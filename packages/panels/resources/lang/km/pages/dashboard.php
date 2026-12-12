@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'ផ្ទាំងគ្រប់គ្រងទូទៅ',

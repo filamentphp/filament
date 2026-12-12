@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'distinct' => [
         'must_be_selected' => 'Dapat pumili ng kahit isang :attribute field.',

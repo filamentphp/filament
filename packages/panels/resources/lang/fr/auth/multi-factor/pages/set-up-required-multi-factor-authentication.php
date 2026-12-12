@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => "Configurer l'authentification à deux facteurs (2FA)",

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'title' => 'Mag-register',
     'heading' => 'Gumawa ng account',
