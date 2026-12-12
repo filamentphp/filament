@@ -174,17 +174,6 @@ class Tree
         return null;
     }
 
-    public function itemIdentity(string $path): ?string
-    {
-        foreach ($this->byPath[$path] ?? [] as $entry) {
-            if ($entry->component instanceof Field && ($identity = $entry->component->getItemIdentity()) !== null) {
-                return $identity;
-            }
-        }
-
-        return null;
-    }
-
     public function expressionValue(Context $context, State $state, string $path): mixed
     {
         foreach ($this->byPath[$path] ?? [] as $entry) {

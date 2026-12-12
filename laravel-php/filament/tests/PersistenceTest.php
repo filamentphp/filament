@@ -335,6 +335,74 @@ it('fills native attributes and helper defaults once when loading a persistent f
     ])->and($fills)->toEqual(['title' => 1, 'mode' => 1, 'body' => 1, 'kind' => 1]);
 });
 
+it('leaves absent relationships untouched and fills authorized rows when the schema reveals them', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'First', 'position' => 7]);
+    $reply = $comment->replies()->create(['body' => 'Nested']);
+    $writable = false;
+    $readable = true;
+    $policy = ModelPersistence::make()->authorizeUsing(static function (Operation $operation) use (&$writable, &$readable): bool {
+        return $operation === Operation::Read ? $readable : $writable;
+    });
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        TextInput::make('show')->live()->submitted(false),
+        Section::make('Thread')->schema(static fn (Get $get): array => $get('show') === 'yes' ? [
+            Repeater::make('comments')->relationship(persistence: $policy)->schema([
+                TextInput::make('body')->fillUsing(static fn (string $value): string => strtoupper($value)),
+                TextInput::make('position')->disabled(),
+                Repeater::make('replies')->relationship()->schema([TextInput::make('body')]),
+            ]),
+        ] : []),
+    ]));
+    $initial = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($initial)->not->toHaveKey('comments');
+    $state = ['title' => 'Edited', 'show' => 'yes'];
+    $submit = ['component' => 'form', 'method' => 'submit'];
+    $this->postJson('/admin/persistence', [...$submit, 'state' => $state])->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->title)->toBe('Edited')->and($comment->fresh()->body)->toBe('First')->and($reply->fresh()->body)->toBe('Nested');
+
+    $live = ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['show'], 'state' => $state];
+    $readable = false;
+    $this->postJson('/admin/persistence', $live)->assertForbidden();
+    $readable = true;
+    $changes = $this->postJson('/admin/persistence', $live)->assertOk()->json('state');
+    expect($changes)->toMatchArray([
+        'comments' => ['0'], 'comments.0._record' => $comment->id, 'comments.0.body' => 'FIRST', 'comments.0.position' => '7',
+        'comments.0.replies' => ['0'], 'comments.0.replies.0._record' => $reply->id, 'comments.0.replies.0.body' => 'Nested',
+    ]);
+
+    $writable = true;
+    $this->postJson('/admin/persistence', [...$submit, 'state' => [
+        ...$state, ...$changes, 'comments.0.body' => 'My edit', 'comments.0.position' => '999', 'comments.0.replies.0.body' => 'Edited reply',
+    ]])->assertOk()->assertJsonStructure(['submitted']);
+    expect($comment->fresh()->body)->toBe('My edit')->and($comment->fresh()->position)->toBe(7)->and($reply->fresh()->body)->toBe('Edited reply');
+
+    $this->postJson('/admin/persistence', [...$submit, 'state' => [...$state, 'comments' => []]])->assertOk()->assertJsonStructure(['submitted']);
+    expect($comment->fresh())->toBeNull()->and($reply->fresh())->toBeNull();
+});
+
+it('loads a newly revealed nested relationship for the selected parent without replacing its edits', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'First']);
+    $reply = $comment->replies()->create(['body' => 'Nested']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship()->schema([
+            TextInput::make('body')->live(),
+            Section::make('Thread')->schema(static fn (Get $get): array => $get('body') === 'Edited' ? [
+                Repeater::make('replies')->relationship()->schema([TextInput::make('body')]),
+            ] : []),
+        ]),
+    ]));
+    $state = ['comments' => ['row'], 'comments.row._record' => $comment->id, 'comments.row.body' => 'Edited'];
+    $changes = $this->postJson('/admin/persistence', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['comments.row.body'], 'state' => $state,
+    ])->assertOk()->json('state');
+    expect($changes)->toBe(['comments.row.replies' => ['0'], 'comments.row.replies.0._record' => $reply->id, 'comments.row.replies.0.body' => 'Nested']);
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertOk()->assertJsonStructure(['submitted']);
+    expect($comment->fresh()->body)->toBe('Edited')->and($reply->fresh()->body)->toBe('Nested');
+});
+
 it('checks `deletable()` against the owned record rather than its parent or browser edits', function (): void {
     $post = PersistedPost::create(['title' => 'Parent']);
     $locked = $post->comments()->create(['body' => 'locked']);

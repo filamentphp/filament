@@ -169,8 +169,9 @@ class Form extends Component
     /**
      * @param  array<array-key, mixed> | Closure(string, ?Field=): array{bool, mixed}  $source
      * @param  array<string, mixed>  $defaults
+     * @param  array<string, true>  $restore
      */
-    protected function complete(Context $context, State $state, string $key, array | Closure $source = [], bool $convert = false, bool $isBrowserInput = false, array &$defaults = [], ?Closure $convertProtected = null): void
+    protected function complete(Context $context, State $state, string $key, array | Closure $source = [], bool $convert = false, bool $isBrowserInput = false, array &$defaults = [], ?Closure $convertProtected = null, array $restore = []): void
     {
         $filled = [];
         $filledItems = [];
@@ -206,19 +207,22 @@ class Form extends Component
                     $value = Arr::get($source, $entry->path);
                 }
 
-                if ($filling && ! $has && $this->persistence !== null) {
-                    $hasRecordScope = true;
+                if (! $has && $this->persistence !== null) {
+                    $hasRecordScope = $filling || $field->getRelationship() !== null;
 
-                    foreach (array_reverse($entry->ancestors) as $ancestor) {
-                        if ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null) {
-                            $hasRecordScope = $ancestor->component->getRelationship() !== null;
+                    if ($hasRecordScope || isset($restore[$entry->path])) {
+                        foreach (array_reverse($entry->ancestors) as $ancestor) {
+                            if ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null) {
+                                $hasRecordScope = $ancestor->component->getRelationship() !== null;
 
-                            break;
+                                break;
+                            }
                         }
                     }
 
                     if ($hasRecordScope) {
                         $value = $this->persistence->loadField($entry->context($context, $state), $field, $has);
+                        $filling = true;
                     }
                 }
 
@@ -416,7 +420,7 @@ class Form extends Component
                 }
 
                 $roots[$entry->path] = true;
-                [$hasInitial, $initialValue] = $this->initialValue($tree, $initial, $restored, $entry->path);
+                [$hasInitial, $initialValue] = $this->initialValue($initial, $restored, $entry);
 
                 if ($hasInitial) {
                     $restored->set($entry->path, $initialValue);
@@ -481,6 +485,7 @@ class Form extends Component
 
                         return $normalized;
                     },
+                    restore: $missingSet,
                 );
 
                 foreach ($missing as $path) {
@@ -508,27 +513,29 @@ class Form extends Component
     }
 
     /** @return array{bool, mixed} */
-    protected function initialValue(Tree $tree, State $initial, State $state, string $path): array
+    protected function initialValue(State $initial, State $state, ResolvedComponent $entry): array
     {
-        $parts = explode('.', $path);
-        $loaded = [];
+        $loaded = explode('.', $entry->path);
 
-        for ($index = 0; $index < count($parts); $index++) {
-            $loaded[] = $parts[$index];
-            $prefix = implode('.', array_slice($parts, 0, $index + 1));
-            $identity = $tree->itemIdentity($prefix);
-
-            if ($identity === null || ! isset($parts[$index + 1])) {
+        foreach ($entry->ancestors as $ancestor) {
+            if (! $ancestor->component instanceof Field || ($identity = $ancestor->component->getItemIdentity()) === null) {
                 continue;
             }
-            $selector = $state->get($prefix . '.' . $parts[$index + 1] . '.' . $identity);
+            $index = substr_count($ancestor->path, '.') + 1;
+            $prefix = implode('.', array_slice($loaded, 0, $index));
+            $selector = $state->get($ancestor->path . '.' . $loaded[$index] . '.' . $identity);
 
             if ($selector === null) {
                 return [false, null];
             }
+
+            // A newly revealed relationship has no initial list. Its authorized item supplies protected values instead.
+            if ($this->persistence !== null && $ancestor->component->getRelationship() !== null && ! $initial->has($prefix)) {
+                return [false, null];
+            }
             $matched = null;
 
-            foreach (Items::keyed($initial->get(implode('.', $loaded))) as $itemKey => $item) {
+            foreach (Items::keyed($initial->get($prefix)) as $itemKey => $item) {
                 $candidate = $item[$identity] ?? null;
 
                 if ((is_string($selector) || is_int($selector)) && (is_string($candidate) || is_int($candidate)) && (string) $selector === (string) $candidate) {
@@ -539,10 +546,9 @@ class Form extends Component
             }
 
             if ($matched === null) {
-                throw ValidationException::withMessages([$path => 'The record identifier is invalid.']);
+                throw ValidationException::withMessages([$entry->path => 'The record identifier is invalid.']);
             }
-            $loaded[] = $matched;
-            $index++;
+            $loaded[$index] = $matched;
         }
         $loadedPath = implode('.', $loaded);
 
@@ -765,7 +771,7 @@ class Form extends Component
         }
 
         if ($isForm && $request['method'] === 'submit') {
-            $errors = $this->handleSubmit($context, $state, $key);
+            $errors = $this->handleSubmit($context, $state, $key, $request['state']);
 
             if ($errors === []) {
                 $rendered = $this->render($context, $key);
@@ -847,8 +853,11 @@ class Form extends Component
         }
     }
 
-    /** @return array<string, string> */
-    protected function handleSubmit(Context $context, State $state, string $key): array
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, string>
+     */
+    protected function handleSubmit(Context $context, State $state, string $key, array $input): array
     {
         $tree = $this->tree($context, $state, $key);
         $locked = array_fill_keys($this->lockedPaths($tree, $context, $state), true);
@@ -882,7 +891,10 @@ class Form extends Component
                 continue;
             }
 
-            if (! $submitHidden || ! $submitDisabled) {
+            // Loading a relationship for display does not mean the browser submitted its rows.
+            $absentRelationship = $this->persistence !== null && $field->getRelationship() !== null && $here->getSubject() !== null && ! array_key_exists($entry->path, $input);
+
+            if (! $submitHidden || ! $submitDisabled || $absentRelationship) {
                 $validationValues->set($entry->path, $state->get($entry->path));
                 $skipped[$entry->location] = true;
 
