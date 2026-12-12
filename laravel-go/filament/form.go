@@ -791,7 +791,8 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 		value, ok := getPath(after, path)
 		// A hook can reveal fields the browser still holds edits for.
 		// Keep those edits unless the hook supplied a value or changed records.
-		if f.persistence != nil && !insidePaths(path, replaced) {
+		canReplay := f.persistence != nil && !insidePaths(path, replaced)
+		if canReplay {
 			if field.relationship != nil && (!ok || helpers[path] && reflect.DeepEqual(value, before.values.Get(path))) {
 				revealed[path] = true
 			}
@@ -814,8 +815,17 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 		}
 
 		items := field.itemSkeleton(value)
-		if f.persistence != nil && field.relationship != nil {
-			previous, _ := getPath(before.values, path)
+		if canReplay && field.relationship != nil && len(items) > 0 {
+			previous, present := getPath(before.values, path)
+			// When a hook supplies a previously absent list, only the browser
+			// still has the selectors that identify its retained drafts.
+			if !present || helpers[path] {
+				var err error
+				previous, _, err = input(field, path)
+				if err != nil {
+					return nil, false, err
+				}
+			}
 			rows, _ := previous.(Items)
 			selectors := rows.selectors(identity)
 			for _, item := range items {
