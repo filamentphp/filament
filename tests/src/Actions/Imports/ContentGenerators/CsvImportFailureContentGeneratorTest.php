@@ -69,6 +69,35 @@ it('writes failed import rows', function (): void {
     ]);
 });
 
+it('replaces the error column of a failed rows CSV that is imported again', function (string $locale): void {
+    app()->setLocale($locale);
+    $errorHeader = __('filament-actions::import.failure_csv.error_header');
+
+    $import = Import::create([
+        'file_name' => 'products.csv',
+        'file_path' => 'products.csv',
+        'importer' => TestCsvImportFailureContentGeneratorImporter::class,
+        'total_rows' => 1,
+        'user_id' => User::factory()->create()->getKey(),
+    ]);
+
+    $import->failedRows()->create([
+        'data' => ['name' => 'Alpha', $errorHeader => 'Previous error'],
+        'validation_error' => 'Invalid name',
+    ]);
+
+    $csv = Writer::createFromFileObject(new SplTempFileObject);
+
+    app(CsvImportFailureContentGenerator::class)($import, $csv);
+
+    $reader = Reader::createFromString($csv->toString());
+    $reader->setHeaderOffset(0);
+
+    expect(array_values(iterator_to_array($reader->getRecords())))->toBe([
+        ['name' => 'Alpha', $errorHeader => 'Invalid name'],
+    ]);
+})->with(['en', 'de']);
+
 it('preserves failed CSV cells with default and custom downloaders', function (bool $customWriter, bool $preventFormulaInjection): void {
     $import = Import::create([
         'file_name' => 'products.csv',
