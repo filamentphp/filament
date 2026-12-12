@@ -698,6 +698,99 @@ func TestNestedCollectionVisibilityKeepsItsOwningSubject(t *testing.T) {
 	client.Get(editPage).AssertOK().AssertSee("Child")
 }
 
+func TestRevealingAnOwnedCollectionLoadsAuthorizedRowsAndOnlyWritesSubmittedCollections(t *testing.T) {
+	var selected int64
+	var writes int
+	var denyRead bool
+	annotations := filament.NewRepeater("annotations").Relationship[conditionalNote]("Annotations", filament.NewModelPersistence[persistedAnnotation]().
+		AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+			if operation == filament.PersistenceOperationRead && denyRead {
+				return web.Errorf(http.StatusForbidden, "Cannot read annotations")
+			}
+			if operation != filament.PersistenceOperationRead {
+				writes++
+			}
+
+			return nil
+		})).Schema([]filament.Component{filament.NewTextInput("content")})
+	notes := filament.NewRepeater("notes").Relationship[conditionalCollectionArticle]("Notes", filament.NewModelPersistence[conditionalNote]().
+		AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+			if operation != filament.PersistenceOperationRead {
+				writes++
+			}
+
+			return nil
+		})).Schema([]filament.Component{
+		filament.NewTextInput("body"),
+		filament.NewTextInput("original").Attribute("body").Disabled(true).Submitted(false),
+		filament.NewSection("Annotations").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("/show") != "all" {
+				return nil, nil
+			}
+
+			return []filament.Component{annotations}, nil
+		}),
+	})
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		RecordUsing(func(ctx *filament.Context) (*conditionalCollectionArticle, error) {
+			record, err := model.Find[conditionalCollectionArticle](ctx, selected)
+			return &record, err
+		})).Schema([]filament.Component{
+		filament.NewTextInput("title"),
+		filament.NewTextInput("show").Default("none").Live(true).Submitted(false),
+		filament.NewSection("Notes").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("show") == "none" || ctx.String("show") == "" {
+				return nil, nil
+			}
+
+			return []filament.Component{notes}, nil
+		}),
+	}))
+	article := conditionalCollectionArticle{Title: "Original", Owner: "Owner"}
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	selected = article.ID
+	note := conditionalNote{Body: "Saved"}
+	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+		t.Fatal(err)
+	}
+	annotation := persistedAnnotation{Content: "Child"}
+	if err := model.CreateRelated(client.Context(), &note, "annotations", &annotation); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{"show": "none", "title": "Original"})
+	state := map[string]any{"title": "Edited", "show": "all"}
+	assertSubmitted(t, submitWith(client, state, "show"))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Edited"}).AssertDatabaseCount("persisted_notes", 1).AssertDatabaseCount("persisted_annotations", 1)
+	if writes != 0 {
+		t.Fatalf("got %d writes to unsubmitted relationships, want none", writes)
+	}
+
+	denyRead = true
+	client.PostJSON(methodsURL, update("show", state)).AssertForbidden()
+	denyRead = false
+	state["show"] = "notes"
+	client.PostJSON(methodsURL, update("show", state)).AssertOK().AssertJSONPath("state", map[string]any{
+		"notes": []string{"0"}, "notes.0._record": note.ID, "notes.0.body": "Saved", "notes.0.original": "Saved",
+	})
+
+	// A later reveal must use the retained parent's selector, not its item key.
+	state = map[string]any{"title": "Edited", "show": "all", "notes": []string{"kept"}, "notes.kept._record": note.ID, "notes.kept.body": "Changed", "notes.kept.original": "Saved"}
+	assertSubmitted(t, submitWith(client, state, "show"))
+	client.AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Changed"}).AssertDatabaseCount("persisted_annotations", 1)
+	state["notes.kept.body"] = "Typed"
+	response := client.PostJSON(methodsURL, update("show", state)).AssertOK()
+	response.AssertJSONPath("state", map[string]any{"notes.kept.annotations": []string{"0"}, "notes.kept.annotations.0._record": annotation.ID, "notes.kept.annotations.0.content": "Child"})
+	state = holding(state, response.JSON[map[string]any]()["state"].(map[string]any))
+	assertSubmitted(t, submit(client, state))
+	client.AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Typed"}).AssertDatabaseHas("persisted_annotations", db.Values{"id": annotation.ID, "content": "Child"})
+	state["notes.kept.annotations"] = []string{}
+	assertSubmitted(t, submit(client, state))
+	client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseCount("persisted_annotations", 0)
+}
+
 func TestTransformCreatedRowsExcludeUnsubmittedAttributesAndRelationshipCollections(t *testing.T) {
 	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
 	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().AuthorizeUsing(allow).Value("owner", "Owner")).

@@ -31,7 +31,7 @@ func (f *Form) unstable(key string) error {
 // source is the browser's input, and the items it places add to that running
 // total across calls, so a request's passes share the form's limit. It
 // returns the form's components for the final values.
-func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, convert bool, browser *int, source func(*Context, *formField, string) (any, bool), convertProtected func(*Context, *formField, string, any) (any, error)) (*tree, error) {
+func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, convert bool, browser *int, source func(*formField, string) (any, bool), convertProtected func(*Context, *formField, string, any) (any, error)) (*tree, error) {
 	formMax, err := f.maxItems.resolve(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -86,7 +86,18 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 			if !ok && !slices.ContainsFunc(filledItemPaths, func(path string) bool {
 				return strings.HasPrefix(entry.path, path+".")
 			}) {
-				value, ok = source(resolved.contextFor(ctx, index, values), entry.field, entry.path)
+				if source != nil {
+					value, ok = source(entry.field, entry.path)
+				}
+				// A dynamic schema can introduce a collection after the initial
+				// fill. Load it under its current owner before assigning item keys.
+				if !ok && f.persistence != nil && (convert || entry.field.relationship != nil) {
+					value, ok, err = persistenceFieldValue(resolved.contextFor(ctx, index, values), entry.field)
+					if err != nil {
+						return nil, err
+					}
+					fromItems = ok
+				}
 			}
 			if ok {
 				values.Set(entry.path, value)
@@ -187,13 +198,15 @@ func (f *Form) checkItems(here *Context, field *formField, path, key string, cou
 	return nil
 }
 
-// collect returns the values in from of the fields of resolved, without
-// those of fields no longer there.
-func collect(resolved *tree, from *FormState) *FormState {
+// collect keeps the current fields, optionally leaving one branch out to refill.
+func collect(resolved *tree, from *FormState, except string) *FormState {
 	values := NewFormState(nil)
 
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
+		if except != "" && (entry.path == except || strings.HasPrefix(entry.path, except+".")) {
+			continue
+		}
 		if entry.itemSchema() != nil {
 			if _, exists := getPath(values, entry.path); exists {
 				continue
@@ -215,42 +228,26 @@ func collect(resolved *tree, from *FormState) *FormState {
 // repeater filled with a list gets the keys `0`, `1` and so on, so its items
 // have the same keys each time the form fills.
 func (f *Form) initialState(ctx context.Context, key string) (*FormState, error) {
-	var filled map[string]any
-	var sourceError error
+	var source func(*formField, string) (any, bool)
 	if f.persistence != nil {
 		if err := f.persistence.read(newContext(ctx, nil)); err != nil {
 			return nil, err
 		}
 	} else {
-		var err error
-		filled, err = f.filledValues(ctx, key)
+		filled, err := f.filledValues(ctx, key)
 		if err != nil {
 			return nil, err
 		}
+		source = func(_ *formField, path string) (any, bool) { return getPath(filled, path) }
 	}
 
 	values := NewFormState(nil)
-
-	resolved, err := f.fillMissing(ctx, key, values, true, nil, func(here *Context, field *formField, path string) (any, bool) {
-		if f.persistence != nil {
-			value, present, err := persistenceFieldValue(here, field)
-			if err != nil && sourceError == nil {
-				sourceError = err
-			}
-
-			return value, present
-		}
-
-		return getPath(filled, path)
-	}, nil)
-	if sourceError != nil {
-		return nil, sourceError
-	}
+	resolved, err := f.fillMissing(ctx, key, values, true, nil, source, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	return collect(resolved, values), nil
+	return collect(resolved, values, ""), nil
 }
 
 // keyedItems returns a repeater's filled value, or one a callback set, as
@@ -383,7 +380,7 @@ func (f *Form) restoreState(ctx context.Context, key string, browser bool, sourc
 		// repeater's items are placed before their fields'.
 		converted := false
 		nextProjected := NewFormState(nil)
-		resolved, err := f.fillMissing(ctx, key, values, false, total, func(_ *Context, field *formField, path string) (any, bool) {
+		resolved, err := f.fillMissing(ctx, key, values, false, total, func(field *formField, path string) (any, bool) {
 			if at, isLocked := lockedAt[path]; isLocked {
 				// Defaults must read this pass's earlier fields, including
 				// omitted editable defaults that depend on restored values.
@@ -441,13 +438,14 @@ func (f *Form) restoreState(ctx context.Context, key string, browser bool, sourc
 		}
 
 		if !converted && slices.EqualFunc(now, locked, func(path string, at lockedValue) bool { return path == at.path }) {
-			return collect(resolved, values), nil
+			return collect(resolved, values, ""), nil
 		}
 
 		if initial == nil && len(now) > 0 {
 			if initial, err = f.filled(ctx, key); err != nil {
 				return nil, err
 			}
+			initial = copyState(initial)
 		}
 
 		projected = nextProjected
@@ -479,7 +477,7 @@ func (f *Form) restoreState(ctx context.Context, key string, browser bool, sourc
 				missing[path] = true
 				continue
 			}
-			value, ok, err := initialValue(resolved, initial, restored, path)
+			value, ok, err := f.initialValue(ctx, key, resolved, initial, restored, path)
 			if err != nil {
 				return nil, err
 			}
@@ -527,7 +525,7 @@ func (f *Form) restoreState(ctx context.Context, key string, browser bool, sourc
 
 // initialValue follows record selectors through item ancestors, so protected
 // values belong to the selected record even when browser item keys change.
-func initialValue(resolved *tree, initial, state *FormState, path string) (any, bool, error) {
+func (f *Form) initialValue(ctx context.Context, key string, resolved *tree, initial, state *FormState, path string) (any, bool, error) {
 	parts := strings.Split(path, ".")
 	loaded := make([]string, 0, len(parts))
 	for index := 0; index < len(parts); index++ {
@@ -545,7 +543,18 @@ func initialValue(resolved *tree, initial, state *FormState, path string) (any, 
 			if selector == nil {
 				return nil, false, nil
 			}
-			value, _ := getPath(initial, strings.Join(loaded, "."))
+			loadedPath := strings.Join(loaded, ".")
+			value, present := getPath(initial, loadedPath)
+			if !present && f.persistence != nil && resolved.entries[fieldIndex].field.relationship != nil {
+				// The initial schema didn't include this collection. Refill just
+				// that branch without trusting any of its browser values.
+				fresh := collect(resolved, state, prefix)
+				if _, err := f.fillMissing(ctx, key, fresh, true, nil, nil, nil); err != nil {
+					return nil, false, err
+				}
+				value = fresh.Get(prefix)
+				initial.Set(loadedPath, value)
+			}
 			items, _ := value.(Items)
 			matched := ""
 			for _, item := range items {

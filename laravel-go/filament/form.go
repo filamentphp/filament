@@ -228,7 +228,7 @@ func (f *Form) render(ctx context.Context, key string) (wireNode, error) {
 // nested by state path, to the submit handler, each after its
 // SubmitUsing callback, and each repeater's as a list of its
 // items. It returns the validation messages, or nil once the handler succeeded.
-func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (*submissionErrors, error) {
+func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, input map[string]any) (*submissionErrors, error) {
 	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
 		return nil, err
@@ -288,6 +288,14 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 		// aren't either, even when they opt in, since it doesn't submit their
 		// items.
 		if inside(index, skipped) {
+			continue
+		}
+
+		// Loading a newly revealed collection doesn't mean the browser
+		// submitted it. Only an explicit list can replace the stored rows.
+		if _, sent := input[entry.path]; !sent && f.persistence != nil && field.relationship != nil {
+			skipped = append(skipped, index)
+
 			continue
 		}
 
@@ -630,7 +638,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	}
 
 	if submitting {
-		response.submissionErrors, err = f.handleSubmit(ctx, key, applied.state)
+		response.submissionErrors, err = f.handleSubmit(ctx, key, applied.state, request.State)
 		if err != nil {
 			return response, true, err
 		}

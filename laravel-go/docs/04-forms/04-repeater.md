@@ -238,7 +238,7 @@ filament.NewRepeater("notes").
 ```
 
 > [!WARNING]
-> With persistence enabled, removing an existing item deletes its owned record after authorization. Submitting an empty collection deletes all its existing records. See [deleting owned records](persistence#deleting-owned-records).
+> With persistence enabled, removing an existing item deletes its owned record after authorization. Submitting an empty collection deletes all its existing records. Omitting the collection leaves it unchanged. A repeater added by a dynamic schema loads its authorized records when it appears. See [deleting owned records](persistence#deleting-owned-records).
 
 The component owns relationship configuration, including loading and writes in the form's transaction. The root form's explicit authorization allows its declared owned tree; ordinary relationships need no separate policy. Pass an optional child `ModelPersistence` to add checks, server values or a custom save, never to bypass root denial. Filament does not discover policies automatically.
 

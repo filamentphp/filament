@@ -127,14 +127,14 @@ filament.NewForm("post").
 
 > [!WARNING]
 > Removing an existing collection item deletes its owned record when the form submits successfully. Submitting an empty collection deletes all its existing records. Deletions require the root write permission and any configured child checks.
->
-> Keep the relationship Repeater in the schema when the form first loads. If a dynamic schema adds it later, it can start empty even when the post already has comments. Saving the form can then delete comments the user never saw.
+
+If a dynamic schema adds the comments repeater after the form loads, Filament fills it from the post's authorized comments. Submitting the form before the browser has received the repeater leaves the comments unchanged. Once the browser has the list, Filament keeps its item keys and unsaved edits.
 
 Related records resolve through the owner's relationship, not a global lookup. Their callbacks receive the related-model subject, with a `nil` record for new items. Custom fields embedding `FieldBase` and layouts embedding `ComponentBase` have the same APIs. Give each relationship a distinct state path within its persistence scope, even when component keys differ.
 
 The submitted shape determines the write:
 
-- A relationship path absent from the validated submission stays unchanged. A missing browser value can still become an empty list when Filament fills defaults.
+- A relationship path absent from the validated submission stays unchanged. Omitting a relationship collection from the browser's state does not submit an empty list.
 - A singular object creates or updates the owned record. Explicit `null` deletes it within the root write permission, with `PersistenceOperationDelete` checked when a child authorizer is configured.
 - A collection is a list of objects. An item without `_record` (or with `null`) creates a record. An existing `_record` must select a native ID within this parent's relationship; duplicate or out-of-scope selectors fail. Existing rows omitted from the submitted list are deleted within the root write permission and any optional child checks. An empty list deletes all existing rows on that basis.
 
