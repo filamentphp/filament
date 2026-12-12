@@ -130,6 +130,28 @@ async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
 }
 
 #[laravel::test]
+async fn an_empty_scalar_default_means_no_selection_in_the_current_mode() {
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({ "loaded": "" })) })
+            .schema([
+                Select::new("fixed").default(""),
+                Select::new("derived").default(|_| async { Ok(String::new()) }),
+                Select::new("multiple").multiple(true).default(""),
+                Select::new("loaded").default("draft"),
+                Select::new("transformed")
+                    .default("")
+                    .fill_using(|_, value| async move { Ok(if value == "" { json!("draft") } else { value }) }),
+            ]),
+    );
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.props.state",
+        json!({ "fixed": null, "derived": null, "multiple": [], "loaded": "", "transformed": "draft" }),
+    );
+}
+
+#[laravel::test]
 async fn a_selects_conversion_and_default_read_earlier_fields_as_converted_or_defaulted() {
     let multiple =
         |context: Context| async move { Ok(context.get_string("plan").as_deref() == Some("1")) };

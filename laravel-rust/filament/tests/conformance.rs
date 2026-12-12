@@ -10,6 +10,8 @@ mod persistence;
 mod section_slots;
 #[path = "conformance/subjects.rs"]
 mod subjects;
+#[path = "conformance/select_defaults.rs"]
+mod select_defaults;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -182,6 +184,7 @@ fn fixture() -> Panel {
         repeater_operations(),
         repeater_simple(),
         sections(),
+        section_collapse(),
         Page::new("repeater-simple-invalid").schema([Form::new("form").schema([Section::new(
             "Dynamic",
         )
@@ -199,6 +202,7 @@ fn fixture() -> Panel {
         Page::new("validation").schema([validation()]),
         expression_reads(),
         regressions_page(),
+        select_defaults::page(),
         Page::new("protected-defaults").schema([
             Component::from(recording(
                 "form",
@@ -1031,6 +1035,67 @@ fn text_inputs() -> Page {
     };
 
     Page::new("text-inputs").schema([
+        Form::new("clipboard")
+            .schema([
+                Component::from(TextInput::new("mode").live(true)),
+                TextInput::new("defaults").into(),
+                TextInput::new("fixed")
+                    .copyable(true)
+                    .copy_message("Reference copied")
+                    .copy_message_duration(3500.5)
+                    .into(),
+                TextInput::new("callback")
+                    .copyable(|context: Context| async move {
+                        Ok(context.get_string("mode").as_deref() == Some("enabled"))
+                    })
+                    .copy_message(|context: Context| async move {
+                        Ok(
+                            if context.get_string("mode").as_deref() == Some("enabled") {
+                                "Ready"
+                            } else {
+                                "Waiting"
+                            }
+                            .to_owned(),
+                        )
+                    })
+                    .copy_message_duration(|context: Context| async move {
+                        Ok(
+                            if context.get_string("mode").as_deref() == Some("enabled") {
+                                3000.0
+                            } else {
+                                1000.0
+                            },
+                        )
+                    })
+                    .into(),
+                TextInput::new("expression")
+                    .copyable(state("mode").is("enabled"))
+                    .copy_message(when(state("mode").is("enabled"), "Ready", "Waiting"))
+                    .copy_message_duration(when(state("mode").is("enabled"), 3000.0, 1000.0))
+                    .into(),
+                TextInput::new("reset")
+                    .copyable(|_: Context| async {
+                        Err(laravel::Error::msg("replaced clipboard callback ran"))
+                    })
+                    .copy_message(|_: Context| async {
+                        Err(laravel::Error::msg("replaced message callback ran"))
+                    })
+                    .copy_message_duration(|_: Context| async {
+                        Err(laravel::Error::msg("replaced duration callback ran"))
+                    })
+                    .copyable(true)
+                    .copy_message("Copied!")
+                    .copy_message_duration(2000)
+                    .into(),
+                TextInput::new("disabled")
+                    .copyable(true)
+                    .copy_message("Kept")
+                    .copy_message_duration(4000)
+                    .copyable(false)
+                    .disabled(true)
+                    .into(),
+            ])
+            .into(),
         Component::from(recording(
             "suggestions",
             vec![
@@ -1666,6 +1731,60 @@ fn sections() -> Page {
             ])
             .into(),
     ])
+}
+
+fn section_collapse() -> Page {
+    Page::new("section-collapse").schema([recording(
+        "collapse",
+        vec![
+            TextInput::new("mode").default("closed").live(true).into(),
+            Section::new("Fixed")
+                .key("fixed")
+                .collapsible(true)
+                .collapsed(true)
+                .collapse_persistence_key("billing")
+                .header([TextInput::new("note").default("Header").required(true)])
+                .schema([TextInput::new("name")
+                    .default("Ada")
+                    .fill_using(|_, value: Value| async move {
+                        Ok(json!(format!("Filled {}", value.as_str().unwrap_or_default())))
+                    })
+                    .required(true)])
+                .footer([TextInput::new("note").default("Footer").required(true)])
+                .into(),
+            Section::new("Initial only").collapsed(true).collapsible(false).into(),
+            Section::new("Toggle only").collapsible(true).collapsed(false).into(),
+            Section::new("Reset")
+                .collapsible(|_| async { Err(laravel::Error::msg("replaced collapsible ran")) })
+                .collapsible(false)
+                .collapsed(|_| async { Err(laravel::Error::msg("replaced collapsed ran")) })
+                .collapsed(false)
+                .collapse_persistence_key(|_| async { Err(laravel::Error::msg("replaced persistence key ran")) })
+                .collapse_persistence_key(None)
+                .into(),
+            Section::new("Empty")
+                .collapse_persistence_key(String::new())
+                .into(),
+            Section::new("Expression")
+                .key("expression")
+                .collapsible(state("mode").is("closed"))
+                .collapsed(state("mode").is("closed"))
+                .collapse_persistence_key(when(state("mode").is("closed"), Some("dynamic".to_owned()), None))
+                .into(),
+            Section::new("Callback")
+                .key("callback")
+                .collapsible(
+                    |context: Context| async move { Ok(context.get_string("mode").as_deref() == Some("closed")) },
+                )
+                .collapsed(
+                    |context: Context| async move { Ok(context.get_string("mode").as_deref() == Some("closed")) },
+                )
+                .collapse_persistence_key(|context: Context| async move {
+                    Ok((context.get_string("mode").as_deref() == Some("closed")).then(|| "dynamic".to_owned()))
+                })
+                .into(),
+        ],
+    )])
 }
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text

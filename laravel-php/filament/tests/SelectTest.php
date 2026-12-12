@@ -23,14 +23,15 @@ it('fills selects in browser representation and labels the first enabled option 
             ]),
             Select::make('tags')->multiple()->options(['1' => 'One', 'true' => 'Yes', 'false' => 'No']),
             Select::make('single')->options([2 => 'Review']),
-            Select::make('empty')->multiple()->default(static fn (): never => throw new RuntimeException('A multiple default must not run')),
+            Select::make('empty')->multiple(),
             Select::make('transformed')->multiple()->fillUsing(static fn (array $value): array => [...$value, '1'])->options([1 => 'One']),
+            Select::make('explicit_null')->multiple()->default(null)->fillUsing(static fn (null $value): array => ['1'])->options([1 => 'One']),
             Select::make('fallback')->default(42)->fillUsing(static fn (mixed $value): string => 'id-' . $value)->options(['id-42' => 'Answer']),
         ]),
     ])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.props.state', ['status' => '2', 'tags' => ['1', 'true', 'false'], 'single' => '2', 'empty' => [], 'transformed' => ['1'], 'fallback' => 'id-42'])
+        ->assertJsonPath('props.page.schema.0.props.state', ['status' => '2', 'tags' => ['1', 'true', 'false'], 'single' => '2', 'empty' => [], 'transformed' => ['1'], 'explicit_null' => ['1'], 'fallback' => 'id-42'])
         ->assertJsonPath('props.page.schema.0.schema.0.props.optionLabels.2', 'Review')
         ->assertJsonPath('props.page.schema.0.schema.1.props.options.0', ['value' => '1', 'label' => 'One']);
 });
@@ -248,7 +249,6 @@ it('checks invalid fixed `Select` configuration without evaluating callbacks', f
 })->with([
     'missing resolver callback' => [static fn (Select $select): Select => $select->searchOptionsUsing(static fn (): array => [])],
     'missing search callback' => [static fn (Select $select): Select => $select->resolveOptionsUsing(static fn (): array => [])],
-    'multiple default' => [static fn (Select $select): Select => $select->multiple()->default('1')],
     'unknown plural category' => [static fn (Select $select): Select => $select->searchResultsMessage(['plenty' => ':count results', 'other' => ':count results'])],
     'missing other plural form' => [static fn (Select $select): Select => $select->searchResultsMessage(['one' => ':count result'])],
 ])->throws(LogicException::class);

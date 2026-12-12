@@ -41,6 +41,23 @@ Phone validation accepts leading `+` characters, an optional pair of brackets ar
 
 <DynamicSetting language="php" methods="revealable()" expressions="browser" />
 
+## Copying the input value
+
+Use `copyable()` to show a copy button. Copying requires a secure context, such as HTTPS, a user gesture and browser Clipboard API support. Enable it only for values the user may copy. The button copies the displayed text, including unsaved edits, without the prefix or suffix. Disabled inputs cannot be copied. Users must first reveal a password using the toggle enabled by `revealable()`.
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('reference')
+    ->copyable(copyMessage: 'Reference copied', copyMessageDuration: 3000);
+```
+
+Copying is off by default. The success message defaults to `Copied!` and remains visible for `2000` milliseconds. It is announced politely to assistive technology. If copying is unavailable or fails, the field shows guidance to copy manually; it does not report success. Copying does not call a server action, retrieve another value or send a notification.
+
+<DynamicSetting language="php" methods="copyable()" expressions="browser" />
+
+Each argument (`condition`, `copyMessage` and `copyMessageDuration`) accepts a fixed value, contextual callback or expression. Each `copyable()` call replaces all three settings, including omitted defaults: `copyable(false)` disables copying and resets the message and duration; a later `copyable()` enables it with the defaults. Replaced callbacks do not run.
+
 ## Setting the default value
 
 Use `default('Acme Studio')` when the form's fill has no value for the field. An explicit `null` in the fill replaces the default. A newly introduced field, such as one in a new repeater item, also uses its default.

@@ -1,0 +1,576 @@
+import { build } from 'esbuild'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { chromium } from 'playwright'
+import { expect } from 'playwright/test'
+
+const input = (name, label) => ({
+    type: 'text-input',
+    key: `settings.${name}`,
+    props: {
+        name,
+        label,
+        type: 'text',
+        helperText: null,
+        required: false,
+        disabled: false,
+        live: null,
+    },
+})
+
+const section = (
+    key,
+    props = {},
+    schema = [input('email', 'Billing email')],
+) => ({
+    type: 'section',
+    key,
+    props: {
+        heading: 'Advanced',
+        description: 'Optional workspace configuration.',
+        collapsible: true,
+        ...props,
+    },
+    schema,
+})
+
+const form = (
+    schema,
+    state = { email: 'billing@example.com', mode: 'open' },
+) => [
+    {
+        type: 'form',
+        key: 'settings',
+        props: { state, submitActionLabel: 'Save settings' },
+        schema,
+    },
+]
+
+async function renderDisclosure(
+    context,
+    schema,
+    { blockedStorage = false } = {},
+) {
+    const dependencies = resolve('laravel-go/demo/node_modules')
+    const require = createRequire(resolve('laravel-go/demo/package.json'))
+    const { compile } = await import(require.resolve('@tailwindcss/node'))
+    const compiler = await compile(readFileSync('ui/core/theme.css', 'utf8'), {
+        base: resolve('ui/core'),
+        onDependency() {},
+        customCssResolver: async (id) =>
+            id.startsWith('.') ? undefined : require.resolve(id),
+    })
+    const bundle = await build({
+        entryPoints: ['ui/tests/browser/fixtures/disclosure.tsx'],
+        outfile: 'disclosure.js',
+        bundle: true,
+        write: false,
+        jsx: 'automatic',
+        nodePaths: [dependencies],
+        alias: {
+            '@filament-hq/ui/react': resolve('ui/react/index.ts'),
+            react: resolve(dependencies, 'react'),
+            'react-dom': resolve(dependencies, 'react-dom'),
+        },
+        define: { 'process.env.NODE_ENV': '"development"' },
+    })
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage({
+        viewport: { width: 1280, height: 900 },
+    })
+    const errors = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    context.after(() => assert.deepEqual(errors, []))
+    if (blockedStorage) {
+        await page.addInitScript(() => {
+            Object.defineProperty(window, 'localStorage', {
+                get() {
+                    throw new DOMException('Blocked', 'SecurityError')
+                },
+            })
+        })
+    }
+    await page.route('http://filament.test/**', (route) =>
+        route.fulfill({
+            contentType: 'text/html',
+            body: `<!doctype html><html lang="en"><title>Disclosures</title><style>${compiler.build([])}</style><body><div id="root"></div><script>window.exampleSchema=${JSON.stringify(schema)}</script><script>${bundle.outputFiles.find((file) => file.path.endsWith('.js')).text}</script></body></html>`,
+        }),
+    )
+    await page.goto('http://filament.test/')
+    return page
+}
+
+test('`Section` disclosure preserves body and footer values, separates header controls, and supports keyboard and custom disclosures', async (context) => {
+    const page = await renderDisclosure(
+        context,
+        form([
+            section('settings.advanced', { collapsed: true }, [
+                {
+                    type: 'slot',
+                    key: 'settings.advanced.header',
+                    props: { slot: 'header' },
+                    schema: [input('reference', 'Header reference')],
+                },
+                input('email', 'Billing email'),
+                {
+                    type: 'slot',
+                    key: 'settings.advanced.footer',
+                    props: { slot: 'footer' },
+                    schema: [input('note', 'Footer note')],
+                },
+            ]),
+            section(
+                'settings.fixed',
+                {
+                    heading: 'Always visible',
+                    collapsible: false,
+                    collapsed: true,
+                },
+                [input('fixed', 'Fixed value')],
+            ),
+            section(
+                'settings.unnamed',
+                { heading: '', description: null, collapsed: true },
+                [input('unnamed', 'Unnamed value')],
+            ),
+        ]),
+    )
+    const toggle = page.getByRole('button', { name: 'Advanced', exact: true })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    const controlled = await toggle.getAttribute('aria-controls')
+    assert.ok(controlled)
+    await expect(page.locator(`[id="${controlled}"]`)).toBeAttached()
+    await expect(page.getByLabel('Billing email')).toBeHidden()
+    await expect(page.getByLabel('Footer note')).toBeHidden()
+    await expect(page.getByLabel('Fixed value')).toBeVisible()
+    await expect(
+        page.getByRole('button', { name: 'Always visible' }),
+    ).toHaveCount(0)
+    await page.getByLabel('Header reference').fill('Finance')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await toggle.focus()
+    await toggle.press('Enter')
+    await expect(toggle).toBeFocused()
+    await page.getByLabel('Billing email').fill('edited@example.com')
+    await page.getByLabel('Footer note').fill('Internal')
+    await toggle.focus()
+    await toggle.press('Space')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(toggle).toBeFocused()
+    await toggle.press('Tab')
+    await expect(page.getByLabel('Header reference')).toBeFocused()
+    await toggle.click()
+    await expect(page.getByLabel('Billing email')).toHaveValue(
+        'edited@example.com',
+    )
+    await expect(page.getByLabel('Footer note')).toHaveValue('Internal')
+    await page.getByRole('button', { name: 'Toggle section' }).click()
+    await expect(page.getByLabel('Unnamed value')).toBeVisible()
+
+    const custom = page.getByRole('button', { name: 'Custom disclosure' })
+    await custom.click()
+    await page.getByLabel('Custom value').fill('Custom edit')
+    await custom.click()
+    await custom.click()
+    await expect(page.getByLabel('Custom value')).toHaveValue('Custom edit')
+})
+
+test('`Section` only offers a toggle when it has content to hide', async (context) => {
+    const page = await renderDisclosure(
+        context,
+        form([
+            section('settings.empty', { heading: 'Summary' }, []),
+            input('mode', 'Mode'),
+            section('settings.dynamic', { heading: 'Details' }, [
+                { type: 'text-input', key: 'settings.hidden', hidden: true },
+                {
+                    ...input('email', 'Email'),
+                    hiddenWhen: {
+                        eq: [{ state: 'mode' }, { value: 'hidden' }],
+                    },
+                },
+            ]),
+            section('settings.footer', { heading: 'Notes' }, [
+                {
+                    type: 'slot',
+                    key: 'settings.footer.notes',
+                    props: { slot: 'footer' },
+                    schema: [input('note', 'Note')],
+                },
+            ]),
+        ]),
+    )
+    await expect(page.getByRole('heading', { name: 'Summary' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Summary' })).toHaveCount(0)
+    const details = page.getByRole('button', { name: 'Details' })
+    await details.click()
+    await page.getByLabel('Mode').fill('hidden')
+    await expect(details).toHaveCount(0)
+    await page.getByLabel('Mode').fill('open')
+    await expect(details).toHaveAttribute('aria-expanded', 'false')
+    await page.getByRole('button', { name: 'Notes' }).click()
+    await expect(page.getByLabel('Note', { exact: true })).toBeHidden()
+})
+
+test('`Section` exposes read-only repeater values without losing the collapsed choice', async (context) => {
+    const page = await renderDisclosure(
+        context,
+        form(
+            [
+                input('mode', 'Mode'),
+                {
+                    type: 'repeater',
+                    key: 'settings.members',
+                    props: {
+                        name: 'members',
+                        label: 'Members',
+                        addable: false,
+                        reorderable: false,
+                        disabled: false,
+                    },
+                    expressions: {
+                        disabled: {
+                            eq: [{ state: 'mode' }, { value: 'locked' }],
+                        },
+                    },
+                    schema: [
+                        {
+                            type: 'repeater-item',
+                            key: 'settings.members.ada',
+                            props: { item: 'ada' },
+                            schema: [
+                                section('settings.members.ada.details', {}, [
+                                    input('members.ada.email', 'Member email'),
+                                ]),
+                            ],
+                        },
+                    ],
+                },
+            ],
+            {
+                mode: 'open',
+                members: ['ada'],
+                'members.ada.email': 'ada@example.com',
+            },
+        ),
+    )
+    const email = page.getByLabel('Member email')
+    await page.getByRole('button', { name: 'Advanced' }).click()
+    await expect(email).toBeHidden()
+    await page.getByLabel('Mode').fill('locked')
+    await expect(email).toBeDisabled()
+    await expect(email).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Advanced' })).toHaveCount(0)
+    await page.getByLabel('Mode').fill('open')
+    await expect(email).toBeHidden()
+})
+
+test('`Section` expressions change initial state and collapsibility without requests or remounting fields', async (context) => {
+    const dynamic = section('settings.dynamic')
+    dynamic.expressions = {
+        collapsible: { not: { eq: [{ state: 'mode' }, { value: 'fixed' }] } },
+        collapsed: {
+            any: [
+                { eq: [{ state: 'mode' }, { value: 'closed' }] },
+                { eq: [{ state: 'email' }, { value: 'collapse' }] },
+            ],
+        },
+    }
+    const page = await renderDisclosure(
+        context,
+        form([input('mode', 'Disclosure mode'), dynamic]),
+    )
+    const requests = []
+    page.on('request', (request) => requests.push(request.url()))
+    const mode = page.getByLabel('Disclosure mode')
+    const email = page.getByLabel('Billing email')
+    await email.fill('kept@example.com')
+    await mode.fill('closed')
+    await expect(email).toBeHidden()
+    await mode.fill('fixed')
+    await expect(email).toBeVisible()
+    await expect(
+        page.getByRole('button', { name: 'Advanced', exact: true }),
+    ).toHaveCount(0)
+    await mode.fill('open')
+    const toggle = page.getByRole('button', { name: 'Advanced', exact: true })
+    await email.fill('collapse')
+    await expect(email).toBeHidden()
+    await expect(toggle).toBeFocused()
+    await toggle.press('Enter')
+    await expect(email).toHaveValue('collapse')
+    await toggle.click()
+    await mode.fill('fixed')
+    await expect(email).toBeVisible()
+    await mode.fill('open')
+    await expect(email).toBeHidden()
+    await toggle.click()
+    await expect(email).toHaveValue('collapse')
+    assert.deepEqual(requests, [])
+})
+
+test('`Section` persists explicit identities independently of headings, panels, pages and component keys', async (context) => {
+    const first = section('settings.first', {
+        collapsePersistenceKey: 'preferences',
+    })
+    first.expressions = {
+        heading: {
+            if: [
+                { eq: [{ state: 'heading' }, { value: 'Erweitert' }] },
+                { value: 'Erweitert' },
+                { value: 'Advanced' },
+            ],
+        },
+        collapsePersistenceKey: {
+            if: [
+                { eq: [{ state: 'identity' }, { value: 'preferences' }] },
+                { value: 'preferences' },
+                { value: null },
+            ],
+        },
+    }
+    const page = await renderDisclosure(
+        context,
+        form(
+            [
+                input('heading', 'Section title'),
+                input('identity', 'Preference identity'),
+                first,
+                section(
+                    'settings.second',
+                    { collapsePersistenceKey: 'preferences' },
+                    [input('other', 'Other value')],
+                ),
+                section('settings.transient', { heading: 'Temporary' }, [
+                    input('temporary', 'Temporary value'),
+                ]),
+            ],
+            {
+                email: 'billing@example.com',
+                heading: 'Advanced',
+                identity: 'preferences',
+            },
+        ),
+    )
+    const toggles = page.getByRole('button', { name: 'Advanced', exact: true })
+    await toggles.nth(0).click()
+    const preferences = await page.evaluate(() => Object.entries(localStorage))
+    await page.getByLabel('Section title').fill('Erweitert')
+    await expect(
+        page.getByRole('button', { name: 'Erweitert', exact: true }),
+    ).toHaveAttribute('aria-expanded', 'false')
+    await page.getByLabel('Preference identity').fill('secondary')
+    await expect(
+        page.getByRole('button', { name: 'Erweitert', exact: true }),
+    ).toHaveAttribute('aria-expanded', 'true')
+    await page.getByRole('button', { name: 'Erweitert', exact: true }).click()
+    await page.getByRole('button', { name: 'Erweitert', exact: true }).click()
+    assert.deepEqual(
+        await page.evaluate(() => Object.entries(localStorage)),
+        preferences,
+    )
+    await page.getByLabel('Preference identity').fill('preferences')
+    await expect(
+        page.getByRole('button', { name: 'Erweitert', exact: true }),
+    ).toHaveAttribute('aria-expanded', 'false')
+    await page.getByRole('button', { name: 'Temporary' }).click()
+    await page.reload()
+    await expect(toggles.nth(0)).toHaveAttribute('aria-expanded', 'false')
+    await expect(toggles.nth(1)).toHaveAttribute('aria-expanded', 'true')
+    await expect(
+        page.getByRole('button', { name: 'Temporary' }),
+    ).toHaveAttribute('aria-expanded', 'true')
+    assert.equal(await page.evaluate(() => localStorage.length), 1)
+    for (const url of ['/?panel=app', '/?page=/profile']) {
+        await page.goto(`http://filament.test${url}`)
+        await expect(toggles.nth(0)).toHaveAttribute('aria-expanded', 'true')
+    }
+    await page.goto('http://filament.test/?page=/settings?tab=billing')
+    await expect(toggles.nth(0)).toHaveAttribute('aria-expanded', 'false')
+    await page.evaluate(() => {
+        for (const key of Object.keys(localStorage))
+            localStorage.setItem(key, 'corrupt')
+    })
+    await page.reload()
+    await expect(toggles.nth(0)).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('`Section` remains usable when browser storage is unavailable', async (context) => {
+    const page = await renderDisclosure(
+        context,
+        form([
+            section('settings.advanced', {
+                collapsed: true,
+                collapsePersistenceKey: 'advanced',
+            }),
+        ]),
+        { blockedStorage: true },
+    )
+    const toggle = page.getByRole('button', { name: 'Advanced', exact: true })
+    await toggle.click()
+    await page.getByLabel('Billing email').fill('private@example.com')
+    await toggle.click()
+    await toggle.click()
+    await expect(page.getByLabel('Billing email')).toHaveValue(
+        'private@example.com',
+    )
+})
+
+test('`Section` reveals nested invalid content, focuses the first invalid field, and submits collapsed values without changing stored preferences', async (context) => {
+    const page = await renderDisclosure(
+        context,
+        form([
+            section(
+                'settings.outer',
+                { heading: 'Account', collapsePersistenceKey: 'account' },
+                [
+                    {
+                        type: 'slot',
+                        key: 'settings.outer.header',
+                        props: { slot: 'header' },
+                        schema: [input('reference', 'Header reference')],
+                    },
+                    section('settings.outer.inner', {
+                        heading: 'Contact',
+                        collapsePersistenceKey: 'contact',
+                    }),
+                ],
+            ),
+        ]),
+    )
+    const requests = []
+    await page.route('http://filament.test/methods', async (route) => {
+        const request = route.request().postDataJSON()
+        requests.push(request)
+        await route.fulfill({
+            json: {
+                result: null,
+                errors:
+                    requests.length === 1
+                        ? { reference: 'Enter a reference.' }
+                        : { email: 'Enter a valid billing email.' },
+            },
+        })
+    })
+    const outer = page.getByRole('button', { name: 'Account', exact: true })
+    const inner = page.getByRole('button', { name: 'Contact', exact: true })
+    await page.getByLabel('Billing email').fill('invalid')
+    await inner.click()
+    await outer.click()
+    const preferences = await page.evaluate(() =>
+        Object.fromEntries(Object.entries(localStorage)),
+    )
+    await page.getByRole('button', { name: 'Save settings' }).click()
+    await expect(page.getByLabel('Header reference')).toBeFocused()
+    await expect(outer).toHaveAttribute('aria-expanded', 'false')
+    await page.getByRole('button', { name: 'Save settings' }).click()
+    await expect(outer).toHaveAttribute('aria-expanded', 'true')
+    await expect(inner).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByLabel('Billing email')).toBeFocused()
+    await expect(page.getByLabel('Billing email')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+    )
+    assert.equal(requests.length, 2)
+    assert.equal(requests[0].state.email, 'invalid')
+    assert.deepEqual(
+        await page.evaluate(() =>
+            Object.fromEntries(Object.entries(localStorage)),
+        ),
+        preferences,
+    )
+    await outer.click()
+    await page.getByRole('button', { name: 'Save settings' }).click()
+    await expect(page.getByLabel('Billing email')).toBeFocused()
+    assert.equal(requests.length, 3)
+})
+
+for (const opening of ['validation', 'trigger', 'interrupted', 'typing']) {
+    const scenario =
+        opening === 'typing'
+            ? 'preserves focus when typing continues after Enter submission'
+            : opening === 'interrupted'
+              ? 'preserves focus when the user edits another field during opening'
+              : `waits for ${opening}-initiated opening before focusing a new validation error`
+    test(`\`Section\` ${scenario}`, async (context) => {
+        const page = await renderDisclosure(
+            context,
+            form([
+                input('mode', 'Mode'),
+                section('settings.advanced', { collapsed: true }),
+            ]),
+        )
+        await page.addStyleTag({
+            content: `
+                [data-slot="collapsible-panel"] {
+                    height: var(--collapsible-panel-height);
+                    overflow: hidden;
+                    transition: height 1s ease-out;
+                }
+                [data-slot="collapsible-panel"]:is([data-starting-style], [data-ending-style]) {
+                    height: 0;
+                }
+            `,
+        })
+        let submissions = 0
+        await page.route('http://filament.test/methods', (route) =>
+            route.fulfill({
+                json: {
+                    result: null,
+                    errors: { email: `Validation response ${++submissions}` },
+                },
+            }),
+        )
+        const toggle = page.getByRole('button', {
+            name: 'Advanced',
+            exact: true,
+        })
+        const save = page.getByRole('button', { name: 'Save settings' })
+        const email = page.getByLabel('Billing email')
+        const panelId = await toggle.getAttribute('aria-controls')
+        await (opening === 'validation' ? save : toggle).click()
+        await page.waitForFunction(
+            (panelId) =>
+                document.getElementById(panelId).getAnimations().length > 0,
+            panelId,
+        )
+        await page.evaluate((panelId) => {
+            for (const animation of document
+                .getElementById(panelId)
+                .getAnimations()) {
+                animation.pause()
+            }
+        }, panelId)
+
+        const mode = page.getByLabel('Mode')
+        if (opening === 'typing') await mode.press('Enter')
+        else await save.click()
+        await expect(
+            page.getByText(
+                `Validation response ${opening === 'validation' ? 2 : 1}`,
+                { exact: true },
+            ),
+        ).toBeVisible()
+        await expect(email).not.toBeFocused()
+        const editing = opening === 'interrupted' || opening === 'typing'
+        if (editing) await mode.fill('editing')
+        await page.evaluate((panelId) => {
+            for (const animation of document
+                .getElementById(panelId)
+                .getAnimations()) {
+                animation.finish()
+            }
+        }, panelId)
+        await page.evaluate(
+            () =>
+                new Promise((resolve) =>
+                    requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                ),
+        )
+        await expect(editing ? mode : email).toBeFocused()
+    })
+}

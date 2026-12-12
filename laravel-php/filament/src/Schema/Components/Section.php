@@ -20,6 +20,15 @@ class Section extends Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isAside = false;
 
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isCollapsible = false;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isCollapsed = false;
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
+    protected string | Expression | Closure | null $collapsePersistenceKey = null;
+
     /** @param string | Expression<string> | Closure $heading */
     public function __construct(protected string | Expression | Closure $heading = '') {}
 
@@ -57,6 +66,30 @@ class Section extends Component
     public function aside(bool | Expression | Closure $condition = true): static
     {
         $this->isAside = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function collapsible(bool | Expression | Closure $condition = true): static
+    {
+        $this->isCollapsible = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function collapsed(bool | Expression | Closure $condition = true): static
+    {
+        $this->isCollapsed = $condition;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string | null> | Closure | null $key */
+    public function collapsePersistenceKey(string | Expression | Closure | null $key): static
+    {
+        $this->collapsePersistenceKey = $key;
 
         return $this;
     }
@@ -99,6 +132,18 @@ class Section extends Component
 
         if ($this->isAside !== false) {
             $props['aside'] = (bool) $context->prop('aside', $this->isAside, $this);
+        }
+
+        if ($this->isCollapsible !== false) {
+            $props['collapsible'] = (bool) $context->prop('collapsible', $this->isCollapsible, $this);
+        }
+
+        if ($this->isCollapsed !== false) {
+            $props['collapsed'] = (bool) $context->prop('collapsed', $this->isCollapsed, $this);
+        }
+
+        if ($this->collapsePersistenceKey !== null) {
+            $props['collapsePersistenceKey'] = $context->prop('collapsePersistenceKey', $this->collapsePersistenceKey, $this);
         }
 
         return $props;

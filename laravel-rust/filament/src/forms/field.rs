@@ -163,9 +163,8 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         BTreeMap::new()
     }
 
-    /// What's wrong with the field's setup, each as a sentence about the field, such as
-    /// "it has `default()`, which a multiple select doesn't support". The panel's startup check
-    /// reports them. None by default.
+    /// Each problem with the field's setup, as a sentence about the field. The panel reports
+    /// these at startup. None by default.
     fn problems(&self) -> Vec<String> {
         Vec::new()
     }

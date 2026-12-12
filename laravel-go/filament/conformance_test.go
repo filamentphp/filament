@@ -540,9 +540,11 @@ func conformanceFixture() *filament.Panel {
 		}),
 		conformanceCombinations(),
 		subjectConformancePage(),
+		selectDefaultsConformancePage(),
 		persistenceConformancePage(),
 		conformanceSelects(),
 		conformanceSections(),
+		conformanceSectionCollapse(),
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
@@ -1096,6 +1098,37 @@ func textInputsConformancePage() *filament.Page {
 	}
 
 	return filament.NewPage("text-inputs").Schema([]filament.Component{
+		filament.NewForm("clipboard").Schema([]filament.Component{
+			filament.NewTextInput("mode").Live(true),
+			filament.NewTextInput("defaults"),
+			filament.NewTextInput("fixed").Copyable(true).CopyMessage("Reference copied").CopyMessageDuration(3500.5),
+			filament.NewTextInput("callback").
+				Copyable(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "enabled", nil }).
+				CopyMessage(func(ctx *filament.Context) (string, error) {
+					if ctx.String("mode") == "enabled" {
+						return "Ready", nil
+					}
+
+					return "Waiting", nil
+				}).
+				CopyMessageDuration(func(ctx *filament.Context) (float64, error) {
+					if ctx.String("mode") == "enabled" {
+						return 3000, nil
+					}
+
+					return 1000, nil
+				}),
+			filament.NewTextInput("expression").
+				Copyable(filament.State("mode").Is("enabled")).
+				CopyMessage(filament.When(filament.State("mode").Is("enabled"), "Ready", "Waiting")).
+				CopyMessageDuration(filament.When(filament.State("mode").Is("enabled"), 3000.0, 1000.0)),
+			filament.NewTextInput("reset").
+				Copyable(func(*filament.Context) (bool, error) { panic("replaced clipboard callback ran") }).
+				CopyMessage(func(*filament.Context) (string, error) { panic("replaced message callback ran") }).
+				CopyMessageDuration(func(*filament.Context) (float64, error) { panic("replaced duration callback ran") }).
+				Copyable(true).CopyMessage("Copied!").CopyMessageDuration(2000),
+			filament.NewTextInput("disabled").Copyable(true).CopyMessage("Kept").CopyMessageDuration(4000).Copyable(false).Disabled(true),
+		}),
 		recordingConformanceForm("suggestions",
 			filament.NewTextInput("manufacturer").Datalist([]string{"BMW", "Ford", "Toyota"}).Live(true),
 			models(),
@@ -1486,6 +1519,37 @@ func conformanceSections() *filament.Page {
 				Aside(func(ctx *filament.Context) (bool, error) { return ctx.String("layout") == "aside", nil }),
 		}),
 	})
+}
+
+func conformanceSectionCollapse() *filament.Page {
+	return filament.NewPage("section-collapse").Schema([]filament.Component{recordingConformanceForm("collapse",
+		filament.NewTextInput("mode").Default("closed").Live(true),
+		filament.NewSection("Fixed").Key("fixed").Collapsible(true).Collapsed(true).CollapsePersistenceKey("billing").
+			Header([]filament.Component{filament.NewTextInput("note").Default("Header").Required(true)}).
+			Schema([]filament.Component{filament.NewTextInput("name").Default("Ada").FillUsing(func(_ *filament.Context, value any) (any, error) { return "Filled " + value.(string), nil }).Required(true)}).
+			Footer([]filament.Component{filament.NewTextInput("note").Default("Footer").Required(true)}),
+		filament.NewSection("Initial only").Collapsed(true).Collapsible(false),
+		filament.NewSection("Toggle only").Collapsible(true).Collapsed(false),
+		filament.NewSection("Reset").
+			Collapsible(func(*filament.Context) (bool, error) { panic("replaced collapsible ran") }).Collapsible(false).
+			Collapsed(func(*filament.Context) (bool, error) { panic("replaced collapsed ran") }).Collapsed(false).
+			CollapsePersistenceKey(func(*filament.Context) (*string, error) { panic("replaced persistence key ran") }).CollapsePersistenceKey((*string)(nil)),
+		filament.NewSection("Empty").CollapsePersistenceKey(new("")),
+		filament.NewSection("Expression").Key("expression").
+			Collapsible(filament.State("mode").Is("closed")).
+			Collapsed(filament.State("mode").Is("closed")).
+			CollapsePersistenceKey(filament.When(filament.State("mode").Is("closed"), new("dynamic"), (*string)(nil))),
+		filament.NewSection("Callback").Key("callback").
+			Collapsible(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "closed", nil }).
+			Collapsed(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "closed", nil }).
+			CollapsePersistenceKey(func(ctx *filament.Context) (*string, error) {
+				if ctx.String("mode") == "closed" {
+					return new("dynamic"), nil
+				}
+
+				return nil, nil
+			}),
+	)})
 }
 
 // conformanceCombinations returns the page whose forms cover combinations of

@@ -144,9 +144,24 @@ A filled number or boolean becomes text; filled lists remove duplicate values. A
 
 ## Setting the default value
 
-Use `default('draft')` to choose a value when the form has none. Multiple selects start empty, ignore default callbacks and expressions, and cannot have a nonempty fixed default. Fill the form to supply initial multiple values.
+Use `default('draft')` for one choice. For a multiple select, pass an ordered list of option values:
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('topics')
+    ->multiple()
+    ->options(['news' => 'News', 'guides' => 'Guides'])
+    ->default(['guides', 'news']);
+```
 
 <DynamicSetting language="php" methods="default()" expressions="server" />
+
+Filament applies defaults only to missing values, including in new repeater items and fields added by a schema callback. Fill with `null` or `[]` to start empty. Re-rendering or switching modes won't restore choices the user removed.
+
+`fillUsing()` receives the raw default or loaded value, including an explicit `null`. With neither, a multiple select passes `[]`.
+
+Submitted defaults must match enabled options, including those returned by `resolveOptionsUsing()`.
 
 ## Setting a placeholder
 

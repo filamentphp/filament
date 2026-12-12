@@ -15,7 +15,7 @@ import { Form, FormContext } from './form'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
-import { SelectField } from './select'
+import { convertSelectValue, SelectField } from './select'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
 
@@ -25,11 +25,16 @@ registerBuiltIns({
         props: SchemaComponentProps['section'],
         children,
         _schema,
-        _key,
+        key,
         _columns,
         slots,
     ) => (
-        <Section {...props} header={slots.header} footer={slots.footer}>
+        <Section
+            {...props}
+            componentKey={key}
+            header={slots.header}
+            footer={slots.footer}
+        >
             {children}
         </Section>
     ),
@@ -49,12 +54,15 @@ registerBuiltIns({
         ),
         { convertValue: convertTextInputValue },
     ),
-    select: (
-        props: SchemaComponentProps['select'],
-        _children,
-        _schema,
-        key,
-    ) => <SelectField {...props} componentKey={key} />,
+    select: Object.assign(
+        (
+            props: SchemaComponentProps['select'],
+            _children: ReactNode,
+            _schema: SchemaComponent[],
+            key: string,
+        ) => <SelectField {...props} componentKey={key} />,
+        { convertValue: convertSelectValue },
+    ),
     repeater: (
         props: SchemaComponentProps['repeater'],
         children,
@@ -87,6 +95,9 @@ export function Schema({
 }) {
     const values = useContext(FormContext)?.shownValues ?? noValues
     const keys = renderKeys(schema)
+    const isVisible = (node: SchemaComponent) =>
+        !node.hidden &&
+        !(node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
 
     return (
         <div
@@ -126,15 +137,7 @@ export function Schema({
                         !child.hidden &&
                         typeof child.props.slot === 'string'
                     ) {
-                        const visible = (child.schema ?? []).some(
-                            (node) =>
-                                !node.hidden &&
-                                !(
-                                    node.hiddenWhen &&
-                                    evaluate(node.hiddenWhen, values) === true
-                                ),
-                        )
-                        if (visible) {
+                        if (isVisible(child) && child.schema?.some(isVisible)) {
                             slots[child.props.slot] = (
                                 <Schema schema={[child]} />
                             )
@@ -146,7 +149,7 @@ export function Schema({
                     <Fragment key={keys[index]}>
                         {render(
                             props,
-                            body.length > 0 && (
+                            body.some(isVisible) && (
                                 <Schema
                                     schema={body}
                                     columns={component.schemaColumns}
