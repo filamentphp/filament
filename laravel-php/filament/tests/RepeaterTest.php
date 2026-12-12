@@ -146,6 +146,28 @@ it('maps handler indexes through nested `simple()` repeaters while keeping field
     ]);
 });
 
+it('maps a shared repeater path once and keeps ambiguous errors off individual rows', function (bool $simple, bool $reverse): void {
+    $rows = static fn (string $key): Repeater => $simple
+        ? Repeater::make('members')->key($key)->simple(TextInput::make('name'))
+        : Repeater::make('members')->key($key)->schema([TextInput::make('name')]);
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            $rows('one'),
+            $rows('two')->submitUsing(static fn (array $value): array => $reverse ? array_reverse($value) : $value),
+        ])->submitUsing(static function (array $data) use ($simple, $reverse): never {
+            $expected = $simple ? ['Bob', 'Ann'] : [['name' => 'Bob'], ['name' => 'Ann']];
+            expect($data['members'])->toBe($reverse ? array_reverse($expected) : $expected);
+
+            throw ValidationException::withMessages([($simple ? 'members.0' : 'members.0.name') => 'First']);
+        }),
+    ])])->register();
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'members' => ['1', '0'], 'members.1.name' => 'Bob', 'members.0.name' => 'Ann',
+    ]])->assertOk()->assertExactJson($reverse
+        ? ['result' => null, 'formErrors' => ['First']]
+        : ['result' => null, 'errors' => ['members.1.name' => 'First']]);
+})->with([false, true])->with([false, true]);
+
 it('returns only form errors when a collection transform changes item order or a submitted index is invalid', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->schema([

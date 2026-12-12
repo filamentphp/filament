@@ -1005,29 +1005,41 @@ class Form extends Component
             $field = $entry->component;
 
             if ($field->getItemSchema() !== null) {
-                $values->set($entry->path, Items::skeleton(Items::keyed($value), $field->getItemIdentity()));
-                $collections[] = $entry;
+                if (! isset($collections[$entry->path])) {
+                    $values->set($entry->path, Items::skeleton(Items::keyed($value), $field->getItemIdentity()));
+                }
+                $collections[$entry->path][] = $entry;
             } else {
                 $values->set($entry->path, $field->submitValue($entry->context($context, $state), $value));
             }
         }
 
-        foreach (array_reverse($collections) as $entry) {
+        // Components can share a state path. Project its keyed rows to a list only once, after all descendants.
+        foreach (array_reverse($collections) as $entries) {
+            $path = $entries[0]->path;
             /** @var Field $field */
-            $field = $entry->component;
-            $keyed = Items::keyed($values->get($entry->path));
+            $field = $entries[0]->component;
+            $keyed = Items::keyed($values->get($path));
             $items = array_values($keyed);
 
             // A simple repeater's items each become the value of the one field they hold.
             if (($name = $field->getSimpleItem()) !== null) {
                 $items = array_map(static fn (array $item): mixed => Arr::get($item, $name), $items);
             }
-            $transformed = $field->submitValue($entry->context($context, $state), $items);
-            $values->set($entry->path, $transformed);
+            $transformed = $items;
+            $canMap = true;
+
+            foreach (array_reverse($entries) as $entry) {
+                /** @var Field $field */
+                $field = $entry->component;
+                $transformed = $field->submitValue($entry->context($context, $state), $transformed);
+                $canMap = $canMap && $field->getSimpleItem() === $name && $transformed === $items;
+            }
+            $values->set($path, $transformed);
 
             // A collection transform can reorder or replace items, even when the count stays the same.
-            if ($transformed === $items) {
-                $itemPaths[$entry->path] = array_map(static fn (string | int $key): string => (string) $key . ($name === null ? '' : '.' . $name), array_keys($keyed));
+            if ($canMap) {
+                $itemPaths[$path] = array_map(static fn (string | int $key): string => (string) $key . ($name === null ? '' : '.' . $name), array_keys($keyed));
             }
         }
 
