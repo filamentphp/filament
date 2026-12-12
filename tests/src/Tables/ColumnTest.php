@@ -35,7 +35,9 @@ use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Component;
 use PHPUnit\Framework\AssertionFailedError;
@@ -74,6 +76,28 @@ describe('rendering and sorting', function (): void {
             ->sortTable('title', 'desc')
             ->assertCanSeeTableRecords($sortedDesc, inOrder: true);
     });
+
+    it('uses the model key to break ties when sorting by a joined table key', function (): void {
+        $authors = User::factory()->count(2)->create();
+        $posts = collect([0, 1, 1, 0])->map(static fn (int $authorIndex): Post => Post::factory()->for($authors[$authorIndex], 'author')->create());
+        Table::configureUsing(static fn (Table $table): Table => $table
+            ->defaultSort(static fn (Builder $query): Builder => $query
+                ->join('users', 'users.id', '=', 'posts.author_id')
+                ->select('posts.*')
+                ->orderByDesc('users.id'), 'desc'));
+
+        livewire(PostsTable::class)
+            ->assertCanSeeTableRecords([$posts[2], $posts[1], $posts[3], $posts[0]], inOrder: true);
+    });
+
+    it('preserves schema-qualified model key sorts on SQL Server', function (): void {
+        $posts = Post::factory()->count(3)->create();
+        Table::configureUsing(static fn (Table $table): Table => $table
+            ->defaultSort(static fn (Builder $query): Builder => $query->orderByDesc('dbo.posts.id')));
+
+        livewire(PostsTable::class)
+            ->assertCanSeeTableRecords($posts->reverse(), inOrder: true);
+    })->skip(fn (): bool => DB::connection()->getDriverName() !== 'sqlsrv', 'SQL Server rejects duplicate key sorts.');
 
     it('can sort records with relationship', function (): void {
         foreach (['Birch', 'Maple', 'Birch', 'Cedar', 'Ash'] as $authorName) {
