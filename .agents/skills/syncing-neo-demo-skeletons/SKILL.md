@@ -20,7 +20,7 @@ Keep these; bring in only skeleton changes that still apply:
 
 ## Checking
 
-1. Run `git fetch origin 5.x` and work on an up-to-date 5.x, since other threads push there.
+1. Fetch the current GitHub default branch of `filamentphp/filament` and work from its latest tip. Confirm it contains the requested demos.
 2. Run `.agents/skeleton status laravel-rust laravel-go`. It lists each skeleton's commits since `.skeleton` and the files they touch, marking files the demo removed.
 3. Read each commit (`git -C "${XDG_CACHE_HOME:-$HOME/.cache}/filament-skeletons/<laravel-rust|laravel-go>" show <commit>`) and decide whether it applies given the cuts above.
 4. A change that needs a framework release the demo doesn't have yet waits. Check the released version (crates.io for `laravel-rust`, the `go.laravel.com` tags) before deciding.
@@ -28,7 +28,7 @@ Keep these; bring in only skeleton changes that still apply:
 
 ## Applying
 
-1. Fetch 5.x again, then run `.agents/skeleton apply laravel-rust|laravel-go [commit]` with no uncommitted changes in the demo. It applies only the skeleton's changes since `.skeleton` with a three-way merge, stages them, skips files the demo removed and lock files, keeps files the skeleton deletes but the demo changed (delete them yourself if the demo should follow; when the skeleton renamed one, move the demo's changes into the new file and delete the old one), and moves `.skeleton` to `commit` (default: the skeleton's latest).
+1. Fetch the target branch again, then run `.agents/skeleton apply laravel-rust|laravel-go [commit]` with no uncommitted changes in the demo. It applies only the skeleton's changes since `.skeleton` with a three-way merge, stages them, skips files the demo removed and lock files, keeps files the skeleton deletes but the demo changed (delete them yourself if the demo should follow; when the skeleton renamed one, move the demo's changes into the new file and delete the old one), and moves `.skeleton` to `commit` (default: the skeleton's latest).
 2. If the patch can't apply at all, nothing is applied and `.skeleton` stays put; fix the cause, commit the fix, and run it again.
 3. Resolve conflicts by keeping the demo's deliberate changes and taking the rest of the skeleton's change, then `git add` the files. Revert what the proposal rejected with `git restore --staged --worktree <paths>`.
 4. When a change has to wait, pass the commit before it to `apply`, so `.skeleton` stays behind it and `status` keeps listing it until it can land. This also holds back every later commit, so apply those by hand if they can't wait. Never move `.skeleton` past a change that wasn't brought in or deliberately rejected.
@@ -41,4 +41,4 @@ Keep these; bring in only skeleton changes that still apply:
 - Frontend changes: `npm run types:check` and `npm run check` in each changed demo.
 - Run `.agents/demo restart laravel-rust laravel-go` to build and serve the demos, then check `/admin` in each in the browser. Building separately while serving can blank the page.
 
-Report what changed, what was skipped and what waits, with the skeleton commits each demo is now synced to, and ask before pushing to 5.x.
+Report what changed, what was skipped and what waits, with the skeleton commits each demo is now synced to, and ask before pushing.
