@@ -69,6 +69,10 @@ Callbacks receive the native `$subject`, or `null` during creation. A related ma
 
 Fields infer their Eloquent attribute from their name. Set `TextInput::make('headline')->attribute('title')` when the form's state name differs from the model attribute. A layout's `statePath()` nests the form data; it does not select another model or change the inferred attribute name. Configure a relationship explicitly to change the model scope. Attribute names must be native identifiers; dotted JSON attribute mappings are not provided.
 
+If the browser omits an editable input, Filament fills it from the authorized record. This also applies when a schema callback adds the input. For example, if the user selects **Rename** and saves before the title input appears, Filament uses the saved title. A stored `null` also takes precedence over `default()`. New records and missing attributes use the field's default.
+
+The same rule applies to owned records. After a reorder, each repeater item takes its values from the record identified by its `_record` selector. Filament keeps browser edits, including an explicit `null`, unless a hook or writing method sets a new value. It applies the field's `fillUsing()` to loaded values and defaults, never to those edits or writes.
+
 Use `submitted(false)` to load a field without writing it, including helper fields that have no model attribute. The field still validates. Hidden and disabled submission rules continue to apply. Missing submitted paths leave existing attributes unchanged. A primary-key field must use `submitted(false)`; an attempted primary-key write is rejected at submission. Eloquent casts, mutators and model events apply normally.
 
 Use `value('user_id', $callback)` for a server-owned attribute that need not appear in form state. It runs after mapped assignments, overriding input for the same attribute. An expression reading editable state does not make that state trusted.

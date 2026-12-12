@@ -221,7 +221,7 @@ class Form extends Component
                 }
 
                 if (! $has && $this->persistence !== null) {
-                    $hasRecordScope = $filling || $field->getRelationship() !== null;
+                    $hasRecordScope = $filling || $field->getItemSchema() === null || $field->getRelationship() !== null;
 
                     if ($hasRecordScope || isset($restore[$entry->path])) {
                         foreach (array_reverse($entry->ancestors) as $ancestor) {
@@ -378,6 +378,10 @@ class Form extends Component
                 }
 
                 if (! $values->has($path)) {
+                    if ($values instanceof HookState && $field !== null && $field->getItemSchema() === null) {
+                        return $values->retainedScalar($path);
+                    }
+
                     return [false, null];
                 }
 
@@ -636,7 +640,7 @@ class Form extends Component
         }
 
         if ($this->persistence !== null && ($hooked > 0 || $method !== null)) {
-            $state = new HookState($state->all());
+            $state = new HookState($state->all(), $request['state']);
         }
 
         foreach ($hooked > 0 ? $updated : [] as $path) {
@@ -706,7 +710,7 @@ class Form extends Component
                 }
 
                 if ($before->get($path) === $state->get($path) && array_all($fields[$path] ?? [], static fn (ResolvedComponent $entry): bool => $entry->isAttributeCollection())) {
-                    $state->revealRelationship($path, $request['state']);
+                    $state->revealRelationship($path);
                 }
             }
         }

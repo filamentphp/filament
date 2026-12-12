@@ -56,7 +56,7 @@ Request `$old`, or use `$context->old()`, for the previous value. A missing or `
 
 ### Running a hook on a component
 
-Sections and custom components accept `afterStateUpdated()` too. Their hooks run after the changed fields' hooks, once per component, innermost first. A container hook's old value is `null`. Dynamic schemas resolve again as hooks change state, and newly appearing fields get defaults.
+Sections and custom components accept `afterStateUpdated()` too. Their hooks run after the changed fields' hooks, once per component, innermost first. A container hook's old value is `null`. Dynamic schemas resolve again as hooks change state.
 
 ## Rendering only some components again
 
@@ -68,4 +68,6 @@ When several fields change, their requested targets combine. If any requests a f
 
 ## Resolving child schemas
 
-A form's schema stays fixed, but a section or custom component inside it accepts a `schema()` callback. The callback reads state relative to that component's container, and returned fields nest under its `statePath()`. A field removed from the active branch leaves validation and submission; a new field starts with its default. [Repeater item schemas](04-repeater.md#choosing-each-items-fields) can also change based on each item's values. Do not use browser-selected branches as an authorization policy.
+A form's schema stays fixed, but a section or custom component inside it accepts a `schema()` callback. The callback reads state relative to that component's container, and returned fields nest under its `statePath()`. [Repeater item schemas](04-repeater.md#choosing-each-items-fields) can also change based on each item's values. Do not use browser-selected branches as an authorization policy.
+
+Removing a field from the active branch excludes it from validation and submission. When a field appears, a hook or writing method can set its value. Otherwise, [Eloquent edit forms](07-persistence.md#mapping-allowed-attributes) keep any edit the browser sends, including `null`, then look for a stored attribute before falling back to `default()`.

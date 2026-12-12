@@ -60,7 +60,7 @@ Each argument (`condition`, `copyMessage` and `copyMessageDuration`) accepts a f
 
 ## Setting the default value
 
-Use `default('Acme Studio')` when the form's fill has no value for the field. An explicit `null` in the fill replaces the default. A newly introduced field, such as one in a new repeater item, also uses its default.
+Use `default('Acme Studio')` when the form's fill has no value for the field, such as in a new repeater item. On an [Eloquent edit form](07-persistence.md#mapping-allowed-attributes), the stored attribute takes precedence over the default, even if it's `null` or the input appears later.
 
 <DynamicSetting language="php" methods="default()" expressions="server" />
 

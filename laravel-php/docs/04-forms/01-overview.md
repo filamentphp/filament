@@ -45,7 +45,7 @@ You can use [text inputs](02-text-input.md), [selects](03-select.md) and nested 
 
 <DynamicSetting language="php" methods="fillUsing()" expressions="none" />
 
-Fields missing from the fill use `default()`. An explicit `null` replaces the default and stays `null`. Text inputs convert filled numbers and booleans to text. A field newly added by a dynamic section uses its default too.
+Fields missing from the fill use `default()`. An explicit `null` replaces the default and stays `null`. Text inputs convert filled numbers and booleans to text. When a dynamic section adds a field, [Eloquent persistence](07-persistence.md#mapping-allowed-attributes) checks the record for a stored value before using the default.
 
 ## Submitting a form
 
@@ -182,7 +182,7 @@ TextInput::make('support_email')
 
 <DynamicSetting language="php" methods="fillUsing()" expressions="none" />
 
-The callback receives the raw loaded value or default as `$value`, including an explicit `null`. It does not run on browser edits, hook-written values or a hook's old value. A newly introduced field uses it when its default fills in. Keep it free of side effects: protected values and successful submissions can reload the form. Calling it again replaces the previous callback.
+The callback receives the raw loaded value or default as `$value`, including an explicit `null`. This also applies when a schema callback adds a field. It does not run on browser edits, hook-written values or a hook's old value. Keep it free of side effects: protected values and successful submissions can reload the form. Calling it again replaces the previous callback.
 
 Fields fill in schema order. A callback reading a sibling sees its transformed value if that sibling has already filled, otherwise its raw loaded value or no value if it has no loaded value. Place dependencies earlier in the schema, or normalize shared source data in the form's `fillUsing()`.
 
