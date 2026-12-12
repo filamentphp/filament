@@ -834,6 +834,42 @@ test('`FormUpdates.write()` runs writes queued back to back in turn, each with t
     assert.deepEqual(form.values().members, ['x', 'z', 'y'])
 })
 
+test('`FormUpdates.write()` cancels queued item changes when a partial update replaces the record, including nested additions', async () => {
+    const form = harness(
+        { members: ['a'], 'members.a.id': 7, 'members.a.links': [] },
+        [
+            {
+                key: 'team',
+                type: 'record-list',
+                props: { name: 'members', itemIdentity: 'id' },
+                schema: [
+                    {
+                        type: 'row',
+                        props: { item: 'a' },
+                        schema: [
+                            { key: 'links', type: 'list', props: { name: 'members.a.links' } },
+                        ],
+                    },
+                ],
+            },
+        ],
+    )
+    form.set('filter', 'new')
+    const update = form.updates.update()
+    const cancelled = [
+        form.updates.write('team', 'delete', { item: 'a' }),
+        form.updates.write('team', 'reorder', { items: ['a'] }),
+        form.updates.write('team', 'add', { after: 'a' }),
+        form.updates.write('links', 'add', {}),
+    ].map((write) => assert.rejects(write, /list changed/))
+    await tick()
+    form.requests[0].resolve({ result: null, state: { 'members.a.id': 8 } })
+    await update
+    await tick()
+    assert.equal(form.requests.length, 1)
+    await Promise.all(cancelled)
+})
+
 test("`FormUpdates.write()` drops the values of a repeater's deleted items, so they aren't sent again", async () => {
     const form = harness({
         members: ['x', 'y'],

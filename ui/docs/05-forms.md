@@ -20,7 +20,7 @@ Live updates, [writing methods](custom-components#changing-the-forms-state-from-
 
 When the server changes a value, the form takes it unless the user has edited it since the request started. When a list, such as a repeater's, loses items, the values inside those items go too.
 
-After a successful submit, the form uses the values the server reloads. Edits made while saving stay, except inside a list whose item keys changed, where a key may now belong to another item.
+After a successful submit, the form uses the values the server reloads. Edits made while saving stay, except inside a list whose item keys changed, where a key may now belong to another item. If a list's keys or record identities change, the form cancels queued operations on its items. Users can still add an item to the end of the list while saving.
 
 If the save succeeds but the form can't reload, the user sees a persistent confirmation and must reload the page before making further changes. The form stops queued writes, including additional submissions. If you build a custom backend, return `{ "result": null, "savedWithoutReload": true }` only when you know the save succeeded. A lost connection alone doesn't tell you whether a write succeeded.
 

@@ -176,13 +176,35 @@ export class FormUpdates {
         call: Call,
         batch?: number,
     ): Promise<MethodResponse<unknown> | null> {
+        const schema = call.component && this.options.schema?.()
+        const values = schema && this.options.values()
+
         // Another request may already have sent this batch by the time a
         // debounce or blur reaches the front of the queue. Leave newer edits alone.
-        const task = this.queue.then(() =>
-            batch === undefined || batch === this.batch
-                ? this.send(call)
-                : null,
-        )
+        const task = this.queue.then(() => {
+            if (batch !== undefined && batch !== this.batch) return null
+
+            if (schema && values && !this.destroyed.signal.aborted) {
+                const current = this.options.values()
+                const rendered = this.options.schema!()
+
+                if (
+                    (current !== values || rendered !== schema) &&
+                    !sameValue(
+                        writeTarget(call, schema, values) ?? [],
+                        writeTarget(call, rendered, current) ?? [],
+                    )
+                ) {
+                    const failure = new FormResponseError(
+                        'The list changed. Check the items and try again.',
+                    )
+                    this.options.failed(failure)
+                    throw failure
+                }
+            }
+
+            return this.send(call)
+        })
         this.queue = task.catch(() => {})
 
         return task
@@ -365,6 +387,45 @@ export class FormUpdates {
         } finally {
             this.applying = undefined
         }
+    }
+}
+
+/** The item keys and record selectors a queued write depends on, including outer lists. */
+function writeTarget(
+    call: Call,
+    schema: SchemaComponent[],
+    values: Record<string, FormValue>,
+): FormValue[] | undefined {
+    for (const node of schema) {
+        if (node.hidden) continue
+
+        const own = node.key === call.component
+        const target = own ? [] : writeTarget(call, node.schema ?? [], values)
+        if (!target) continue
+
+        // Appending an item doesn't refer to any existing key in this list.
+        if (own && !Object.keys(call.arguments ?? {}).length) return target
+
+        if (
+            'name' in node.props &&
+            typeof node.props.name === 'string' &&
+            node.schema?.some((child) => 'item' in child.props)
+        ) {
+            const { name, itemIdentity } = node.props
+            const items = ownValue(values, name)
+            target.push(name, items ?? null)
+
+            if (typeof itemIdentity === 'string' && Array.isArray(items)) {
+                for (const item of items) {
+                    if (typeof item !== 'string') continue
+
+                    const path = `${name}.${item}.${itemIdentity}`
+                    target.push(ownValue(values, path) ?? null)
+                }
+            }
+        }
+
+        return target
     }
 }
 

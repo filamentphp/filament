@@ -457,6 +457,51 @@ test('`RepeaterField` focuses the added member when a preceding submit replaces 
     await expect(names.last()).toHaveValue('Bob')
 })
 
+test('`RepeaterField` does not delete the member who inherited a queued delete’s key', async (context) => {
+    const saving = Promise.withResolvers()
+    context.after(() => saving.resolve())
+    const requests = []
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            requests.push(route.request().postDataJSON())
+            await saving.promise
+            return route.fulfill({
+                json: {
+                    result: null,
+                    submitted: {
+                        state: {
+                            members: ['0', '1'],
+                            'members.0.name': 'Bob',
+                            'members.1.name': 'Ada',
+                        },
+                        schema: [repeater(['0', '1'])],
+                    },
+                },
+            })
+        },
+        {
+            state: {
+                members: ['1', '0'],
+                'members.1.name': 'Bob',
+                'members.0.name': 'Ada',
+            },
+        },
+    )
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect.poll(() => requests.length).toBe(1)
+    const remove = page.getByRole('button', { name: 'Delete item 1 of members' })
+    await remove.click()
+    await expect(remove).toBeDisabled()
+    saving.resolve()
+    await expect(remove).toBeEnabled()
+    assert.equal(requests.length, 1)
+    await expect(page.getByRole('alert')).not.toBeEmpty()
+    await remove.click()
+    await expect.poll(() => requests.length).toBe(2)
+    assert.equal(requests[1].arguments.item, '0')
+})
+
 test('`RepeaterItem` retains focus and edited values when moved to either boundary', async (context) => {
     const requests = []
     const page = await renderRepeater(
