@@ -9,6 +9,7 @@ use Illuminate\Bus\Batchable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Query\Grammars\PostgresGrammar;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
@@ -136,6 +137,15 @@ class PrepareCsvExport implements ShouldQueue
         }
 
         $chunkKeySize = $this->chunkSize * 10;
+
+        if (
+            ($query->getQuery()->getGrammar() instanceof PostgresGrammar) &&
+            collect($query->getQuery()->orders)->every(
+                static fn (array $order): bool => in_array($order['column'] ?? null, [$keyName, $qualifiedKeyName], true),
+            )
+        ) {
+            $query->reorder($qualifiedKeyName, $query->getQuery()->orders[0]['direction'] ?? 'asc');
+        }
 
         $baseQuery = $query->toBase();
 
