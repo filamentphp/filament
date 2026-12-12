@@ -20,6 +20,7 @@ use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Entry;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Gap;
 use Filament\Schema\HeadingLevel;
 use Filament\Schema\Method;
@@ -430,44 +431,44 @@ class ConformanceFixture
         ]);
 
         return Page::make('entries')->schema($schema->components([
-            Entry::make('customer.contacts.0.display_name')->key('customer')->data($data)
+            TextEntry::make('customer.contacts.0.display_name')->key('customer')->data($data)
                 ->default(static fn (): never => throw new RuntimeException('Unexpected entry default'))
                 ->inlineLabel()->alignment(Alignment::End)
                 ->tooltip(static fn (string $value): string => 'Customer: ' . $value)
                 ->url('/customers/42')->openUrlInNewTab()
                 ->slot('belowLabel', [Text::make('Primary contact')]),
-            Entry::make('count')->value(0)->default(9)->placeholder('Unknown')->hiddenLabel(),
-            Entry::make('enabled')->value(false)->default(true),
-            Entry::make('plan')->data(['plan' => 'Private'])->value(null)->default('Standard')
+            TextEntry::make('count')->value(0)->default(9)->placeholder('Unknown')->hiddenLabel(),
+            TextEntry::make('enabled')->value(false)->default(true),
+            TextEntry::make('plan')->data(['plan' => 'Private'])->value(null)->default('Standard')
                 ->tooltip(static fn (string $value): string => 'Plan: ' . $value),
-            Entry::make('missing')->data($data)->placeholder('Not provided'),
-            Entry::make('secret')->key('secret')->hidden()
+            TextEntry::make('missing')->data($data)->placeholder('Not provided'),
+            TextEntry::make('secret')->key('secret')->hidden()
                 ->value(static fn (): never => throw new RuntimeException('Hidden entry evaluated'))
                 ->slot('afterContent', static fn (): never => throw new RuntimeException('Hidden slot evaluated')),
             ConformanceScore::make('rating')->value(4)->maximum(5),
-            Entry::make('boundary')->value(9007199254740991),
-            Entry::make('identifier')->value(9007199254740993),
-            Entry::make('negative')->default(-9007199254740993),
+            TextEntry::make('boundary')->value(9007199254740991),
+            TextEntry::make('identifier')->value(9007199254740993),
+            TextEntry::make('negative')->default(-9007199254740993),
             static::recordingForm('edit', [
                 TextInput::make('city'),
-                Entry::make('summary')->value(static fn (Context $context): string => 'City: ' . $context->getString('city'))
+                TextEntry::make('summary')->value(static fn (Context $context): string => 'City: ' . $context->getString('city'))
                     ->label(Expression::when(Expression::state('city')->is('York'), then: 'Office', otherwise: 'Location')),
             ], initial: ['city' => 'Bath']),
             Section::make('Account')->key('account')->schema(Schema::make()->entryDataPath('account')->inlineLabel()->components([
                 Section::make('Contacts')->schema(Schema::make()->entryDataPath('contacts.0')->components([
-                    Entry::make('name'),
-                    Entry::make('region')->default('Local')->tooltip(static fn (string $value): string => 'Region: ' . $value),
-                    Entry::make('name')->data(['name' => 'Override'])->inlineLabel(false),
-                    Entry::make('name')->value('   ')->placeholder('Unknown'),
+                    TextEntry::make('name'),
+                    TextEntry::make('region')->default('Local')->tooltip(static fn (string $value): string => 'Region: ' . $value),
+                    TextEntry::make('name')->data(['name' => 'Override'])->inlineLabel(false),
+                    TextEntry::make('name')->value('   ')->placeholder('Unknown'),
                     ConformanceScore::make('rating')->value(4)->maximum(5),
-                    Entry::make('secret')->hidden(static fn (): bool => true)
+                    TextEntry::make('secret')->hidden(static fn (): bool => true)
                         ->value(static fn (): never => throw new RuntimeException('Hidden entry evaluated')),
                 ])),
             ])),
-            Entry::make('name'),
-            Entry::make('account.contacts.00.name'),
-            Entry::make('missing')->value('')->default('  ')->placeholder('Unknown'),
-            Entry::make('code')->value('0')->default('other'),
+            TextEntry::make('name'),
+            TextEntry::make('account.contacts.00.name'),
+            TextEntry::make('missing')->value('')->default('  ')->placeholder('Unknown'),
+            TextEntry::make('code')->value('0')->default('other'),
         ]));
     }
 

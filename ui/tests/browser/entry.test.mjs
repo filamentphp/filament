@@ -9,7 +9,7 @@ import { expect } from 'playwright/test'
 
 function entry(label, value, settings = {}) {
     return {
-        type: 'entry',
+        type: 'text-entry',
         props: {
             label,
             value,
@@ -64,7 +64,7 @@ async function renderEntries(context, schema) {
     return page
 }
 
-test('`Entry` preserves accessible labels, keyboard hints and link destinations without wrapping contextual schemas', async (context) => {
+test('`TextEntry` preserves accessible labels, keyboard hints and link destinations without wrapping contextual schemas', async (context) => {
     const page = await renderEntries(context, [
         {
             ...entry('Customer', 'Ada', {

@@ -6,6 +6,7 @@ import {
     registerComponents,
     Schema,
     type SchemaComponent,
+    TextEntry,
     useComponentMethod,
 } from '../../../react'
 import { MethodsUrlContext } from '../../../react/call-method'
@@ -22,10 +23,10 @@ function Refresh({ componentKey }: { componentKey: string }) {
 
 registerComponents({
     summary: (props: EntryProps, children, _schema, key) => (
-        <Entry {...props}>
+        <TextEntry {...props}>
             {children}
             <Refresh componentKey={key} />
-        </Entry>
+        </TextEntry>
     ),
     score: (
         { maximum, ...props }: EntryProps & { maximum: number },

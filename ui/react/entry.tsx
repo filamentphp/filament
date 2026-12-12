@@ -16,12 +16,12 @@ export function Entry({
     openUrlInNewTab,
     children,
     slots = {},
-    renderValue = String,
+    renderValue,
 }: EntryProps & {
     children?: ReactNode
     slots?: Record<string, ReactNode>
     /** Render non-null values. The placeholder stays outside this callback. */
-    renderValue?: (value: NonNullable<EntryProps['value']>) => ReactNode
+    renderValue: (value: NonNullable<EntryProps['value']>) => ReactNode
 }) {
     const content = value === null ? placeholder : renderValue(value)
     const hasContent =

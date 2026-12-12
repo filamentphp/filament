@@ -13,13 +13,13 @@ import {
     components,
     registerBuiltIns,
 } from './components'
-import { Entry } from './entry'
 import { Form, FormContext } from './form'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
 import { Text } from './text'
+import { TextEntry } from './text-entry'
 import { convertTextInputValue, TextInputField } from './text-input'
 
 registerBuiltIns({
@@ -42,17 +42,17 @@ registerBuiltIns({
         </Section>
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
-    entry: (
-        props: SchemaComponentProps['entry'],
+    'text-entry': (
+        props: SchemaComponentProps['text-entry'],
         children,
         _schema,
         _key,
         _layout,
         slots,
     ) => (
-        <Entry {...props} slots={slots}>
+        <TextEntry {...props} slots={slots}>
             {children}
-        </Entry>
+        </TextEntry>
     ),
     form: (
         props: SchemaComponentProps['form'],

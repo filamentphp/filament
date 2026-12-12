@@ -380,7 +380,7 @@
                     "properties": {
                         "type": {
                             "type": "string",
-                            "const": "entry"
+                            "const": "text-entry"
                         },
                         "key": {
                             "type": "string",
@@ -1688,7 +1688,7 @@
                             "section",
                             "slot",
                             "text",
-                            "entry",
+                            "text-entry",
                             "form",
                             "text-input",
                             "select",
@@ -1788,7 +1788,7 @@
                 "text": {
                     "$ref": "#/definitions/TextProps"
                 },
-                "entry": {
+                "text-entry": {
                     "$ref": "#/definitions/EntryProps"
                 },
                 "form": {
@@ -1811,7 +1811,7 @@
                 "section",
                 "slot",
                 "text",
-                "entry",
+                "text-entry",
                 "form",
                 "text-input",
                 "select",

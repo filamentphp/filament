@@ -4,12 +4,12 @@ title: Read-only entries
 
 ## Introduction
 
-Use `Entry` to display a labelled value anywhere in a [schema](01-overview.md). For example, show the first contact's name from an array:
+Use `TextEntry` to display a labelled value as plain text anywhere in a [schema](01-overview.md). For example, show the first contact's name from an array:
 
 ```php
-use Filament\Schema\Components\Entry;
+use Filament\Schema\Components\TextEntry;
 
-Entry::make('customer.contacts.0.display_name')
+TextEntry::make('customer.contacts.0.display_name')
     ->data([
         'customer' => ['contacts' => [['display_name' => 'Ada']]],
     ]);
@@ -17,7 +17,7 @@ Entry::make('customer.contacts.0.display_name')
 
 The entry displays “Ada” under “Display name”. Its name is a dot-separated lookup path with zero-based list indices, not a field name or a component key. Use `key()` separately when you need to [address the entry](01-overview.md#addressing-components).
 
-Use `0`, `1`, `2` and so on for list indices. A segment such as `01` or `+1` can select a literal map key, but not a list item. Entry names and data paths must not contain empty or whitespace-only segments. `Entry::make()` also rejects names like `___` or `profile.---` that would generate a blank label.
+Use `0`, `1`, `2` and so on for list indices. A segment such as `01` or `+1` can select a literal map key, but not a list item. Entry names and data paths must not contain empty or whitespace-only segments. `TextEntry::make()` also rejects names like `___` or `profile.---` that would generate a blank label.
 
 Authorize access before returning data. Filament sends the resolved value, not the source array or object. Select a string, finite number, boolean or `null`. Selecting an entire record or list raises a `LogicException`.
 
@@ -35,7 +35,7 @@ Use `entryData()` on a `Schema` to share an array across entries. A child schema
 
 ```php
 use Filament\Schema;
-use Filament\Schema\Components\Entry;
+use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Components\Section;
 
 Schema::make()
@@ -45,13 +45,13 @@ Schema::make()
     ->entryDataPath('account')
     ->inlineLabel()
     ->components([
-        Entry::make('name'),
+        TextEntry::make('name'),
         Section::make('Primary contact')
             ->schema(Schema::make()
                 ->entryDataPath('contacts.0')
                 ->components([
-                    Entry::make('name'),
-                    Entry::make('city')
+                    TextEntry::make('name'),
+                    TextEntry::make('city')
                         ->inlineLabel(false),
                 ])),
     ]);
@@ -68,14 +68,14 @@ Use `inlineLabel(false)` on a child schema or individual entry to override an in
 Use `value()` to supply a value directly. A `default()` becomes the actual value if the selected value is missing, `null`, empty or only Unicode whitespace. A blank default resolves to `null`. A `placeholder()` is only a display hint when the value is still `null`:
 
 ```php
-use Filament\Schema\Components\Entry;
+use Filament\Schema\Components\TextEntry;
 
-Entry::make('plan')
+TextEntry::make('plan')
     ->value(null)
     ->default('Standard')
     ->tooltip(static fn (string $value): string => "Current plan: {$value}");
 
-Entry::make('account_manager')
+TextEntry::make('account_manager')
     ->placeholder('Unassigned');
 ```
 
@@ -96,7 +96,7 @@ For example, in an authenticated panel, bind the signed-in user to a section. Bi
 ```php
 use App\Models\Post;
 use App\Models\User;
-use Filament\Schema\Components\Entry;
+use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Components\Section;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -104,8 +104,8 @@ use Illuminate\Support\Facades\Gate;
 Section::make('Author')
     ->subject(static fn (Request $request): User => $request->user())
     ->schema([
-        Entry::make('name'),
-        Entry::make('title')
+        TextEntry::make('name'),
+        TextEntry::make('title')
             ->subject(static function (User $subject, Request $request): Post {
                 $post = $subject->posts()->findOrFail($request->integer('post'));
 
@@ -130,10 +130,10 @@ Call `getValue($context)` to calculate an entry's value in the current scope, in
 ```php
 use Filament\Context;
 use Filament\Schema;
-use Filament\Schema\Components\Entry;
+use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Components\Text;
 
-$plan = Entry::make('plan');
+$plan = TextEntry::make('plan');
 
 Schema::make()
     ->entryData(['plan' => 'Enterprise'])
@@ -158,9 +158,9 @@ Use `label()` to override the label generated from the last path segment. A blan
 
 ```php
 use Filament\Forms\Alignment;
-use Filament\Schema\Components\Entry;
+use Filament\Schema\Components\TextEntry;
 
-Entry::make('account_owner')
+TextEntry::make('account_owner')
     ->value('Ada')
     ->label('Owner')
     ->inlineLabel()
@@ -185,13 +185,13 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
-use Filament\Schema\Components\Entry;
+use Filament\Schema\Components\TextEntry;
 
 Form::make('edit')
     ->schema([
         TextInput::make('city')
             ->live(onBlur: true),
-        Entry::make('summary')
+        TextEntry::make('summary')
             ->value(static fn (Context $context): string => 'City: ' . $context->getString('city'))
             ->label(Expression::when(
                 Expression::state('city')->is('York'),
@@ -206,10 +206,10 @@ Form::make('edit')
 Use `slot()` to place components around the label or value. The body passed to `schema()` follows the `belowContent` slot:
 
 ```php
-use Filament\Schema\Components\Entry;
+use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Components\Text;
 
-Entry::make('contact')
+TextEntry::make('contact')
     ->key('contact')
     ->value('Ada')
     ->slot('belowLabel', [Text::make('Primary contact')])

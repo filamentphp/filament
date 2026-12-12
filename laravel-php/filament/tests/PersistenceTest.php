@@ -16,6 +16,7 @@ use Filament\Schema as FilamentSchema;
 use Filament\Schema\Components\Entry;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Method;
 use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
 use Illuminate\Database\Eloquent\Model;
@@ -1249,15 +1250,15 @@ it('scopes entries to authorized related data without moving the owner or readin
     });
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
         Section::make('Contact')->schema(FilamentSchema::make()->entryDataPath('notes.contacts.0')->components([
-            Entry::make('title'),
-            Entry::make('address.city')->default('Missing'),
-            Entry::make('title')->hidden(static fn (Context $context, Entry $component): bool => $component->getValue($context) === 'Contact')
+            TextEntry::make('title'),
+            TextEntry::make('address.city')->default('Missing'),
+            TextEntry::make('title')->hidden(static fn (Context $context, Entry $component): bool => $component->getValue($context) === 'Contact')
                 ->schema(static fn (): never => throw new RuntimeException('The hidden entry schema was evaluated')),
         ])),
         Section::make('Details')->relationship('metadata', $policy)->schema([
-            Entry::make('summary')->tooltip(static fn (PersistedPost $parentSubject): string => $parentSubject->title),
+            TextEntry::make('summary')->tooltip(static fn (PersistedPost $parentSubject): string => $parentSubject->title),
         ]),
-        Entry::make('title'),
+        TextEntry::make('title'),
     ]));
 
     $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
@@ -1274,7 +1275,7 @@ it('scopes entries to authorized related data without moving the owner or readin
 it('checks relationship repeater visibility against the owner before resolving item schemas', function (): void {
     $post = PersistedPost::create(['title' => 'Post', 'notes' => ['plan' => 'Private']]);
     $post->comments()->create(['body' => 'Confidential']);
-    $plan = Entry::make('plan');
+    $plan = TextEntry::make('plan');
     $schema = FilamentSchema::make()->entryDataPath('notes')->components([
         Section::make('Details')->subject((object) ['notes' => ['plan' => 'Public']])->schema([
             Repeater::make('comments')->relationship('comments')
@@ -1294,7 +1295,7 @@ it('keeps the owner entry data in related policies during loading, saving and re
     $post = PersistedPost::create(['title' => 'Post']);
     $comment = $post->comments()->create(['body' => 'Comment']);
     $reply = $comment->replies()->create(['body' => 'Reply']);
-    $plan = Entry::make('plan');
+    $plan = TextEntry::make('plan');
     $comments = ModelPersistence::make()->authorizeUsing(static fn (Context $context): bool => $plan->getValue($context) === 'Owner');
     $replies = ModelPersistence::make()->authorizeUsing(static fn (Context $context): bool => $plan->getValue($context) === 'Item');
     $schema = FilamentSchema::make()->entryData(['plan' => 'Owner', 'item' => ['plan' => 'Item']])->components([
@@ -1322,8 +1323,8 @@ it('reads entries from each related subject and its immediate parent, not the ed
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
         Repeater::make('comments')->relationship('comments')->schema([
             TextInput::make('body')->live(),
-            Entry::make('body')->tooltip(static fn (string $value, PersistedPost $parentSubject): string => $parentSubject->title . ': ' . $value),
-            Entry::make('summary')
+            TextEntry::make('body')->tooltip(static fn (string $value, PersistedPost $parentSubject): string => $parentSubject->title . ': ' . $value),
+            TextEntry::make('summary')
                 ->subject(static fn (PersistedComment $subject): object => (object) ['summary' => strtoupper($subject->body)])
                 ->value(static fn (stdClass $subject, PersistedComment $parentSubject): string => $parentSubject->body . ': ' . $subject->summary),
         ]),

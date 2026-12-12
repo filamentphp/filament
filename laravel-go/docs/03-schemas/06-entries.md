@@ -4,12 +4,12 @@ title: Entries
 
 ## Introduction
 
-Use `NewEntry()` to display a labelled value anywhere in a schema, with or without a form:
+Use `NewTextEntry()` to display a labelled value as plain text anywhere in a schema, with or without a form:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewEntry("account_owner").
+filament.NewTextEntry("account_owner").
 	Value("Ada Lovelace")
 ```
 
@@ -26,7 +26,7 @@ Pass a `map[string]any` to `Data()`. Dots descend into maps and lists. In a `[]a
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewEntry("contacts.0.display_name").
+filament.NewTextEntry("contacts.0.display_name").
 	Data(map[string]any{
 		"contacts": []any{map[string]any{"display_name": "Ada"}},
 	}).
@@ -46,11 +46,11 @@ import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewPage("account").
 	Schema(filament.NewSchema([]filament.Component{
-		filament.NewEntry("name"),
+		filament.NewTextEntry("name"),
 		filament.NewSection("Primary contact").
 			Schema(filament.NewSchema([]filament.Component{
-				filament.NewEntry("name"),
-				filament.NewEntry("region").
+				filament.NewTextEntry("name"),
+				filament.NewTextEntry("region").
 					InlineLabel(false),
 			}).
 				EntryDataPath("contacts.0").
@@ -77,7 +77,7 @@ Entry names and `EntryDataPath()` must be nonblank and cannot contain blank segm
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewEntry("plan").
+filament.NewTextEntry("plan").
 	Default("Standard").
 	Tooltip(func(ctx *filament.Context) (string, error) {
 		plan, _ := ctx.EntryValue().(string)
@@ -103,8 +103,8 @@ Call `ResolveValue(ctx)` to use the same calculation in visibility, a slot, a ch
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-func planDetails() *filament.Entry {
-	plan := filament.NewEntry("plan")
+func planDetails() *filament.TextEntry {
+	plan := filament.NewTextEntry("plan")
 
 	return plan.
 		Visible(func(ctx *filament.Context) (bool, error) {
@@ -141,7 +141,7 @@ func customerDetails(resolveAuthorized func(*filament.Context) (*Customer, error
 		Subject(filament.NewSubject[Customer]().
 			ResolveUsing(resolveAuthorized)).
 		Schema([]filament.Component{
-			filament.NewEntry("display_name").
+			filament.NewTextEntry("display_name").
 				Value(func(ctx *filament.Context) (any, error) {
 					customer, err := ctx.Subject[Customer]()
 					if err != nil || customer == nil {
@@ -167,7 +167,7 @@ filament.NewForm("edit").
 	Schema([]filament.Component{
 		filament.NewTextInput("city").
 			Live(true),
-		filament.NewEntry("summary").
+		filament.NewTextEntry("summary").
 			Value(func(ctx *filament.Context) (any, error) {
 				return "City: " + ctx.String("city"), nil
 			}).
@@ -182,7 +182,7 @@ Only `city` is submitted. A value sent by the browser as `summary` does not beco
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewEntry("contact").
+filament.NewTextEntry("contact").
 	Value("Ada").
 	Label("Primary contact").
 	InlineLabel(true).
@@ -205,7 +205,7 @@ Use `Slot()` for a named position and `Schema()` for extra content below the val
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewEntry("contact").
+filament.NewTextEntry("contact").
 	Key("contact").
 	Value("Ada").
 	Slot("belowLabel", []filament.Component{filament.NewText("Primary contact")}).

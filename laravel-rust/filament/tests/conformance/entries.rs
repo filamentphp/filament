@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use filament::expression::{state, when};
 use filament::forms::{Alignment, TextInput};
-use filament::schema::{Component, CustomComponent, Entry, Section, Text};
+use filament::schema::{Component, CustomComponent, Entry, Section, Text, TextEntry};
 use filament::{Context, Page, Schema};
 use serde_json::{Value, json};
 
@@ -12,7 +12,7 @@ pub(super) fn page() -> Page {
         "edit",
         vec![
             TextInput::new("city").into(),
-            Entry::new("summary")
+            TextEntry::new("summary")
                 .value(|context: Context| async move {
                     let city = context.get_string("city").unwrap_or_default();
                     Ok(json!(format!("City: {city}")))
@@ -27,7 +27,7 @@ pub(super) fn page() -> Page {
         async move { Ok(values.unwrap_or_else(|| json!({ "city": "Bath" }))) }
     });
 
-    let customer = Entry::new("customer.contacts.0.display_name")
+    let customer = TextEntry::new("customer.contacts.0.display_name")
         .key("customer")
         .data(json!({
             "customer": { "contacts": [{ "display_name": "Ada" }], "secret": "Private" }
@@ -45,14 +45,14 @@ pub(super) fn page() -> Page {
 
     let schema = Schema::new([
         Component::from(customer),
-        Entry::new("count")
+        TextEntry::new("count")
             .value(0)
             .default(9)
             .placeholder("Unknown")
             .hidden_label(true)
             .into(),
-        Entry::new("enabled").value(false).default(true).into(),
-        Entry::new("plan")
+        TextEntry::new("enabled").value(false).default(true).into(),
+        TextEntry::new("plan")
             .data(json!({"plan": "Private"}))
             .value(Value::Null)
             .default("Standard")
@@ -61,11 +61,11 @@ pub(super) fn page() -> Page {
                 Ok(format!("Plan: {plan}"))
             })
             .into(),
-        Entry::new("missing")
+        TextEntry::new("missing")
             .data(json!({}))
             .placeholder("Not provided")
             .into(),
-        Entry::new("secret")
+        TextEntry::new("secret")
             .key("secret")
             .hidden(true)
             .value(|_| async { Err(laravel::Error::msg("hidden value evaluated")) })
@@ -79,25 +79,25 @@ pub(super) fn page() -> Page {
         )
         .value(4)
         .into(),
-        Entry::new("boundary")
+        TextEntry::new("boundary")
             .value(9_007_199_254_740_991_i64)
             .into(),
-        Entry::new("identifier")
+        TextEntry::new("identifier")
             .value(9_007_199_254_740_993_u64)
             .into(),
-        Entry::new("negative")
+        TextEntry::new("negative")
             .default(-9_007_199_254_740_993_i64)
             .into(),
         form.into(),
         account().into(),
-        Entry::new("name").into(),
-        Entry::new("account.contacts.00.name").into(),
-        Entry::new("missing")
+        TextEntry::new("name").into(),
+        TextEntry::new("account.contacts.00.name").into(),
+        TextEntry::new("missing")
             .value("")
             .default("  ")
             .placeholder("Unknown")
             .into(),
-        Entry::new("code").value("0").default("other").into(),
+        TextEntry::new("code").value("0").default("other").into(),
     ])
     .entry_data(json!({
         "account": {"contacts": [{"name": "Ada", "region": "  ", "secret": "Private"}]},
@@ -110,25 +110,32 @@ pub(super) fn page() -> Page {
 
 fn account() -> Section {
     let contacts = Schema::new([
-        Entry::new("name"),
-        Entry::new("region")
+        Component::from(TextEntry::new("name")),
+        TextEntry::new("region")
             .default("Local")
             .tooltip(|context: Context| async move {
                 let region = context.entry_value().as_str().expect("region");
                 Ok(format!("Region: {region}"))
-            }),
-        Entry::new("name")
+            })
+            .into(),
+        TextEntry::new("name")
             .data(json!({"name": "Override"}))
-            .inline_label(false),
-        Entry::new("name").value("   ").placeholder("Unknown"),
+            .inline_label(false)
+            .into(),
+        TextEntry::new("name")
+            .value("   ")
+            .placeholder("Unknown")
+            .into(),
         Entry::custom(
             "rating",
             CustomComponent::new("score", json!({"maximum": 5})),
         )
-        .value(4),
-        Entry::new("secret")
+        .value(4)
+        .into(),
+        TextEntry::new("secret")
             .hidden(|_: Context| async { Ok(true) })
-            .value(|_| async { Err(laravel::Error::msg("hidden value evaluated")) }),
+            .value(|_| async { Err(laravel::Error::msg("hidden value evaluated")) })
+            .into(),
     ])
     .entry_data_path("contacts.0");
 

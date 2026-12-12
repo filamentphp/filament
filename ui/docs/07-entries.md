@@ -4,7 +4,7 @@ title: Read-only entries
 
 ## Introduction
 
-Use `Entry` to show a labelled value anywhere in a schema. Configure it in [Laravel PHP](../../laravel-php/docs/03-schemas/04-entries.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/06-entries.md) or [Laravel Go](../../laravel-go/docs/03-schemas/06-entries.md). The same renderer works outside a panel with the [component styles](overview#importing-components-and-styles):
+Use `TextEntry` to show a labelled value as plain text anywhere in a schema. Configure it in [Laravel PHP](../../laravel-php/docs/03-schemas/04-entries.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/06-entries.md) or [Laravel Go](../../laravel-go/docs/03-schemas/06-entries.md). The same renderer works outside a panel with the [component styles](overview#importing-components-and-styles):
 
 ```tsx
 import { Schema } from '@filament-hq/ui/react'
@@ -12,7 +12,7 @@ import { Schema } from '@filament-hq/ui/react'
 export function Details() {
     return (
         <Schema schema={[{
-            type: 'entry',
+            type: 'text-entry',
             props: {
                 label: 'Account owner',
                 value: 'Ada Lovelace',
@@ -47,7 +47,7 @@ Pass [named schemas](custom-components#rendering-named-slots) as `slots`. Use `a
 
 ## Creating a custom entry
 
-Register a renderer under the type your backend sends. For example, a `score` entry adds a `maximum` prop. Pass the common props, slots and children to `Entry` and customize just the non-null value:
+Register a renderer under the type your backend sends. `TextEntry` uses the shared `Entry` wrapper with `renderValue={String}`. To present the value differently, pass your own `renderValue` to `Entry`. For example, a `score` entry adds a `maximum` prop:
 
 ```tsx
 import { Entry, type EntryProps, registerComponents } from '@filament-hq/ui/react'

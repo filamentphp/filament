@@ -4,6 +4,7 @@ mod entry;
 mod layout;
 mod section;
 mod text;
+mod text_entry;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -25,6 +26,7 @@ pub(crate) use layout::SchemaLayout;
 pub use layout::{Breakpoint, Gap, Responsive, Span};
 pub use section::{HeadingLevel, Section};
 pub use text::{Text, TextSize, TextWeight};
+pub use text_entry::TextEntry;
 
 /// A reusable collection of components and its presentation, without a key or state scope.
 #[derive(Clone, Debug)]

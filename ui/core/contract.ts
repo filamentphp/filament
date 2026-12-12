@@ -74,7 +74,7 @@ export interface SchemaComponentProps {
         slot: string
     }
     text: TextProps
-    entry: EntryProps
+    'text-entry': EntryProps
     form: FormProps
     'text-input': TextInputFieldProps
     select: SelectFieldProps

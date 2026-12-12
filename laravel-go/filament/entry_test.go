@@ -97,13 +97,13 @@ func TestAnEntrySelectsOnlyTheRequestedScalarAndSkipsOverriddenData(t *testing.T
 	unused := func(*filament.Context) (map[string]any, error) { return nil, errors.New("unused data evaluated") }
 	data := map[string]any{"contacts": []any{map[string]any{"name": "Ada"}}, "other": make(chan int)}
 	client := newPage(t,
-		filament.NewEntry("contacts.0.name").Data(unused).Data(data),
-		filament.NewEntry("contacts.0.name").Data(data).Data(func(*filament.Context) (map[string]any, error) {
+		filament.NewTextEntry("contacts.0.name").Data(unused).Data(data),
+		filament.NewTextEntry("contacts.0.name").Data(data).Data(func(*filament.Context) (map[string]any, error) {
 			return map[string]any{"contacts": []any{map[string]any{"name": "Grace"}}}, nil
 		}),
-		filament.NewEntry("contacts.1.name").Data(data).Default("Unassigned"),
-		filament.NewEntry("name").Value("Replaced").Value(nil).Data(unused).Default("Public"),
-		filament.NewEntry("name").Data(unused).Value("").Default("Replaced").Label(" "),
+		filament.NewTextEntry("contacts.1.name").Data(data).Default("Unassigned"),
+		filament.NewTextEntry("name").Value("Replaced").Value(nil).Data(unused).Default("Public"),
+		filament.NewTextEntry("name").Data(unused).Value("").Default("Replaced").Label(" "),
 	)
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.value", "Ada").
@@ -122,7 +122,7 @@ func TestEntriesRejectBlankNameSegmentsAndGeneratedLabels(t *testing.T) {
 					t.Fatalf("got no panic for invalid entry name %q", path)
 				}
 			}()
-			filament.NewEntry(path)
+			filament.NewTextEntry(path)
 		})
 		if path == "account.___" {
 			continue
@@ -140,11 +140,11 @@ func TestEntriesRejectBlankNameSegmentsAndGeneratedLabels(t *testing.T) {
 
 func TestEntriesOnlyAcceptCanonicalListIndicesButKeepMapKeysLiteral(t *testing.T) {
 	data := map[string]any{"list": []any{"first", "second"}}
-	components := []filament.Component{filament.NewEntry("list.0"), filament.NewEntry("list.1")}
+	components := []filament.Component{filament.NewTextEntry("list.0"), filament.NewTextEntry("list.1")}
 	wants := []any{"first", "second"}
 	for _, segment := range []string{"01", "+1", "-0", "-1", "18446744073709551616"} {
 		data[segment] = "literal"
-		components = append(components, filament.NewEntry("list."+segment), filament.NewEntry(segment))
+		components = append(components, filament.NewTextEntry("list."+segment), filament.NewTextEntry(segment))
 		wants = append(wants, nil, "literal")
 	}
 	client := newPage(t, filament.NewSection("Contacts").Schema(filament.NewSchema(components).EntryData(data)))
@@ -157,10 +157,10 @@ func TestEntriesOnlyAcceptCanonicalListIndicesButKeepMapKeysLiteral(t *testing.T
 func TestEntriesApplyDefaultsOnlyToBlankScalarsAndExposeTheEffectiveValue(t *testing.T) {
 	unused := func(*filament.Context) (any, error) { return nil, errors.New("unused default evaluated") }
 	client := newPage(t,
-		filament.NewEntry("status").Value(entryStatus("\u2003\t")).Default(unused).Default(" Active "),
-		filament.NewEntry("status").Value("\u0085").Default(entryStatus("\u00a0")).Placeholder("Unknown").
+		filament.NewTextEntry("status").Value(entryStatus("\u2003\t")).Default(unused).Default(" Active "),
+		filament.NewTextEntry("status").Value("\u0085").Default(entryStatus("\u00a0")).Placeholder("Unknown").
 			Tooltip(func(ctx *filament.Context) (string, error) { return fmt.Sprint(ctx.EntryValue()), nil }),
-		filament.NewEntry("status").Value(" Active ").Default(unused),
+		filament.NewTextEntry("status").Value(" Active ").Default(unused),
 	)
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.value", " Active ").
@@ -170,11 +170,11 @@ func TestEntriesApplyDefaultsOnlyToBlankScalarsAndExposeTheEffectiveValue(t *tes
 }
 
 func TestAnEntryRejectsRecordsAndContainersInsteadOfSerializingThem(t *testing.T) {
-	for _, entry := range []*filament.Entry{
-		filament.NewEntry("owner").Value([]any{}).Default("Not a list"),
-		filament.NewEntry("owner").Data(map[string]any{"owner": map[string]any{"secret": true}}),
-		filament.NewEntry("owner").Value(func(*filament.Context) (any, error) { return &subjectPost{Secret: "private"}, nil }),
-		filament.NewEntry("owner").Default([]any{"private"}),
+	for _, entry := range []*filament.TextEntry{
+		filament.NewTextEntry("owner").Value([]any{}).Default("Not a list"),
+		filament.NewTextEntry("owner").Data(map[string]any{"owner": map[string]any{"secret": true}}),
+		filament.NewTextEntry("owner").Value(func(*filament.Context) (any, error) { return &subjectPost{Secret: "private"}, nil }),
+		filament.NewTextEntry("owner").Default([]any{"private"}),
 	} {
 		newPage(t, entry).Get(editPage).AssertInternalServerError()
 	}
@@ -187,10 +187,10 @@ func TestAnEntrySendsOnlyItsPresentationExpressionsToTheBrowser(t *testing.T) {
 	}
 	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
 		filament.NewTextInput("mode").Default("on").Live(true),
-		filament.NewEntry("status").
+		filament.NewTextEntry("status").
 			Value(filament.When[any](on, nil, false)).Default(filament.When(on, 42, 0)).Tooltip(tooltip).
 			InlineLabel(on).Alignment(filament.When(on, filament.AlignmentEnd, filament.AlignmentStart)),
-		filament.NewEntry("rating").Value(filament.When(on, 4, 0)).Tooltip(tooltip),
+		filament.NewTextEntry("rating").Value(filament.When(on, 4, 0)).Tooltip(tooltip),
 	}))
 	condition := map[string]any{"eq": []any{map[string]any{"state": "mode"}, map[string]any{"value": "on"}}}
 	client.Get(editPage).AssertOK().
@@ -220,7 +220,7 @@ func TestAnEntryKeepsNamedScalarsForCallbacksButSendsOnlyTheirUnderlyingValues(t
 	selected := filament.State("mode").Is("on")
 	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
 		filament.NewTextInput("mode").Default("on").Live(true),
-		filament.NewEntry("customer_id").
+		filament.NewTextEntry("customer_id").
 			Value(filament.When(selected, entryCustomerID(9007199254740993), entryCustomerID(0))).
 			Default(1).
 			Tooltip(func(ctx *filament.Context) (string, error) {
@@ -231,7 +231,7 @@ func TestAnEntryKeepsNamedScalarsForCallbacksButSendsOnlyTheirUnderlyingValues(t
 
 				return fmt.Sprintf("Customer %d", uint64(identifier)), nil
 			}),
-		filament.NewEntry("status").Default(entryStatus("Active")),
+		filament.NewTextEntry("status").Default(entryStatus("Active")),
 	}))
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.schema.1.props.value", "9007199254740993").
@@ -244,7 +244,7 @@ func TestAnEntryKeepsNamedScalarsForCallbacksButSendsOnlyTheirUnderlyingValues(t
 
 func TestAnEntryKeepsLargeIntegersNativeForCallbacksAndSendsTheirExactDigits(t *testing.T) {
 	for _, value := range []any{int64(-9007199254740992), uint(9007199254740992), uint64(18446744073709551615), json.Number("-9007199254740993"), json.Number("18446744073709551616")} {
-		entry := filament.NewEntry("identifier").Value(value).Tooltip(func(ctx *filament.Context) (string, error) {
+		entry := filament.NewTextEntry("identifier").Value(value).Tooltip(func(ctx *filament.Context) (string, error) {
 			if got := ctx.EntryValue(); got != value {
 				return "", fmt.Errorf("got %T(%v), want %T(%v)", got, got, value, value)
 			}
@@ -265,16 +265,16 @@ func TestEntriesSnapshotSchemaDataWithoutNormalizingNativeScalarsOrSerializingRe
 	contact := map[string]any{"id": entryCustomerID(9007199254740993), "status": entryStatus("Active"), "record": &entryRecord{secret: []byte("private")}}
 	data := map[string]any{"contacts": []any{contact}, "unused": make(chan int)}
 	schema := filament.NewSchema([]filament.Component{
-		filament.NewEntry("id").Tooltip(func(ctx *filament.Context) (string, error) {
+		filament.NewTextEntry("id").Tooltip(func(ctx *filament.Context) (string, error) {
 			if ctx.EntryValue() != entryCustomerID(9007199254740993) {
 				return "", fmt.Errorf("got %T, want entryCustomerID", ctx.EntryValue())
 			}
 
 			return "Customer", nil
 		}),
-		filament.NewEntry("status"),
-		filament.NewEntry("record.secret"),
-		filament.NewEntry("record").Hidden(true),
+		filament.NewTextEntry("status"),
+		filament.NewTextEntry("record.secret"),
+		filament.NewTextEntry("record").Hidden(true),
 	}).EntryData(nil).EntryData(data).EntryDataPath("old").EntryDataPath("contacts.0").InlineLabel(false).InlineLabel(true)
 	page := filament.NewPage("edit").Schema(schema)
 	schema.EntryData(nil).EntryDataPath("other").InlineLabel(false)
@@ -285,12 +285,12 @@ func TestEntriesSnapshotSchemaDataWithoutNormalizingNativeScalarsOrSerializingRe
 		AssertProp("page.schema.1.props.value", "Active").
 		AssertProp("page.schema.2.props.value", nil)
 	newPage(t, filament.NewSection("Contact").Schema(filament.NewSchema([]filament.Component{
-		filament.NewEntry("record"),
+		filament.NewTextEntry("record"),
 	}).EntryData(contact))).Get(editPage).AssertInternalServerError()
 }
 
 func TestEntriesInSlotsBodiesAndFormsKeepIndependentScopes(t *testing.T) {
-	name := filament.NewEntry("name")
+	name := filament.NewTextEntry("name")
 	card := newConformanceSlotCard().
 		Slot("header", func(ctx *filament.Context) (*filament.Schema, error) {
 			value, err := name.ResolveValue(ctx)
@@ -307,8 +307,8 @@ func TestEntriesInSlotsBodiesAndFormsKeepIndependentScopes(t *testing.T) {
 				filament.NewSection("Other").Schema(filament.NewSchema([]filament.Component{name}).EntryData(map[string]any{"name": "Other"})),
 				filament.NewSection("Missing").Schema(filament.NewSchema([]filament.Component{name}).EntryDataPath("missing.contact")),
 				filament.NewSection("Cleared").Schema(filament.NewSchema([]filament.Component{name}).EntryData(nil)),
-				filament.NewEntry("name").Value(nil),
-				filament.NewEntry("name").Data(map[string]any{}),
+				filament.NewTextEntry("name").Value(nil),
+				filament.NewTextEntry("name").Data(map[string]any{}),
 			}).EntryDataPath("body").InlineLabel(false), err
 		})
 	page := filament.NewPage("edit").Schema(filament.NewSchema([]filament.Component{
@@ -341,7 +341,7 @@ func TestEntriesInSlotsBodiesAndFormsKeepIndependentScopes(t *testing.T) {
 
 func TestEntriesResolveExplicitReadsInTheCallerWithoutBindingOrCheckingTheOtherEntry(t *testing.T) {
 	var calls, visibilityChecks int
-	projection := filament.NewEntry("name").
+	projection := filament.NewTextEntry("name").
 		Subject(filament.NewSubject[subjectPost]().ResolveUsing(func(*filament.Context) (*subjectPost, error) {
 			return nil, errors.New("unexpected subject resolver")
 		})).
@@ -368,7 +368,7 @@ func TestEntriesResolveExplicitReadsInTheCallerWithoutBindingOrCheckingTheOtherE
 			return &subjectPost{Title: "Office"}, nil
 		})).Schema([]filament.Component{
 		filament.NewTextInput("city").Default("York"),
-		filament.NewEntry("office").Value(projection.ResolveValue).
+		filament.NewTextEntry("office").Value(projection.ResolveValue).
 			Visible(func(ctx *filament.Context) (bool, error) {
 				visibilityChecks++
 				value, err := projection.ResolveValue(ctx)
@@ -380,7 +380,7 @@ func TestEntriesResolveExplicitReadsInTheCallerWithoutBindingOrCheckingTheOtherE
 
 				return []filament.Component{filament.NewText(fmt.Sprint(value))}, err
 			}),
-		filament.NewEntry("other").Value(42).Tooltip(func(ctx *filament.Context) (string, error) {
+		filament.NewTextEntry("other").Value(42).Tooltip(func(ctx *filament.Context) (string, error) {
 			value, err := projection.ResolveValue(ctx)
 			return fmt.Sprintf("%v: %v", ctx.EntryValue(), value), err
 		}),
@@ -396,7 +396,7 @@ func TestEntriesResolveExplicitReadsInTheCallerWithoutBindingOrCheckingTheOtherE
 }
 
 func TestEntriesKeepDynamicItemScopesForMethodsAndPartialRenders(t *testing.T) {
-	name := filament.NewEntry("name").Key("summary")
+	name := filament.NewTextEntry("name").Key("summary")
 	tool := newConformanceNode("tool", "tool", map[string]filament.Method{
 		"peek": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) { return name.ResolveValue(ctx) }),
 	})
@@ -429,7 +429,7 @@ func TestEntriesKeepDynamicItemScopesForMethodsAndPartialRenders(t *testing.T) {
 }
 
 func TestEntriesSupplyTheSameItemDefaultsWhenRenderingAndCallingRepeaterMethods(t *testing.T) {
-	locked := filament.NewEntry("locked")
+	locked := filament.NewTextEntry("locked")
 	allowed := func(ctx *filament.Context) (bool, error) {
 		value, err := locked.ResolveValue(ctx)
 
@@ -460,7 +460,7 @@ func TestEntriesDoNotEvaluateDataBeforeRecordAuthorization(t *testing.T) {
 			return web.Errorf(http.StatusForbidden, "Cannot read this article")
 		})).Schema([]filament.Component{
 		filament.NewTextInput("title").Live(true),
-		filament.NewEntry("title").Data(func(*filament.Context) (map[string]any, error) {
+		filament.NewTextEntry("title").Data(func(*filament.Context) (map[string]any, error) {
 			calls++
 			return nil, nil
 		}),
@@ -473,7 +473,7 @@ func TestEntriesDoNotEvaluateDataBeforeRecordAuthorization(t *testing.T) {
 }
 
 func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t *testing.T) {
-	plan := filament.NewEntry("plan")
+	plan := filament.NewTextEntry("plan")
 	visible := func(want string) func(*filament.Context) (bool, error) {
 		return func(ctx *filament.Context) (bool, error) {
 			value, err := plan.ResolveValue(ctx)
@@ -545,7 +545,7 @@ func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t 
 
 func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *testing.T) {
 	article := persistedArticle{Title: "Article", Owner: "Owner"}
-	entry := filament.NewEntry("body").
+	entry := filament.NewTextEntry("body").
 		Value(func(ctx *filament.Context) (any, error) {
 			note, err := ctx.Subject[persistedNote]()
 			if err != nil || note == nil {
@@ -572,8 +572,8 @@ func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *te
 			filament.NewTextInput("title").Live(true),
 			filament.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").
 				Schema(filament.NewSchema([]filament.Component{
-					filament.NewTextInput("body"), entry, filament.NewEntry("body"),
-					filament.NewEntry("summary").Value(entry.ResolveValue),
+					filament.NewTextInput("body"), entry, filament.NewTextEntry("body"),
+					filament.NewTextEntry("summary").Value(entry.ResolveValue),
 				}).EntryDataPath("missing.note")),
 		}))
 	if err := model.Create(client.Context(), &article); err != nil {

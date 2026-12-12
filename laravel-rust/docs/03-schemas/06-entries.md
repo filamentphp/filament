@@ -4,12 +4,12 @@ title: Entries
 
 ## Introduction
 
-Use an `Entry` to display a labelled value anywhere in a schema, including beside editable fields:
+Use `TextEntry` to display a labelled value as plain text anywhere in a schema, including beside editable fields:
 
 ```rust
-use filament::schema::Entry;
+use filament::schema::TextEntry;
 
-Entry::new("plan")
+TextEntry::new("plan")
     .value("Standard")
 ```
 
@@ -24,10 +24,10 @@ Authorize the user before returning data. A fixed `hidden(true)` or a server cal
 Pass a JSON object or list to `data()`. The name is a dotted path into that data, with zero-based list indices. Only the selected value is sent to the browser. Here the entry shows “Ada” with the label “Display name”:
 
 ```rust
-use filament::schema::Entry;
+use filament::schema::TextEntry;
 use serde_json::json;
 
-Entry::new("customer.contacts.0.display_name")
+TextEntry::new("customer.contacts.0.display_name")
     .data(json!({
         "customer": { "contacts": [{ "display_name": "Ada" }] }
     }))
@@ -45,12 +45,12 @@ Use `entry_data()` on a `Schema` to share a JSON value with its entries. Set `en
 
 ```rust
 use filament::Schema;
-use filament::schema::{Entry, Section};
+use filament::schema::{Section, TextEntry};
 use serde_json::json;
 
 let contact = Schema::new([
-    Entry::new("name"),
-    Entry::new("region"),
+    TextEntry::new("name"),
+    TextEntry::new("region"),
 ])
     .entry_data_path("contacts.0")
     .inline_label(true);
@@ -76,14 +76,14 @@ You can also set a different prefix for each [repeater](../forms/repeater) item 
 Use `default()` to replace a missing value, `null`, an empty string or a string containing only Unicode whitespace. A blank default becomes `null`. Use `placeholder()` to show a hint when the value is still `null`:
 
 ```rust
-use filament::schema::Entry;
+use filament::schema::TextEntry;
 use serde_json::Value;
 
-Entry::new("plan")
+TextEntry::new("plan")
     .value(Value::Null)
     .default("Standard");
 
-Entry::new("account_manager")
+TextEntry::new("account_manager")
     .placeholder("Unassigned")
 ```
 
@@ -102,7 +102,7 @@ Bind a [subject](../forms/subjects#resolving-and-authorizing-an-existing-record)
 For example, pass `customer_details()` a `Subject::of::<Customer>()` whose resolver authorizes access to both the customer and its contact before returning them. You can read a related property directly, or bind a child subject to give its callbacks their own scope:
 
 ```rust
-use filament::schema::{Entry, Section};
+use filament::schema::{Section, TextEntry};
 use filament::{Context, Subject};
 use laravel::OrAbort;
 use serde_json::json;
@@ -128,13 +128,13 @@ pub fn customer_details(customer: Subject) -> Section {
     Section::new("Customer")
         .subject(customer)
         .schema([
-            Entry::new("name")
+            TextEntry::new("name")
                 .value(|context: Context| async move {
                     let customer = context.subject::<Customer>()?.or_abort(404)?;
 
                     Ok(json!(customer.name))
                 }),
-            Entry::new("primary_contact")
+            TextEntry::new("primary_contact")
                 .subject(contact)
                 .value(|context: Context| async move {
                     let contact = context.subject::<Contact>()?.or_abort(404)?;
@@ -162,14 +162,14 @@ Read editable fields explicitly with `context.get()` or `context.get_string()`. 
 use filament::Context;
 use filament::expression::{state, when};
 use filament::forms::{Form, TextInput};
-use filament::schema::{Component, Entry};
+use filament::schema::{Component, TextEntry};
 use serde_json::json;
 
 Form::new("edit")
     .schema([
         Component::from(TextInput::new("city")
             .live(true)),
-        Entry::new("summary")
+        TextEntry::new("summary")
             .value(|context: Context| async move {
                 let city = context.get_string("city").unwrap_or_default();
 
@@ -188,9 +188,9 @@ The label comes from the last segment of the path. Override it with `label()`. B
 
 ```rust
 use filament::forms::Alignment;
-use filament::schema::Entry;
+use filament::schema::TextEntry;
 
-Entry::new("count")
+TextEntry::new("count")
     .value(12)
     .label("Open invoices")
     .inline_label(true)
@@ -203,9 +203,9 @@ Use `tooltip()` for supplementary information, not essential instructions. In pr
 
 ```rust
 use filament::Context;
-use filament::schema::Entry;
+use filament::schema::TextEntry;
 
-Entry::new("invoice_number")
+TextEntry::new("invoice_number")
     .value(42)
     .tooltip(|context: Context| async move {
         Ok(format!("View invoice {}", context.entry_value()))
@@ -223,9 +223,9 @@ The [UI](../../../ui/docs/07-entries.md#presenting-a-value) links only the displ
 Use `schema()` for content below the value and `slot()` for a named position:
 
 ```rust
-use filament::schema::{Entry, Text};
+use filament::schema::{Text, TextEntry};
 
-Entry::new("contact")
+TextEntry::new("contact")
     .key("customer")
     .value("Ada")
     .slot("belowLabel", [Text::new("Primary contact")])
@@ -242,10 +242,10 @@ Visibility, slot, body and sibling callbacks don't receive the displayed value t
 
 ```rust
 use filament::{Context, Schema};
-use filament::schema::{Component, Entry, Text};
+use filament::schema::{Component, Text, TextEntry};
 use serde_json::json;
 
-let plan = Entry::new("plan");
+let plan = TextEntry::new("plan");
 let visibility = plan.clone();
 let note = plan.clone();
 
@@ -288,3 +288,5 @@ Entry::custom("rating", score)
 ```
 
 The component's props callback can read `context.entry_value()` and return `Props` for extra settings that follow expressions. Don't reuse common entry prop names. Register the [matching React renderer](../../../ui/docs/07-entries.md#creating-a-custom-entry) using `EntryProps` and `Entry`.
+
+To give `Score` its own builder, store the result of `Entry::custom()` in a `component: Entry` field and call `filament::entry_builders!(Score)` on your type. This adds the same entry and schema methods as `TextEntry`. In `From<Score> for Component`, call `score.component.props(json!({ "maximum": score.maximum })).into()` to apply the final setting. `props()` replaces the custom props while keeping the common entry settings.

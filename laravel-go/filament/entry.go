@@ -10,29 +10,6 @@ import (
 	"strings"
 )
 
-// Entry displays a labeled value without adding a field to the form.
-type Entry struct {
-	EntryBase[*Entry]
-}
-
-// NewEntry returns an entry whose name supplies the default label and data path.
-func NewEntry(name string) *Entry {
-	entry := &Entry{}
-	entry.EntryBase = NewEntryBase(entry, name)
-
-	return entry
-}
-
-// Node returns the entry's type.
-func (e *Entry) Node() Node { return Node{Type: "entry"} }
-
-// Render returns the entry with its value and presentation settings.
-func (e *Entry) Render(ctx *Context) (Node, error) {
-	props, err := e.EntryProps(ctx)
-
-	return Node{Type: "entry", Props: props}, err
-}
-
 // EntryBase gives a custom entry [ComponentBase] and the settings shared by
 // entries. Implement [Component] and [Renderer], adding the entry's own
 // settings to the map returned by [EntryBase.EntryProps].

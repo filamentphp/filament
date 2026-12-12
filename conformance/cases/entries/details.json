@@ -17,7 +17,7 @@
                             "$etc": true,
                             "schema": [
                                 {
-                                    "type": "entry",
+                                    "type": "text-entry",
                                     "key": "customer",
                                     "props": {
                                         "label": "Display name",
@@ -45,7 +45,7 @@
                                     ]
                                 },
                                 {
-                                    "type": "entry",
+                                    "type": "text-entry",
                                     "props": {
                                         "label": "Count",
                                         "value": 0,
@@ -59,32 +59,32 @@
                                     }
                                 },
                                 {
-                                    "type": "entry",
+                                    "type": "text-entry",
                                     "props": { "$etc": true, "label": "Enabled", "value": false }
                                 },
                                 {
-                                    "type": "entry",
+                                    "type": "text-entry",
                                     "props": { "$etc": true, "value": "Standard", "tooltip": "Plan: Standard" }
                                 },
                                 {
-                                    "type": "entry",
+                                    "type": "text-entry",
                                     "props": { "$etc": true, "value": null, "placeholder": "Not provided" }
                                 },
-                                { "type": "entry", "key": "secret", "hidden": true, "props": {} },
+                                { "type": "text-entry", "key": "secret", "hidden": true, "props": {} },
                                 {
                                     "type": "score",
                                     "props": { "$etc": true, "label": "Rating", "value": 4, "maximum": 5 }
                                 },
                                 {
-                                    "type": "entry",
+                                    "type": "text-entry",
                                     "props": { "$etc": true, "value": 9007199254740991 }
                                 },
                                 {
-                                    "type": "entry",
+                                    "type": "text-entry",
                                     "props": { "$etc": true, "value": "9007199254740993" }
                                 },
                                 {
-                                    "type": "entry",
+                                    "type": "text-entry",
                                     "props": { "$etc": true, "value": "-9007199254740993" }
                                 },
                                 {
@@ -94,7 +94,7 @@
                                     "schema": [
                                         "$any",
                                         {
-                                            "type": "entry",
+                                            "type": "text-entry",
                                             "props": { "$etc": true, "value": "City: Bath", "label": "Location" },
                                             "expressions": {
                                                 "label": {
@@ -133,44 +133,44 @@
                                             "props": { "$etc": true, "heading": "Contacts" },
                                             "schema": [
                                                 {
-                                                    "type": "entry",
+                                                    "type": "text-entry",
                                                     "props": { "$etc": true, "value": "Ada", "inlineLabel": true }
                                                 },
                                                 {
-                                                    "type": "entry",
+                                                    "type": "text-entry",
                                                     "props": { "$etc": true, "value": "Local", "tooltip": "Region: Local", "inlineLabel": true }
                                                 },
                                                 {
-                                                    "type": "entry",
+                                                    "type": "text-entry",
                                                     "props": { "$etc": true, "value": "Override", "inlineLabel": false }
                                                 },
                                                 {
-                                                    "type": "entry",
+                                                    "type": "text-entry",
                                                     "props": { "$etc": true, "value": null, "placeholder": "Unknown", "inlineLabel": true }
                                                 },
                                                 {
                                                     "type": "score",
                                                     "props": { "$etc": true, "value": 4, "maximum": 5, "inlineLabel": true }
                                                 },
-                                                { "type": "entry", "hidden": true, "props": {} }
+                                                { "type": "text-entry", "hidden": true, "props": {} }
                                             ]
                                         }
                                     ]
                                 },
                                 {
-                                    "type": "entry",
+                                    "type": "text-entry",
                                     "props": { "$etc": true, "value": "Root", "inlineLabel": false }
                                 },
                                 {
-                                    "type": "entry",
+                                    "type": "text-entry",
                                     "props": { "$etc": true, "value": null, "placeholder": null, "inlineLabel": false }
                                 },
                                 {
-                                    "type": "entry",
+                                    "type": "text-entry",
                                     "props": { "$etc": true, "value": null, "placeholder": "Unknown", "inlineLabel": false }
                                 },
                                 {
-                                    "type": "entry",
+                                    "type": "text-entry",
                                     "props": { "$etc": true, "value": "0", "inlineLabel": false }
                                 }
                             ]
@@ -199,7 +199,7 @@
                         "$any",
                         {
                             "$etc": true,
-                            "type": "entry",
+                            "type": "text-entry",
                             "props": { "$etc": true, "value": "City: Leeds", "label": "Location" }
                         },
                         "$any"
@@ -227,7 +227,7 @@
                             "$any",
                             {
                                 "$etc": true,
-                                "type": "entry",
+                                "type": "text-entry",
                                 "props": { "$etc": true, "value": "City: York", "label": "Office" }
                             },
                             {

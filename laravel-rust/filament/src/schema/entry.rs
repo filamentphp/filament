@@ -2,14 +2,15 @@ use std::sync::Arc;
 
 use serde_json::{Number, Value};
 
-use super::{Component, CustomComponent, NodeProps, assert_entry_path};
+use super::{Component, ComponentProps, CustomComponent, NodeProps, assert_entry_path};
 use crate::Context;
 use crate::forms::{Alignment, default_label, non_empty};
 use crate::props::{Prop, Props};
 
 const MAX_SAFE_INTEGER: u128 = 9_007_199_254_740_991;
 
-/// Displays a labelled scalar without registering a field or submitting a value.
+/// Adds a labelled, read-only value to a custom component. For plain text, use
+/// [`TextEntry`](super::TextEntry).
 #[derive(Clone, Debug)]
 pub struct Entry {
     component: CustomComponent,
@@ -19,18 +20,8 @@ pub struct Entry {
 crate::component_builders!(Entry);
 
 impl Entry {
-    /// Creates an entry. The path selects a value from [`Self::data`] and supplies the
-    /// default label. It isn't a key, a form state path or a subject attribute.
-    ///
-    /// # Panics
-    ///
-    /// Panics if any path segment or the generated label is blank.
-    #[must_use]
-    pub fn new(path: impl Into<String>) -> Self {
-        Self::custom(path, CustomComponent::new("entry", ()))
-    }
-
     /// Adds the entry settings to a custom component, keeping its type, methods and children.
+    /// The path selects a value from [`Self::data`] and supplies the default label.
     /// Its extra props may read [`Context::entry_value`] but must not replace entry props.
     ///
     /// # Panics
@@ -63,6 +54,18 @@ impl Entry {
                 open_url_in_new_tab: false.into(),
             },
         }
+    }
+
+    /// Replaces the custom props, keeping the shared entry settings. A callback can read
+    /// [`Context::entry_value`]. A prop that replaces a shared setting fails at render time.
+    ///
+    /// # Panics
+    ///
+    /// Panics when fixed props don't serialize to a JSON object or `null`.
+    #[must_use]
+    pub fn props<Kind>(mut self, props: impl Into<ComponentProps<Kind>>) -> Self {
+        self.component = self.component.props(props);
+        self
     }
 
     /// Overrides the schema's data and prefix with JSON data for the dotted path. Only the
@@ -189,6 +192,96 @@ impl From<Entry> for Component {
         });
         component.into()
     }
+}
+
+/// Gives a component with a `component: Entry` field the shared entry and schema builders.
+/// Convert the wrapped entry into a [`Component`] after applying any extra settings.
+///
+/// ```
+/// use filament::entry_builders;
+/// use filament::schema::{Component, CustomComponent, Entry};
+/// use serde_json::json;
+///
+/// struct Score {
+///     component: Entry,
+///     maximum: u8,
+/// }
+///
+/// entry_builders!(Score);
+///
+/// impl Score {
+///     fn maximum(mut self, maximum: u8) -> Self {
+///         self.maximum = maximum;
+///         self
+///     }
+/// }
+///
+/// impl From<Score> for Component {
+///     fn from(score: Score) -> Self {
+///         score.component.props(json!({ "maximum": score.maximum })).into()
+///     }
+/// }
+///
+/// let score = Score {
+///     component: Entry::custom("rating", CustomComponent::new("score", ())),
+///     maximum: 10,
+/// };
+/// let component = Component::from(score.key("review").value(4).maximum(5));
+/// ```
+#[macro_export]
+macro_rules! entry_builders {
+    ($type:ty) => {
+        $crate::component_builders!($type);
+        $crate::entry_builders!(@settings $type,
+            /// Reads the entry's path from this data instead of the schema's data and prefix.
+            data: $crate::__private::serde_json::Value,
+            /// Sets a scalar or null instead of reading from data. Expressions run on the server.
+            value: $crate::__private::serde_json::Value,
+            /// Supplies a fallback for missing, null or blank values.
+            default: $crate::__private::serde_json::Value,
+            /// Sets the label. Blank labels fall back to the last path segment.
+            label: ::std::string::String,
+            /// Shows this hint for a null value without changing the value.
+            placeholder: ::std::string::String,
+            /// Visually hides the label while keeping its accessible name.
+            hidden_label: bool,
+            /// Overrides whether the label sits beside the value.
+            inline_label: bool,
+            /// Aligns the value within the entry.
+            alignment: $crate::forms::Alignment,
+            /// Sets the tooltip shown on hover and focus.
+            tooltip: ::std::string::String,
+            /// Links the value to a relative or HTTP(S) URL. Validate untrusted destinations first.
+            url: ::std::string::String,
+            /// Sets whether the link opens in a new tab.
+            open_url_in_new_tab: bool,
+        );
+        impl $type {
+            /// Calculates the value in the caller's scope without rendering or checking visibility.
+            ///
+            /// # Errors
+            ///
+            /// Returns any callback error, or an error if the value isn't a scalar or null.
+            pub async fn resolve_value(
+                &self,
+                context: &$crate::Context,
+            ) -> $crate::__private::laravel::Result<$crate::__private::serde_json::Value> {
+                self.component.resolve_value(context).await
+            }
+        }
+    };
+    (@settings $type:ty, $(#[doc = $description:literal] $method:ident: $value:ty,)+) => {
+        impl $type {
+            $(
+                #[doc = $description]
+                #[must_use]
+                pub fn $method(mut self, value: impl Into<$crate::props::Prop<$value>>) -> Self {
+                    self.component = self.component.$method(value);
+                    self
+                }
+            )+
+        }
+    };
 }
 
 #[derive(Clone, Debug)]

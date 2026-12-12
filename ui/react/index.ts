@@ -44,6 +44,7 @@ export {
 export { Section } from './section'
 export { Text } from './text'
 export { Entry } from './entry'
+export { TextEntry } from './text-entry'
 export { Button, type ButtonProps } from './button'
 export { Badge, type BadgeProps } from './badge'
 export { useColor } from './colors'

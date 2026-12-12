@@ -12,7 +12,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
 
-class Entry extends Component
+abstract class Entry extends Component
 {
     /** @var array<array-key, mixed> | Closure(mixed ...): array<array-key, mixed> | null */
     protected array | Closure | null $data = null;
@@ -65,11 +65,6 @@ class Entry extends Component
     public static function make(string $name): static
     {
         return app(static::class, ['name' => $name]);
-    }
-
-    public function getType(): string
-    {
-        return 'entry';
     }
 
     public function getName(): string
