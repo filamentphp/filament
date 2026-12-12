@@ -68,10 +68,19 @@ impl FormState {
     pub fn set(&self, path: impl AsRef<str>, value: impl Into<Value>) {
         let path = path.as_ref();
         let mut values = self.values();
-        set_path(Arc::make_mut(&mut values.map), path, value.into());
-        if let Some(writes) = &mut values.writes {
-            writes.push(path.to_owned());
+        let Values { map, writes } = &mut *values;
+        if let Some(writes) = writes {
+            // Replacing a row, then setting a nested leaf, creates containers
+            // that the row replacement itself never supplied.
+            for (index, _) in path.match_indices('.') {
+                let parent = &path[..index];
+                if get_path(map, parent).is_none() {
+                    writes.push(StateWrite::Implicit(parent.to_owned()));
+                }
+            }
+            writes.push(StateWrite::Explicit(path.to_owned()));
         }
+        set_path(Arc::make_mut(map), path, value.into());
         self.0.changes.fetch_add(1, Ordering::SeqCst);
     }
 
@@ -81,7 +90,7 @@ impl FormState {
         self.values().writes = Some(Vec::new());
     }
 
-    pub(crate) fn finish_writes(&self) -> (Self, Vec<String>) {
+    pub(crate) fn finish_writes(&self) -> (Self, Vec<StateWrite>) {
         let mut values = self.values();
         (
             Self::new(Arc::clone(&values.map)),
@@ -131,7 +140,13 @@ struct Shared {
 #[derive(Debug, Default)]
 struct Values {
     map: Arc<Map<String, Value>>,
-    writes: Option<Vec<String>>,
+    writes: Option<Vec<StateWrite>>,
+}
+
+#[derive(Debug)]
+pub(crate) enum StateWrite {
+    Explicit(String),
+    Implicit(String),
 }
 
 /// Whether `left` and `right` hold the same values with their keys in the same order.

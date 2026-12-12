@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 
 use super::Form;
 use crate::Context;
+use crate::forms::state::StateWrite;
 use crate::forms::{Field, FormState, get_path, item_keys, set_path, skeleton, valid_item_key};
 use crate::tree::Tree;
 
@@ -14,16 +15,26 @@ pub(super) enum Input<'a> {
     Flat(&'a Map<String, Value>),
     State {
         state: &'a FormState,
-        writes: &'a [String],
+        writes: &'a [StateWrite],
         before: &'a Tree,
         sent: &'a Map<String, Value>,
     },
 }
 
 impl Input<'_> {
+    fn last_write(&self, path: &str) -> Option<&StateWrite> {
+        let Self::State { writes, .. } = self else {
+            return None;
+        };
+        writes.iter().rev().find(|write| match write {
+            StateWrite::Explicit(root) => root == path || inside(path, root),
+            StateWrite::Implicit(parent) => parent == path,
+        })
+    }
+
     fn wrote(&self, path: &str) -> bool {
-        matches!(self, Self::State { state, writes, .. }
-            if writes.iter().any(|write| write == path || inside(path, write))
+        matches!(self, Self::State { state, .. }
+            if matches!(self.last_write(path), Some(StateWrite::Explicit(_)))
                 && get_path(&state.snapshot(), path).is_some())
     }
 
@@ -97,6 +108,9 @@ impl Input<'_> {
             return;
         }
         for write in writes {
+            let StateWrite::Explicit(write) = write else {
+                continue;
+            };
             if !inside(write, path) {
                 continue;
             }
@@ -127,6 +141,13 @@ impl Input<'_> {
     fn value(&self, field: &dyn Field, path: &str) -> Option<Value> {
         match self {
             Self::State { state, .. } => {
+                // When the parent changed, the browser's list belongs to the old
+                // owner. Load the new owner's rows before applying child writes.
+                if field.base().has_relationship()
+                    && matches!(self.last_write(path), Some(StateWrite::Implicit(_)))
+                {
+                    return None;
+                }
                 let value = get_path(&state.snapshot(), path)?.clone();
                 if field.item_schema().is_none() {
                     return Some(value);
