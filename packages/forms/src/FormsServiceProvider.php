@@ -2,6 +2,7 @@
 
 namespace Filament\Forms;
 
+use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Testing\TestsComponentActions;
 use Filament\Forms\Testing\TestsForms;
 use Filament\Support\Assets\AlpineComponent;
@@ -11,6 +12,8 @@ use Illuminate\Filesystem\Filesystem;
 use Livewire\Features\SupportTesting\Testable;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
+
+use function Livewire\on;
 
 class FormsServiceProvider extends PackageServiceProvider
 {
@@ -48,6 +51,18 @@ class FormsServiceProvider extends PackageServiceProvider
 
         Testable::mixin(new TestsForms);
         Testable::mixin(new TestsComponentActions);
+
+        on('call', function (object $component, string $method): void {
+            if (! in_array($method, ['validate', 'validateOnly'], strict: true)) {
+                return;
+            }
+
+            if (! ($component instanceof HasForms)) {
+                return;
+            }
+
+            abort(403);
+        });
     }
 
     /**

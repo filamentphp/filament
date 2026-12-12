@@ -4,6 +4,8 @@ use Filament\Facades\Filament;
 use Filament\Pages\Auth\Login;
 use Filament\Tests\Models\User;
 use Filament\Tests\TestCase;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 use function Filament\Tests\livewire;
@@ -139,3 +141,36 @@ it('can validate `password` is required', function () {
         ->call('authenticate')
         ->assertHasFormErrors(['password' => ['required']]);
 });
+
+it('cannot run validation rules sent with a client-side call', function (string $method, array $params) {
+    $user = User::factory()->create();
+
+    $livewire = livewire(Login::class);
+
+    $lastState = (new ReflectionProperty($livewire, 'lastState'))->getValue($livewire);
+
+    $queries = [];
+
+    DB::listen(function (QueryExecuted $query) use (&$queries) {
+        $queries[] = $query->sql;
+    });
+
+    $this->withHeaders(['X-Livewire' => true])
+        ->post(app('livewire')->getUpdateUri(), [
+            'components' => [
+                [
+                    'snapshot' => json_encode($lastState->getSnapshot()),
+                    'updates' => ['data.email' => (string) $user->getKey()],
+                    'calls' => [
+                        ['method' => $method, 'params' => $params, 'path' => ''],
+                    ],
+                ],
+            ],
+        ])
+        ->assertForbidden();
+
+    expect($queries)->toBeEmpty();
+})->with([
+    'validate' => ['validate', [['data.email' => 'exists:users,id,email,example@example.com']]],
+    'validateOnly' => ['validateOnly', ['data.email', ['data.email' => 'exists:users,id,email,example@example.com']]],
+]);
