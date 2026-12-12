@@ -302,10 +302,7 @@ func callMethod(page *Page) web.Handler {
 				}
 				var failure error
 				if caught := recover(); caught != nil {
-					if err, ok := caught.(error); ok && errors.Is(err, http.ErrAbortHandler) {
-						panic(caught)
-					}
-					failure = &web.PanicError{Value: caught, Stack: debug.Stack()}
+					failure = postSavePanic(caught)
 				} else if result != nil {
 					failure = result.Cause()
 				}
@@ -327,4 +324,12 @@ func callMethod(page *Page) web.Handler {
 
 		return web.JSON(response)
 	}
+}
+
+func postSavePanic(caught any) error {
+	if err, ok := caught.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+		panic(caught)
+	}
+
+	return &web.PanicError{Value: caught, Stack: debug.Stack()}
 }

@@ -440,6 +440,41 @@ func TestPersistenceValueReplacementPreservesPreviouslyConfiguredForms(t *testin
 	client.AssertDatabaseCount("persisted_articles", 2)
 }
 
+func TestOnlyPostCommitFailuresReturnASuccessfulSubmission(t *testing.T) {
+	for _, stage := range []string{"before", "after", "after panic"} {
+		t.Run(stage, func(t *testing.T) {
+			failure := fmt.Errorf("failed %s commit", stage)
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+				Value("owner", func(*filament.Context) (any, error) {
+					if stage == "before" {
+						return nil, failure
+					}
+
+					return "server", nil
+				}).AfterSave(func(*filament.Context) error {
+					if stage == "after panic" {
+						panic(failure)
+					}
+
+					return failure
+				})).Schema([]filament.Component{filament.NewTextInput("title")}))
+			response := submit(client, map[string]any{"title": "Article"})
+			if stage == "before" {
+				response.AssertStatus(http.StatusInternalServerError)
+				client.AssertDatabaseCount("persisted_articles", 0)
+
+				return
+			}
+			client.AssertDatabaseCount("persisted_articles", 1)
+			assertSubmitted(t, response)
+			if len(response.Reported) != 1 {
+				t.Errorf("got %d reports, want one", len(response.Reported))
+			}
+		})
+	}
+}
+
 func TestPersistenceDefersContinuationUntilTheOutermostCommit(t *testing.T) {
 	var continued int64
 	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().

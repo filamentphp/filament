@@ -262,7 +262,7 @@ To keep editing a newly created record, open an edit URL that identifies it. On 
 > [!WARNING]
 > If the form can't reload after saving, for example because the user can create a record but can't read it, Filament reports the error on the server and tells the browser the save succeeded without returning any form data. Reload the page before making further changes. Don't retry the write.
 
-Inside an enclosing transaction, `AfterSave()` waits for the outermost commit; rolling back discards it. An error in the hook cannot roll back committed data and follows native Laravel after-commit error handling: transaction helpers report it through the application's error reporter rather than failing the committed submission. Do not use it for database work that must be atomic with the mapped writes.
+Inside an enclosing transaction, `AfterSave()` waits for the outermost commit; rolling back discards it. An error or panic in the hook cannot roll back committed data. Laravel's transaction helpers report it through the application's error reporter rather than failing the committed submission. Do not use it for database work that must be atomic with the mapped writes.
 
 ## Replacing the native write
 

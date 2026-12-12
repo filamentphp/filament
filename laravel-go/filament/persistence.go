@@ -368,8 +368,16 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 				}
 				if p.afterSave != nil {
 					after := *recordContext(rootPersistenceContext(ctx), saved)
-					if err := db.AfterCommit(transaction, func(committed context.Context) error {
+					if err := db.AfterCommit(transaction, func(committed context.Context) (err error) {
+						// Let Laravel report a panic like any other after-commit
+						// error, without failing a write that already committed.
+						defer func() {
+							if caught := recover(); caught != nil {
+								err = postSavePanic(caught)
+							}
+						}()
 						after.Context = committed
+
 						return p.afterSave(&after)
 					}); err != nil {
 						return nil, err
