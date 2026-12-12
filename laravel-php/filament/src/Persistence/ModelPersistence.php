@@ -36,6 +36,8 @@ class ModelPersistence
 
     protected ?object $relationshipIdentity = null;
 
+    private string $relationshipLocation = '';
+
     /** @var list<Component> | Component */
     protected array | Component $schema = [];
 
@@ -331,7 +333,7 @@ class ModelPersistence
     /**
      * @param  array<array-key, mixed>  $data
      * @param  HasOne<Model, Model> | HasMany<Model, Model> | null  $owner
-     * @param  array<string, list<int>>  $submitted
+     * @param  array<string, array<string, list<int>>>  $submitted
      */
     protected function write(Context $parent, ?Model $record, array $data, Connection $connection, ?Tree $tree, HasOne | HasMany | null $owner = null, ?Context $source = null, array $submitted = [], ?int $position = null): Model
     {
@@ -584,7 +586,7 @@ class ModelPersistence
 
     /**
      * @param  array<string, true>  $submitted
-     * @return array<string, list<int>>
+     * @return array<string, array<string, list<int>>>
      */
     private function submittedScopes(Tree $tree, array $submitted): array
     {
@@ -598,29 +600,33 @@ class ModelPersistence
                 continue;
             }
 
-            // Layouts can share a state path. Only a relationship ancestor changes the owning model.
-            $scope = '';
+            // Relationships in different branches can share a path. The container distinguishes rows of one relationship.
+            $location = '';
+            $container = '';
 
             foreach ($entry->ancestors as $ancestor) {
                 if ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null && $ancestor->component->getRelationship() === null) {
                     continue 2;
                 }
 
-                if ($ancestor->component instanceof Item || $ancestor->component->getRelationship() !== null) {
-                    $scope = $ancestor->path;
+                if ($ancestor->component->getRelationship() !== null) {
+                    $location = $ancestor->location;
+                    $container = $ancestor->path;
+                } elseif ($ancestor->component instanceof Item) {
+                    $container = $ancestor->path;
                 }
             }
 
             if ($relationship !== null) {
-                if (isset($relationships[$scope][$entry->path])) {
+                if (isset($relationships[$location][$entry->path])) {
                     throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
                 }
 
-                $relationships[$scope][$entry->path] = true;
+                $relationships[$location][$entry->path] = true;
             }
 
             if (isset($submitted[$entry->location])) {
-                $scopes[$scope][] = $index;
+                $scopes[$location][$container][] = $index;
             }
         }
 
@@ -628,7 +634,7 @@ class ModelPersistence
     }
 
     /**
-     * @param  array<string, list<int>>  $submitted
+     * @param  array<string, array<string, list<int>>>  $submitted
      * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, condition: Closure(): bool}>}
      */
     protected function resolvedMapping(Tree $tree, Context $source, array $submitted): array
@@ -637,16 +643,18 @@ class ModelPersistence
         $relationships = [];
         $prefix = $source->getContainer() === '' ? '' : $source->getContainer() . '.';
 
-        foreach ($submitted[$source->getContainer()] ?? [] as $index) {
+        foreach ($submitted[$this->relationshipLocation][$source->getContainer()] ?? [] as $index) {
             $entry = $tree->entries[$index];
             $component = $entry->component;
             $path = substr($entry->path, strlen($prefix));
 
             if (($relationship = $component->getRelationship($this->model)) !== null) {
+                $mapping = $relationship['mapping']->withSchema($component);
+                $mapping->relationshipLocation = $entry->location;
                 $relationships[$path] = [
                     'name' => $relationship['name'],
                     'many' => $component instanceof Field && $component->getItemSchema() !== null,
-                    'mapping' => $relationship['mapping']->withSchema($component),
+                    'mapping' => $mapping,
                     'condition' => static fn (): bool => $component->getRelationshipCondition($entry->context($source, $source->state)),
                 ];
             } elseif ($component instanceof Field) {

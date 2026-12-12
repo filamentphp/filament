@@ -33,6 +33,11 @@ class PersistedPost extends Model
         return $this->hasMany(PersistedComment::class, 'post_id');
     }
 
+    public function comment(): HasOne
+    {
+        return $this->hasOne(PersistedComment::class, 'post_id');
+    }
+
     public function metadata(): HasOne
     {
         return $this->hasOne(PersistedMetadata::class, 'post_id');
@@ -229,6 +234,28 @@ it('keeps fields in their owning model when a layout shares a relationship state
     expect($post->fresh()->title)->toBe('Edited')
         ->and($metadata->fresh()?->summary)->toBe($submitSummary ? 'Edited summary' : 'Original summary');
 })->with([false, true]);
+
+it('keeps nested relationships with the same absolute state path in their own model scopes', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $metadata = $post->metadata()->create(['summary' => 'Original summary']);
+    $comment = $post->comment()->create(['body' => 'Comment']);
+    $reply = $comment->reply()->create(['body' => 'Original reply']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Section::make('Post')->key('post')->statePath('details')->schema([
+            Section::make('Metadata')->statePath('content')->relationship('metadata')->schema([TextInput::make('summary')]),
+        ]),
+        Section::make('Comment')->key('comment')->statePath('details')->relationship('comment')->schema([
+            Section::make('Reply')->statePath('content')->relationship('reply')->schema([TextInput::make('body')]),
+        ]),
+    ]));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'details.content.summary' => 'Edited summary', 'details.content.body' => 'Edited reply',
+    ]])->assertOk()->assertJsonStructure(['submitted']);
+
+    expect($metadata->fresh()->summary)->toBe('Edited summary')
+        ->and($reply->fresh()->body)->toBe('Edited reply');
+});
 
 it('uses a dynamic `subject()` as the only model source across creation and editing', function (): void {
     $selected = null;
