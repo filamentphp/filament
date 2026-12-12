@@ -68,7 +68,7 @@ Select::make('city')
     });
 ```
 
-Make the fields the callback reads `live()` so the options follow changes. A local select clears a chosen value when the new options no longer include it. A remote select keeps the value because its initial options are only suggestions.
+Make the fields the callback reads [live](05-live-updates.md) with `live()` so the options update when they change. An editable local select drops choices missing from the new options. A disabled select keeps its value. A [server search](#searching-the-server) also keeps choices outside the initial options, since that list is only a starting point.
 
 The form's state comes from the browser unvalidated. Authorize the user through the request before using that state to query records; another editable field is not an authorization boundary.
 

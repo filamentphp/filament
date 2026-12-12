@@ -6,9 +6,9 @@ title: Authorizing users
 
 A panel's [middleware](../panels/overview#protecting-a-panel) protects its pages and component requests. It does not decide what each user may see or change inside the panel. Check those permissions from the request in your callbacks.
 
-Filament validates each field's value against its own settings, such as a required field or a select's options. Beyond that, everything the browser sends is unvalidated input:
+Filament checks submitted browser values against each field's settings and the [rules](../forms/overview#adding-validation-rules) you add. Validation does not authorize access. Treat all browser input as untrusted:
 
-- The form's state, which every closure reads, and the values your submit handler receives.
+- The form's state, which setting closures can read before validation, and the values your submit handler receives.
 - A method's arguments, and a select's search.
 - A hook's old value, `context.old()`.
 

@@ -148,7 +148,7 @@ TextInput::make('token')
 
 <DynamicSetting language="php" methods="validated()" expressions="server" />
 
-It has no effect on a field that is submitted, which always validates. Hidden and disabled fields that don't opt in to submitting never validate, so they don't need it. A repeater that skips validation skips the fields inside its items too.
+`validated(false)` can't skip validation of a submitted browser value. [Hidden and disabled fields](#disabling-and-hiding-fields) skip validation by default. If you opt into submitting them, Filament validates browser values but skips protected server values. A repeater that skips validation skips the fields inside its items too.
 
 ## Disabling and hiding fields
 

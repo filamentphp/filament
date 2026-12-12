@@ -82,7 +82,7 @@ filament.NewSelect("city").
 	})
 ```
 
-Make each field it reads [`Live()`](live-updates), so the options follow it as the user changes it. When the new options don't include a chosen value, a local select drops it. A select that searches the server can keep values outside its initial options.
+Make each field it reads [live](live-updates) with `Live(true)` so the options update when it changes. An editable local select drops choices missing from the new options. A disabled select keeps its value. A [server search](#searching-the-server) also keeps choices outside the initial options, since that list is only a starting point.
 
 > [!WARNING]
 > After the page loads, the values the callback reads come from the browser unvalidated, so authorize the user from the request before querying with them, as [authorizing users](../security/authorizing-users) explains.
