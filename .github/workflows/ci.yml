@@ -22,6 +22,9 @@ concurrency:
 jobs:
   # Tags run every check; other pushes and pull requests check the languages they touch.
   # Jobs whose condition is false are skipped without taking a runner, and GitHub reports them as passing.
+  # The step-local `cache-poisoning` exceptions below apply because tag runs only check code,
+  # never publish releases. PR caches are isolated to merge refs, so protected-branch runs
+  # cannot restore them. Reassess these exceptions if this workflow gains publishing.
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -68,6 +71,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Node.js
+        # zizmor: ignore[cache-poisoning]
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -103,6 +107,7 @@ jobs:
           key: neo-composer-${{ steps.php.outputs.version }}-${{ hashFiles('laravel-php/*/composer.lock') }}
           restore-keys: neo-composer-${{ steps.php.outputs.version }}-
       - name: Set up Node.js
+        # zizmor: ignore[cache-poisoning]
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -268,6 +273,7 @@ jobs:
             git apply --directory=vendor/pestphp/pest-plugin-browser "$patch"
           done
       - name: Set up Node.js
+        # zizmor: ignore[cache-poisoning]
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -441,6 +447,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Node.js
+        # zizmor: ignore[cache-poisoning]
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -535,6 +542,7 @@ jobs:
           save-if: ${{ matrix.db == 'sqlite' }}
       - name: Set up Node.js
         if: matrix.db == 'sqlite'
+        # zizmor: ignore[cache-poisoning]
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -568,6 +576,7 @@ jobs:
           cache-dependency-path: laravel-go/*/go.sum
       - name: Set up Node.js
         if: matrix.db == 'sqlite'
+        # zizmor: ignore[cache-poisoning]
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
