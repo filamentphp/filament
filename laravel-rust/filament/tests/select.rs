@@ -141,7 +141,9 @@ async fn an_empty_scalar_default_means_no_selection_in_the_current_mode() {
                 Select::new("loaded").default("draft"),
                 Select::new("transformed")
                     .default("")
-                    .fill_using(|_, value| async move { Ok(if value == "" { json!("draft") } else { value }) }),
+                    .fill_using(|_, value| async move {
+                        Ok(if value == "" { json!("draft") } else { value })
+                    }),
             ]),
     );
 

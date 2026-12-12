@@ -844,7 +844,9 @@ impl From<&str> for SelectDefault<()> {
 impl From<Vec<String>> for SelectDefault<()> {
     fn from(values: Vec<String>) -> Self {
         Self(
-            Prop::fixed(Value::Array(values.into_iter().map(Value::String).collect())),
+            Prop::fixed(Value::Array(
+                values.into_iter().map(Value::String).collect(),
+            )),
             PhantomData,
         )
     }
@@ -852,7 +854,11 @@ impl From<Vec<String>> for SelectDefault<()> {
 
 impl From<Vec<&str>> for SelectDefault<()> {
     fn from(values: Vec<&str>) -> Self {
-        values.into_iter().map(str::to_owned).collect::<Vec<_>>().into()
+        values
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+            .into()
     }
 }
 
