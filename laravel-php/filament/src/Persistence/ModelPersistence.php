@@ -276,28 +276,32 @@ class ModelPersistence
         $record = $context->getSubject($this->model);
         $scopes = $this->submittedScopes($tree, $submitted);
         $connection = app($this->model)->getConnection();
-        $saved = $connection->transaction(function () use ($context, $record, $connection, $source, $tree, $scopes): Model {
-            $saved = $this->write($context->withSubjectScope(null), $record === null ? null : $this->checkedRecord($record), $context->state->all(), $connection, $tree, source: $context->at(clone $source), submitted: $scopes);
+        $committed = false;
 
-            if ($this->afterSave !== null) {
-                $after = $this->recordContext($context->withSubjectScope(null), $saved);
-                $deferred = $connection->transactionLevel() > 1;
-                $connection->afterCommit(function () use ($after, $deferred): void {
-                    try {
-                        $after->evaluate($this->afterSave);
-                    } catch (Throwable $exception) {
-                        // An enclosing transaction commits after the form has already returned to its caller.
-                        if ($deferred) {
-                            throw $exception;
-                        }
-
-                        throw new AfterSaveException('The record was committed but `afterSave()` failed.', previous: $exception);
-                    }
+        try {
+            $saved = $connection->transaction(function () use ($context, $record, $connection, $source, $tree, $scopes, &$committed): Model {
+                // Register before the write so Eloquent's after-commit observers run after this signal.
+                $connection->afterCommit(static function () use (&$committed): void {
+                    $committed = true;
                 });
+
+                $saved = $this->write($context->withSubjectScope(null), $record === null ? null : $this->checkedRecord($record), $context->state->all(), $connection, $tree, source: $context->at(clone $source), submitted: $scopes);
+
+                if ($this->afterSave !== null) {
+                    $after = $this->recordContext($context->withSubjectScope(null), $saved);
+                    $connection->afterCommit(fn () => $after->evaluate($this->afterSave));
+                }
+
+                return $saved;
+            });
+        } catch (Throwable $exception) {
+            if (! $committed) {
+                throw $exception;
             }
 
-            return $saved;
-        });
+            throw new AfterSaveException('The record was saved but an after-commit callback failed.', previous: $exception);
+        }
+
         $context->replaceSubject($saved);
     }
 

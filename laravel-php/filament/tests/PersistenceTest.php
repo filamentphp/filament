@@ -13,6 +13,7 @@ use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -45,6 +46,16 @@ class PersistedPost extends Model
     public function metadata(): HasOne
     {
         return $this->hasOne(PersistedMetadata::class, 'post_id');
+    }
+}
+
+class FailingPostObserver implements ShouldHandleEventsAfterCommit
+{
+    public function __construct(private readonly Throwable $exception) {}
+
+    public function created(PersistedPost $post): never
+    {
+        throw $this->exception;
     }
 }
 
@@ -1168,6 +1179,23 @@ it('reports a successful insert even when encoding the reloaded form fails', fun
     expect(PersistedPost::sole()->title)->toBe('Émile');
     Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getPrevious() instanceof InvalidArgumentException);
 });
+
+it('reports a committed insert when a `ShouldHandleEventsAfterCommit` observer throws without an `afterSave()` hook', function (bool $validation): void {
+    Exceptions::fake();
+    $exception = $validation ? ValidationException::withMessages(['title' => 'Too late.']) : new RuntimeException('Observer failed.');
+    app()->instance(FailingPostObserver::class, new FailingPostObserver($exception));
+    PersistedPost::observe(FailingPostObserver::class);
+
+    try {
+        registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([TextInput::make('title')]));
+        $response = $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Saved']]);
+        expect(PersistedPost::sole()->title)->toBe('Saved');
+        $response->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+        Exceptions::assertReported(static fn (AfterSaveException $reported): bool => $reported->getPrevious() === $exception);
+    } finally {
+        PersistedPost::flushEventListeners();
+    }
+})->with([false, true]);
 
 it('distinguishes exceptions in `afterSave()` from rolled-back `saveUsing()` writes', function (bool $validation, bool $afterCommit): void {
     Exceptions::fake();
