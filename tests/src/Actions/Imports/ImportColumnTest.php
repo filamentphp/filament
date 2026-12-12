@@ -628,6 +628,19 @@ it('fails the row when a numeric value is too large for a float', function (): v
     expect(ImportColumn::make('price')->numeric()->castState('1,250.50'))->toBe(1250.5);
 });
 
+it('keeps the value of numbers in scientific notation and of large integers', function (string $state, float $expectedNumber, int | float $expectedInteger): void {
+    expect(ImportColumn::make('number')->numeric()->castState($state))->toBe($expectedNumber)
+        ->and(ImportColumn::make('number')->integer()->castState($state))->toBe($expectedInteger);
+})->with([
+    'spreadsheet notation' => ['1.23457E+12', 1234570000000.0, 1234570000000.0],
+    'negative exponent' => ['2.5e-3', 0.0025, 0.0],
+    'negative number' => ['-1e3', -1000.0, -1000.0],
+    'integer' => ['1234', 1234.0, 1234],
+    'integer with a thousands separator' => ['1,234', 1234.0, 1234],
+    'integer that a float cannot represent' => ['9007199254740993', 9007199254740992.0, 9007199254740993],
+    'decimal number' => ['$1,234.56', 1234.56, 1235.0],
+]);
+
 it('removes empty items from multiple values without leaving gaps in the keys', function (): void {
     expect(ImportColumn::make('documentation_urls')->multiple(',')->castState('https://a.test,,https://b.test'))
         ->toBe(['https://a.test', 'https://b.test']);

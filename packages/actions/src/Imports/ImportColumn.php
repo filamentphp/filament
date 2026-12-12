@@ -840,13 +840,23 @@ class ImportColumn extends Component
 
     protected function castNumericStateItem(mixed $state): int | float
     {
-        $state = floatval(preg_replace('/[^0-9.-]/', '', $state));
+        $decimalPlaces = $this->getDecimalPlaces();
+
+        // Numbers in scientific notation, such as `1.5E+12`, would lose their exponent.
+        if (! is_numeric($state)) {
+            $state = preg_replace('/[^0-9.-]/', '', $state);
+        }
+
+        // Large integers would lose precision as a float.
+        if (($decimalPlaces === 0) && (($integer = filter_var($state, FILTER_VALIDATE_INT)) !== false)) {
+            return $integer;
+        }
+
+        $state = floatval($state);
 
         if (! is_finite($state)) {
             throw new RowImportFailedException(__('validation.numeric', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
         }
-
-        $decimalPlaces = $this->getDecimalPlaces();
 
         if ($decimalPlaces === null) {
             return $state;
