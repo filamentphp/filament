@@ -112,7 +112,7 @@ export function Select({
     id,
     descriptionId,
     errorId,
-    options = [],
+    options: initialOptions = [],
     optionLabels = {},
     value,
     defaultValue,
@@ -170,9 +170,10 @@ export function Select({
         value === undefined ? hasDefaultChoices : Boolean(toList(value)?.length)
     // A multiple select always filters as the user types in it.
     const filterable = searchable || multiple || search !== undefined
+    const options = distinctOptions(initialOptions)
     const matches = search
         ? query.trim()
-            ? results.items
+            ? distinctOptions(results.items)
             : options
         : filterable
           ? matchOptions(options, query, caseSensitiveSearch)
@@ -443,6 +444,20 @@ export function Select({
             )}
         </Field>
     )
+}
+
+// One choice per value, using the first enabled label as the server does.
+function distinctOptions(options: SelectOption[]) {
+    const choices = new Map<string, SelectOption>()
+
+    for (const option of options) {
+        const previous = choices.get(option.value)
+        if (!previous || (previous.disabled && !option.disabled)) {
+            choices.set(option.value, option)
+        }
+    }
+
+    return [...choices.values()]
 }
 
 function matchOptions(

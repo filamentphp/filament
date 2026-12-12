@@ -406,10 +406,12 @@ function TuningExample() {
                 optionsLimit={2}
                 defaultValue="se"
                 options={[
+                    { value: 'fr', label: 'Unavailable', disabled: true },
                     { value: 'fr', label: 'France' },
                     { value: 'de', label: 'Germany' },
                     { value: 'at', label: 'Österreich' },
                     { value: 'se', label: 'Sweden' },
+                    { value: 'se', label: 'Sweden again' },
                     { value: 'fo', label: 'Føroyar' },
                 ]}
             />

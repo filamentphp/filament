@@ -107,7 +107,7 @@ test('a searchable `Select` filters local options, handles no matches, and prese
     await expect(control).toHaveText('Published')
 })
 
-test('a `Select` limits matches, preserves labels and restores initial options after searching', async (context) => {
+test('a `Select` limits distinct choices, keeps the first enabled label and restores initial options after searching', async (context) => {
     const queries = []
     const release = Promise.withResolvers()
     context.after(() => release.resolve())
