@@ -227,6 +227,39 @@ async fn a_typed_handlers_list_indexes_follow_nested_simple_items_but_rules_alre
 }
 
 #[laravel::test]
+async fn two_repeaters_sharing_a_path_submit_the_same_rows_and_keep_their_browser_keys() {
+    let app = common::form_app(
+        Form::new("settings")
+            .schema([
+                Repeater::new("members")
+                    .key("names")
+                    .schema([TextInput::new("name")]),
+                Repeater::new("members")
+                    .key("emails")
+                    .schema([TextInput::new("email")]),
+            ])
+            .submit_using(|_, values: Value| async move {
+                assert_eq!(
+                    values,
+                    json!({"members":[
+                        {"name":"Bob", "email":"bob@example.com"},
+                        {"name":"Ann", "email":"ann@example.com"}
+                    ]})
+                );
+                Err(InvalidInput::new().with("members.0.name", "Taken.").into())
+            }),
+    );
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "members":["1", "0"], "members.1.name":"Bob", "members.0.name":"Ann",
+            "members.1.email":"bob@example.com", "members.0.email":"ann@example.com"
+        })))
+        .await
+        .assert_ok()
+        .assert_json_path("errors", json!({"members.1.name":"Taken."}));
+}
+
+#[laravel::test]
 async fn a_list_transform_that_changes_order_keeps_handler_errors_off_unrelated_rows() {
     for reverse in [false, true] {
         let app = common::form_app(

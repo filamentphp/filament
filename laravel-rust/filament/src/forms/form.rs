@@ -386,8 +386,12 @@ impl Form {
             submitted.insert(index);
 
             if field.item_schema().is_some() {
-                set_path(&mut values, path, field.item_skeleton(&value));
-                repeaters.push((index, field, path));
+                // Shared paths have one set of rows. Keep children placed by earlier fields
+                // and collapse the list only once, after all its nested lists.
+                if get_path(&values, path).is_none() {
+                    set_path(&mut values, path, field.item_skeleton(&value));
+                    repeaters.push((field, path));
+                }
             } else {
                 set_path(&mut values, path, value);
                 scalars.push((index, field, path));
@@ -449,7 +453,7 @@ impl Form {
         // Repeaters inside others become lists first, while the outer ones' items still have
         // their keys.
         let mut lists = HashMap::new();
-        for (index, field, path) in repeaters.into_iter().rev() {
+        for (field, path) in repeaters.into_iter().rev() {
             // A simple repeater's items each become the value of the one field they hold.
             let simple = field.simple_item();
             let mut keys = Vec::new();
@@ -469,7 +473,16 @@ impl Form {
             }
 
             let mut value = Value::Array(items);
-            if field.base().submit_using.is_some() {
+            for (index, field) in tree.fields_at(path) {
+                if !submitted.contains(&index) || field.item_schema().is_none() {
+                    continue;
+                }
+                if field.simple_item() != simple {
+                    keys.clear();
+                }
+                if field.base().submit_using.is_none() {
+                    continue;
+                }
                 let transformed = field
                     .apply_submit(&tree.at(context, index), state, value.clone())
                     .await?;
