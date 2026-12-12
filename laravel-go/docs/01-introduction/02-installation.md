@@ -165,7 +165,7 @@ laravel.Options{
 
 The example imports your app's `filament` package as `apppanel`; the dependency's package is `filament`.
 
-Run `npm run dev` alongside your Laravel server, or build assets with `npm run build`. Visit `/admin` to see the panel's dashboard.
+In a new Laravel Go application, `npm run dev` starts the server, queue worker and Vite together. If the server is already running, use `npm run dev:vite` to start just Vite, or build the assets with `npm run build`. Visit `/admin` to see the panel's dashboard.
 
 > [!WARNING]
 > Panels have no access control of their own, so anyone can open them until you [add middleware](../panels/overview#protecting-a-panel) that checks the user.
