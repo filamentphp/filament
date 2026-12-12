@@ -4,6 +4,7 @@ export type {
     Color,
     Expression,
     CustomSchemaComponent,
+    DisclosureProps,
     FieldProps,
     FormProps,
     FormValue,
@@ -30,6 +31,12 @@ export { useClipboard } from './clipboard'
 export { type ComponentRenderer, registerComponents } from './components'
 export { evaluate } from '../core/expression'
 export { Schema } from './schema'
+export {
+    Disclosure,
+    DisclosurePanel,
+    DisclosureScope,
+    DisclosureTrigger,
+} from './disclosure'
 export { Section } from './section'
 export { Text } from './text'
 export { TextInput, type TextInputProps } from './text-input'

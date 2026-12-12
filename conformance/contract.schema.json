@@ -706,6 +706,21 @@
         "SectionProps": {
             "type": "object",
             "properties": {
+                "collapsible": {
+                    "type": "boolean",
+                    "description": "Enables a disclosure control. Defaults to false."
+                },
+                "collapsed": {
+                    "type": "boolean",
+                    "description": "Initial collapsed state, used until a user choice or stored preference exists. Defaults to false."
+                },
+                "collapsePersistenceKey": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Explicit, stable identity for opt-in collapse persistence; null or empty disables storage."
+                },
                 "heading": {
                     "type": "string"
                 },
@@ -1486,6 +1501,28 @@
             ],
             "additionalProperties": false,
             "description": "Each built-in schema component `type` that Filament backends send, and the `props` of the React component that renders it. Custom components register their own with `registerComponents()`."
+        },
+        "DisclosureProps": {
+            "type": "object",
+            "properties": {
+                "collapsible": {
+                    "type": "boolean",
+                    "description": "Enables a disclosure control. Defaults to false."
+                },
+                "collapsed": {
+                    "type": "boolean",
+                    "description": "Initial collapsed state, used until a user choice or stored preference exists. Defaults to false."
+                },
+                "collapsePersistenceKey": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Explicit, stable identity for opt-in collapse persistence; null or empty disables storage."
+                }
+            },
+            "additionalProperties": false,
+            "description": "Shared disclosure configuration for mounted, presentation-only collapsing."
         },
         "FieldProps": {
             "type": "object",
