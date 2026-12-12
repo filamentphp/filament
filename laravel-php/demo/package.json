@@ -16,7 +16,7 @@
         "@types/react-dom": "^19.3.0",
         "@ui-sdk/core": "0.1.0-beta.24",
         "@ui-sdk/react": "0.1.0-beta.24",
-        "@vitejs/plugin-react": "^6.3.0",
+        "@vitejs/plugin-react": "^6.3.1",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "typescript": "^7.0.2",
@@ -28,7 +28,7 @@
         "@types/node": "^26.6.11",
         "laravel-vite-plugin": "^3.2.1",
         "tailwindcss": "^4.3.5",
-        "vite-plus": "1.8.0"
+        "vite-plus": "1.9.0"
     },
     "overrides": {
         "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
