@@ -118,6 +118,24 @@ it('runs application middleware on panel pages and the redirect', function (): v
     $this->get('/admin/dashboard', ['X-Inertia' => 'true', 'X-Panel-Access' => 'allowed'])->assertOk();
 });
 
+it('uses runtime configuration and middleware for methods after route caching', function (): void {
+    Route::aliasMiddleware('panel-access', PanelAccessMiddleware::class);
+    Panel::make('admin')->middleware(['panel-access'])->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([TextInput::make('name')->required()]),
+    ])])->register();
+    $routes = Route::getRoutes();
+
+    foreach ($routes as $route) {
+        $route->prepareForSerialization();
+    }
+    Route::setCompiledRoutes($routes->compile());
+
+    $request = ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'Dan']];
+    $this->postJson('/admin/settings', $request)->assertForbidden();
+    $this->postJson('/admin/settings', $request, ['X-Panel-Access' => 'allowed'])->assertOk()->assertJsonStructure(['submitted']);
+    expect(route('filament.admin.pages.settings.methods', absolute: false))->toBe('/admin/settings');
+});
+
 it('replaces only the selected panel middleware group while retaining additions and native protections', function (bool $cached): void {
     $this->app['env'] = 'local';
     $this->app->make(Kernel::class)->pushMiddleware(PanelMiddlewareTrace::class . ':global');

@@ -16,7 +16,6 @@ use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
 use Filament\Schema\Method;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Fluent;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -957,24 +956,6 @@ it('bubbles writing methods only when they change state without dropping pending
         ->assertOk()->assertJsonPath('state.name', 'Grace')->assertJsonPath('state.touched', 'bubbled');
     $this->postJson('/admin/settings', [...$request, 'method' => 'nothing', 'updated' => ['name']])
         ->assertOk()->assertJsonPath('state.touched', 'bubbled');
-});
-
-it('uses runtime configuration and middleware for methods after route caching', function (): void {
-    Route::aliasMiddleware('panel-access', PanelAccessMiddleware::class);
-    Panel::make('admin')->middleware(['panel-access'])->pages([Page::make('settings')->schema([
-        Form::make('profile')->schema([TextInput::make('name')->required()]),
-    ])])->register();
-    $routes = Route::getRoutes();
-
-    foreach ($routes as $route) {
-        $route->prepareForSerialization();
-    }
-    Route::setCompiledRoutes($routes->compile());
-
-    $request = ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'Dan']];
-    $this->postJson('/admin/settings', $request)->assertForbidden();
-    $this->postJson('/admin/settings', $request, ['X-Panel-Access' => 'allowed'])->assertOk()->assertJsonStructure(['submitted']);
-    expect(route('filament.admin.pages.settings.methods', absolute: false))->toBe('/admin/settings');
 });
 
 it('accepts native validation errors from the submit handler without swallowing other exceptions', function (): void {
