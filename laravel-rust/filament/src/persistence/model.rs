@@ -901,7 +901,7 @@ impl<M: Model> ModelPersistence<M> {
                     .base()
                     .attribute
                     .as_ref()
-                    .map(|attribute| attribute.read(&here))
+                    .map(|attribute| attribute.read(&tree.at_owner(&context, index)))
                     .transpose()?
                     .flatten();
                 let normalize = native.is_some() || field.base().fill_using.is_some();
@@ -1538,10 +1538,7 @@ impl RelationshipSubject {
         let state = FormState::new(Arc::clone(&tree.values));
         let hidden = tree.hidden_schemas(context, &state, false).await?;
         let schema = RetainedSchema::from_entry(entry, index, &hidden, false);
-        let owner = tree
-            .at(context, index)
-            .with_subject(entry.owner(&tree.entries, context))
-            .with_state(state.snapshot());
+        let owner = tree.at_owner(context, index).with_state(state.snapshot());
         (self.load_items)(owner, field.name().to_owned(), schema).await
     }
 }

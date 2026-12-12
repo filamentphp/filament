@@ -130,7 +130,7 @@ impl Form {
                                 || from_fill
                                 || tree.path_from_server(path, context, &state).await?)
                         {
-                            attribute.read(&tree.at(context, index))?
+                            attribute.read(&tree.at_owner(context, index))?
                         } else {
                             None
                         }

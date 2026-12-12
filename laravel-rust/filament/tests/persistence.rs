@@ -1114,6 +1114,72 @@ async fn revealing_an_owned_collection_loads_stored_rows_and_only_an_explicit_li
 }
 
 #[laravel::test]
+async fn protected_attributes_use_the_owned_record_even_when_a_layout_changes_the_callback_subject()
+{
+    let other = Subject::of::<Note>().resolve_using(|_| async {
+        Note::query()
+            .filter(Note::body.eq("Other"))
+            .first_or_fail()
+            .await
+    });
+    let body = TextInput::new(Note::body)
+        .disabled(true)
+        .submitted_when_disabled(true)
+        .fill_using(|context: Context, body| async move {
+            assert_eq!(
+                context.subject::<Note>()?.expect("layout subject").body,
+                "Other"
+            );
+            Ok(body)
+        });
+    let notes = Repeater::new("notes")
+        .relationship(Article::notes)
+        .schema([Section::new("Wrapper").subject(other).schema([body])]);
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("settings")
+            .persistence(mapping().record_using(|_| async {
+                Article::query()
+                    .filter(Article::title.eq("Original"))
+                    .first_or_fail()
+                    .await
+            }))
+            .schema([
+                Component::from(TextInput::new("mode").live(true).submitted(false)),
+                Section::new("Editor")
+                    .schema(move |context: Context| {
+                        let notes = notes.clone();
+                        async move {
+                            if context.get_string("mode").as_deref() != Some("show") {
+                                return Ok(Vec::new());
+                            }
+                            Ok(vec![Component::from(notes)])
+                        }
+                    })
+                    .into(),
+            ]),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create().title("Original").owner("server").await.expect("article");
+        let note = article.notes().create().body("Saved").await.expect("note");
+        let other = Article::create().title("Other").owner("server").await.expect("other article");
+        other.notes().create().body("Other").await.expect("other note");
+
+        app.post(METHODS)
+            .json(common::update("mode", &json!({"mode":"show"})))
+            .await
+            .assert_ok()
+            .assert_json_path("state", json!({"notes":["0"],"notes.0._record":note.id,"notes.0.body":"Saved"}));
+        app.post(METHODS)
+            .json(common::submit(json!({"mode":"show","notes":["0"],"notes.0._record":note.id,"notes.0.body":"Forged"})))
+            .await
+            .assert_submitted();
+        assert_eq!(Note::find_or_fail(note.id).await.expect("owned note").body, "Saved");
+    }).await;
+}
+
+#[laravel::test]
 async fn malformed_collection_keys_never_turn_into_a_request_to_delete_stored_rows() {
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
         Form::new("settings")

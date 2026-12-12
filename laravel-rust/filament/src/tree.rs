@@ -103,7 +103,7 @@ impl Entry {
     /// Only an owned relationship changes a persistent record's scope. A layout's
     /// callback subject can be unrelated to the record, or explicitly cleared.
     #[cfg(feature = "database")]
-    pub(crate) fn owner(&self, entries: &[Entry], context: &Context) -> Option<Arc<Scope>> {
+    fn owner(&self, entries: &[Entry], context: &Context) -> Option<Arc<Scope>> {
         let mut current = self.parent;
         while let Some(index) = current {
             let entry = &entries[index];
@@ -297,6 +297,12 @@ impl Tree {
         );
         context.item_subjects = Arc::clone(&self.entries[index].item_subjects);
         context
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn at_owner(&self, context: &Context, index: usize) -> Context {
+        self.at(context, index)
+            .with_subject(self.entries[index].owner(&self.entries, context))
     }
 
     /// The context for the form's own settings, which reads the values of fields with items,
