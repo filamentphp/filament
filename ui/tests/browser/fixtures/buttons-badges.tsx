@@ -186,6 +186,9 @@ function Preview() {
                         >
                             Go to example <Arrow />
                         </Button>
+                        <Button color="paper">
+                            Invitations <Badge color="frost">12</Badge>
+                        </Button>
                     </div>
                     <p role="status">
                         {complete

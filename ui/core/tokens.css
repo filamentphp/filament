@@ -238,6 +238,10 @@
     --fi-color-surface: var(--fi-surface-bg);
 }
 
+:where(.fi-btn-solid) {
+    --fi-color-surface: var(--fi-button-bg);
+}
+
 :where(.fi-btn-outlined) {
     --fi-button-hover-bg: transparent;
 }

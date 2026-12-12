@@ -1,6 +1,8 @@
 :root {
     --brand-palette: indigo;
     --navy: #1c398e;
+    --paper: #fff;
+    --frost: rgb(255 255 255 / 10%);
     --orchid-light: #ead7ff;
     --orchid-dark: #4c216a;
     --ocean-50: #f0f9ff;

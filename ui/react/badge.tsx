@@ -1,8 +1,8 @@
+import { mergeProps } from '@ui-sdk/react/primitive'
 import type { ComponentProps } from 'react'
 
 import type { ColorMap } from '../core/colors'
 import { useColor } from './colors'
-import { useMergedRefs } from './refs'
 
 export type BadgeProps = Omit<ComponentProps<'span'>, 'color'> & {
     color?: string
@@ -40,11 +40,11 @@ export function Badge({
     ...props
 }: BadgeProps) {
     const colorReference = useColor(color, badgeColors)
-    const reference = useMergedRefs(colorReference, ref)
+
     return (
         <span
             {...props}
-            ref={reference}
+            {...mergeProps({ ref: colorReference }, { ref })}
             className={`fi-badge${className ? ` ${className}` : ''}`}
         />
     )

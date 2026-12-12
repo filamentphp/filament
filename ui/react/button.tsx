@@ -1,9 +1,9 @@
 import { Button as ButtonRoot } from '@ui-sdk/react/button'
+import { mergeProps } from '@ui-sdk/react/primitive'
 import type { ComponentProps } from 'react'
 
 import type { ColorCombination, ColorMap, ColorSlot } from '../core/colors'
 import { useComponentColor } from './colors'
-import { useMergedRefs } from './refs'
 
 export type ButtonProps = Omit<ComponentProps<typeof ButtonRoot>, 'color'> & {
     color?: string
@@ -77,7 +77,7 @@ const neutralColors: ColorMap = {
         combination(['white'], 'descending'),
     ],
     dark: [
-        combination([900, 950, 800], 'ascending', true),
+        ...[900, 950, 800].map((shade) => combination([shade], 'ascending', true)),
         combination('descending', 'ascending', true),
         combination('descending', 'ascending'),
     ],
@@ -124,11 +124,11 @@ export function Button({
               : solidColors,
         { focus: buttonFocus },
     )
-    const reference = useMergedRefs(colorReference, ref)
+
     return (
         <ButtonRoot
             {...props}
-            ref={reference}
+            {...mergeProps({ ref: colorReference }, { ref })}
             className={(state) =>
                 [
                     'fi-btn',
