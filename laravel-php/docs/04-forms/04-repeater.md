@@ -95,6 +95,8 @@ Repeater::make('invitations')
 
 The form's `fillUsing()` loads a list of values, such as `['dan@example.com', 'ryan@example.com']`, and its `submitUsing()` receives one. Each item still has a browser key and holds its value under the field's name, so validation errors show at `invitations.<item key>.email`, and callbacks inside an item read it with `$context->get('email')`. A hook that sets the items sets them that way too, such as `[['email' => 'dan@example.com']]`. The field may be a repeater with `simple()` too, for a list of lists, or a custom field.
 
+When throwing a [validation exception from the form's submit handler](01-overview.md#submitting-a-form), use `invitations.0` for the first email. Omit the field name because the submitted list contains the email addresses directly. For nested lists, use a zero-based index at each level.
+
 Calling `simple()` replaces the `schema()`, and calling `schema()` replaces `simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
 
 Nested simple repeaters keep the same unframed layout. Use an ordinary outer repeater if users need visually distinct groups.

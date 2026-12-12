@@ -79,7 +79,7 @@ Form::make('settings')
     });
 ```
 
-Use the field's state path for each message. For a [repeater](04-repeater.md), put rules on the fields inside each item when possible. The handler receives a list, but the form shows errors by item key. After reordering, `members.0.email` can point to a different member than the first one in `$data['members']`. A message without a matching field won't appear.
+Use paths into the submitted `$data` for each message. For a [repeater](04-repeater.md), `members.0.email` refers to the first submitted member's email, even after reordering. Filament matches each list index to its browser item key. If an index is out of range or a repeater's `submitUsing()` changes the list, Filament shows the message on the form instead of guessing which item it belongs to.
 
 Other exceptions retain Laravel's normal handling, such as `abort(409)` for a conflict.
 

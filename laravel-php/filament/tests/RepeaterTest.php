@@ -12,6 +12,7 @@ use Filament\Panel;
 use Filament\Schema;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Illuminate\Validation\ValidationException;
 
 it('fills transformed item sources and submits nested ordered data through field callbacks', function (): void {
     $submitted = null;
@@ -111,6 +112,53 @@ it('validates descendants of unsubmitted collections but skips descendants of om
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['members' => ['a'], 'members.a.name' => 'Ada']])
         ->assertOk()->assertJsonMissingPath('errors');
     expect($submitted)->toBe([]);
+});
+
+it('maps handler indexes through nested `simple()` repeaters while keeping field rule errors on their original keys', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            Section::make('Mail')->statePath('mail')->schema([
+                Repeater::make('groups')->simple(Repeater::make('members')->simple(TextInput::make('email')->required()))
+                    ->submitUsing(static fn (array $value): array => $value),
+            ]),
+        ])->submitUsing(static function (array $data): void {
+            expect($data['mail']['groups'])->toBe([['First', 'Second'], ['Third']]);
+
+            throw ValidationException::withMessages([
+                'mail.groups.0.1' => 'Already taken.',
+                'mail.groups.1.0' => 'Unavailable.',
+                'mail.groups.1.5' => 'Unknown member.',
+                'other.2' => 'Another error.',
+            ]);
+        }),
+    ])])->register();
+    $state = [
+        'mail.groups' => ['1', '0'], 'mail.groups.1.members' => ['0', 'new'], 'mail.groups.0.members' => ['5'],
+        'mail.groups.1.members.0.email' => 'First', 'mail.groups.1.members.new.email' => 'Second', 'mail.groups.0.members.5.email' => 'Third',
+    ];
+    $submit = ['component' => 'form', 'method' => 'submit'];
+    $this->postJson('/admin/settings', [...$submit, 'state' => [...$state, 'mail.groups.1.members.0.email' => '']])
+        ->assertOk()->assertJsonPath('errors', ['mail.groups.1.members.0.email' => 'The email field is required.']);
+    $this->postJson('/admin/settings', [...$submit, 'state' => $state])->assertOk()->assertExactJson([
+        'result' => null,
+        'errors' => ['mail.groups.1.members.new.email' => 'Already taken.', 'mail.groups.0.members.5.email' => 'Unavailable.', 'other.2' => 'Another error.'],
+        'formErrors' => ['Unknown member.'],
+    ]);
+});
+
+it('returns only form errors when a collection transform changes item order or a submitted index is invalid', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            Repeater::make('members')->schema([TextInput::make('email')])->submitUsing(static fn (array $value): array => array_reverse($value)),
+            Repeater::make('others')->schema([TextInput::make('name')]),
+        ])->submitUsing(static fn (): never => throw ValidationException::withMessages([
+            'members.0.email' => 'Reordered.', 'others.01.name' => 'Invalid index.', 'others.9.name' => 'Out of range.',
+        ])),
+    ])])->register();
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'members' => ['0', '1'], 'members.0.email' => 'First', 'members.1.email' => 'Second',
+        'others' => ['01', '9'], 'others.01.name' => 'Ada', 'others.9.name' => 'Grace',
+    ]])->assertOk()->assertExactJson(['result' => null, 'formErrors' => ['Reordered.', 'Invalid index.', 'Out of range.']]);
 });
 
 it('resolves rule field names relative to nested items and sections, including exclusions', function (): void {

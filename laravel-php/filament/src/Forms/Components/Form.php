@@ -792,7 +792,7 @@ class Form extends Component
                 return $response;
             }
 
-            $response['errors'] = (object) $errors;
+            $response += $errors;
         }
 
         return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $subjectsChanged)];
@@ -867,7 +867,7 @@ class Form extends Component
 
     /**
      * @param  array<string, mixed>  $input
-     * @return array<string, string>
+     * @return array{errors?: object, formErrors?: list<string>}
      */
     protected function handleSubmit(Context $context, State $state, string $key, array $input): array
     {
@@ -882,10 +882,15 @@ class Form extends Component
         $excluded = [];
         $leftOut = [];
         $unvalidated = [];
+        $itemPaths = [];
 
         foreach ($tree->fields() as $entry) {
             /** @var Field $field */
             $field = $entry->component;
+
+            if ($field->getItemSchema() !== null) {
+                $itemPaths[$entry->path] = [];
+            }
             $here = $entry->context($context, $state);
             $hidden = $entry->isHidden($context, $state);
             $disabled = $entry->isDisabled($context, $state);
@@ -979,7 +984,7 @@ class Form extends Component
         }
 
         if ($errors !== []) {
-            return $errors;
+            return ['errors' => (object) $errors];
         }
 
         $collections = [];
@@ -1010,13 +1015,20 @@ class Form extends Component
         foreach (array_reverse($collections) as $entry) {
             /** @var Field $field */
             $field = $entry->component;
-            $items = array_values(Items::keyed($values->get($entry->path)));
+            $keyed = Items::keyed($values->get($entry->path));
+            $items = array_values($keyed);
 
             // A simple repeater's items each become the value of the one field they hold.
             if (($name = $field->getSimpleItem()) !== null) {
                 $items = array_map(static fn (array $item): mixed => Arr::get($item, $name), $items);
             }
-            $values->set($entry->path, $field->submitValue($entry->context($context, $state), $items));
+            $transformed = $field->submitValue($entry->context($context, $state), $items);
+            $values->set($entry->path, $transformed);
+
+            // A collection transform can reorder or replace items, even when the count stays the same.
+            if ($transformed === $items) {
+                $itemPaths[$entry->path] = array_map(static fn (string | int $key): string => (string) $key . ($name === null ? '' : '.' . $name), array_keys($keyed));
+            }
         }
 
         try {
@@ -1032,15 +1044,47 @@ class Form extends Component
             }
         } catch (ValidationException $exception) {
             $messages = $exception->validator->errors();
+            $formErrors = [];
 
             foreach ($messages->keys() as $path) {
-                $errors[$path] = $messages->first($path);
+                $fieldPath = $this->submittedErrorPath((string) $path, $itemPaths);
+
+                if ($fieldPath === null) {
+                    $formErrors[] = $messages->first($path);
+                } else {
+                    $errors[$fieldPath] = $messages->first($path);
+                }
             }
 
-            return $errors;
+            return [
+                ...($errors === [] ? [] : ['errors' => (object) $errors]),
+                ...($formErrors === [] ? [] : ['formErrors' => $formErrors]),
+            ];
         }
 
         return [];
+    }
+
+    /** @param array<string, list<string>> $itemPaths */
+    private function submittedErrorPath(string $path, array $itemPaths): ?string
+    {
+        $resolved = '';
+
+        foreach (explode('.', $path) as $segment) {
+            if (isset($itemPaths[$resolved])) {
+                $index = (int) $segment;
+
+                if ((string) $index !== $segment || ! isset($itemPaths[$resolved][$index])) {
+                    return null;
+                }
+
+                $segment = $itemPaths[$resolved][$index];
+            }
+
+            $resolved = $resolved === '' ? $segment : $resolved . '.' . $segment;
+        }
+
+        return $resolved;
     }
 
     /**

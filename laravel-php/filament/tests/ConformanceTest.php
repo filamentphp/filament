@@ -606,6 +606,14 @@ class ConformanceFixture
             ])->fillUsing(static fn (): array => ['single' => '0', 'multiple' => ['0', '00', '01', '1'], 'remote' => '00', 'remotes' => ['0', '00', '01', '1']]),
             $submissionOwners('excluded', ['omitted', 'kept']),
             $submissionOwners('excluded_reversed', ['kept', 'omitted']),
+            Form::make('reject_rows')->schema([
+                Repeater::make('teams')->schema([
+                    Repeater::make('members')->schema([TextInput::make('email')]),
+                ]),
+            ])->submitUsing(static fn (): never => throw ValidationException::withMessages([
+                'teams.0.members.1.email' => 'Already taken.',
+                'teams.4.members.0.email' => 'Unknown team.',
+            ])),
             Form::make('reload_failure')->fillUsing(static function () use (&$saved): array {
                 return $saved ? throw new RuntimeException('Reload failed.') : [];
             })->submitUsing(static function () use (&$saved): void {
