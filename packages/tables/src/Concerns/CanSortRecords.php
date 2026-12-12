@@ -185,7 +185,7 @@ trait CanSortRecords
             if (
                 is_string($order['column'] ?? null) &&
                 str($order['column'])->afterLast('.')->is(
-                    str($qualifiedKeyName)->afterLast('.'),
+                    (string) str($qualifiedKeyName)->afterLast('.'),
                 )
             ) {
                 return $query;
