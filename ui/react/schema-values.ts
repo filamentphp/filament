@@ -144,22 +144,13 @@ export function reconcileValues(
 /**
  * The state paths of the fields that `schema` renders, at any depth, by the
  * `name` in their props. A hidden component sends none, so the fields it
- * holds have no value in the browser. Pass `shown` for error placement:
- * neither identity metadata nor fields hidden by expressions show an error.
+ * holds have no value in the browser.
  */
-export function fieldNames(
-    schema: SchemaComponent[],
-    shown?: Record<string, FormValue>,
-): Set<string> {
+export function fieldNames(schema: SchemaComponent[]): Set<string> {
     const names = new Set<string>()
     const collect = (components: SchemaComponent[]) => {
         for (const component of components) {
-            if (
-                component.hidden ||
-                (shown &&
-                    component.hiddenWhen &&
-                    evaluate(component.hiddenWhen, shown) === true)
-            ) {
+            if (component.hidden) {
                 continue
             }
 
@@ -168,10 +159,7 @@ export function fieldNames(
                 typeof component.props.name === 'string'
             ) {
                 names.add(component.props.name)
-                if (
-                    !shown &&
-                    typeof component.props.itemIdentity === 'string'
-                ) {
+                if (typeof component.props.itemIdentity === 'string') {
                     for (const item of component.schema ?? []) {
                         if (
                             'item' in item.props &&

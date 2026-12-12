@@ -101,13 +101,8 @@ export function Form({
     const latestSchema = useRef(initialSchema)
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
-    const messages = [...formErrors]
-    if (Object.keys(errors).length) {
-        const visible = fieldNames(schema, shown)
-        for (const [name, message] of Object.entries(errors)) {
-            if (message && !visible.has(name)) messages.push(message)
-        }
-    }
+    // A custom layout can omit a field even when it's present in the schema.
+    const messages = [...new Set([...formErrors, ...Object.values(errors)])]
     const blocked = status === 'saving' || status === 'savedWithoutReload'
 
     // Sets the form's values at once, so a request that starts before React
@@ -351,8 +346,8 @@ export function Form({
                         {status === 'savedWithoutReload'
                             ? "Changes saved, but the form couldn't refresh. Reload the page before making more changes."
                             : (failure ??
-                              messages.map((message, index) => (
-                                  <div key={index}>{message}</div>
+                              messages.map((message) => (
+                                  <div key={message}>{message}</div>
                               )))}
                     </div>
                 </div>

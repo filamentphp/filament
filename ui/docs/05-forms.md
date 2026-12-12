@@ -30,7 +30,7 @@ Expressions and `hiddenWhen` can read fields hidden by expressions. A field hidd
 
 A failed validation returns `errors` by field state path. For a repeater, use the item's browser key, such as `members.k3f9.email`, even if the submit handler receives the member at index `0`. The backend maps the submitted index to that key. Field rules already use the key.
 
-The form opens collapsed sections to reveal invalid fields. Messages without a matching visible field appear beside the submit button. A custom backend can also return `formErrors`, a list of messages for the whole form, when it can't identify a field reliably.
+The form opens collapsed sections to reveal invalid fields. It also lists each distinct message beside the submit button, so users can read errors even when a field isn't visible. A custom backend can return `formErrors`, a list of messages for the whole form, when it can't identify a field reliably.
 
 ### Preserving record identity
 

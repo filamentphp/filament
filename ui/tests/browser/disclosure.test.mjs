@@ -577,7 +577,7 @@ test('form errors and messages without a visible field stay readable beside Save
     await expect(page.getByLabel('Billing email')).toBeFocused()
     await expect(summary).toContainText('Missing team.')
     await expect(summary).toContainText('Unknown member.')
-    await expect(summary).not.toContainText('Invalid email.')
+    await expect(summary).toContainText('Invalid email.')
     await page.getByLabel('Mode').fill('hidden')
     await expect(summary).toContainText('Invalid email.')
     await save.click()
