@@ -9,7 +9,7 @@ updates:
       default-days: 7
     labels:
       - dependencies
-    milestone: 9
+    milestone: 10
 
   - package-ecosystem: composer
     directories:
@@ -22,7 +22,7 @@ updates:
       default-days: 7
     labels:
       - dependencies
-    milestone: 9
+    milestone: 10
 
   - package-ecosystem: npm
     directories:
@@ -36,16 +36,13 @@ updates:
       default-days: 7
     labels:
       - dependencies
-    milestone: 9
+    milestone: 10
 
-  # Dependabot reads this file only from the default branch, so the Neo entries
-  # target 5.x. Security updates only target the default branch, so these entries open
-  # weekly version updates, grouped into one pull request per directory.
+  # Keep Neo version updates grouped into one pull request per directory.
   - package-ecosystem: cargo
     directories:
       - /laravel-rust/demo
       - /laravel-rust/filament
-    target-branch: 5.x
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -62,7 +59,6 @@ updates:
   - package-ecosystem: npm
     directories:
       - /laravel-rust/demo
-    target-branch: 5.x
     # `ui/package.json` pins the UI SDK beta exactly, so it is updated by hand in every place at once.
     ignore:
       - dependency-name: '@ui-sdk/*'
@@ -84,7 +80,6 @@ updates:
       - /laravel-go/demo
       - /laravel-go/filament
       - /laravel-go/tools
-    target-branch: 5.x
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -101,7 +96,6 @@ updates:
   - package-ecosystem: npm
     directories:
       - /laravel-go/demo
-    target-branch: 5.x
     # `ui/package.json` pins the UI SDK beta exactly, so it is updated by hand in every place at once.
     ignore:
       - dependency-name: '@ui-sdk/*'
@@ -122,7 +116,6 @@ updates:
     directories:
       - /laravel-php/filament
       - /laravel-php/demo
-    target-branch: 5.x
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -138,7 +131,6 @@ updates:
   - package-ecosystem: npm
     directories:
       - /laravel-php/demo
-    target-branch: 5.x
     ignore:
       - dependency-name: '@ui-sdk/*'
     schedule:
@@ -155,7 +147,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
-    target-branch: 5.x
+    target-branch: 4.x
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
@@ -163,7 +155,7 @@ updates:
       default-days: 7
     labels:
       - dependencies
-    milestone: 10
+    milestone: 9
 
   - package-ecosystem: github-actions
     directory: /
