@@ -135,6 +135,40 @@ async fn custom_note_save(context: Context, input: Value) -> laravel::Result<Not
 }
 
 #[laravel::test]
+async fn a_create_that_cannot_be_read_back_returns_only_the_save_confirmation() {
+    let persistence = mapping().authorize_using(|_, operation| async move {
+        match operation {
+            Operation::Create => Ok(()),
+            _ => Err(laravel::abort(403)),
+        }
+    });
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("settings")
+            .persistence(persistence)
+            .schema([TextInput::new(Article::title)]),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        app.post(METHODS)
+            .json(common::submit(json!({"title":"Created"})))
+            .await
+            .assert_ok()
+            .assert_exact_json(json!({ "result": null, "savedWithoutReload": true }));
+        assert_eq!(Article::query().count().await.expect("articles"), 1);
+        assert_eq!(
+            Article::query()
+                .first_or_fail()
+                .await
+                .expect("article")
+                .title,
+            "Created"
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
 #[expect(
     clippy::too_many_lines,
     reason = "one create/edit boundary checks root read and write denials before allowing the custom child save"

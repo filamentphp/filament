@@ -121,6 +121,8 @@ Form::new("settings")
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `fill_using()` loads.
 
+If the handler succeeds but the form can't reload or render, Filament reports the error on the server and tells the user the save succeeded without returning stale form data. Reload the page before making more changes. Retrying the submission could repeat the write.
+
 An empty text input or single select submits `null`, so use an `Option` unless the field is required. An empty [multiple select](select#choosing-several-options) submits an empty list, so you can use `Vec<String>`.
 
 Hidden and disabled fields are omitted by default. Use `#[serde(default)]` or an `Option` for a field that may be absent. If the submitted data can't be deserialized into your type, the request fails with a `500`.

@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::future;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -1001,7 +1001,27 @@ fn regressions_page() -> Page {
         Form::new("account").into(),
         Form::new("account.profile").schema([TextInput::new("name").default("Ada")]).into(),
         dynamic_writer().into(),
+        reload_failure().into(),
     ])
+}
+
+fn reload_failure() -> Form {
+    let saved = Arc::new(AtomicBool::new(false));
+    let saving = Arc::clone(&saved);
+    Form::new("reload_failure")
+        .fill_using(move |_| {
+            let saved = saved.load(Ordering::SeqCst);
+            async move {
+                if saved {
+                    return Err(laravel::Error::msg("the saved form cannot reload"));
+                }
+                Ok(json!({}))
+            }
+        })
+        .submit_using(move |_, _: Value| {
+            saving.store(true, Ordering::SeqCst);
+            async { Ok(()) }
+        })
 }
 
 fn dynamic_writer() -> Form {
