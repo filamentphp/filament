@@ -181,17 +181,14 @@ class Form extends Component
         for ($pass = 0; $pass < 32; $pass++) {
             $tree = $this->tree($context, $state, $key, isBrowserInput: $isBrowserInput);
             $missing = [];
-            $seen = [];
 
-            foreach ($tree->fields() as $entry) {
+            foreach ($tree->fieldsForFill() as $entry) {
                 $fromFill = array_any($filledItems, static fn (string $parent): bool => str_starts_with($entry->path, $parent . '.'));
                 $filling = $convert || $fromFill;
 
-                if (($filling ? isset($filled[$entry->path]) : $state->has($entry->path)) || isset($seen[$entry->path])) {
+                if ($filling ? isset($filled[$entry->path]) : $state->has($entry->path)) {
                     continue;
                 }
-
-                $seen[$entry->path] = true;
 
                 // Place source values first, so defaults can read later filled fields.
                 /** @var Field $field */
@@ -410,12 +407,12 @@ class Form extends Component
             $roots = [];
             $missing = [];
 
-            foreach ($tree->fields() as $entry) {
+            foreach ($tree->fieldsForFill() as $entry) {
                 if (! isset($pathSet[$entry->path])) {
                     continue;
                 }
 
-                if (isset($roots[$entry->path]) || $this->hasAncestorPath($roots, $entry->path)) {
+                if ($this->hasAncestorPath($roots, $entry->path)) {
                     continue;
                 }
 
@@ -437,7 +434,7 @@ class Form extends Component
                 $missingSet = array_fill_keys($missing, true);
                 $current = $this->tree($context, $restored, $key);
 
-                foreach ($current->fields() as $entry) {
+                foreach ($current->fieldsForFill() as $entry) {
                     $path = $entry->path;
                     // Leave out this pass's editable defaults too, which may have read forged values, so they are computed again from the restored ones.
                     $isEditableDefault = (array_key_exists($path, $passDefaults) || $this->hasAncestorPath($passDefaults, $path)) && ! isset($roots[$path]) && ! $this->hasAncestorPath($roots, $path);

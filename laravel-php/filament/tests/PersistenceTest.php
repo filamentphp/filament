@@ -455,6 +455,36 @@ it('loads and submits relationships through the persistence owner when a layout 
     expect($comment->fresh()->body)->toBe('Edited')->and($other->comments()->sole()->body)->toBe('Unrelated');
 })->with(['class only' => true, 'different record' => false]);
 
+it('retains the mapped rows when a helper repeater shares a revealed relationship path', function (bool $helperFirst): void {
+    $post = PersistedPost::create(['title' => 'Parent']);
+    $comment = $post->comments()->create(['body' => 'Stored']);
+    $helper = Repeater::make('notes')->key('helper')->submitted(false)->schema([TextInput::make('body')]);
+    $mapped = Repeater::make('notes')->key('mapped')->relationship('comments')->schema([
+        TextInput::make('body')->fillUsing(static fn (string $value): string => strtoupper($value)),
+    ]);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('show')->live()->submitted(false),
+        Section::make('Notes')->schema(static fn (Get $get): array => $get('show') === 'yes'
+            ? ($helperFirst ? [$helper, $mapped] : [$mapped, $helper])
+            : []),
+    ]));
+
+    $state = ['show' => 'yes'];
+    $changes = $this->postJson('/admin/persistence', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['show'], 'state' => $state,
+    ])->assertOk()->json('state');
+    expect($changes['notes'])->toBe(['0'])
+        ->and($changes['notes.0._record'])->toBe($comment->id)
+        ->and($changes['notes.0.body'])->toBe('STORED');
+
+    $this->postJson('/admin/persistence', [
+        'component' => 'form', 'method' => 'submit', 'state' => [...$state, ...$changes, 'notes.0.body' => 'Edited'],
+    ])->assertOk()->assertJsonStructure(['submitted']);
+
+    expect($post->comments()->count())->toBe(1)
+        ->and($comment->fresh()?->body)->toBe('Edited');
+})->with(['helper first' => true, 'relationship first' => false]);
+
 it('loads a newly revealed nested relationship for the selected parent without replacing its edits', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $comment = $post->comments()->create(['body' => 'First']);

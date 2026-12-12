@@ -622,7 +622,7 @@ class ModelPersistence
             $container = '';
 
             foreach ($entry->ancestors as $ancestor) {
-                if ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null && $ancestor->component->getRelationship() === null) {
+                if ($ancestor->isAttributeCollection()) {
                     continue 2;
                 }
 

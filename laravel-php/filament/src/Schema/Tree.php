@@ -91,7 +91,7 @@ class Tree
 
             if ($isRelationship) {
                 foreach ($ancestors as $ancestor) {
-                    if ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null && $ancestor->component->getRelationship() === null) {
+                    if ($ancestor->isAttributeCollection()) {
                         throw new LogicException('A relationship cannot be nested inside a collection stored as an attribute.');
                     }
                 }
@@ -172,6 +172,22 @@ class Tree
     public function fields(): array
     {
         return array_values(array_filter($this->entries, static fn (ResolvedComponent $entry): bool => $entry->component instanceof Field));
+    }
+
+    /** @return iterable<ResolvedComponent> */
+    public function fieldsForFill(): iterable
+    {
+        foreach ($this->byPath as $entries) {
+            if ($this->persistenceOwner === null || count($entries) === 1) {
+                yield $entries[0];
+
+                continue;
+            }
+
+            // A plain repeater sharing a relationship's path cannot supply its rows, selectors or child records.
+            yield array_find($entries, static fn (ResolvedComponent $entry): bool => ! $entry->isAttributeCollection()
+                && ! array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->isAttributeCollection())) ?? $entries[0];
+        }
     }
 
     public function find(string $key): ?ResolvedComponent
