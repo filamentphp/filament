@@ -59,11 +59,11 @@ Declare the actual opaque surface as `--fi-color-surface` on the container where
 }
 ```
 
-Measured styles apply on the client after hydration; server rendering and disabled JavaScript retain ordinary component styles. The renderer recalculates after prop changes, element or ancestor class/style/`data-theme` changes and preferred-color-scheme or forced-colors changes. Changing CSS rules or stylesheets without one of these signals requires a remount; arbitrary stylesheet mutation and animated surfaces are outside this slice.
+Filament applies colors in the browser after hydration. Without JavaScript, components keep their ordinary CSS styles. Filament recalculates colors when you change the color or map, change `class`, `style` or `data-theme` on the element or an ancestor, or switch the system color scheme or forced colors. If you replace a stylesheet without one of these changes, remount the component. Filament doesn't track animated backgrounds.
 
 ## Selecting derived roles and preserving authored roles
 
-Text uses an exact single or pair as its foreground without changing it. A passive badge uses that exact color as its surface in both modes (or the explicitly authored pair member), then chooses a readable black or white label. A requested navy badge never becomes a light-blue badge in dark mode.
+When you specify an exact color, `Text` uses it for the text and `Badge` uses it for the background. A navy badge stays navy in dark mode unless you supply a separate dark color. Filament chooses black or white for the badge label.
 
 For a palette, Text searches shades in ascending numeric order in light mode and descending order in dark mode. A badge uses the first shade in that order as its surface and searches the same list for its label. The first foreground reaching 4.5:1 wins. If none passes, the resolver checks black and white and uses the one with higher contrast. Shade numbers do not enforce luminance ordering.
 
@@ -89,7 +89,7 @@ export function ProjectActions({ publishProject }: { publishProject: () => Promi
 }
 ```
 
-Button defaults to `primary`; Badge defaults to `gray`. A solid button preserves an exact single or pair as its background. An outlined button preserves it as its foreground, including low-contrast authored choices, which report a diagnostic. Review these conflicts against both modes and every supported container surface.
+`Button` defaults to `primary` and `Badge` defaults to `gray`. Solid buttons use your exact color for the background. Outlined buttons use it for the label and border, even when contrast is low. Check the result in both modes on each background where the button appears.
 
 Solid buttons try complete background and label combinations in order:
 
@@ -126,14 +126,14 @@ const statusColors: ColorMap = {
         {
             'background-color': { shades: [900] },
             color: { shades: [50, 100], against: 'background-color', fallback: 'neutral' },
-            'outline-color': { shades: [500, 600], against: 'surface', minContrast: 3 },
+            'outline-color': { shades: [500, 600], against: 'surface', minContrast: 3, fallback: 'neutral' },
         },
     ],
     dark: [
         {
             'background-color': { shades: [900] },
             color: { shades: [100, 50], against: 'background-color', fallback: 'neutral' },
-            'outline-color': { shades: [400, 300], against: 'surface', minContrast: 3 },
+            'outline-color': { shades: [400, 300], against: 'surface', minContrast: 3, fallback: 'neutral' },
         },
     ],
 }
@@ -157,9 +157,11 @@ If your map publishes `--fi-color-surface` for its children, don't use that vari
 
 `against` names another slot in the same combination, or `surface` for the declared container surface. Use an array such as `against: ['surface', '--hover-background']` to require one stable foreground to pass against every listed background. Slots can reference properties declared later, but cannot form a cycle. Without `against`, a slot uses the first available shade without imposing a contrast threshold. With `against`, the default threshold is 4.5:1; set `minContrast` explicitly for other roles. Derived alpha shades composite over the first referenced background and render as an opaque color, checked against every background. Authored alpha foregrounds remain exact and are diagnosed using their actual composition over each background.
 
-The first combination in which every slot resolves wins. Only after all combinations fail does the resolver retry the final combination with checked black/white colors for slots that explicitly permit `fallback: 'neutral'`. It still checks each slot's threshold. If this also fails, the component retains its ordinary styles and reports `no-passing-combination`. This avoids taking a neutral shortcut before trying the component's preferred palette combinations.
+Filament uses the first combination that satisfies every slot. If none works, it retries the last combination, allowing black or white wherever you set `fallback: 'neutral'`. The same contrast thresholds apply. In the example, the outline needs this fallback too, since an exact color like `navy` has no numbered shades. If the retry fails, Filament keeps your exact color, leaves the remaining styles to CSS and reports `no-passing-combination`.
 
 `authored` identifies the property that preserves a single or light/dark pair value. For example, `background-color` keeps an exact navy surface while derived labels still seek readable contrast. Include that property in your combinations. Keep the map outside the component, or memoize it when its rules depend on props. Do not mutate a map after passing it to `useColor()`.
+
+Let `useColor()` manage the inline properties in your map. If you also need a dynamic fallback, set it through a separate CSS variable. For example, use `color: var(--status-label)` in your stylesheet and update `--status-label` from React. If React writes `color` directly, the hook can restore an outdated value when it stops managing the property.
 
 For hover or other states, resolve additional custom-property slots such as `--status-hover-background` and `--status-hover-text`, with the text checked against that background. Consume them in your component's state selectors. The resolver does not add hover, focus or disabled behavior. Text's default maps retain its existing palette treatment; badge outlines remain theme-controlled unless a component's map explicitly owns them.
 

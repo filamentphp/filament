@@ -63,7 +63,7 @@ use filament::Color;
 use filament::schema::Text;
 
 Text::new("Enterprise")
-    .color(Color::named("enterprise"))
+    .color(Color::named("navy"))
     .badge(true)
 ```
 
@@ -85,7 +85,7 @@ enum BrandColor {
 impl From<BrandColor> for Color {
     fn from(color: BrandColor) -> Self {
         match color {
-            BrandColor::Enterprise => Color::named("enterprise"),
+            BrandColor::Enterprise => Color::named("navy"),
             BrandColor::Starter => Color::Indigo,
         }
     }
