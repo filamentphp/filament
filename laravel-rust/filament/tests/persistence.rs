@@ -1174,48 +1174,64 @@ async fn a_helper_sharing_a_repeater_path_keeps_the_owned_rows_in_either_order()
     }
 }
 
+fn hidden_helper_app(helper_first: bool) -> Application {
+    let editor = Section::new("Editor").schema(|context: Context| async move {
+        if context.get_string("mode").as_deref() != Some("show") {
+            return Ok(Vec::new());
+        }
+        Ok(vec![Component::from(
+            Repeater::new("notes")
+                .key("mapped")
+                .relationship(Article::notes)
+                .schema([TextInput::new(Note::body)]),
+        )])
+    });
+    let helper = Repeater::new("notes")
+        .key("helper")
+        .hidden(true)
+        .submitted(false)
+        .schema([TextInput::new("body")]);
+    let mut fields = vec![
+        Component::from(
+            TextInput::new("mode")
+                .default("hide")
+                .live(true)
+                .submitted(false),
+        ),
+        editor.into(),
+        helper.into(),
+        TextInput::new("trigger")
+            .default("wait")
+            .live(true)
+            .submitted(false)
+            .after_state_updated(|context: Context| async move {
+                context.set("mode", "show");
+                if context.get_string("trigger").as_deref() == Some("replace") {
+                    context.set("notes", json!([{"body":"From hook"}]));
+                }
+                Ok(())
+            })
+            .into(),
+    ];
+    if helper_first {
+        fields.swap(1, 2);
+    }
+    common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .max_items(1)
+            .persistence(
+                mapping().record_using(|_| async { Article::query().first_or_fail().await }),
+            )
+            .schema(fields)])]),
+    ])
+    .with_migrations(migrations())
+    .create()
+}
+
 #[laravel::test]
 async fn revealing_a_relationship_replaces_an_earlier_hidden_helpers_default_but_not_edits() {
     for helper_first in [true, false] {
-        let editor = Section::new("Editor").schema(|context: Context| async move {
-            if context.get_string("mode").as_deref() != Some("show") {
-                return Ok(Vec::new());
-            }
-            Ok(vec![Component::from(
-                Repeater::new("notes")
-                    .key("mapped")
-                    .relationship(Article::notes)
-                    .schema([TextInput::new(Note::body)]),
-            )])
-        });
-        let helper = Repeater::new("notes")
-            .key("helper")
-            .hidden(true)
-            .submitted(false)
-            .schema([TextInput::new("body")]);
-        let mut fields = vec![
-            Component::from(
-                TextInput::new("mode")
-                    .default("hide")
-                    .live(true)
-                    .submitted(false),
-            ),
-            editor.into(),
-            helper.into(),
-        ];
-        if helper_first {
-            fields.swap(1, 2);
-        }
-        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
-            Form::new("settings")
-                .max_items(1)
-                .persistence(
-                    mapping().record_using(|_| async { Article::query().first_or_fail().await }),
-                )
-                .schema(fields),
-        ])])])
-        .with_migrations(migrations())
-        .create();
+        let app = hidden_helper_app(helper_first);
         app.scope(async || {
             let article = Article::create()
                 .title("Original")
@@ -1228,10 +1244,10 @@ async fn revealing_a_relationship_replaces_an_earlier_hidden_helpers_default_but
                 page.assert_ok()
                     .assert_inertia()
                     .prop("page.schema.0.props.state"),
-                Some(&json!({"mode":"hide"}))
+                Some(&json!({"mode":"hide","trigger":"wait"}))
             );
 
-            let mut state = json!({"mode":"show"});
+            let state = json!({"mode":"show","trigger":"wait"});
             let changes = app
                 .post(METHODS)
                 .json(common::update("mode", &state))
@@ -1244,10 +1260,7 @@ async fn revealing_a_relationship_replaces_an_earlier_hidden_helpers_default_but
                     "notes":["0"], "notes.0._record":note.id, "notes.0.body":"Saved"
                 })
             );
-            state
-                .as_object_mut()
-                .expect("state")
-                .extend(changes["state"].as_object().expect("changes").clone());
+            let mut state = common::holding(state, changes["state"].clone());
             app.post(METHODS)
                 .json(common::submit(state.clone()))
                 .await
@@ -1274,6 +1287,67 @@ async fn revealing_a_relationship_replaces_an_earlier_hidden_helpers_default_but
         })
         .await;
     }
+}
+
+#[laravel::test]
+async fn a_hook_can_reveal_stored_rows_or_supply_its_own_in_place_of_a_hidden_helper() {
+    for helper_first in [true, false] {
+        let app = hidden_helper_app(helper_first);
+        app.scope(async || {
+            let article = Article::create().title("Original").owner("server").await.expect("article");
+            let note = article.notes().create().body("Saved").await.expect("note");
+            let state = json!({"mode":"hide", "trigger":"reveal"});
+            let response = app.post(METHODS).json(common::update("trigger", &state)).await.assert_ok().json();
+            assert_eq!(response["state"], json!({
+                "mode":"show", "notes":["0"], "notes.0._record":note.id, "notes.0.body":"Saved"
+            }));
+            app.post(METHODS).json(common::submit(common::holding(state, response["state"].clone()))).await.assert_submitted();
+            assert_eq!(Note::find_or_fail(note.id).await.expect("same note").body, "Saved");
+
+            app.post(METHODS).json(common::update("trigger", &json!({"mode":"hide", "trigger":"replace"}))).await
+                .assert_ok().assert_json_path("state", json!({
+                    "mode":"show", "notes":["0"], "notes.0._record":null, "notes.0.body":"From hook"
+                }));
+        }).await;
+    }
+}
+
+#[laravel::test]
+async fn adding_a_row_shared_with_a_hidden_helper_counts_once_towards_the_form_limit() {
+    let app = hidden_helper_app(true);
+    app.scope(async || {
+        Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let state = json!({"mode":"show", "trigger":"wait", "notes":[]});
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "settings.mapped",
+                "add",
+                json!({}),
+                state.clone(),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(
+            response["state"]["notes"].as_array().map(Vec::len),
+            Some(1),
+            "{response}"
+        );
+        let state = common::holding(state, response["state"].clone());
+        let second = app
+            .post(METHODS)
+            .json(common::call("settings.mapped", "add", json!({}), state))
+            .await
+            .assert_ok()
+            .json();
+        assert!(second.get("state").is_none(), "{second}");
+    })
+    .await;
 }
 
 #[laravel::test]

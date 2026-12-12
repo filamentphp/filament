@@ -11,20 +11,25 @@ use crate::tree::Tree;
 
 pub(super) enum Input<'a> {
     Flat(&'a Map<String, Value>),
-    State(&'a FormState),
+    State(&'a FormState, &'a HashSet<&'a str>),
 }
 
 impl Input<'_> {
     fn contains(&self, path: &str) -> bool {
         match self {
             Self::Flat(input) => input.contains_key(path),
-            Self::State(state) => get_path(&state.snapshot(), path).is_some(),
+            Self::State(state, _) => get_path(&state.snapshot(), path).is_some(),
         }
     }
 
     fn value(&self, field: &dyn Field, path: &str) -> Option<Value> {
         match self {
-            Self::State(state) => {
+            Self::State(_, defaults)
+                if field.base().has_relationship() && defaults.contains(path) =>
+            {
+                None
+            }
+            Self::State(state, _) => {
                 let value = get_path(&state.snapshot(), path)?.clone();
                 if field.item_schema().is_none() {
                     return Some(value);

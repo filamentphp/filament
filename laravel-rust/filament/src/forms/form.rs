@@ -736,7 +736,7 @@ impl Form {
         };
 
         let after = self
-            .state_after_changes(context, key, &state, called.state())
+            .state_after_changes(context, key, &tree, &input, called.state())
             .await?;
         let changes = self.changed_state(context, key, &input, &after).await?;
         let mut response = json!({ "result": result });
@@ -884,7 +884,7 @@ impl Form {
     async fn holds_too_many_items(&self, context: &Context, key: &str) -> laravel::Result<bool> {
         let tree = self.tree(context, key, context.state()).await?;
         let total: usize = tree
-            .fields()
+            .state_fields()
             .filter(|(_, field, _)| field.item_schema().is_some())
             .map(|(_, _, path)| item_keys(&context.state().get(path)).count())
             .sum();
@@ -896,18 +896,33 @@ impl Form {
         &self,
         context: &Context,
         key: &str,
-        before: &FormState,
+        before: &Tree,
+        input: &Map<String, Value>,
         written: &FormState,
     ) -> laravel::Result<FormState> {
-        let before = before.snapshot();
-        let held = FormState::new(written.snapshot());
+        let written = written.snapshot();
+        // A hook can reveal a mapping at an existing helper's path. Only a browser
+        // value or a hook's own write should take precedence over its stored rows.
+        let mut helper_defaults = HashSet::new();
+        if self.persistence.is_some() {
+            for (_, field, path) in before.state_fields() {
+                if field.item_schema().is_some()
+                    && !field.base().has_relationship()
+                    && !input.contains_key(path)
+                    && get_path(&before.values, path) == get_path(&written, path)
+                {
+                    helper_defaults.insert(path);
+                }
+            }
+        }
+        let held = FormState::new(written);
 
         // Keep each write's source: a later sibling may change its conversion settings.
         let mut originals = HashMap::new();
 
         for _ in 0..RESOLVE_LIMIT {
             let after = self
-                .submitted_state(context, key, Input::State(&held), false)
+                .submitted_state(context, key, Input::State(&held, &helper_defaults), false)
                 .await?;
             let tree = self.tree(context, key, &after).await?;
             let mut converted = false;
@@ -926,7 +941,7 @@ impl Form {
                     continue;
                 };
 
-                if get_path(&before, path) == Some(&value)
+                if get_path(&before.values, path) == Some(&value)
                     || tree.path_from_server(path, context, &after).await?
                 {
                     continue;
