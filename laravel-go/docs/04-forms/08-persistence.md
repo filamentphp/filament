@@ -134,7 +134,7 @@ Related records resolve through the owner's relationship, not a global lookup. T
 
 The submitted shape determines the write:
 
-- A relationship path absent from the validated submission stays unchanged. Omitting a relationship collection from the browser's state does not submit an empty list.
+- A relationship path absent from the validated submission stays unchanged. Only a list of item keys in the browser's state submits a relationship collection. Omitting it or sending `null`, a string or an object leaves the collection unchanged.
 - A singular object creates or updates the owned record. Explicit `null` deletes it within the root write permission, with `PersistenceOperationDelete` checked when a child authorizer is configured.
 - A collection is a list of objects. An item without `_record` (or with `null`) creates a record. An existing `_record` must select a native ID within this parent's relationship; duplicate or out-of-scope selectors fail. Existing rows omitted from the submitted list are deleted within the root write permission and any optional child checks. An empty list deletes all existing rows on that basis.
 

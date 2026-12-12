@@ -294,7 +294,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, i
 
 		// Loading a newly revealed collection doesn't mean the browser
 		// submitted it. Only an explicit list can replace the stored rows.
-		if _, sent := input[entry.path]; !sent && f.persistence != nil && field.relationship != nil {
+		if _, sent := input[entry.path].([]any); !sent && f.persistence != nil && field.relationship != nil {
 			skipped = append(skipped, index)
 
 			continue

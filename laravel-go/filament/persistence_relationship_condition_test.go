@@ -764,6 +764,10 @@ func TestRevealingAnOwnedCollectionLoadsAuthorizedRowsAndOnlyWritesSubmittedColl
 	state := map[string]any{"title": "Edited", "show": "all"}
 	assertSubmitted(t, submitWith(client, state, "show"))
 	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Edited"}).AssertDatabaseCount("persisted_notes", 1).AssertDatabaseCount("persisted_annotations", 1)
+	for _, malformed := range []any{nil, "", map[string]any{}} {
+		assertSubmitted(t, submit(client, map[string]any{"title": "Edited", "show": "all", "notes": malformed}))
+		client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseCount("persisted_annotations", 1)
+	}
 	if writes != 0 {
 		t.Fatalf("got %d writes to unsubmitted relationships, want none", writes)
 	}
@@ -789,6 +793,9 @@ func TestRevealingAnOwnedCollectionLoadsAuthorizedRowsAndOnlyWritesSubmittedColl
 	state["notes.kept.annotations"] = []string{}
 	assertSubmitted(t, submit(client, state))
 	client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseCount("persisted_annotations", 0)
+	state["notes"] = []string{}
+	assertSubmitted(t, submit(client, state))
+	client.AssertDatabaseCount("persisted_notes", 0)
 }
 
 func TestTransformCreatedRowsExcludeUnsubmittedAttributesAndRelationshipCollections(t *testing.T) {

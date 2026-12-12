@@ -344,6 +344,8 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 					items[index].Values[identity] = cloneValue(input[path+"."+items[index].Key+"."+identity])
 				}
 				value = items
+			} else if f.persistence != nil && field.relationship != nil {
+				return nil, false
 			}
 		}
 
