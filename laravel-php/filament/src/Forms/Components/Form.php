@@ -139,7 +139,7 @@ class Form extends Component
 
     protected function tree(Context $context, State $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
     {
-        return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItems($context), $isBrowserInput);
+        return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItems($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
     }
 
     /** @return array{props: array{state: object, submitActionLabel: string}, schema: list<array<string, mixed>>, schemaColumns?: int} */
@@ -223,7 +223,7 @@ class Form extends Component
                     }
 
                     if ($hasRecordScope) {
-                        $value = $this->persistence->loadField($entry->context($context, $state), $field, $has);
+                        $value = $this->persistence->loadField($entry->context($context, $state)->withSubjectScope($entry->persistenceOwner), $field, $has);
                         $filling = true;
                     }
                 }
@@ -643,7 +643,7 @@ class Form extends Component
             $writing = $entry->context($context, $state, true)->writingSubjects();
             $result = $method->call($writing, $request['arguments'], $entry->component);
             $rollbackSubjects = $writing->publishSubjects($subjectsChanged);
-            $afterMethod = new Tree($this->getSchema(), $context, $state, $key, maxItems: PHP_INT_MAX);
+            $afterMethod = new Tree($this->getSchema(), $context, $state, $key, maxItems: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
 
             if ($afterMethod->getItemCount() > $this->getMaxItems($context)) {
                 $state = new State($beforeMethod);
@@ -909,7 +909,7 @@ class Form extends Component
             }
 
             // Loading a relationship for display does not mean the browser submitted its rows.
-            $absentRelationship = $this->persistence !== null && $field->getRelationship() !== null && $here->getSubject() !== null && ! array_key_exists($entry->path, $input);
+            $absentRelationship = $entry->persistenceOwner?->instance !== null && $field->getRelationship() !== null && ! array_key_exists($entry->path, $input);
 
             if (! $submitHidden || ! $submitDisabled || $absentRelationship) {
                 $validationValues->set($entry->path, $state->get($entry->path));

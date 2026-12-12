@@ -384,6 +384,37 @@ it('leaves absent relationships untouched and fills authorized rows when the sch
     expect($comment->fresh())->toBeNull()->and($reply->fresh())->toBeNull();
 });
 
+it('loads and submits relationships through the persistence owner when a layout replaces its callback subject', function (bool $reset): void {
+    $post = PersistedPost::create(['title' => 'Parent']);
+    $comment = $post->comments()->create(['body' => 'Owned']);
+    $other = PersistedPost::create(['title' => 'Other']);
+    $other->comments()->create(['body' => 'Unrelated']);
+    $layoutSubject = $reset ? null : $other;
+    $transforms = 0;
+    $rows = Repeater::make('comments')->relationship()->schema([
+        TextInput::make('body')->label(static fn (PersistedComment $subject): string => $subject->body),
+    ])->submitUsing(static function (array $value) use (&$transforms): array {
+        $transforms++;
+
+        return $value;
+    });
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('show')->live()->submitted(false),
+        Section::make('Details')->subject($layoutSubject ?? PersistedPost::class)
+            ->schema(static fn (Get $get, ?PersistedPost $subject): array => $subject === $layoutSubject && $get('show') === 'yes' ? [$rows] : []),
+    ]));
+    $request = ['component' => 'form', 'state' => ['show' => 'yes']];
+    $this->postJson('/admin/persistence', [...$request, 'method' => 'submit'])->assertOk()->assertJsonStructure(['submitted']);
+    expect($transforms)->toBe(0)->and($comment->fresh())->not->toBeNull();
+
+    $changes = $this->postJson('/admin/persistence', [...$request, 'method' => 'afterStateUpdated', 'updated' => ['show']])->assertOk()->json('state');
+    expect($changes)->toBe(['comments' => ['0'], 'comments.0._record' => $comment->id, 'comments.0.body' => 'Owned']);
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        ...$request['state'], ...$changes, 'comments.0.body' => 'Edited',
+    ]])->assertOk()->assertJsonStructure(['submitted']);
+    expect($comment->fresh()->body)->toBe('Edited')->and($other->comments()->sole()->body)->toBe('Unrelated');
+})->with(['class only' => true, 'different record' => false]);
+
 it('loads a newly revealed nested relationship for the selected parent without replacing its edits', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $comment = $post->comments()->create(['body' => 'First']);
@@ -391,7 +422,7 @@ it('loads a newly revealed nested relationship for the selected parent without r
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
         Repeater::make('comments')->relationship()->schema([
             TextInput::make('body')->live(),
-            Section::make('Thread')->schema(static fn (Get $get): array => $get('body') === 'Edited' ? [
+            Section::make('Thread')->subject(PersistedPost::class)->schema(static fn (Get $get): array => $get('body') === 'Edited' ? [
                 Repeater::make('replies')->relationship()->schema([TextInput::make('body')]),
             ] : []),
         ]),

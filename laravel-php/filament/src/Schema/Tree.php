@@ -10,6 +10,7 @@ use Filament\Forms\Items;
 use Filament\Forms\State;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
+use Filament\Subject\SubjectScope;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
@@ -33,7 +34,7 @@ class Tree
     }
 
     /** @param list<Component> | Schema $components */
-    public function __construct(array | Schema $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false, protected int $maxItems = 500, protected bool $isBrowserInput = false)
+    public function __construct(array | Schema $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false, protected int $maxItems = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null)
     {
         $this->resolve(Schema::from($components)->getComponents(), $context, $state, $root, '', [], '');
         $keys = [];
@@ -77,6 +78,7 @@ class Tree
     protected function resolve(array $components, Context $context, State $state, string $parentKey, string $container, array $ancestors, string $location): void
     {
         $parent = $ancestors === [] ? null : $ancestors[array_key_last($ancestors)];
+        $owner = $parent->persistenceOwner ?? $this->persistenceOwner;
 
         foreach ($components as $index => $component) {
             $component->validate();
@@ -85,7 +87,9 @@ class Tree
                 throw new LogicException('A simple collection cannot have item identity, which needs items that are arrays.');
             }
 
-            if ($component->getRelationship() !== null) {
+            $isRelationship = $component->getRelationship() !== null;
+
+            if ($isRelationship) {
                 foreach ($ancestors as $ancestor) {
                     if ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null && $ancestor->component->getRelationship() === null) {
                         throw new LogicException('A relationship cannot be nested inside a collection stored as an attribute.');
@@ -94,9 +98,16 @@ class Tree
             }
             $key = trim($parentKey . '.' . $component->getKey(), '.');
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
-            $bound = $component instanceof Form ? $context : $component->bindSubjectContext($context->at(clone $state, $container), $key . '/' . $location . '/' . $index);
+            // A layout's `subject()` changes its callbacks, not the record that owns a relationship.
+            $binding = $isRelationship && $owner !== null ? $context->withSubjectScope($owner) : $context;
+            $bound = $component instanceof Form ? $context : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $location . '/' . $index);
             $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $location . '/' . $index, $this);
             $entry->subject = $bound->getSubjectScope();
+            $entry->persistenceOwner = $owner;
+
+            if ($owner !== null && ($isRelationship || ($component instanceof Item && $parent?->component->getRelationship() !== null))) {
+                $entry->persistenceOwner = $entry->subject;
+            }
 
             if ($component instanceof Item && $parent !== null) {
                 $parent->itemSubjects[$path] = $entry->subject;

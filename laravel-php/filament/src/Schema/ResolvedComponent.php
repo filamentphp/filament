@@ -12,6 +12,8 @@ class ResolvedComponent
 {
     public ?SubjectScope $subject = null;
 
+    public ?SubjectScope $persistenceOwner = null;
+
     public int $schemaColumns = 1;
 
     /** @var array<string, SubjectScope | null> */
