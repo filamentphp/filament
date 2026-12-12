@@ -489,6 +489,33 @@ test('`Section` reveals nested invalid content, focuses the first invalid field,
     assert.equal(requests.length, 3)
 })
 
+test('a failed resubmission clears the previous save confirmation', async (context) => {
+    const page = await renderDisclosure(
+        context,
+        form([section('settings.contact')]),
+    )
+    await page.clock.install({ time: new Date('2026-01-01T12:00:00Z') })
+    await page.clock.pauseAt(new Date('2026-01-01T12:01:00Z'))
+    await page.route('http://filament.test/methods', (route) =>
+        route.fulfill({
+            json: route.request().postDataJSON().state.email
+                ? { result: null }
+                : { result: null, errors: { email: 'Enter an email.' } },
+        }),
+    )
+    const save = page.getByRole('button', { name: 'Save settings' })
+    const status = page.getByRole('status')
+    await save.click()
+    await expect(status).not.toBeEmpty()
+    await page.getByLabel('Billing email').clear()
+    await save.click()
+    await expect(page.getByLabel('Billing email')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+    )
+    await expect(status).toBeEmpty()
+})
+
 for (const opening of ['validation', 'trigger', 'interrupted', 'typing']) {
     const scenario =
         opening === 'typing'

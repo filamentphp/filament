@@ -88,8 +88,7 @@ export function Form({
     const [values, setValuesState] = useState(state)
     const [errors, setErrors] = useState<Partial<Record<string, string>>>({})
     const [saving, setSaving] = useState(false)
-    // Counts saves, so "Saved." shows for a while after each one.
-    const [saves, setSaves] = useState(0)
+    const [saved, setSaved] = useState(false)
     const [failure, setFailure] = useState<string | null>(null)
     const [schema, setSchema] = useState(initialSchema)
     const revealsInvalidFields = useRef(false)
@@ -158,14 +157,14 @@ export function Form({
     }, [methodsUrl, componentKey])
 
     useEffect(() => {
-        if (saves === 0) {
+        if (!saved) {
             return
         }
 
-        const timer = setTimeout(() => setSaves(0), 2000)
+        const timer = setTimeout(() => setSaved(false), 2000)
 
         return () => clearTimeout(timer)
-    }, [saves])
+    }, [saved])
 
     // Reveal invalid fields' disclosure ancestors before trying to focus them.
     useEffect(() => {
@@ -300,6 +299,7 @@ export function Form({
                         focused:
                             event.currentTarget.ownerDocument.activeElement,
                     }
+                    setSaved(false)
                     setSaving(true)
                     void pending
                         .submit()
@@ -310,7 +310,7 @@ export function Form({
                                 if (response.errors) {
                                     revealsInvalidFields.current = true
                                 } else {
-                                    setSaves((count) => count + 1)
+                                    setSaved(true)
                                 }
                             },
                             () => {},
@@ -330,7 +330,7 @@ export function Form({
                     </button>
                     {/* Always rendered, so screen readers announce the text when it appears. */}
                     <p className="fi-fo-actions-message" role="status">
-                        {saves > 0 ? 'Saved.' : ''}
+                        {saved ? 'Saved.' : ''}
                     </p>
                     <p className="fi-fo-actions-error" role="alert">
                         {failure ?? ''}
