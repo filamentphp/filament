@@ -5,6 +5,8 @@ on:
   push:
     branches:
       - '[0-9]*.x'
+    tags:
+      - '*'
   pull_request:
   workflow_dispatch:
 
@@ -13,13 +15,13 @@ permissions:
 
 concurrency:
   # A newer run replaces an older one for the same pull request, which it checks in full. Each
-  # push gets its own group, because a push run checks only that push's changes.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  # push gets its own group. Keep tag runs separate from branch runs at the same commit.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
-  # Decides which languages this push or pull request touches. Jobs whose condition is
-  # false are skipped without taking a runner, and GitHub reports them as passing.
+  # Tags run every check; other pushes and pull requests check the languages they touch.
+  # Jobs whose condition is false are skipped without taking a runner, and GitHub reports them as passing.
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -39,6 +41,7 @@ jobs:
         id: paths
         env:
           EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
           PUSH_BEFORE: ${{ github.event.before }}
           PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
         run: .github/scripts/changed-paths.sh

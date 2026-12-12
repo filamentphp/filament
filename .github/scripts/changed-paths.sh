@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Writes Classic, Neo, documentation and Neo database-matrix outputs.
-# Runs everything when the change set is unknown: manual runs, new branches, or a
+# Runs everything for tags or when the change set is unknown: manual runs, new branches, or a
 # base commit that can no longer be fetched.
 
 set -euo pipefail
@@ -12,6 +12,10 @@ run_everything() {
     echo 'neo_databases=["sqlite","mysql","mariadb","pgsql"]' >> "$GITHUB_OUTPUT"
     exit 0
 }
+
+if [[ "${REF_TYPE:-}" == tag ]]; then
+    run_everything
+fi
 
 case "$EVENT_NAME" in
     pull_request) base="$PULL_REQUEST_BASE" ;;
