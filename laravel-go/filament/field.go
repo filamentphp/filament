@@ -108,9 +108,9 @@ type Field interface {
 	base() *fieldSettings
 }
 
-// DefaultMaxItems is the most items a field with items holds from a request,
-// unless [FieldBase.MaxItems] sets another.
-const DefaultMaxItems = 100
+// DefaultItemLimit is the most items a field with items holds from a request,
+// unless [FieldBase.ItemLimit] sets another.
+const DefaultItemLimit = 100
 
 // Live is how a live field sends its changes, which Live takes:
 // as the user types, debounced by the field, as Live does; when the user
@@ -225,8 +225,8 @@ type fieldSettings struct {
 	live              Prop[*Live]
 	rendersOnlyItself Prop[bool]
 	rendersOnlyKeys   Prop[[]string]
-	maxItems          Prop[int]
-	maxItemsSet       bool
+	itemLimit         Prop[int]
+	itemLimitSet      bool
 	subject           subjectSetting
 	attribute         string
 	relationship      *relationshipSetting
@@ -246,7 +246,7 @@ type FieldBase[Self any] struct {
 // type is kind, such as "rating", for the form value name. Until Label
 // sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
-	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), maxItems: fixed(DefaultMaxItems)}}
+	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), itemLimit: fixed(DefaultItemLimit)}}
 }
 
 // Subject replaces the inherited model and record for this field and its
@@ -625,8 +625,8 @@ func (f *FieldBase[Self]) ItemIdentity() string {
 	return ""
 }
 
-// MaxItems sets the most items a field with an ItemSchema, such as a
-// [Repeater], holds, [DefaultMaxItems] until it's set: an int, or a callback
+// ItemLimit sets the most items a field with an ItemSchema, such as a
+// [Repeater], holds, [DefaultItemLimit] until it's set: an int, or a callback
 // that works it out from ctx each time it's needed. The callback gets the
 // request but no form state, since the limit applies while the browser's
 // values are read. The user can't add or duplicate items past it, and a
@@ -634,9 +634,9 @@ func (f *FieldBase[Self]) ItemIdentity() string {
 // sends and each item's components resolve for every request. Keep it as
 // low as the form needs. The panel's startup check reports it on a field
 // without items.
-func (f *FieldBase[Self]) MaxItems[V int | func(ctx *Context) (int, error)](maxItems V) Self {
-	f.maxItems = NewProp[int](maxItems)
-	f.maxItemsSet = true
+func (f *FieldBase[Self]) ItemLimit[V int | func(ctx *Context) (int, error)](itemLimit V) Self {
+	f.itemLimit = NewProp[int](itemLimit)
+	f.itemLimitSet = true
 
 	return f.self
 }

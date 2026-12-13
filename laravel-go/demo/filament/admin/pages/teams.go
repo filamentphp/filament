@@ -17,10 +17,10 @@ func Teams() *filament.Page {
 					})).
 					SubmitUsing(saveToSession("workspace-teams")).
 					Schema([]filament.Component{
-						filament.NewRepeater("teams").AddActionLabel("Add team").MaxItems(10).
+						filament.NewRepeater("teams").AddActionLabel("Add team").ItemLimit(10).
 							Schema([]filament.Component{
 								filament.NewTextInput("name").Label("Team name").Required(true).MaxLength(80),
-								filament.NewRepeater("members").AddActionLabel("Add member").MaxItems(20).Columns(2).
+								filament.NewRepeater("members").AddActionLabel("Add member").ItemLimit(20).Columns(2).
 									Schema([]filament.Component{
 										filament.NewTextInput("name").Label("Member name").Required(true).MaxLength(80),
 										filament.NewSelect("role").Required(true).Default("member").Options([]filament.SelectOption{

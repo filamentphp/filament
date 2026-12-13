@@ -159,7 +159,7 @@ filament.NewRepeater("members").
 	AddBetweenActionLabel("Add a member here")
 ```
 
-The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenActionLabel()` method. Adding between items also requires `Addable(true)` and respects [`MaxItems()`](#limiting-the-number-of-items).
+The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenActionLabel()` method. Adding between items also requires `Addable(true)` and respects [`ItemLimit()`](#limiting-the-number-of-items).
 
 <DynamicSetting language="go" methods="AddBetween() AddBetweenActionLabel()" expressions="browser" />
 
@@ -180,28 +180,28 @@ It takes `AlignmentStart`, `AlignmentCenter` or `AlignmentEnd`.
 
 ## Limiting the number of items
 
-A repeater holds at most 100 items, `DefaultMaxItems`, until you set another limit using the `MaxItems()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
+A repeater holds at most 100 items, `DefaultItemLimit`, until you set another limit using the `ItemLimit()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewRepeater("members").
-	MaxItems(20)
+	ItemLimit(20)
 ```
 
-<DynamicSetting language="go" methods="MaxItems()" expressions="none" />
+<DynamicSetting language="go" methods="ItemLimit()" expressions="none" />
 
 Its callback works out the limit from the request each time it's needed, without the form's state, since a limit read from the browser's state would let the user raise it.
 
 If several repeaters share a state path, the lowest item limit applies to the list. Each item counts once toward the form's limit.
 
-Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DefaultFormMaxItems`, so nested repeaters can't multiply. You may change that limit using the form's `MaxItems()` method:
+Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DefaultFormItemLimit`, so nested repeaters can't multiply. You may change that limit using the form's `ItemLimit()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewForm("settings").
-	MaxItems(1000)
+	ItemLimit(1000)
 ```
 
 A form with many items may also need a higher `SERVER_MAX_INPUT_VARS` setting, which defaults to 1,000. Item keys and field values count toward this limit, and each request must still fit in 512 KiB.

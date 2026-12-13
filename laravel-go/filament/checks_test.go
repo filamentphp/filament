@@ -53,8 +53,8 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 			filament.NewSelect("counts").SearchResultsMessage(map[string]string{"one": ":count result", "plenty": ":count results", "lots": ":count"}),
 			// Forms for every category but other are valid alongside it.
 			filament.NewSelect("totals").SearchResultsMessage(map[string]string{"zero": "None", "few": ":count", "other": ":count"}),
-			filament.NewTextInput("title").MaxItems(5),
-			filament.NewRepeater("members").MaxItems(5),
+			filament.NewTextInput("title").ItemLimit(5),
+			filament.NewRepeater("members").ItemLimit(5),
 		}),
 	})
 
@@ -68,7 +68,7 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "lots", which isn't one of zero, one, two, few, many, other`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "plenty", which isn't one of zero, one, two, few, many, other`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has no "other" form, which every language uses`,
-		`panel "admin", page "settings", form "settings", field "title": MaxItems only applies to a field with items, such as a repeater`,
+		`panel "admin", page "settings", form "settings", field "title": ItemLimit only applies to a field with items, such as a repeater`,
 		`panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another Key`,
 		`panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another Key`,
 	)
