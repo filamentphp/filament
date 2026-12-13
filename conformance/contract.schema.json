@@ -1269,6 +1269,35 @@
                     "type": "boolean",
                     "description": "Whether filtering `options` matches letter case instead of using the default language-aware search."
                 },
+                "minItems": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SelectItemCount"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The fewest values a multiple select accepts, or `null` for no minimum. The server checks the count on submit; a single select ignores it."
+                },
+                "maxItems": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SelectItemCount"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The most values a multiple select accepts, or `null` for no maximum. At the maximum, the options not chosen can't be chosen. The server checks the count on submit; a single select ignores it."
+                },
+                "maxItemsMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown in the list at `maxItems`, in which `:count` is the maximum."
+                },
                 "clearable": {
                     "type": "boolean",
                     "description": "Whether a single select has a button that returns it to nothing chosen. Clearing a required select still fails on submit."
@@ -1356,6 +1385,9 @@
                 "helperText",
                 "label",
                 "live",
+                "maxItems",
+                "maxItemsMessage",
+                "minItems",
                 "multiple",
                 "name",
                 "noOptionsMessage",
@@ -1405,6 +1437,10 @@
             "minimum": 0
         },
         "SelectOptionsLimit": {
+            "type": "integer",
+            "minimum": 1
+        },
+        "SelectItemCount": {
             "type": "integer",
             "minimum": 1
         },
