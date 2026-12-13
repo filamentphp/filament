@@ -929,7 +929,7 @@ describe('item action descriptions', function (): void {
     it('describes shared item actions using the current builder', function (): void {
         $builder = Builder::make('content')->id('content');
         $draft = Builder::make('draft')->id('draft')
-            ->registerActions([static fn (): array => $builder->getActions()]);
+            ->registerActions([$builder->getActions(...)]);
 
         Schema::make(Livewire::make())->components([$builder, $draft])->fill();
 
