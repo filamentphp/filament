@@ -395,6 +395,22 @@ describe('boolean properties', function (): void {
         expect($repeater->isReorderableWithButtons())->toBeTrue();
         expect($repeater->isReorderableWithDragAndDrop())->toBeFalse();
     });
+
+    it('evaluates item restrictions against the cloned repeater', function (): void {
+        $isLocked = static fn (Repeater $component): bool => $component->getStatePath() === 'locked';
+        $repeater = Repeater::make('items')
+            ->disableItemCreation($isLocked)
+            ->disableItemDeletion($isLocked)
+            ->disableItemMovement($isLocked);
+
+        Schema::make(Livewire::make())->components([$repeater])->fill();
+
+        $clone = $repeater->getClone()->statePath('locked');
+
+        expect($clone->isAddable())->toBeFalse()
+            ->and($clone->isDeletable())->toBeFalse()
+            ->and($clone->isReorderable())->toBeFalse();
+    });
 });
 
 describe('item labels', function (): void {
@@ -1904,6 +1920,19 @@ describe('item actions', function (): void {
             ->assertActionVisible($deleteAction2);
 
         $undoRepeaterFake();
+    });
+
+    it('describes shared item actions using the current repeater', function (): void {
+        $repeater = Repeater::make('people')->id('people');
+        $guests = Repeater::make('guests')->id('guests')
+            ->registerActions([static fn (): array => $repeater->getActions()]);
+
+        Schema::make(Livewire::make())->components([$repeater, $guests])->fill();
+
+        foreach (['delete', 'clone', 'moveDown', 'moveUp'] as $name) {
+            expect($guests->getAction($name)(['item' => 'first'])->getExtraAttributes()['aria-describedby'])->toStartWith('guests-')
+                ->and($repeater->getAction($name)(['item' => 'first'])->getExtraAttributes()['aria-describedby'])->toStartWith('people-');
+        }
     });
 
     it('describes each item action with the position of its item', function (Closure $configureRepeater, bool $isNested): void {

@@ -101,7 +101,7 @@ class Section extends Component implements CanEntangleWithSingularRelationships,
     {
         parent::setUp();
 
-        $this->key(function (Section $component): ?string {
+        $this->key(static function (Section $component): ?string {
             $heading = $component->getHeading();
 
             if (blank($heading)) {
@@ -113,8 +113,8 @@ class Section extends Component implements CanEntangleWithSingularRelationships,
             return Str::slug(Str::transliterate($heading, strict: true)) . '::' . (filled($statePath) ? "{$statePath}::section" : 'section');
         }, isInheritable: false);
 
-        $this->afterHeader(fn (Section $component): array => $component->getHeaderActions());
-        $this->footer(function (Section $component): Schema {
+        $this->afterHeader(static fn (Section $component): array => $component->getHeaderActions());
+        $this->footer(static function (Section $component): Schema {
             return match ($component->getFooterActionsAlignment()) {
                 Alignment::End, Alignment::Right => Schema::end($component->getFooterActions()),
                 Alignment::Center, => Schema::center($component->getFooterActions()),
@@ -266,10 +266,10 @@ class Section extends Component implements CanEntangleWithSingularRelationships,
             static::BELOW_CONTENT_SCHEMA_KEY,
         ])) {
             $schema
-                ->modifyActionsUsing(fn (Action $action) => $action
+                ->modifyActionsUsing(static fn (Action $action) => $action
                     ->defaultSize(Size::Small)
                     ->defaultView(Action::LINK_VIEW))
-                ->modifyActionGroupsUsing(fn (ActionGroup $actionGroup) => $actionGroup->defaultSize(Size::Small));
+                ->modifyActionGroupsUsing(static fn (ActionGroup $actionGroup) => $actionGroup->defaultSize(Size::Small));
         }
 
         return $schema;

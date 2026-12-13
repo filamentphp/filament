@@ -11,7 +11,7 @@ trait HasHelperText
 {
     public function helperText(string | Htmlable | Closure | null $text): static
     {
-        $this->belowContent(function (Component $component) use ($text): ?Text {
+        $this->belowContent(static function (Component $component) use ($text): ?Text {
             $content = $component->evaluate($text);
 
             if (blank($content)) {

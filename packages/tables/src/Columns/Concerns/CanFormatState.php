@@ -83,7 +83,7 @@ trait CanFormatState
     {
         $this->isDateTime = true;
 
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultDateTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultDateTimeDisplayFormat();
 
         $this->date($format, $timezone);
 
@@ -94,7 +94,7 @@ trait CanFormatState
     {
         $this->isDate = true;
 
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateDisplayFormat();
 
         $this->formatStateUsing(static function (TextColumn $column, $state, ?Model $relatedRecord) use ($format, $timezone): ?string {
             if (blank($state)) {
@@ -113,7 +113,7 @@ trait CanFormatState
     {
         $this->isDateTime = true;
 
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateTimeDisplayFormat();
 
         $this->isoDate($format, $timezone);
 
@@ -154,7 +154,7 @@ trait CanFormatState
 
     public function dateTimeTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultDateTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultDateTimeDisplayFormat();
 
         $this->dateTooltip($format, $timezone);
 
@@ -163,7 +163,7 @@ trait CanFormatState
 
     public function timeTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultTimeDisplayFormat();
 
         $this->dateTooltip($format, $timezone);
 
@@ -187,7 +187,7 @@ trait CanFormatState
 
     public function isoDateTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateDisplayFormat();
 
         $this->tooltip(static function (TextColumn $column, mixed $state, ?Model $relatedRecord) use ($format, $timezone): ?string {
             if (blank($state)) {
@@ -204,7 +204,7 @@ trait CanFormatState
 
     public function isoDateTimeTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateTimeDisplayFormat();
 
         $this->isoDateTooltip($format, $timezone);
 
@@ -213,7 +213,7 @@ trait CanFormatState
 
     public function isoTimeTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultIsoTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoTimeDisplayFormat();
 
         $this->isoDateTooltip($format, $timezone);
 
@@ -306,7 +306,7 @@ trait CanFormatState
     {
         $this->isTime = true;
 
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultTimeDisplayFormat();
 
         $this->date($format, $timezone);
 
@@ -317,7 +317,7 @@ trait CanFormatState
     {
         $this->isTime = true;
 
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultIsoTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoTimeDisplayFormat();
 
         $this->isoDate($format, $timezone);
 
