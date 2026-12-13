@@ -35,12 +35,12 @@ class Teams extends Page
                         ->schema([
                             Repeater::make('teams')
                                 ->addActionLabel('Add team')
-                                ->maxItems(10)
+                                ->itemLimit(10)
                                 ->schema([
                                     TextInput::make('name')->label('Team name')->required()->maxLength(80),
                                     Repeater::make('members')
                                         ->addActionLabel('Add member')
-                                        ->maxItems(20)
+                                        ->itemLimit(20)
                                         ->columns(2)
                                         ->schema([
                                             TextInput::make('name')->label('Member name')->required()->maxLength(80),

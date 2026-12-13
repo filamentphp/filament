@@ -10,18 +10,18 @@ use LogicException;
 trait HasItemLimit
 {
     /** @var int | Closure(mixed ...): int | null */
-    protected int | Closure | null $maxItems = null;
+    protected int | Closure | null $itemLimit = null;
 
-    public function maxItems(int | Closure | null $limit): static
+    public function itemLimit(int | Closure | null $limit): static
     {
-        $this->maxItems = $limit;
+        $this->itemLimit = $limit;
 
         return $this;
     }
 
-    public function getMaxItems(Context $context): int
+    public function getItemLimit(Context $context): int
     {
-        $limit = $this->evaluate($this->maxItems, $context->at(new State)->withExpressionValues(null)) ?? static::DEFAULT_MAX_ITEMS;
+        $limit = $this->evaluate($this->itemLimit, $context->at(new State)->withExpressionValues(null)) ?? static::DEFAULT_ITEM_LIMIT;
 
         if (! is_int($limit) || $limit < 0) {
             throw new LogicException('The item limit must be a non-negative integer.');

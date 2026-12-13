@@ -233,17 +233,17 @@ Repeater::make('members')
 
 ## Limiting processed items
 
-Each repeater processes at most 100 items, and the form at most 500 items across all nested repeaters. Set `maxItems()` on a field or form to change these processing limits. Its callback receives the request and dependency injection but no form state, so a browser cannot choose its own limit:
+Each repeater processes at most 100 items, and the form at most 500 items across all nested repeaters. Set `itemLimit()` on a field or form to change these processing limits. Its callback receives the request and dependency injection but no form state, so a browser cannot choose its own limit:
 
 ```php
 use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')
-    ->maxItems(25);
+    ->itemLimit(25);
 ```
 
-<DynamicSetting language="php" methods="maxItems()" expressions="none" />
+<DynamicSetting language="php" methods="itemLimit()" expressions="none" />
 
-When repeaters share a state path, the lowest `maxItems()` limit applies to the shared list. Its items count once toward the form's limit.
+When repeaters share a state path, the lowest `itemLimit()` limit applies to the shared list. Its items count once toward the form's limit.
 
 Exceeding a limit in browser state returns HTTP 422. Adding or duplicating past either the field or form limit changes nothing. Exceeding a limit in a server fill or hook is an application error. These limits bound processing; use native Laravel validation rules for business requirements such as a minimum item count.

@@ -284,9 +284,9 @@ it('filters browser keys and foreign paths and retains explicit nulls without ap
 it('caps nested browser items before resolving their schemas and resolves limits without form state', function (): void {
     $resolutions = 0;
     Panel::make('admin')->pages([Page::make('settings')->schema([
-        Form::make('form')->maxItems(3)->schema([
+        Form::make('form')->itemLimit(3)->schema([
             TextInput::make('limit'),
-            Repeater::make('teams')->maxItems(static fn (Get $get): int => $get('limit') === null ? 2 : 100)->schema([
+            Repeater::make('teams')->itemLimit(static fn (Get $get): int => $get('limit') === null ? 2 : 100)->schema([
                 Repeater::make('members')->schema([Section::make('Member')->schema(function () use (&$resolutions): array {
                     $resolutions++;
 
@@ -306,7 +306,7 @@ it('caps nested browser items before resolving their schemas and resolves limits
 
 it('counts shared rows once for the form limit on browser input and add', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
-        Form::make('form')->maxItems(1)->schema([
+        Form::make('form')->itemLimit(1)->schema([
             Repeater::make('members')->key('names')->schema([TextInput::make('name')]),
             Repeater::make('members')->key('roles')->schema([TextInput::make('role')]),
         ]),
@@ -322,8 +322,8 @@ it('counts shared rows once for the form limit on browser input and add', functi
 });
 
 it('respects the stricter item limit when adding or duplicating through a shared repeater', function (bool $strictFirst): void {
-    $names = Repeater::make('members')->key('names')->maxItems(4)->schema([TextInput::make('name')]);
-    $roles = Repeater::make('members')->key('roles')->maxItems(2)->schema([TextInput::make('role')]);
+    $names = Repeater::make('members')->key('names')->itemLimit(4)->schema([TextInput::make('name')]);
+    $roles = Repeater::make('members')->key('roles')->itemLimit(2)->schema([TextInput::make('role')]);
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->schema($strictFirst ? [$roles, $names] : [$names, $roles]),
     ])])->register();
@@ -342,7 +342,7 @@ it('respects the stricter item limit when adding or duplicating through a shared
 
 it('does not add or duplicate beyond the item limit and preserves defaults on new items', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
-        Form::make('form')->schema([Repeater::make('members')->maxItems(1)->schema([TextInput::make('name')->default('New')])]),
+        Form::make('form')->schema([Repeater::make('members')->itemLimit(1)->schema([TextInput::make('name')->default('New')])]),
     ])])->register();
 
     foreach (['add', 'duplicate'] as $method) {
@@ -413,7 +413,7 @@ it('injects the whole repeater `$value` while scoping per-item callbacks to the 
 
 it('rolls back writing methods that exceed the form total including duplicated nested items', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
-        Form::make('form')->maxItems(3)->schema([
+        Form::make('form')->itemLimit(3)->schema([
             Repeater::make('teams')->schema([Repeater::make('members')->schema([TextInput::make('name')])]),
             Repeater::make('notes')->schema([TextInput::make('text')]),
         ]),
