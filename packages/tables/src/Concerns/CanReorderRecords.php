@@ -66,8 +66,8 @@ trait CanReorderRecords
 
                     return;
                 }
-
-                $keyColumn = $qualifiedKeyColumn = $recordKeyColumn;
+                $keyColumn = $recordKeyColumn;
+                $qualifiedKeyColumn = $recordKeyColumn;
                 $qualifiedOrderColumn = $model->qualifyColumn($orderColumn);
                 $updateQuery = $tableQuery;
             }
