@@ -543,6 +543,7 @@ func conformanceFixture() *filament.Panel {
 		selectDefaultsConformancePage(),
 		persistenceConformancePage(),
 		conformanceSelects(),
+		conformanceSelectCounts(),
 		conformanceSections(),
 		conformanceSectionCollapse(),
 		optionPredicatesConformancePage(),
@@ -1464,6 +1465,58 @@ func (*conformanceTool) Methods() map[string]filament.Method {
 			return nil, nil
 		}),
 	}
+}
+
+// conformanceSelectCounts returns multiple selects whose chosen values count
+// within fixed, callback and expression limits, a single select that ignores
+// them, and a select that searches the server past its own cap.
+func conformanceSelectCounts() *filament.Page {
+	options := []filament.SelectOption{
+		filament.NewSelectOption("a", "A"),
+		filament.NewSelectOption("b", "B"),
+		filament.NewSelectOption("c", "C"),
+		filament.NewSelectOption("d", "D"),
+		{Value: "x", Label: "X", Disabled: true},
+	}
+	strict := func() filament.Expression[bool] { return filament.State("mode").Is("strict") }
+
+	return filament.NewPage("select-counts").Schema([]filament.Component{acceptingConformanceForm("counts",
+		filament.NewTextInput("mode"),
+		filament.NewSelect("tags").Multiple(true).Options(options).MinItems(1).MaxItems(3),
+		filament.NewSelect("worded").
+			Multiple(true).
+			Options(options).
+			MinItems(2).
+			MaxItems(2).
+			MaxItemsMessage("Only :count fit.").
+			ValidationMessages(map[string]string{"min_items": "Pick at least :min.", "max_items": "Pick at most :max."}),
+		filament.NewSelect("following").
+			Multiple(true).
+			Options(options).
+			MinItems(func(ctx *filament.Context) (int, error) {
+				if ctx.String("mode") == "strict" {
+					return 1, nil
+				}
+
+				return 0, nil
+			}).
+			MaxItems(filament.When(strict(), 1, 3)).
+			MaxItemsMessage(filament.When(strict(), "Strict mode allows one.", "")),
+		filament.NewSelect("single").Options(options).MinItems(2),
+		filament.NewSelect("remote").
+			Multiple(true).
+			MaxItems(200).
+			ValidationMessages(map[string]string{"max_items": "Remote allows :max."}).
+			SearchOptionsUsing(func(*filament.Context, string) ([]filament.SelectOption, error) { return nil, nil }).
+			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+				resolved := make([]filament.SelectOption, 0, len(values))
+				for _, value := range values {
+					resolved = append(resolved, filament.NewSelectOption(value, value))
+				}
+
+				return resolved, nil
+			}),
+	)})
 }
 
 // conformanceSelects returns selects with fixed, callback, and expression messages.

@@ -45,6 +45,7 @@ type Select struct {
 	optionsLimit   Prop[int]
 	caseSensitive  Prop[bool]
 	clearable      Prop[bool]
+	itemCount      itemCount
 	messages       selectMessages
 }
 
@@ -61,6 +62,7 @@ type selectMessages struct {
 	searchInputLabel        Prop[string]
 	removeOptionActionLabel Prop[string]
 	clearActionLabel        Prop[string]
+	maxItems                Prop[string]
 }
 
 // pluralCategories are the plural categories a result count's forms may use,
@@ -191,6 +193,30 @@ func (s *Select) Multiple[V bool | func(ctx *Context) (bool, error) | Expression
 	return s
 }
 
+// MinItems sets the fewest options a multiple select accepts, none until it's
+// set: an int, a callback, or an [Expression] the browser follows. An empty
+// selection fails it even when the field isn't [FieldBase.Required]. A
+// single select ignores it. Its message is "min_items" in
+// [FieldBase.ValidationMessages], in which `:min` is the minimum.
+func (s *Select) MinItems[V int | func(ctx *Context) (int, error) | Expression[int]](count V) *Select {
+	s.itemCount.min = NewProp[int](count)
+
+	return s
+}
+
+// MaxItems sets the most options a multiple select accepts, none until it's
+// set: an int, a callback, or an [Expression] the browser follows. At the
+// maximum, the user can't choose the other options, and the server rejects
+// more whatever the browser sends. A single select ignores it. Its message
+// is "max_items" in [FieldBase.ValidationMessages], in which `:max` is the
+// maximum. It doesn't raise the 100 values a select that searches the server
+// accepts.
+func (s *Select) MaxItems[V int | func(ctx *Context) (int, error) | Expression[int]](count V) *Select {
+	s.itemCount.max = NewProp[int](count)
+
+	return s
+}
+
 // Default sets the initial choice or ordered choices: text, a list of text,
 // a callback, or an expression. Only a missing value uses the default; explicit
 // nil and empty lists don't. The current mode converts a list to its first
@@ -317,6 +343,14 @@ func (s *Select) RemoveOptionActionLabel[V string | func(ctx *Context) (string, 
 // select, in which `:label` is the field's label.
 func (s *Select) ClearActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
 	s.messages.clearActionLabel = NewProp[string](label)
+
+	return s
+}
+
+// MaxItemsMessage sets the message the list shows once a multiple select
+// holds its [Select.MaxItems], in which `:count` is the maximum.
+func (s *Select) MaxItemsMessage[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
+	s.messages.maxItems = NewProp[string](message)
 
 	return s
 }
@@ -461,7 +495,11 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 
 	values := selectedValues(value)
 	if len(values) == 0 {
-		return field.RequiredError(nil), nil
+		if required := field.RequiredError(nil); required != "" || !multiple {
+			return required, nil
+		}
+
+		return s.itemCount.error(ctx, state, field, 0)
 	}
 
 	// Checking duplicates first, and stopping at the first invalid value,
@@ -482,6 +520,12 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 		message := field.ValidationMessage("max_items", "The :attribute field must not have more than :max items.")
 
 		return strings.ReplaceAll(message, ":max", strconv.Itoa(maxLabels)), nil
+	}
+
+	if multiple {
+		if message, err := s.itemCount.error(ctx, state, field, len(values)); err != nil || message != "" {
+			return message, err
+		}
 	}
 
 	options, err := s.selectedOptions(ctx, values, state)
@@ -519,6 +563,8 @@ func (s *Select) Problems() []string {
 	if limit, ok := s.optionsLimit.Value(); ok && limit < 0 {
 		problems = append(problems, "its OptionsLimit is negative; use 0 to show every match")
 	}
+
+	problems = append(problems, s.itemCount.problems()...)
 
 	if forms, ok := s.messages.searchResults.Value(); ok && len(forms) > 0 {
 		for _, category := range slices.Sorted(maps.Keys(forms)) {
@@ -614,7 +660,9 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		"searchInputLabel":        MapProp(s.messages.searchInputLabel, textOrNull),
 		"removeOptionActionLabel": MapProp(s.messages.removeOptionActionLabel, textOrNull),
 		"clearActionLabel":        MapProp(s.messages.clearActionLabel, textOrNull),
+		"maxItemsMessage":         MapProp(s.messages.maxItems, textOrNull),
 	}
+	maps.Copy(props, s.itemCount.props())
 
 	if s.search != nil {
 		props["searchable"] = true

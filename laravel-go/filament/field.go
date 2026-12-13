@@ -452,7 +452,7 @@ func (f *FieldBase[Self]) ValidationAttribute[V string | func(ctx *Context) (str
 // ValidationMessages replaces the messages of the field's built-in checks, by
 // the name of the constraint, after the Laravel rule it mirrors: "required",
 // a text input's "string", "max_length", "email", "url" and "tel", a
-// select's "in" and "max_items", and "list" for a field with items, such as
+// select's "in", "min_items" and "max_items", and "list" for a field with items, such as
 // a repeater, whose value isn't a list. A custom field names its own with
 // [ResolvedField.ValidationMessage]. Each `:attribute` becomes the field's
 // name, as [ResolvedField.ValidationLabel] gives it. An empty message, or one

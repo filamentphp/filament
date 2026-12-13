@@ -242,6 +242,34 @@ A multiple select that is filled with `nil` holds no options, and submits an emp
 
 <DynamicSetting language="go" methods="Multiple() Searchable()" expressions="browser" />
 
+### Limiting how many options are chosen
+
+You may require a multiple select to hold at least or at most a number of options using the `MinItems()` and `MaxItems()` methods:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSelect("tags").
+	Multiple(true).
+	Options([]filament.SelectOption{
+		filament.NewSelectOption("news", "News"),
+		filament.NewSelectOption("guides", "Guides"),
+		filament.NewSelectOption("releases", "Releases"),
+	}).
+	MinItems(1).
+	MaxItems(2)
+```
+
+<DynamicSetting language="go" methods="MinItems() MaxItems()" expressions="browser" />
+
+Once the user chooses `MaxItems()` options, the others can't be chosen until they remove one, and the list shows "Only :count can be selected." You may change that text using the `MaxItemsMessage()` method, in which `:count` is the maximum. The server checks both limits on submit whatever the browser sends. An empty selection fails `MinItems()` even when the field isn't [required](overview#validating-fields). `0` sets no limit, and a fixed negative limit or a fixed minimum above a fixed maximum is reported when the panel starts. A single select ignores both limits.
+
+<DynamicSetting language="go" methods="MaxItemsMessage()" expressions="browser" />
+
+The failures use the `min_items` and `max_items` messages, which you may replace using [`ValidationMessages()`](overview#changing-built-in-validation-messages), with `:min` and `:max` for the limits.
+
+These limits validate the user's choice. They aren't the [`ItemLimit()`](repeater#limiting-the-number-of-items) a field with items has, which bounds the work a request may cause, and they don't raise the 100 values a [select that searches the server](#searching-the-server) accepts.
+
 ## Setting the default value
 
 Use `Default("draft")` for one choice:
