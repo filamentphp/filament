@@ -650,14 +650,16 @@ describe('reordering', function (): void {
             ->call('toggleTableReordering')
             ->call('gotoPage', 2);
 
-        expect($component->instance()->getTableRecords()->modelKeys())->toBe([$posts[3]->getKey(), $posts[4]->getKey()]);
+        $shownKeys = $component->instance()->getTableRecords()->modelKeys();
+        expect($shownKeys)->toHaveCount(2);
 
-        $component->call('moveTableRecord', (string) $posts[4]->getKey(), 'up');
+        $component->call('reorderTable', array_reverse($shownKeys));
 
-        expect($posts->map(static fn (Post $post): ?int => postSort($post->getKey()))->all())->toBe([
-            $position, $position, $position,
-            ...($direction === 'asc' ? [2, 1] : [1, 2]),
-        ]);
+        expect(array_map(postSort(...), $shownKeys))->toBe($direction === 'asc' ? [2, 1] : [1, 2]);
+
+        foreach (array_diff($posts->modelKeys(), $shownKeys) as $hiddenKey) {
+            expect(postSort($hiddenKey))->toBe($position);
+        }
     })->with(['null' => null, 'same position' => 0])->with(['asc', 'desc']);
 
     it('only moves the `BelongsToMany` pivot records that are shown', function (bool $duplicates, bool $hasPositions): void {

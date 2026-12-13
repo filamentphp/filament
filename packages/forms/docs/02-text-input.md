@@ -30,6 +30,10 @@ TextInput::make('text')
     ->url()
 ```
 
+Use `integer()` for whole numbers within PHP's integer range. When filling the form, pass large integers as strings or integers, since a float may have already lost precision. Filament keeps values outside JavaScript's safe integer range as strings in the raw Livewire state and returns integers from `getState()`. Fractional values, scientific notation and out-of-range values fail integer validation.
+
+If you need to preserve leading zeros or store identifiers larger than `PHP_INT_MAX`, use a text input without `numeric()` or `integer()`.
+
 You may instead use the `type()` method to pass another [HTML input type](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input#input_types):
 
 ```php
