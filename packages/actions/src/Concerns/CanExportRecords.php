@@ -180,7 +180,7 @@ trait CanExportRecords
             ...$action->getExporter()::getOptionsFormComponents(),
         ]);
 
-        $this->action(static function (ExportAction | ExportBulkAction $action, array $data, Component $livewire): void {
+        $this->action(static function (self $action, array $data, Component $livewire): void {
             $exporter = $action->getExporter();
 
             if ($livewire instanceof HasTable) {
@@ -312,7 +312,7 @@ trait CanExportRecords
                 formats: $formats,
                 job: $job,
                 chunkSize: $action->getChunkSize(),
-                records: $records?->all(),
+                records: $records ? $records->all() : null,
                 jobQueue: $jobQueue,
                 jobConnection: $jobConnection,
                 jobBatchName: $jobBatchName,
