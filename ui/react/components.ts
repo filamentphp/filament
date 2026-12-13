@@ -9,7 +9,7 @@ import type { FormValue, SchemaComponent, SchemaLayout } from '../core/contract'
  * `key`, which addresses its methods, or `''` when it has none. `layout`
  * configures the immediate child grid when rendering the raw schema yourself.
  * Named child schemas are excluded from body `children` and `schema`, and are
- * resolved when the renderer reads them from `slots` by name.
+ * rendered separately in `slots` by name.
  */
 export type ComponentRenderer<Props = Record<string, unknown>> = ((
     props: Props,
@@ -19,12 +19,8 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
     layout: SchemaLayout | undefined,
     slots: Record<string, ReactNode>,
 ) => ReactNode) & {
-    /**
-     * Resolve child renderers before calling this renderer. A grid receives
-     * `null` when empty. A list receives `<li>` elements and is omitted when empty.
-     * Leave unset to render the child schema only where `children` is mounted.
-     */
-    resolveChildren?: 'grid' | 'list'
+    /** Hide this component when its body has no visible schema components. */
+    hideWhenEmpty?: boolean
 
     /** Converts a surviving field's value when its effective props change, before requests read it. */
     convertValue?: (previous: Props, next: Props, value: FormValue) => FormValue

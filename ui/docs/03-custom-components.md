@@ -44,7 +44,7 @@ Each registered function renders one node. It receives six arguments:
 5. The immediate child schema's `layout` (`SchemaLayout` or `undefined`).
 6. Its named `slots`, a record of React nodes, separate from the body.
 
-The parent grid applies your component's `columnSpan` automatically. By default, `children` includes its [layout](pages-and-schemas#laying-out-a-schema) and Filament only calls the child renderers when you render it. If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} layout={layout} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
+The parent grid applies your component's `columnSpan` automatically. `children` already includes its [layout](pages-and-schemas#laying-out-a-schema). If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} layout={layout} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
 
 If you return text alongside hidden inputs, wrap the text in an element such as `<span>`. When every top-level element has the `hidden` attribute or is an `<input type="hidden">`, the grid leaves the cell out and cannot apply a span to bare text. Use the schema's visibility setting to hide a whole component.
 
@@ -75,30 +75,28 @@ registerComponents({
 
 ### Resolving child content
 
-If your renderer needs to know whether any child renderer returned content, set `resolveChildren` to `'grid'` on the registered function. Like a section, it receives the rendered grid or `null` when no items remain. Leave this unset when you render the raw `schema` yourself.
+Set `hideWhenEmpty` on a renderer that only wraps its body. If a section contains only this component, its toggle disappears when you hide the last item. Leave `hideWhenEmpty` unset to show an empty state or [named slots](#rendering-named-slots) without a body.
 
-For a list, set `resolveChildren` to `'list'`. You receive one `<li>` per visible body item. Filament skips your renderer when the list is empty. Use `gridAttributes(layout)` with the `fi-sc` class to apply the schema's columns and gap to your list:
+Pass `list="ul"` or `list="ol"` to `Schema` to render each visible body component in a `<li>`. The list uses the schema's columns, gaps and spans. Use `className` to style it:
 
 ```tsx
-import { type ComponentRenderer, gridAttributes, registerComponents } from '@filament-hq/ui/react'
+import { type ComponentRenderer, registerComponents, Schema } from '@filament-hq/ui/react'
 
-const steps: ComponentRenderer = (_props, children, _schema, _key, layout) => (
-    <ol className="fi-sc" {...gridAttributes(layout)}>
-        {children}
-    </ol>
+const steps: ComponentRenderer = (_props, _children, schema, _key, layout) => (
+    <Schema schema={schema} layout={layout} list="ol" className="app-steps" />
 )
-steps.resolveChildren = 'list'
+steps.hideWhenEmpty = true
 
 registerComponents({ steps })
 ```
 
-When replacing a built-in renderer, set `resolveChildren` on your own function if you need the same behavior. Filament can omit a renderer's `null` result, but can't tell whether a React element it returns will later render nothing. Use [schema visibility](#following-expressions) to hide the item itself.
+Filament checks [schema visibility](#following-expressions) without calling child renderers. Returning `null` from a child doesn't tell its parent that the child is hidden. A replacement renderer doesn't inherit `hideWhenEmpty` from the built-in renderer.
 
 ### Rendering named slots
 
 Backend layout components configure named content with `slot()` in PHP, `slot()` in Rust and `Slot()` in Go. Sections use slots for their `header` and `footer` content.
 
-The registry separates these nodes from body `children` and raw body `schema`, then passes them in the sixth argument. Filament resolves each slot when you read it. Empty or hidden content is absent. Render only positions your component supports:
+The registry separates these nodes from body `children` and raw body `schema`, then passes them in the sixth argument. Slots without visible content are absent. Filament only calls child renderers for the `children` and slots you render:
 
 ```tsx
 import { registerComponents } from '@filament-hq/ui/react'

@@ -1893,7 +1893,19 @@ fn unordered_list() -> Page {
         recording(
             "plan",
             vec![
-                TextInput::new("tier").default("basic").live(true).into(),
+                UnorderedList::new()
+                    .size(|context: Context| async move {
+                        Ok(if context.get("tier") == "plus" {
+                            TextSize::Lg
+                        } else {
+                            TextSize::Xs
+                        })
+                    })
+                    .schema([TextInput::new("tier")
+                        .default("basic")
+                        .required(true)
+                        .live(true)])
+                    .into(),
                 UnorderedList::new()
                     .key("benefits")
                     .size(when(state("tier").is("plus"), TextSize::Xl, TextSize::Sm))
@@ -1916,15 +1928,6 @@ fn unordered_list() -> Page {
                             Some("none") => vec![],
                             Some("plus") => vec![access.into(), reports.into()],
                             _ => vec![reports.into(), access.into()],
-                        })
-                    })
-                    .into(),
-                UnorderedList::new()
-                    .size(|context: Context| async move {
-                        Ok(if context.get("tier") == "plus" {
-                            TextSize::Lg
-                        } else {
-                            TextSize::Xs
                         })
                     })
                     .into(),

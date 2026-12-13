@@ -1,5 +1,5 @@
 {
-    "description": "Unordered lists render ordinary keyed components with independent bullet and text sizes. Dynamic items share the form context, reorder or disappear, and contribute no state to a submission.",
+    "description": "Unordered lists render keyed components with independent bullet and text sizes. A nested field controls the dynamic items, validates and submits through its form. The list adds no state of its own.",
     "steps": [
         {
             "request": {
@@ -42,7 +42,17 @@
                                         "state": { "tier": "basic" }
                                     },
                                     "schema": [
-                                        "$any",
+                                        {
+                                            "type": "unordered-list",
+                                            "props": { "size": "xs" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text-input",
+                                                    "key": "plan.tier"
+                                                }
+                                            ]
+                                        },
                                         {
                                             "type": "unordered-list",
                                             "key": "plan.benefits",
@@ -98,10 +108,6 @@
                                                 }
                                             ]
                                         },
-                                        {
-                                            "type": "unordered-list",
-                                            "props": { "size": "xs" }
-                                        },
                                         "$any"
                                     ]
                                 }
@@ -128,7 +134,11 @@
                 "json": {
                     "result": null,
                     "schema": [
-                        "$any",
+                        {
+                            "type": "unordered-list",
+                            "props": { "size": "lg" },
+                            "schema": ["$any"]
+                        },
                         {
                             "$etc": true,
                             "key": "plan.benefits",
@@ -149,10 +159,6 @@
                                 },
                                 { "$etc": true, "key": "plan.benefits.reports" }
                             ]
-                        },
-                        {
-                            "type": "unordered-list",
-                            "props": { "size": "lg" }
                         },
                         "$any"
                     ]
@@ -183,10 +189,24 @@
                             "props": { "size": "sm" },
                             "expressions": "$any"
                         },
-                        "$any",
                         "$any"
                     ]
                 }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/unordered-list",
+                "json": {
+                    "component": "plan",
+                    "method": "submit",
+                    "state": { "tier": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": null, "errors": { "tier": "$any" } }
             }
         },
         {
@@ -206,7 +226,6 @@
                     "submitted": {
                         "state": { "tier": "basic" },
                         "schema": [
-                            "$any",
                             "$any",
                             "$any",
                             {

@@ -616,11 +616,7 @@ test('`UnorderedList` lays out visible items and preserves their identity throug
             },
         },
         schemaLayout: { columns: { md: 2 } },
-        schema: [
-            reports,
-            { type: 'unregistered', hidden: true, props: {} },
-            access,
-        ],
+        schema: [reports, { type: 'text', hidden: true, props: {} }, access],
     }
     const page = await schemaPage(
         context,
@@ -680,6 +676,7 @@ test('`UnorderedList` omits empty items and leaves no section toggle when the la
         props: { size: null },
         schema,
     })
+    const group = (child) => ({ type: 'group', props: {}, schema: [child] })
     const backups = {
         type: 'text',
         props: { content: 'Daily backups' },
@@ -696,23 +693,11 @@ test('`UnorderedList` omits empty items and leaves no section toggle when the la
                     type: 'section',
                     props: { heading: 'Benefits', collapsible: true },
                     schema: [
-                        list([
-                            {
-                                type: 'card',
-                                props: {},
-                                schema: [list([backups])],
-                            },
-                            { type: 'plain', props: { content: null } },
-                        ]),
+                        list([group(group(list([backups])))]),
                         {
                             type: 'slot',
                             props: { slot: 'footer' },
                             schema: [list([])],
-                        },
-                        {
-                            type: 'slot',
-                            props: { slot: 'unused' },
-                            schema: [{ type: 'unregistered', props: {} }],
                         },
                     ],
                 },
@@ -738,14 +723,23 @@ test('`UnorderedList` omits empty items and leaves no section toggle when the la
     await checkAccessibility(page)
 })
 
-test('a custom list and a standalone `UnorderedList` render only body items', async (context) => {
+test('custom and standalone lists render only body items and leave unused slots unmounted', async (context) => {
+    const slot = (name, child) => ({
+        type: 'slot',
+        props: { slot: name },
+        schema: [child],
+    })
     const items = [
-        { type: 'text', props: { content: 'Reports' } },
         {
-            type: 'slot',
-            props: { slot: 'footer' },
-            schema: [{ type: 'text', props: { content: 'Summary' } }],
+            type: 'card',
+            props: {},
+            schema: [
+                slot('header', { type: 'text', props: { content: 'Reports' } }),
+                slot('unused', { type: 'unregistered', props: {} }),
+            ],
         },
+        { type: 'plain', props: { content: null } },
+        slot('footer', { type: 'text', props: { content: 'Summary' } }),
     ]
     const page = await schemaPage(context, [
         { type: 'ordered-list', props: {}, schema: items },

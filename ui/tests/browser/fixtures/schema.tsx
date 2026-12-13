@@ -6,6 +6,7 @@ import {
     UnorderedList,
 } from '@filament-hq/ui/react'
 import '@filament-hq/ui/theme.css'
+import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { MethodsUrlContext } from '../../../react/call-method'
@@ -16,11 +17,27 @@ declare global {
     }
 }
 
-const orderedList: ComponentRenderer = (_props, children) => <ol>{children}</ol>
-orderedList.resolveChildren = 'list'
+function Card({ header }: { header?: ReactNode }) {
+    return <article>{header}</article>
+}
+
+const group: ComponentRenderer = (_props, children) => <div>{children}</div>
+group.hideWhenEmpty = true
+
+const orderedList: ComponentRenderer = (
+    _props,
+    _children,
+    schema,
+    _key,
+    layout,
+) => <Schema schema={schema} layout={layout} list="ol" />
+orderedList.hideWhenEmpty = true
 
 registerComponents({
-    card: (_props, children) => children && <article>{children}</article>,
+    card: (_props, _children, _schema, _key, _layout, slots) => (
+        <Card {...slots} />
+    ),
+    group,
     'ordered-list': orderedList,
     'direct-list': ({ items }: { items: SchemaComponent[] }) => (
         <UnorderedList schema={items} size={null} />

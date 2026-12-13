@@ -912,7 +912,9 @@ class ConformanceFixture
             UnorderedList::make(),
             UnorderedList::make()->size('md')->columns(2)->schema([Text::make('Terms')]),
             static::recordingForm('plan', [
-                TextInput::make('tier')->default('basic')->live(),
+                UnorderedList::make()
+                    ->size(static fn (Context $context): string => $context->getString('tier') === 'plus' ? 'lg' : 'xs')
+                    ->schema([TextInput::make('tier')->default('basic')->required()->live()]),
                 UnorderedList::make()->key('benefits')
                     ->size(Expression::when(Expression::state('tier')->is('plus'), then: 'xl', otherwise: 'sm'))
                     ->schema(static function (Context $context): array {
@@ -927,7 +929,6 @@ class ConformanceFixture
                             default => [$reports, $access],
                         };
                     }),
-                UnorderedList::make()->size(static fn (Context $context): string => $context->getString('tier') === 'plus' ? 'lg' : 'xs'),
             ]),
         ]);
     }

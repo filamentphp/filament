@@ -1638,7 +1638,13 @@ func conformanceUnorderedList() *filament.Page {
 		filament.NewUnorderedList(),
 		filament.NewUnorderedList().Size(filament.TextSizeMd).Columns(2).Schema([]filament.Component{filament.NewText("Terms")}),
 		recordingConformanceForm("plan",
-			filament.NewTextInput("tier").Default("basic").Live(true),
+			filament.NewUnorderedList().Size(func(ctx *filament.Context) (filament.TextSize, error) {
+				if ctx.String("tier") == "plus" {
+					return filament.TextSizeLg, nil
+				}
+
+				return filament.TextSizeXs, nil
+			}).Schema([]filament.Component{filament.NewTextInput("tier").Default("basic").Required(true).Live(true)}),
 			filament.NewUnorderedList().Key("benefits").
 				Size(filament.When(filament.State("tier").Is("plus"), filament.TextSizeXl, filament.TextSizeSm)).
 				Schema(func(ctx *filament.Context) ([]filament.Component, error) {
@@ -1658,13 +1664,6 @@ func conformanceUnorderedList() *filament.Page {
 						return []filament.Component{reports, access}, nil
 					}
 				}),
-			filament.NewUnorderedList().Size(func(ctx *filament.Context) (filament.TextSize, error) {
-				if ctx.String("tier") == "plus" {
-					return filament.TextSizeLg, nil
-				}
-
-				return filament.TextSizeXs, nil
-			}),
 		),
 	})
 }

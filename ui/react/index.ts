@@ -34,7 +34,7 @@ export { useComponentMethod, useField } from './component-methods'
 export { useClipboard } from './clipboard'
 export { type ComponentRenderer, registerComponents } from './components'
 export { evaluate } from '../core/expression'
-export { gridAttributes, Schema } from './schema'
+export { Schema } from './schema'
 export {
     Disclosure,
     DisclosurePanel,
