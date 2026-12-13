@@ -266,6 +266,26 @@ describe('state type validation', function (): void {
         'integer fraction' => ['integer', '123.45', false, null],
     ]);
 
+    it('preserves large integers when filling an `integer()` field', function (string $value): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([TextInput::make('value')->integer()])
+            ->fill(['value' => $value]);
+
+        expect($schema->getRawState()['value'])->toBe('9007199254740993')
+            ->and($schema->getState()['value'])->toBe(9007199254740993);
+    })->with(['9007199254740993', '9007199254740993.0', '09007199254740993'])
+        ->skip(PHP_INT_SIZE < 8, 'Requires 64-bit integers.');
+
+    it('does not silently change invalid numbers when filling an `integer()` field', function (string $value): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([TextInput::make('value')->integer()])
+            ->fill(['value' => $value]);
+
+        expect(fn (): array => $schema->getState())->toThrow(ValidationException::class);
+    })->with(['1.9', '1e2', '9.007199254740993e15', '9223372036854775808', '-9223372036854775809']);
+
     it('validates the result of custom validation mutations without changing saved state', function (bool $returnsText): void {
         $schema = Schema::make(Livewire::make())
             ->statePath('data')
