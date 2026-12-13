@@ -369,6 +369,7 @@ mod after_state_updated;
 mod field;
 mod field_name;
 mod form;
+mod item_count;
 mod limit;
 mod repeater;
 mod select;

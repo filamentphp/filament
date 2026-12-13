@@ -290,6 +290,12 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             .resolve_options_using(|_, _| async { Ok(Vec::new()) })
             .into(),
         Select::new("narrow").options_limit(0).into(),
+        Select::new("empty").multiple(true).max_items(0).into(),
+        Select::new("crossed")
+            .multiple(true)
+            .min_items(3)
+            .max_items(2)
+            .into(),
         Select::new("dynamic")
             .search_debounce(when(
                 state("city").is("Paris"),
@@ -321,6 +327,8 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             r#"panel "admin", page "settings", form "settings", field "city": renders_only() names "region", which isn't a component in the form"#,
             r#"panel "admin", page "settings", form "settings", field "status": it has resolve_options_using() without search_options_using(), which is the only kind of select that uses it"#,
             r#"panel "admin", page "settings", form "settings", field "narrow": its options_limit() is 0; use None to show every match"#,
+            r#"panel "admin", page "settings", form "settings", field "empty": its max_items() is 0; use None for no maximum"#,
+            r#"panel "admin", page "settings", form "settings", field "crossed": its min_items() is greater than its max_items()"#,
             r#"panel "admin", page "settings", form "settings", field "dynamic": search_debounce() takes a duration or a closure, not an expression"#,
             r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has the form "lots", which isn't one of zero, one, two, few, many, other"#,
             r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has the form "plenty", which isn't one of zero, one, two, few, many, other"#,

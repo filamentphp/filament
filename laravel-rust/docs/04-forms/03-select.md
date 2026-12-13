@@ -228,6 +228,30 @@ A multiple select that is filled with `null` holds no options, and submits an em
 
 <DynamicSetting language="rust" methods="multiple() searchable()" expressions="browser" />
 
+### Limiting how many options are chosen
+
+You may require a multiple select to hold at least or at most a number of options using the `min_items()` and `max_items()` methods:
+
+```rust
+use filament::forms::Select;
+
+Select::new("tags")
+    .multiple(true)
+    .options([("news", "News"), ("guides", "Guides"), ("releases", "Releases")])
+    .min_items(1)
+    .max_items(2)
+```
+
+<DynamicSetting language="rust" methods="min_items() max_items()" expressions="browser" />
+
+Once the user chooses `max_items()` options, the others can't be chosen until they remove one, and the list shows "Only :count can be selected." You may change that text using the `max_items_message()` method, in which `:count` is the maximum. The server checks both limits on submit whatever the browser sends. An empty selection fails `min_items()` even when the field isn't [required](overview#validating-fields). `None` sets no limit, and a fixed `max_items(0)` or a fixed minimum above a fixed maximum is reported when the panel starts. A single select ignores both limits.
+
+<DynamicSetting language="rust" methods="max_items_message()" expressions="browser" />
+
+The failures use the `min_items` and `max_items` messages, which you may replace using [`validation_messages()`](overview#changing-built-in-validation-messages), with `:min` and `:max` for the limits.
+
+These limits validate the user's choice. They aren't the [`item_limit()`](repeater#limiting-the-number-of-items) a field with items has, which bounds the work a request may cause, and they don't raise the 100 values a [select that searches the server](#searching-the-server) accepts.
+
 ## Setting the default value
 
 Use `default("draft")` for one choice:

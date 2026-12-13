@@ -181,6 +181,7 @@ fn fixture() -> Panel {
         Page::new("text-colors").schema([text_colors()]),
         Page::new("custom-colors").schema([custom_colors()]),
         selects(),
+        select_counts(),
         option_predicates(),
         text_inputs(),
         repeater_operations(),
@@ -697,6 +698,67 @@ fn schema_layout() -> Page {
         .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
         .gap(Gap::Compact),
     )
+}
+
+/// Multiple selects whose chosen values count within fixed, callback and expression limits, a
+/// single select that ignores them, and a select that searches the server past its own cap.
+fn select_counts() -> Page {
+    let options = || {
+        [
+            SelectOption::new("a", "A"),
+            SelectOption::new("b", "B"),
+            SelectOption::new("c", "C"),
+            SelectOption::new("d", "D"),
+            SelectOption::new("x", "X").disabled(true),
+        ]
+    };
+    let strict = || state("mode").is("strict");
+
+    Page::new("select-counts").schema([accepting(
+        "counts",
+        vec![
+            Component::from(TextInput::new("mode")),
+            Select::new("tags")
+                .multiple(true)
+                .options(options())
+                .min_items(1)
+                .max_items(3)
+                .into(),
+            Select::new("worded")
+                .multiple(true)
+                .options(options())
+                .min_items(2)
+                .max_items(2)
+                .max_items_message("Only :count fit.")
+                .validation_messages([
+                    ("min_items", "Pick at least :min."),
+                    ("max_items", "Pick at most :max."),
+                ])
+                .into(),
+            Select::new("following")
+                .multiple(true)
+                .options(options())
+                .min_items(|context: Context| async move {
+                    Ok((context.get_string("mode").as_deref() == Some("strict")).then_some(1))
+                })
+                .max_items(when(strict(), Some(1), Some(3)))
+                .max_items_message(when(strict(), "Strict mode allows one.", ""))
+                .into(),
+            Select::new("single").options(options()).min_items(2).into(),
+            Select::new("remote")
+                .multiple(true)
+                .max_items(200)
+                .validation_messages([("max_items", "Remote allows :max.")])
+                .search_options_using(|_, _: String| async { Ok(Vec::new()) })
+                .resolve_options_using(|_, values: Vec<String>| async move {
+                    Ok(values
+                        .into_iter()
+                        .map(|value| SelectOption::new(value.clone(), value))
+                        .collect())
+                })
+                .into(),
+        ],
+    )])
 }
 
 /// Selects with fixed messages, callback messages, and expression messages.
