@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Actions\BulkAction;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
@@ -21,6 +22,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
@@ -974,6 +976,149 @@ describe('responsive summary rendering', function (): void {
     });
 });
 
+describe('group summaries in the header', function (): void {
+    beforeEach(function (): void {
+        Post::factory()->create(['title' => 'A', 'rating' => 13]);
+        Post::factory()->create(['title' => 'A', 'rating' => 17]);
+        Post::factory()->create(['title' => 'B', 'rating' => 41]);
+    });
+
+    it('renders group summaries in the group header instead of a trailing row', function (): void {
+        livewire(TestTableWithGroupSummariesInHeader::class)
+            ->assertSeeInOrder(['Total 30', 'Rating 13', 'Rating 17', 'Total 41', 'Rating 41'])
+            ->assertSeeHtml('colspan="1"')
+            ->assertDontSeeHtml('fi-ta-summary-row');
+    });
+
+    it('renders a trailing group summary row by default', function (): void {
+        livewire(TestTableWithGroupSummariesInHeader::class, ['summariesInHeader' => false])
+            ->assertSeeInOrder(['Rating 13', 'Rating 17', 'Total 30', 'Rating 41', 'Total 41'])
+            ->assertSeeHtml('fi-ta-summary-row');
+    });
+
+    it('renders the summary of the whole group when the group continues on the next page', function (): void {
+        Post::factory()->count(10)->create(['title' => 'A', 'rating' => 1]);
+
+        livewire(TestTableWithGroupSummariesInHeader::class)
+            ->set('tableRecordsPerPage', 5)
+            ->assertSee('Total 40')
+            ->assertDontSee('Total 41');
+    });
+
+    it('renders the group checkbox alongside group summaries in the header', function (): void {
+        livewire(TestTableWithGroupSummariesInHeader::class, ['isSelectable' => true])
+            ->assertSeeHtml('fi-ta-group-checkbox')
+            ->assertSeeInOrder(['Total 30', 'Rating 13']);
+    });
+
+    it('renders group summaries before the records of a content grid', function (): void {
+        livewire(TestTableWithGroupSummariesInHeader::class, ['hasContentGrid' => true])
+            ->assertSeeHtml('fi-ta-group-summary')
+            ->assertSeeInOrder(['Total 30', 'Rating 13', 'Rating 17', 'Total 41', 'Rating 41']);
+    });
+
+    it('does not move group summaries into the header when only groups are rendered', function (): void {
+        livewire(TestTableWithGroupSummariesInHeader::class, ['isGroupsOnly' => true])
+            ->assertSeeHtml('fi-ta-summary-row')
+            ->assertSeeInOrder(['Total 30', 'Total 41']);
+    });
+
+    it('aligns group header summaries and checkboxes with the record cells in the browser', function (?string $checkboxPosition, ?string $actionsPosition): void {
+        Artisan::call('filament:assets');
+
+        $this->actingAs(User::factory()->create());
+
+        $page = visit('/group-summaries-in-header-browser-test?' . http_build_query(array_filter([
+            'checkboxPosition' => $checkboxPosition,
+            'actionsPosition' => $actionsPosition,
+        ])));
+
+        $measureAlignment = <<<'JS'
+            (() => {
+                const headerRow = document.querySelector('.fi-ta-group-header-row')
+                const recordRow = headerRow.nextElementSibling
+                const isAligned = (first, second) => {
+                    if (! first || ! second) {
+                        return first === second
+                    }
+
+                    const firstBox = first.getBoundingClientRect()
+                    const secondBox = second.getBoundingClientRect()
+
+                    return (Math.abs(firstBox.left - secondBox.left) < 1) && (Math.abs(firstBox.right - secondBox.right) < 1)
+                }
+
+                return {
+                    summary: isAligned(headerRow.querySelector('.fi-ta-text-summary')?.closest('td'), recordRow.querySelector('.fi-ta-cell-rating')),
+                    checkbox: isAligned(headerRow.querySelector('.fi-ta-group-selection-cell'), recordRow.querySelector('.fi-ta-selection-cell')),
+                    width: Math.abs(headerRow.getBoundingClientRect().width - recordRow.getBoundingClientRect().width) < 1,
+                }
+            })()
+            JS;
+
+        expect($page->script($measureAlignment))->toBe(['summary' => true, 'checkbox' => true, 'width' => true]);
+
+        $page->click('.fi-ta-group-header >> nth=0');
+
+        expect($page->script(<<<'JS'
+            (() => {
+                const headerRow = document.querySelector('.fi-ta-group-header-row')
+
+                return [
+                    headerRow.querySelector('.fi-ta-text-summary').checkVisibility(),
+                    headerRow.nextElementSibling.checkVisibility(),
+                ]
+            })()
+            JS))->toBe([true, false]);
+    })->with([
+        'without selection' => [null],
+        'checkboxes before cells' => ['before'],
+        'checkboxes after cells' => ['after'],
+    ])->with([
+        'without record actions' => [null],
+        'record actions before cells' => ['before_cells'],
+        'record actions before columns' => ['before_columns'],
+        'record actions after columns' => ['after_columns'],
+        'record actions after cells' => ['after_cells'],
+    ]);
+
+    it('keeps the group checkbox beside the group title above the summaries when stacked on mobile in the browser', function (string $checkboxPosition, ?string $actionsPosition): void {
+        Artisan::call('filament:assets');
+
+        $this->actingAs(User::factory()->create());
+
+        $page = visit('/group-summaries-in-header-browser-test?' . http_build_query(array_filter([
+            'checkboxPosition' => $checkboxPosition,
+            'actionsPosition' => $actionsPosition,
+            'stackedOnMobile' => 1,
+        ])))->resize(390, 844);
+
+        expect($page->script(<<<'JS'
+            (() => {
+                const headerRow = document.querySelector('.fi-ta-group-header-row')
+                const titleBox = headerRow.querySelector('.fi-ta-group-header-cell').getBoundingClientRect()
+                const checkboxBox = headerRow.querySelector('.fi-ta-group-selection-cell').getBoundingClientRect()
+                const summaryBox = headerRow.querySelector('.fi-ta-group-header-summary-cell:has(.fi-ta-text-summary)').getBoundingClientRect()
+
+                return [
+                    Math.abs(titleBox.top - checkboxBox.top) < 1,
+                    checkboxBox.left > titleBox.left,
+                    summaryBox.top >= titleBox.bottom,
+                ]
+            })()
+            JS))->toBe([true, true, true]);
+    })->with([
+        'checkboxes before cells' => ['before'],
+        'checkboxes after cells' => ['after'],
+    ])->with([
+        'without record actions' => [null],
+        'record actions before cells' => ['before_cells'],
+        'record actions before columns' => ['before_columns'],
+        'record actions after columns' => ['after_columns'],
+        'record actions after cells' => ['after_cells'],
+    ]);
+});
+
 class TestTableWithNativeSummaries extends PostsTable
 {
     public function table(Table $table): Table
@@ -1171,6 +1316,51 @@ class TestTableWithGroupSummariesOnly extends Component implements HasActions, H
             ->defaultGroup(
                 Tables\Grouping\Group::make('is_published'),
             )
+            ->summaries(pageCondition: false, allTableCondition: false);
+    }
+
+    public function render(): View
+    {
+        return view('livewire.table');
+    }
+}
+
+class TestTableWithGroupSummariesInHeader extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+    use Tables\Concerns\InteractsWithTable;
+
+    public bool $summariesInHeader = true;
+
+    public bool $isSelectable = false;
+
+    public bool $hasContentGrid = false;
+
+    public bool $isGroupsOnly = false;
+
+    public function table(Table $table): Table
+    {
+        $columns = [
+            Tables\Columns\TextColumn::make('title'),
+            Tables\Columns\TextColumn::make('rating')
+                ->prefix('Rating ')
+                ->summarize(
+                    Tables\Columns\Summarizers\Sum::make('sum')
+                        ->formatStateUsing(fn (mixed $state): string => "Total {$state}"),
+                ),
+        ];
+
+        return $table
+            ->query(Post::query())
+            ->defaultSort('id')
+            ->columns($this->hasContentGrid ? [Tables\Columns\Layout\Stack::make($columns)] : $columns)
+            ->contentGrid($this->hasContentGrid ? ['md' => 2] : null)
+            ->defaultGroup(
+                Tables\Grouping\Group::make('title')->summariesInHeader($this->summariesInHeader),
+            )
+            ->groupsOnly($this->isGroupsOnly)
+            ->toolbarActions($this->isSelectable ? [BulkAction::make('process')] : [])
             ->summaries(pageCondition: false, allTableCondition: false);
     }
 
