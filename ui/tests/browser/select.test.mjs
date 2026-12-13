@@ -1,3 +1,4 @@
+import axe from 'axe-core'
 import { build } from 'esbuild'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
@@ -240,6 +241,39 @@ test('a multiple `Select` filters, adds and removes chips, restores its placehol
     await expect(page.getByLabel('Multiple change')).toHaveText('["draft"]')
     await expect(control).not.toHaveAttribute('placeholder', 'Choose topics')
     await expect(page.getByLabel('Submission')).toHaveText('Not submitted')
+})
+
+test('a multiple `Select` at its `maxItems` disables the other options and says why until a choice is removed', async (context) => {
+    const page = await renderSelect(context, undefined, '/max')
+    const control = page.getByRole('combobox', { name: 'Labels', exact: true })
+    const chips = page.getByRole('toolbar', { name: 'Labels', exact: true })
+    const limit = page.getByRole('status').filter({ hasText: 'Only' })
+
+    await control.click()
+    await expect(page.getByRole('option', { name: 'Docs' })).toBeEnabled()
+    await page.getByRole('option', { name: 'Design' }).click()
+    await expect(page.getByRole('option', { name: 'Docs' })).toBeDisabled()
+    await expect(page.getByRole('option', { name: 'Bug' })).toBeEnabled()
+    await expect(limit).toHaveText('Only 2 can be selected.')
+    await checkAccessibility(page)
+
+    await control.press('Escape')
+    await chips.getByRole('button', { name: 'Remove Bug' }).click()
+    await control.click()
+    await expect(page.getByRole('option', { name: 'Docs' })).toBeEnabled()
+    await expect(limit).toHaveCount(0)
+    await control.press('Escape')
+
+    const reviewers = page.getByRole('combobox', {
+        name: 'Reviewers',
+        exact: true,
+    })
+    await reviewers.click()
+    await page.getByRole('option', { name: 'Bug' }).click()
+    await expect(page.getByRole('option', { name: 'Design' })).toBeDisabled()
+    await expect(page.getByRole('status')).toContainText([
+        'Pick up to 1 reviewer.',
+    ])
 })
 
 test('selected options that become disabled retain labels and can be cleared or removed', async (context) => {
@@ -1119,4 +1153,17 @@ for (const multiple of [false, true]) {
             ).toHaveCount(0)
         },
     )
+}
+
+async function checkAccessibility(page) {
+    await page.addScriptTag({ content: axe.source })
+    for (const theme of ['light', 'dark']) {
+        await page.evaluate((theme) => {
+            document.documentElement.classList.toggle('dark', theme === 'dark')
+        }, theme)
+        const violations = await page.evaluate(
+            async () => (await window.axe.run()).violations,
+        )
+        expect(violations, theme).toEqual([])
+    }
 }
