@@ -865,7 +865,10 @@ class ImportColumn extends Component
         return $decimalPlaces === null ? $state : round($state, $decimalPlaces);
     }
 
-    private function castIntegerStateItem(string | int | float $state): ?int
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    protected function castIntegerStateItem(string | int | float $state): ?int
     {
         if (is_int($state)) {
             return $state;

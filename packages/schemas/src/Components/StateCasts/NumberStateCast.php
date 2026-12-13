@@ -60,7 +60,10 @@ class NumberStateCast implements StateCast
         return abs($integer) > 9_007_199_254_740_991 ? (string) $integer : $integer;
     }
 
-    private function castToInteger(mixed $state): ?int
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    protected function castToInteger(mixed $state): ?int
     {
         if (is_float($state)) {
             return (($state >= PHP_INT_MIN) && ($state < (PHP_INT_MAX + 1)) && (floor($state) === $state)) ? (int) $state : null;
