@@ -226,7 +226,7 @@ ImportColumn::make('is_visible')
     ->boolean() // Casts the state to a boolean.
 ```
 
-`numeric(decimalPlaces: 0)` rounds to a whole number and returns a float. Use `integer()` to return a PHP integer instead. It rounds the digits in the CSV directly, including numbers in scientific notation. Halfway values round away from zero. If the rounded value is outside PHP's integer range, the row fails before `resolveRecord()` runs.
+`numeric(decimalPlaces: 0)` rounds to a whole number and returns a float. Use `integer()` to return a PHP integer instead. It rounds decimal values halfway between two integers away from zero. If the value uses scientific notation or the rounded result is outside PHP's integer range, the row fails before `resolveRecord()` runs.
 
 > [!WARNING]
 > `numeric()` can lose precision for large values. Leave identifiers as strings if you need to preserve leading zeros or values outside PHP's integer range. Neither cast can recover digits already rounded by spreadsheet software.

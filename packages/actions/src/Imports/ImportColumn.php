@@ -21,8 +21,6 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 
-use function Filament\Support\parse_integer;
-
 class ImportColumn extends Component
 {
     use HasEnum;
@@ -846,20 +844,14 @@ class ImportColumn extends Component
 
     protected function castNumericStateItem(mixed $state): int | float
     {
+        if ($this->shouldCastToInteger) {
+            return $this->castIntegerStateItem($state)
+                ?? throw new RowImportFailedException(__('validation.integer', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
+        }
+
         // Numbers in scientific notation, such as `1.5E+12`, would lose their exponent.
         if (! is_numeric($state)) {
             $state = preg_replace('/[^0-9.-]/', '', $state);
-
-            // Preserve `floatval()`'s numeric prefix after cleanup, e.g. `12.3.4` becomes `12.3`.
-            if ($this->shouldCastToInteger) {
-                preg_match('/^-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)/', $state, $matches);
-                $state = $matches[0] ?? 0;
-            }
-        }
-
-        if ($this->shouldCastToInteger) {
-            return parse_integer($state, round: true)
-                ?? throw new RowImportFailedException(__('validation.integer', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
         }
 
         $state = floatval($state);
@@ -871,6 +863,39 @@ class ImportColumn extends Component
         $decimalPlaces = $this->getDecimalPlaces();
 
         return $decimalPlaces === null ? $state : round($state, $decimalPlaces);
+    }
+
+    private function castIntegerStateItem(string | int | float $state): ?int
+    {
+        if (is_int($state)) {
+            return $state;
+        }
+
+        if (is_float($state)) {
+            $rounded = round($state);
+
+            return (($rounded >= PHP_INT_MIN) && ($rounded < (PHP_INT_MAX + 1))) ? (int) $rounded : null;
+        }
+
+        if (preg_match('/[0-9.]e[+-]?[0-9]/i', $state)) {
+            return null;
+        }
+
+        $state = preg_replace('/[^0-9.-]/', '', $state);
+
+        // Round using the first fractional digit without converting the whole number to a float.
+        preg_match('/^(-?)0*([0-9]*)(?:\.([0-9]))?/', $state, $parts);
+        $integer = filter_var($parts[1] . ($parts[2] ?: '0'), FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE);
+
+        if (($integer === null) || (($parts[3] ?? '0') < '5')) {
+            return $integer;
+        }
+
+        if (($integer === PHP_INT_MIN) || ($integer === PHP_INT_MAX)) {
+            return null;
+        }
+
+        return $parts[1] === '-' ? $integer - 1 : $integer + 1;
     }
 
     protected function resolveDefaultClosureDependencyForEvaluationByName(string $parameterName): array

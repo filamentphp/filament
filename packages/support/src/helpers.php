@@ -3,9 +3,6 @@
 namespace Filament\Support;
 
 use BackedEnum;
-use Brick\Math\BigDecimal;
-use Brick\Math\Exception\MathException;
-use Brick\Math\RoundingMode;
 use Closure;
 use Composer\Autoload\ClassLoader;
 use Composer\ClassMapGenerator\ClassMapGenerator;
@@ -38,46 +35,6 @@ if (! function_exists('Filament\Support\encode_key_segments')) {
     function encode_key_segments(string ...$segments): string
     {
         return implode('', array_map(static fn (string $segment): string => strlen($segment) . ':' . $segment, $segments));
-    }
-}
-
-if (! function_exists('Filament\Support\parse_integer')) {
-    /**
-     * @internal
-     */
-    function parse_integer(string | int | float $value, bool $round = false): ?int
-    {
-        if (is_int($value)) {
-            return $value;
-        }
-
-        if (is_float($value)) {
-            if ($round) {
-                $value = round($value);
-            }
-
-            return (($value >= PHP_INT_MIN) && ($value < (PHP_INT_MAX + 1)) && (floor($value) === $value)) ? (int) $value : null;
-        }
-
-        try {
-            $parts = preg_split('/[eE]/', trim($value, " \t\n\r\v\f"));
-            $decimal = BigDecimal::of($parts[0]);
-
-            if (isset($parts[1])) {
-                // Moving the point any further cannot change the integer result.
-                $limit = strlen($parts[0]) + strlen((string) PHP_INT_MAX);
-                $decimal = $decimal->withPointMovedRight(max(-$limit, min($limit, (int) $parts[1])));
-            }
-
-            if ($round) {
-                // `brick/math` renamed `HALF_UP` in 0.14.2.
-                $decimal = $decimal->toScale(0, defined(RoundingMode::class . '::HalfUp') ? RoundingMode::HalfUp : constant(RoundingMode::class . '::HALF_UP'));
-            }
-
-            return $decimal->toInt();
-        } catch (MathException) {
-            return null;
-        }
     }
 }
 

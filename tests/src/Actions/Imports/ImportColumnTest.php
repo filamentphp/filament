@@ -645,10 +645,8 @@ it('rounds `integer()` values without losing decimal digits', function (string |
     ["\f123", 123],
     ['-$1,234.50', -1235],
     ['.5', 1],
-    ['-5e-1', -1],
+    ['-.5', -1],
     ['0.49999999999999999', 0],
-    ['1e-9999999999', 0],
-    ['0e9999999999', 0],
     [PHP_INT_MAX . '.4', PHP_INT_MAX],
     [PHP_INT_MIN . '.4', PHP_INT_MIN],
     [PHP_INT_MAX, PHP_INT_MAX],
@@ -657,11 +655,15 @@ it('rounds `integer()` values without losing decimal digits', function (string |
     ['12.3.4', 12],
 ]);
 
-it('fails the row before record lookup when rounding would exceed the integer range', function (string | float $state): void {
+it('rejects scientific notation in `integer()` columns', function (string $state): void {
+    expect(fn () => ImportColumn::make('number')->integer()->castState($state))->toThrow(RowImportFailedException::class);
+})->with(['1e2', '-5e-1', '9007199254740993e0', '9.007199254740993E+15', '0e9999999999', '1e-9999999999', '$1.5e2']);
+
+it('fails the row before record lookup for unsupported `integer()` values', function (string | float $state): void {
     IntegerLookupImporter::test()->import(['name' => $state])->assertHasRowFailure();
 })->with([
-    '1e20',
-    '-1e20',
+    '9007199254740993e0',
+    '9223372036854775808',
     PHP_INT_MAX . '.5',
     PHP_INT_MIN . '.5',
     '-9223372036854775809.0',
@@ -678,7 +680,7 @@ it('updates only the record matching the exact imported integer', function (stri
 
     expect($target->fresh()->email)->toBe('updated@example.com')
         ->and($neighbor->fresh()->email)->toBe($neighbor->email);
-})->with(['9007199254740993', '09007199254740993', '9007199254740993.0', '9007199254740993e0', '9.007199254740993E+15'])
+})->with(['9007199254740993', '09007199254740993', '9007199254740993.0'])
     ->skip(PHP_INT_SIZE < 8, 'Requires 64-bit integers.');
 
 class IntegerLookupImporter extends Importer
@@ -705,7 +707,7 @@ class IntegerLookupImporter extends Importer
 }
 
 it('casts multiple integers before calling `castStateUsing()` and preserves the original state', function (): void {
-    $originalState = ' 007;1.5e2;;-$1,234.50 ';
+    $originalState = ' 007;149.5;;-$1,234.50 ';
 
     expect(ImportColumn::make('numbers')
         ->multiple(';')

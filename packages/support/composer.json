@@ -13,7 +13,6 @@
         "composer/class-map-generator": "^1.6",
         "ext-intl": "*",
         "blade-ui-kit/blade-heroicons": "^2.5",
-        "brick/math": "^0.9.3|^0.10.2|^0.11|^0.12|^0.13|^0.14|^0.15|^0.16|^0.17|^0.18|^0.19|^0.20|^1.0",
         "danharrin/livewire-rate-limiting": "^2.0",
         "illuminate/contracts": "^11.28|^12.0|^13.0",
         "kirschbaum-development/eloquent-power-joins": "^4.0",

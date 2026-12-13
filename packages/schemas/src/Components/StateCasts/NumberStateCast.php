@@ -6,8 +6,6 @@ use Closure;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
 use Illuminate\Support\Str;
 
-use function Filament\Support\parse_integer;
-
 class NumberStateCast implements StateCast
 {
     /**
@@ -34,11 +32,7 @@ class NumberStateCast implements StateCast
             return null;
         }
 
-        if (! $this->isInteger) {
-            return $this->castToFloat($state);
-        }
-
-        return is_numeric($state) ? parse_integer($state) : intval($state);
+        return $this->isInteger ? $this->castToInteger($state) : $this->castToFloat($state);
     }
 
     public function set(mixed $state): int | float | string | null
@@ -55,12 +49,8 @@ class NumberStateCast implements StateCast
             return $this->castToFloat($state);
         }
 
-        if (! is_numeric($state)) {
-            return intval($state);
-        }
-
         // Leave invalid numbers for the `integer` rule instead of truncating them during hydration.
-        $integer = parse_integer($state);
+        $integer = $this->castToInteger($state);
 
         if ($integer === null) {
             return $state;
@@ -68,6 +58,22 @@ class NumberStateCast implements StateCast
 
         // Livewire sends raw state through JavaScript, which cannot represent every PHP integer.
         return abs($integer) > 9_007_199_254_740_991 ? (string) $integer : $integer;
+    }
+
+    private function castToInteger(mixed $state): ?int
+    {
+        if (is_float($state)) {
+            return (($state >= PHP_INT_MIN) && ($state < (PHP_INT_MAX + 1)) && (floor($state) === $state)) ? (int) $state : null;
+        }
+
+        if (! is_string($state) || ! is_numeric($state)) {
+            return intval($state);
+        }
+
+        // A database decimal such as `123.00` can be converted without passing through a float.
+        $integer = preg_replace('/(?<=[0-9])\.0*\s*$/', '', $state) + 0;
+
+        return is_int($integer) ? $integer : null;
     }
 
     protected function castToFloat(mixed $state): float

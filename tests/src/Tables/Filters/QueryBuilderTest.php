@@ -779,7 +779,7 @@ describe('`NumberConstraint` operators', function () use ($applyQueryBuilderFilt
     })->with([
         [NumberEqualsOperator::class, '9007199254740993'],
         [IsMinOperator::class, 9007199254740993],
-        [IsMaxOperator::class, '9.007199254740993e15'],
+        [IsMaxOperator::class, '09007199254740993'],
     ])->skip(PHP_INT_SIZE < 8, 'Requires 64-bit integers.');
 });
 

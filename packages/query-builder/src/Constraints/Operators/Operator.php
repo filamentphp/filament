@@ -10,8 +10,6 @@ use Filament\QueryBuilder\Constraints\Operators\Concerns\CanBeHidden;
 use Filament\Support\Components\Component;
 use Illuminate\Database\Eloquent\Builder;
 
-use function Filament\Support\parse_integer;
-
 class Operator extends Component
 {
     use CanBeHidden;
@@ -246,7 +244,7 @@ class Operator extends Component
             return null;
         }
 
-        return parse_integer($value) ?? (float) $value;
+        return $value + 0;
     }
 
     protected function getDateSetting(string $key): ?string
