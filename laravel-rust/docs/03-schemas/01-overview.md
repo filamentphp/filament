@@ -176,6 +176,8 @@ The list's `size()` controls the bullets independently of each item's [text size
 
 To change the items with the request, pass an [async closure to `schema()`](#working-out-components-from-the-forms-state). Give each item a stable [key](#setting-component-keys), such as `key("backups")`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
 
+Put fields in `schema()`. The [built-in list renderer](../../../ui/docs/02-pages-and-schemas.md#rendering-unordered-lists) doesn't display named slots, but the form can still validate and submit fields in them.
+
 Filament omits the list if its schema is empty or you hide every item. To avoid empty list items, use [`hidden()`](#hiding-components) on custom components instead of hiding their content in React.
 
 Only include data the user may see. Give custom content meaningful text and accessible names for any controls.

@@ -22,17 +22,12 @@ import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
 import { renderUnorderedList } from './unordered-list'
 
-type ItemTag = 'div' | 'li'
-
-type SchemaRenderer = ComponentRenderer<unknown> & {
-    // Resolve items up front only when the renderer needs to know if any remain.
-    itemTag?: ItemTag
-}
+type ChildRendering = NonNullable<ComponentRenderer['resolveChildren']>
 
 registerBuiltIns({
     slot: Object.assign(
         (_props: SchemaComponentProps['slot'], children: ReactNode) => children,
-        { itemTag: 'div' },
+        { resolveChildren: 'grid' as const },
     ),
     section: Object.assign(
         (
@@ -52,10 +47,19 @@ registerBuiltIns({
                 {children}
             </Section>
         ),
-        { itemTag: 'div' },
+        { resolveChildren: 'grid' as const },
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
-    'unordered-list': Object.assign(renderUnorderedList, { itemTag: 'li' }),
+    'unordered-list': Object.assign(
+        (
+            props: SchemaComponentProps['unordered-list'],
+            children: ReactNode,
+            _schema: SchemaComponent[],
+            _key: string,
+            layout?: SchemaLayout,
+        ) => renderUnorderedList(props.size, children, layout),
+        { resolveChildren: 'list' as const },
+    ),
     form: (
         props: SchemaComponentProps['form'],
         _children,
@@ -117,6 +121,7 @@ function gridStyle(
     return style
 }
 
+/** Applies a schema's columns and gap to a custom `fi-sc` grid. */
 export function gridAttributes(layout?: SchemaLayout) {
     return {
         'data-gap': layout?.gap,
@@ -151,7 +156,7 @@ export function Schema({
 export function useSchemaItems(
     schema: SchemaComponent[],
     layout?: SchemaLayout,
-    item: ItemTag = 'div',
+    mode: ChildRendering = 'grid',
 ) {
     const values = useContext(FormContext)?.shownValues ?? noValues
     const isVisible = (
@@ -160,43 +165,58 @@ export function useSchemaItems(
         !node.hidden &&
         !(node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
 
+    // A renderer may use the raw schema or ignore it. Check list visibility
+    // without invoking child renderers outside their eventual form context.
+    function hasContent(node: SchemaComponent): boolean {
+        if (node.type === 'slot' || !isVisible(node)) return false
+
+        return (
+            components.get(node.type)?.resolveChildren !== 'list' ||
+            Boolean(node.schema?.some(hasContent))
+        )
+    }
+
     function renderChildren(
         schema: SchemaComponent[],
-        item?: ItemTag,
+        mode?: ChildRendering,
         layout?: SchemaLayout,
     ): ReactNode {
-        if (!item) {
-            if (!schema.some(isVisible)) return null
+        if (!mode) {
+            if (!schema.some(hasContent)) return null
 
             return <Schema schema={schema} layout={layout} />
         }
 
-        const items = renderItems(schema, item, layout)
+        const items = renderItems(schema, mode, layout)
         if (!items.length) return null
 
-        return item === 'li' ? items : grid(items, layout)
+        return mode === 'list' ? items : grid(items, layout)
     }
 
     function renderItems(
         schema: SchemaComponent[],
-        Item: ItemTag,
+        mode: ChildRendering,
         layout?: SchemaLayout,
     ) {
+        const Item = mode === 'list' ? 'li' : 'div'
         const keys = renderKeys(schema)
         return schema
             .map((component, index) => {
+                if (
+                    !isVisible(component) ||
+                    (mode === 'list' && component.type === 'slot')
+                ) {
+                    return null
+                }
+
                 const render = components.get(component.type) as
-                    SchemaRenderer | undefined
+                    ComponentRenderer<unknown> | undefined
 
                 // The server may send a `type` that nothing registered.
                 if (!render) {
                     throw new Error(
                         `Filament has no component for the schema type \`${component.type}\`. Register it with \`registerComponents()\`.`,
                     )
-                }
-
-                if (!isVisible(component)) {
-                    return null
                 }
 
                 const props = component.expressions
@@ -210,27 +230,36 @@ export function useSchemaItems(
                         body.push(child)
                     } else if (
                         isVisible(child) &&
-                        typeof child.props.slot === 'string'
+                        typeof child.props.slot === 'string' &&
+                        child.schema?.some(hasContent)
                     ) {
-                        const slot =
-                            render.itemTag === 'div'
-                                ? renderChildren([child], 'div')
-                                : child.schema?.some(isVisible) && (
-                                      <Schema schema={[child]} />
-                                  )
-                        if (slot) {
-                            slots[child.props.slot] = slot
-                        }
+                        // Only resolve the slots this renderer reads.
+                        let slot: ReactNode
+                        Object.defineProperty(slots, child.props.slot, {
+                            enumerable: true,
+                            get() {
+                                if (slot === undefined) {
+                                    slot = renderChildren([child], 'grid')
+                                }
+
+                                return slot
+                            },
+                        })
                     }
+                }
+
+                const children = renderChildren(
+                    body,
+                    render.resolveChildren,
+                    component.schemaLayout,
+                )
+                if (render.resolveChildren === 'list' && children === null) {
+                    return null
                 }
 
                 const content = render(
                     props,
-                    renderChildren(
-                        body,
-                        render.itemTag,
-                        component.schemaLayout,
-                    ),
+                    children,
                     body,
                     component.key ?? '',
                     component.schemaLayout,
@@ -258,5 +287,5 @@ export function useSchemaItems(
             .filter((item) => item !== null)
     }
 
-    return renderItems(schema, item, layout)
+    return renderItems(schema, mode, layout)
 }

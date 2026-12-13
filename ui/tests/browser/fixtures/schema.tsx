@@ -1,7 +1,9 @@
 import {
+    type ComponentRenderer,
     registerComponents,
     Schema,
     type SchemaComponent,
+    UnorderedList,
 } from '@filament-hq/ui/react'
 import '@filament-hq/ui/theme.css'
 import { createRoot } from 'react-dom/client'
@@ -14,7 +16,15 @@ declare global {
     }
 }
 
+const orderedList: ComponentRenderer = (_props, children) => <ol>{children}</ol>
+orderedList.resolveChildren = 'list'
+
 registerComponents({
+    card: (_props, children) => children && <article>{children}</article>,
+    'ordered-list': orderedList,
+    'direct-list': ({ items }: { items: SchemaComponent[] }) => (
+        <UnorderedList schema={items} size={null} />
+    ),
     metadata: () => <input type="hidden" name="source" value="profile" />,
     plain: ({ content }: { content: string | null }) =>
         content === null ? null : <span>{content}</span>,

@@ -14,22 +14,12 @@ export function UnorderedList({
     schema,
     layout,
 }: UnorderedListProps & { schema: SchemaComponent[]; layout?: SchemaLayout }) {
-    const items = useSchemaItems(schema, layout, 'li')
+    const items = useSchemaItems(schema, layout, 'list')
 
-    return items.length ? list(size, items, layout) : null
+    return items.length ? renderUnorderedList(size, items, layout) : null
 }
 
 export function renderUnorderedList(
-    { size }: UnorderedListProps,
-    children: ReactNode,
-    _schema: SchemaComponent[],
-    _key: string,
-    layout?: SchemaLayout,
-) {
-    return children && list(size, children, layout)
-}
-
-function list(
     size: TextSize | null,
     children: ReactNode,
     layout?: SchemaLayout,

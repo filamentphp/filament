@@ -9,10 +9,10 @@ use LogicException;
 
 trait HasTextSize
 {
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $size = null;
 
-    /** @param string | Expression<string> | Closure | null $size */
+    /** @param string | Expression<string | null> | Closure | null $size */
     public function size(string | Expression | Closure | null $size): static
     {
         $this->size = $size;

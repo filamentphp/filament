@@ -616,7 +616,11 @@ test('`UnorderedList` lays out visible items and preserves their identity throug
             },
         },
         schemaLayout: { columns: { md: 2 } },
-        schema: [reports, { type: 'text', hidden: true, props: {} }, access],
+        schema: [
+            reports,
+            { type: 'unregistered', hidden: true, props: {} },
+            access,
+        ],
     }
     const page = await schemaPage(
         context,
@@ -693,13 +697,22 @@ test('`UnorderedList` omits empty items and leaves no section toggle when the la
                     props: { heading: 'Benefits', collapsible: true },
                     schema: [
                         list([
-                            list([backups]),
+                            {
+                                type: 'card',
+                                props: {},
+                                schema: [list([backups])],
+                            },
                             { type: 'plain', props: { content: null } },
                         ]),
                         {
                             type: 'slot',
                             props: { slot: 'footer' },
                             schema: [list([])],
+                        },
+                        {
+                            type: 'slot',
+                            props: { slot: 'unused' },
+                            schema: [{ type: 'unregistered', props: {} }],
                         },
                     ],
                 },
@@ -722,6 +735,25 @@ test('`UnorderedList` omits empty items and leaves no section toggle when the la
     await expect(page.getByText('Daily backups')).toBeHidden()
     await toggle.click()
     await expect(page.getByText('Daily backups')).toBeVisible()
+    await checkAccessibility(page)
+})
+
+test('a custom list and a standalone `UnorderedList` render only body items', async (context) => {
+    const items = [
+        { type: 'text', props: { content: 'Reports' } },
+        {
+            type: 'slot',
+            props: { slot: 'footer' },
+            schema: [{ type: 'text', props: { content: 'Summary' } }],
+        },
+    ]
+    const page = await schemaPage(context, [
+        { type: 'ordered-list', props: {}, schema: items },
+        { type: 'direct-list', props: { items } },
+    ])
+
+    await expect(page.locator('ul > li')).toHaveText(['Reports'])
+    await expect(page.locator('ol > li')).toHaveText(['Reports'])
 })
 
 test('named section slots preserve form state, expressions, errors and focus through partial renders', async (context) => {
