@@ -229,6 +229,30 @@ Select::make('topics')
 
 A filled number or boolean becomes text; filled lists remove duplicate values. A single value becomes a one-item list for a multiple select, and a list keeps its first item for a single select. Browser submissions must already have the correct shape: numbers, objects, duplicate values and nested lists are rejected rather than silently converted.
 
+### Limiting how many options are chosen
+
+You may require a multiple select to hold at least or at most a number of options using the `minItems()` and `maxItems()` methods:
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('topics')
+    ->multiple()
+    ->options(['guides' => 'Guides', 'news' => 'News', 'releases' => 'Releases'])
+    ->minItems(1)
+    ->maxItems(2);
+```
+
+<DynamicSetting language="php" methods="minItems() maxItems()" expressions="browser" />
+
+Once the user chooses `maxItems()` options, the others can't be chosen until they remove one, and the list shows "Only :count can be selected." You may change that text using the `maxItemsMessage()` method, in which `:count` is the maximum. The server checks both limits on submit whatever the browser sends. An empty selection fails `minItems()` even when the field isn't [required](01-overview.md#configuring-fields). `null` sets no limit, and a fixed negative minimum, a fixed maximum below 1 or a fixed minimum above a fixed maximum throws when the panel registers. A single select ignores both limits.
+
+<DynamicSetting language="php" methods="maxItemsMessage()" expressions="browser" />
+
+The failures use Laravel's translated `min` and `max` array messages, which [`validationMessages()`](01-overview.md#adding-validation-rules) replaces by those rule names, with `:min` and `:max` for the limits.
+
+These limits validate the user's choice. They aren't the [`itemLimit()`](04-repeater.md#limiting-processed-items) a field with items has, which bounds the work a request may cause, and they don't raise the 100 values a [select that searches the server](#searching-the-server) accepts.
+
 ## Setting the default value
 
 Use `default('draft')` for one choice. For a multiple select, pass an ordered list of option values:

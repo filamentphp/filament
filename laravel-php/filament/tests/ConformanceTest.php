@@ -207,7 +207,7 @@ class ConformanceFixture
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
-            static::selectsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            static::selectsPage(), static::selectCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
@@ -827,6 +827,32 @@ class ConformanceFixture
                 ->searchOptionsUsing(static fn (string $search): array => ['3' => 'Match ' . $search])
                 ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
             Select::make('limited')->searchable()->optionsLimit(1)->caseSensitiveSearch(Expression::state('initial')->is('7'))->options(['a' => 'Alpha', 'b' => 'Beta']),
+        ])]);
+    }
+
+    protected static function selectCountsPage(): Page
+    {
+        $options = [SelectOption::make('a', 'A'), SelectOption::make('b', 'B'), SelectOption::make('c', 'C'), SelectOption::make('d', 'D'), SelectOption::make('x', 'X')->disabled()];
+        $strict = Expression::state('mode')->is('strict');
+
+        return Page::make('select-counts')->schema([Form::make('counts')->schema([
+            TextInput::make('mode'),
+            Select::make('tags')->multiple()->options($options)->minItems(1)->maxItems(3),
+            Select::make('worded')->multiple()->options($options)
+                ->minItems(2)
+                ->maxItems(2)
+                ->maxItemsMessage('Only :count fit.')
+                ->validationMessages(['min' => 'Pick at least :min.', 'max' => 'Pick at most :max.']),
+            Select::make('following')->multiple()->options($options)
+                ->minItems(static fn (Context $context): ?int => $context->getString('mode') === 'strict' ? 1 : null)
+                ->maxItems(Expression::when($strict, then: 1, otherwise: 3))
+                ->maxItemsMessage(Expression::when($strict, then: 'Strict mode allows one.', otherwise: '')),
+            Select::make('single')->options($options)->minItems(2),
+            Select::make('remote')->multiple()
+                ->maxItems(200)
+                ->validationMessages(['max' => 'Remote allows :max.'])
+                ->searchOptionsUsing(static fn (): array => [])
+                ->resolveOptionsUsing(static fn (array $values): array => array_combine($values, $values)),
         ])]);
     }
 

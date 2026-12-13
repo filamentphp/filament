@@ -17,7 +17,13 @@ class SelectValue implements ValidationRule
     {
         $multiple = $this->select->isMultiple($this->context);
 
-        if ($value === null || ($multiple && $value === [])) {
+        if ($multiple && $value === []) {
+            $this->select->validateItemCount($this->context, 0, $fail);
+
+            return;
+        }
+
+        if ($value === null) {
             return;
         }
 
@@ -50,6 +56,10 @@ class SelectValue implements ValidationRule
                 ? $fail('validation.max.array')->translate(['max' => Select::MAX_LABELS])
                 : $fail(strtr($message, [':max' => (string) Select::MAX_LABELS]));
 
+            return;
+        }
+
+        if ($multiple && ! $this->select->validateItemCount($this->context, count($values), $fail)) {
             return;
         }
 

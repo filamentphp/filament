@@ -327,6 +327,15 @@ it('rejects a fixed `optionsLimit()` below 1 at startup', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$select])])])->register();
 })->throws(LogicException::class, 'optionsLimit() must be a positive integer');
 
+it('rejects fixed item counts no selection satisfies at startup', function (Select $select, string $message): void {
+    expect(static fn () => Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$select])])])->register())
+        ->toThrow(LogicException::class, $message);
+})->with([
+    'negative minimum' => [fn (): Select => Select::make('tags')->multiple()->minItems(-1), 'minItems() must be a non-negative integer'],
+    'zero maximum' => [fn (): Select => Select::make('tags')->multiple()->maxItems(0), 'maxItems() must be a positive integer'],
+    'minimum above maximum' => [fn (): Select => Select::make('tags')->multiple()->minItems(3)->maxItems(2), 'minItems() must not be greater than maxItems()'],
+]);
+
 it('protects search methods with field and ancestor visibility and disabling', function (bool $hidden, bool $disabled, bool $ancestor, int $status): void {
     $select = Select::make('owner')->searchOptionsUsing(static fn (): array => ['1' => 'Ada'])->resolveOptionsUsing(static fn (): array => ['1' => 'Ada']);
     $component = $ancestor ? Section::make('Container')->key('container')->schema([$select]) : $select;
