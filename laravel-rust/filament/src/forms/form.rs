@@ -34,8 +34,8 @@ type FillUsingFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
 type SubmitUsingFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
 
 /// The most items a form's fields with items hold together from a request, unless
-/// [`Form::max_items`] sets another.
-pub const DEFAULT_FORM_MAX_ITEMS: usize = 500;
+/// [`Form::item_limit`] sets another.
+pub const DEFAULT_FORM_ITEM_LIMIT: usize = 500;
 
 /// The most fields with hooks, their own or those of the components around them, that one
 /// request may say the user changed. A request with more fails with a `422` before any hook runs.
@@ -59,7 +59,7 @@ pub struct Form {
     gap: Option<Gap>,
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
-    pub(crate) max_items: Limit,
+    pub(crate) item_limit: Limit,
     fill_using: Option<FillUsingFn>,
     submit_using: Option<SubmitUsingFn>,
     subject: Option<Subject>,
@@ -78,7 +78,7 @@ impl Form {
             gap: None,
             column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
-            max_items: Limit::from(DEFAULT_FORM_MAX_ITEMS),
+            item_limit: Limit::from(DEFAULT_FORM_ITEM_LIMIT),
             fill_using: None,
             submit_using: None,
             subject: None,
@@ -175,13 +175,13 @@ impl Form {
     }
 
     /// Sets the most items the form's fields with items, such as nested repeaters, hold together
-    /// from a request, [`DEFAULT_FORM_MAX_ITEMS`] until it's set: a number, or a closure that
+    /// from a request, [`DEFAULT_FORM_ITEM_LIMIT`] until it's set: a number, or a closure that
     /// works it out from the [`Context`] each time a request needs it, which gets the request but
     /// no form state, as a [`Limit`] says. A request with more fails with a `422`. Each field's
-    /// own `max_items()` applies too.
+    /// own `item_limit()` applies too.
     #[must_use]
-    pub fn max_items(mut self, max: impl Into<Limit>) -> Self {
-        self.max_items = max.into();
+    pub fn item_limit(mut self, max: impl Into<Limit>) -> Self {
+        self.item_limit = max.into();
         self
     }
 
@@ -946,13 +946,13 @@ impl Form {
             let count = item_keys(&context.state().get(path)).count();
             total += count;
             if count > get_path(before, path).map_or(0, |value| item_keys(value).count())
-                && count > tree.max_items_at(context, path).await?
+                && count > tree.item_limit_at(context, path).await?
             {
                 return Ok(true);
             }
         }
 
-        Ok(total > self.max_items.resolve(context).await?)
+        Ok(total > self.item_limit.resolve(context).await?)
     }
 
     async fn state_after_changes(
@@ -1141,9 +1141,9 @@ impl Form {
                 }
             }
 
-            if field.item_schema().is_none() && field.base().max_items.is_some() {
+            if field.item_schema().is_none() && field.base().item_limit.is_some() {
                 problems.push(format!(
-                    "field \"{path}\": max_items() only applies to a field with items, such as a repeater"
+                    "field \"{path}\": item_limit() only applies to a field with items, such as a repeater"
                 ));
             }
 

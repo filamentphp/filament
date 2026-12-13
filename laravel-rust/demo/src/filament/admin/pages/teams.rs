@@ -27,7 +27,7 @@ pub fn page() -> Page {
                 })
                 .schema([Repeater::new("teams")
                     .add_action_label("Add team")
-                    .max_items(10)
+                    .item_limit(10)
                     .schema([
                         Component::from(
                             TextInput::new("name")
@@ -37,7 +37,7 @@ pub fn page() -> Page {
                         ),
                         Repeater::new("members")
                             .add_action_label("Add member")
-                            .max_items(20)
+                            .item_limit(20)
                             .columns(2)
                             .schema([
                                 Component::from(

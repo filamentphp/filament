@@ -184,28 +184,28 @@ It takes `Alignment::Start`, `Alignment::Center` or `Alignment::End`.
 
 ## Limiting the number of items
 
-A repeater holds at most 100 items, `DEFAULT_MAX_ITEMS`, until you set another limit using the `max_items()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
+A repeater holds at most 100 items, `DEFAULT_ITEM_LIMIT`, until you set another limit using the `item_limit()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
 
 ```rust
 use filament::forms::Repeater;
 
 Repeater::new("members")
-    .max_items(20)
+    .item_limit(20)
 ```
 
-<DynamicSetting language="rust" methods="max_items()" expressions="none" />
+<DynamicSetting language="rust" methods="item_limit()" expressions="none" />
 
 Its closure works out the limit from the request each time it's needed, without the form's state, since a limit read from the browser's state would let the user raise it.
 
-When repeaters share a state path, the lowest `max_items()` limit applies to the shared list. Its items count once toward the form's limit.
+When repeaters share a state path, the lowest `item_limit()` limit applies to the shared list. Its items count once toward the form's limit.
 
-Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DEFAULT_FORM_MAX_ITEMS`, so nested repeaters can't multiply. You may change that limit using the form's `max_items()` method:
+Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DEFAULT_FORM_ITEM_LIMIT`, so nested repeaters can't multiply. You may change that limit using the form's `item_limit()` method:
 
 ```rust
 use filament::forms::Form;
 
 Form::new("settings")
-    .max_items(1000)
+    .item_limit(1000)
 ```
 
 Each request also holds at most as many values as the app's `SERVER_MAX_INPUT_VARS` allows a form, 1,000 by default, and each item's key and each of its fields' values counts, so a form whose items hold more values than that in total also needs that setting raised.
