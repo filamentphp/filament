@@ -3,9 +3,6 @@
 namespace Filament\Actions\Imports;
 
 use BackedEnum;
-use Brick\Math\BigDecimal;
-use Brick\Math\Exception\MathException;
-use Brick\Math\RoundingMode;
 use Closure;
 use Filament\Actions\Imports\Exceptions\RowImportFailedException;
 use Filament\Forms\Components\Concerns\HasEnum;
@@ -23,6 +20,8 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
+
+use function Filament\Support\parse_integer;
 
 class ImportColumn extends Component
 {
@@ -850,10 +849,16 @@ class ImportColumn extends Component
         // Numbers in scientific notation, such as `1.5E+12`, would lose their exponent.
         if (! is_numeric($state)) {
             $state = preg_replace('/[^0-9.-]/', '', $state);
+
+            // Preserve `floatval()`'s numeric prefix after cleanup, e.g. `12.3.4` becomes `12.3`.
+            if ($this->shouldCastToInteger) {
+                preg_match('/^-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)/', $state, $matches);
+                $state = $matches[0] ?? 0;
+            }
         }
 
         if ($this->shouldCastToInteger) {
-            return $this->parseRoundedInteger($state)
+            return parse_integer($state, round: true)
                 ?? throw new RowImportFailedException(__('validation.integer', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
         }
 
@@ -866,42 +871,6 @@ class ImportColumn extends Component
         $decimalPlaces = $this->getDecimalPlaces();
 
         return $decimalPlaces === null ? $state : round($state, $decimalPlaces);
-    }
-
-    private function parseRoundedInteger(string | int | float $state): ?int
-    {
-        if (is_int($state)) {
-            return $state;
-        }
-
-        if (is_float($state)) {
-            $rounded = round($state);
-
-            return (($rounded >= PHP_INT_MIN) && ($rounded < (PHP_INT_MAX + 1))) ? (int) $rounded : null;
-        }
-
-        // Preserve `floatval()`'s numeric prefix after cleanup, e.g. `12.3.4` becomes `12.3`.
-        preg_match('/^\s*(([+-]?[0-9]*(?:\.[0-9]*)?)(?:[eE]([+-]?[0-9]+))?)/', $state, $matches);
-        $mantissa = $matches[2];
-        $exponent = (int) ($matches[3] ?? 0);
-
-        // Avoid expanding extreme exponents in `BigDecimal`, even when the mantissa is zero.
-        if ((trim($mantissa, '+-0.') === '') || ($exponent < -strlen($mantissa))) {
-            return 0;
-        }
-
-        if ($exponent > strlen($mantissa) + strlen((string) PHP_INT_MAX)) {
-            return null;
-        }
-
-        // `brick/math` renamed `HALF_UP` in 0.14.2.
-        $roundingMode = defined(RoundingMode::class . '::HalfUp') ? RoundingMode::HalfUp : constant(RoundingMode::class . '::HALF_UP');
-
-        try {
-            return BigDecimal::of($matches[1])->toScale(0, $roundingMode)->toInt();
-        } catch (MathException) {
-            return null;
-        }
     }
 
     protected function resolveDefaultClosureDependencyForEvaluationByName(string $parameterName): array

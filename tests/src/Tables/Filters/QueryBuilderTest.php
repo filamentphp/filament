@@ -766,6 +766,21 @@ describe('`NumberConstraint` operators', function () use ($applyQueryBuilderFilt
             ->assertCanSeeTableRecords($integerRatedPosts)
             ->assertCanNotSeeTableRecords($otherPosts);
     });
+
+    it('compares large integers without losing precision', function (string $operatorClass, string | int $number): void {
+        $operator = $operatorClass::make()
+            ->constraint(NumberConstraint::make('id')->integer())
+            ->settings(['number' => $number]);
+
+        $query = $operator->apply(User::query(), 'id');
+
+        expect($query->getBindings())->toBe([9007199254740993])
+            ->and($operator->getSummary())->toContain('9,007,199,254,740,993');
+    })->with([
+        [NumberEqualsOperator::class, '9007199254740993'],
+        [IsMinOperator::class, 9007199254740993],
+        [IsMaxOperator::class, '9.007199254740993e15'],
+    ])->skip(PHP_INT_SIZE < 8, 'Requires 64-bit integers.');
 });
 
 describe('`DateConstraint` operators', function () use ($applyQueryBuilderFilter): void {
