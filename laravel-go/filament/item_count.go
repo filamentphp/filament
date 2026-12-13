@@ -26,16 +26,21 @@ func (c itemCount) problems() []string {
 	minimum, minFixed := c.min.Value()
 	maximum, maxFixed := c.max.Value()
 
-	switch {
-	case minFixed && minimum < 0:
-		return []string{"its MinItems is negative; use 0 for no minimum"}
-	case maxFixed && maximum < 0:
-		return []string{"its MaxItems is negative; use 0 for no maximum"}
-	case minFixed && maxFixed && maximum > 0 && minimum > maximum:
-		return []string{"its MinItems is greater than its MaxItems"}
+	var problems []string
+
+	if minFixed && minimum < 0 {
+		problems = append(problems, "its MinItems is negative; use 0 for no minimum")
 	}
 
-	return nil
+	if maxFixed && maximum < 0 {
+		problems = append(problems, "its MaxItems is negative; use 0 for no maximum")
+	}
+
+	if minFixed && maxFixed && maximum > 0 && minimum > maximum {
+		problems = append(problems, "its MinItems is greater than its MaxItems")
+	}
+
+	return problems
 }
 
 // error returns the "min_items" or "max_items" message when count is outside

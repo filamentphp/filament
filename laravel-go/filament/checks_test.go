@@ -50,7 +50,7 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 			filament.NewTextInput("owner"),
 			filament.NewSelect("status").ResolveOptionsUsing(resolveOptions),
 			filament.NewSelect("narrow").OptionsLimit(-1),
-			filament.NewSelect("fewest").Multiple(true).MinItems(-1),
+			filament.NewSelect("fewest").Multiple(true).MinItems(-1).MaxItems(-1),
 			filament.NewSelect("crossed").Multiple(true).MinItems(3).MaxItems(2),
 			filament.NewSelect("counts").SearchResultsMessage(map[string]string{"one": ":count result", "plenty": ":count results", "lots": ":count"}),
 			// Forms for every category but other are valid alongside it.
@@ -68,6 +68,7 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 		`panel "admin", page "settings", form "settings", field "status": it has ResolveOptionsUsing without SearchOptionsUsing, which is the only kind of select that uses it`,
 		`panel "admin", page "settings", form "settings", field "narrow": its OptionsLimit is negative; use 0 to show every match`,
 		`panel "admin", page "settings", form "settings", field "fewest": its MinItems is negative; use 0 for no minimum`,
+		`panel "admin", page "settings", form "settings", field "fewest": its MaxItems is negative; use 0 for no maximum`,
 		`panel "admin", page "settings", form "settings", field "crossed": its MinItems is greater than its MaxItems`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "lots", which isn't one of zero, one, two, few, many, other`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "plenty", which isn't one of zero, one, two, few, many, other`,
