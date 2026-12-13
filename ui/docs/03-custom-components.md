@@ -73,7 +73,7 @@ registerComponents({
 })
 ```
 
-### Resolving child content
+### Rendering lists and hiding empty containers
 
 Set `hideWhenEmpty` on a renderer that only wraps its body. If a section contains only this component, its toggle disappears when you hide the last item. Leave `hideWhenEmpty` unset to show an empty state or [named slots](#rendering-named-slots) without a body.
 

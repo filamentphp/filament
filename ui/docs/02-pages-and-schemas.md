@@ -160,7 +160,7 @@ An `unordered-list` node uses its `schema` for items. `UnorderedListProps` conta
 
 When rendering the list yourself, pass `<UnorderedList schema={nodes} layout={layout} size={size} />`. The list renders a `<ul>` with one `<li>` per visible body component, using the same [layout](#laying-out-a-schema), registered renderers, expressions and keys as `Schema`. Give items stable keys so they keep their identity when reordered.
 
-The built-in list doesn't display [named slots](custom-components#rendering-named-slots). Fields in a slot can still participate in form validation and submission. Put them in the body or [register a renderer](custom-components#resolving-child-content) that displays the slot.
+The built-in list doesn't display [named slots](custom-components#rendering-named-slots). The form can still validate and submit fields in those slots, so an empty required field can block submission. Put fields in the list body unless you register a renderer that displays the slot.
 
 Filament omits the list if its schema is empty or you hide every item. To hide a custom item, use `hidden` or `hiddenWhen` on its schema node. If your renderer returns `<MyComponent />`, the `<li>` remains even when `MyComponent` returns `null`.
 
