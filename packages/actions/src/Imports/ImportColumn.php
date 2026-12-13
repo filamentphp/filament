@@ -3,6 +3,9 @@
 namespace Filament\Actions\Imports;
 
 use BackedEnum;
+use Brick\Math\BigDecimal;
+use Brick\Math\Exception\MathException;
+use Brick\Math\RoundingMode;
 use Closure;
 use Filament\Actions\Imports\Exceptions\RowImportFailedException;
 use Filament\Forms\Components\Concerns\HasEnum;
@@ -877,38 +880,28 @@ class ImportColumn extends Component
             return (($rounded >= PHP_INT_MIN) && ($rounded < (PHP_INT_MAX + 1))) ? (int) $rounded : null;
         }
 
-        // Match the same numeric prefix as `floatval()` after cleanup, without losing significant digits.
-        preg_match('/^\s*([+-]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]+))?/', $state, $parts);
-        $isNegative = $parts[1] === '-';
-        $fraction = $parts[3] ?? '';
-        $digits = ltrim($parts[2] . $fraction, '0');
-        $decimalPosition = strlen($digits) - strlen($fraction) + (int) ($parts[4] ?? 0);
+        // Preserve `floatval()`'s numeric prefix after cleanup, e.g. `12.3.4` becomes `12.3`.
+        preg_match('/^\s*(([+-]?[0-9]*(?:\.[0-9]*)?)(?:[eE]([+-]?[0-9]+))?)/', $state, $matches);
+        $mantissa = $matches[2];
+        $exponent = (int) ($matches[3] ?? 0);
 
-        if (($digits === '') || ($decimalPosition < 0)) {
+        // Avoid expanding extreme exponents in `BigDecimal`, even when the mantissa is zero.
+        if ((trim($mantissa, '+-0.') === '') || ($exponent < -strlen($mantissa))) {
             return 0;
         }
 
-        // Bound padding even for a very large exponent.
-        if ($decimalPosition > strlen((string) PHP_INT_MAX)) {
+        if ($exponent > strlen($mantissa) + strlen((string) PHP_INT_MAX)) {
             return null;
         }
 
-        $magnitude = str_pad(substr($digits, 0, $decimalPosition), $decimalPosition, '0');
-        $integer = filter_var(($isNegative ? '-' : '') . ($magnitude ?: '0'), FILTER_VALIDATE_INT);
+        // `brick/math` renamed `HALF_UP` in 0.14.2.
+        $roundingMode = defined(RoundingMode::class . '::HalfUp') ? RoundingMode::HalfUp : constant(RoundingMode::class . '::HALF_UP');
 
-        if ($integer === false) {
+        try {
+            return BigDecimal::of($matches[1])->toScale(0, $roundingMode)->toInt();
+        } catch (MathException) {
             return null;
         }
-
-        if (($digits[$decimalPosition] ?? '0') < '5') {
-            return $integer;
-        }
-
-        if (($integer === PHP_INT_MIN) || ($integer === PHP_INT_MAX)) {
-            return null;
-        }
-
-        return $isNegative ? $integer - 1 : $integer + 1;
     }
 
     protected function resolveDefaultClosureDependencyForEvaluationByName(string $parameterName): array
