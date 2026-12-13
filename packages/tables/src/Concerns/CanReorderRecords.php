@@ -36,78 +36,86 @@ trait CanReorderRecords
         $orderColumn = (string) str($this->getTable()->getReorderColumn())->afterLast('.');
 
         DB::transaction(function () use ($order, $orderColumn): void {
+            $table = $this->getTable();
+            $relationship = $table->getRelationship();
+            $tableQuery = $table->getQuery();
+            $model = $tableQuery->getModel();
+            $recordKeyColumn = $model->getQualifiedKeyName();
+
             if (
-                (($relationship = $this->getTable()->getRelationship()) instanceof BelongsToMany) &&
+                ($relationship instanceof BelongsToMany) &&
                 in_array($orderColumn, $relationship->getPivotColumns())
             ) {
-                $keyColumn = $this->getTable()->allowsDuplicates()
-                    ? app($relationship->getPivotClass())->getKeyName()
-                    : $relationship->getRelatedPivotKeyName();
-
-                $connection = $relationship->getRelated()->getConnection();
-
-                if ((! $this->getTable()->allowsDuplicates()) && ($relationship->getRelatedKeyName() !== $relationship->getRelated()->getKeyName())) {
-                    // Records are identified by their primary keys, but the pivot
-                    // table stores the values of the relationship's related key.
-                    $relatedKeys = $this->getFilteredTableQuery()
-                        ->whereKey($order)
-                        ->toBase()
-                        ->addSelect([
-                            "{$relationship->getRelated()->getQualifiedKeyName()} as filament_record_key",
-                            "{$relationship->getQualifiedRelatedKeyName()} as filament_related_key",
-                        ])
-                        ->pluck('filament_related_key', 'filament_record_key');
-
-                    $order = collect($order)
-                        ->filter(static fn (int | string $key): bool => $relatedKeys->has($key))
-                        ->map(static fn (int | string $key): int | string => $relatedKeys->get($key))
-                        ->values()
-                        ->all();
-                }
-
-                $pivotQuery = $relationship->newPivotQuery()->whereIn($keyColumn, $order);
                 $pivotKeyName = app($relationship->getPivotClass())->getKeyName();
-                $pivotConstraintKeyName = in_array($pivotKeyName, $relationship->getPivotColumns(), true)
+                $keyColumn = ($table->allowsDuplicates() || in_array($pivotKeyName, $relationship->getPivotColumns(), true))
                     ? $pivotKeyName
-                    : $keyColumn;
-                $qualifiedPivotConstraintKeyName = $relationship->qualifyPivotColumn($pivotConstraintKeyName);
+                    : $relationship->getRelatedPivotKeyName();
+                $qualifiedKeyColumn = $relationship->qualifyPivotColumn($keyColumn);
+                $qualifiedOrderColumn = $relationship->qualifyPivotColumn($orderColumn);
+                $updateQuery = $relationship->newPivotQuery();
 
-                $admittedPivotKeys = $this->getFilteredTableQuery()
-                    ->whereIn($relationship->qualifyPivotColumn($keyColumn), $order)
-                    ->toBase()
-                    ->addSelect("{$qualifiedPivotConstraintKeyName} as filament_pivot_key")
-                    ->pluck('filament_pivot_key');
+                if ($table->allowsDuplicates()) {
+                    $recordKeyColumn = $qualifiedKeyColumn;
+                }
+            } else {
+                $reorderRecordsMethod = 'reorderRecords';
 
-                $pivotQuery->whereIn($pivotConstraintKeyName, $admittedPivotKeys);
+                if ((! is_database_driver_supported($tableQuery->getConnection())) && method_exists($tableQuery, $reorderRecordsMethod)) {
+                    $tableQuery->whereIn($recordKeyColumn, $order)
+                        ->{$reorderRecordsMethod}($model->getKeyName(), $orderColumn, $this->getTableReorderKeys($order)->all());
 
-                $pivotQuery->update([
-                    $orderColumn => $this->makeTableReorderColumnExpression($order, $connection->getQueryGrammar()->wrap($keyColumn), $connection),
-                ]);
+                    return;
+                }
+                $keyColumn = $recordKeyColumn;
+                $qualifiedKeyColumn = $recordKeyColumn;
+                $qualifiedOrderColumn = $model->qualifyColumn($orderColumn);
+                $updateQuery = $tableQuery;
+            }
 
+            // The table may identify a row by its model key while the update needs its pivot key.
+            $filteredQuery = $this->getFilteredTableQuery();
+            $recordsByKey = $filteredQuery
+                ->whereIn($recordKeyColumn, $order)
+                ->toBase()
+                ->reorder()
+                ->select([
+                    "{$recordKeyColumn} as filament_record_key",
+                    "{$qualifiedKeyColumn} as filament_update_key",
+                    "{$qualifiedOrderColumn} as filament_record_position",
+                ])
+                ->get()
+                ->keyBy('filament_record_key');
+
+            $order = array_unique(array_filter($order, $recordsByKey->has(...)));
+
+            if ($order === []) {
                 return;
             }
 
-            $model = app($this->getTable()->getModel());
-            $modelKeyName = $model->getQualifiedKeyName();
+            $records = collect($order)->map($recordsByKey->get(...));
+            $positions = $records->pluck('filament_record_position')
+                ->map(static fn (mixed $position): int | false => filter_var($position, FILTER_VALIDATE_INT))
+                ->reject(static fn (int | false $position): bool => $position === false)
+                ->unique();
+
+            // Keep numbering a complete table from 1, but reuse a subset's existing slots.
+            $tableQuery->withoutGlobalScopes($filteredQuery->removedScopes());
+            $shouldReusePositions = ($positions->count() === count($order)) && $tableQuery->clone()
+                ->whereNotIn($recordKeyColumn, $order)
+                ->toBase()
+                ->reorder()
+                ->exists();
+
+            $keys = $records->pluck('filament_update_key')->all();
             $connection = $model->getConnection();
 
-            $query = $this->getTable()
-                ->getQuery()
-                ->whereIn($modelKeyName, $order);
-
-            $reorderRecordsMethod = 'reorderRecords';
-
-            if (
-                (! is_database_driver_supported($query->getConnection())) &&
-                method_exists($query, $reorderRecordsMethod)
-            ) {
-                $query->{$reorderRecordsMethod}($model->getKeyName(), $orderColumn, $this->getTableReorderKeys($order)->all());
-
-                return;
-            }
-
-            $query->update([
-                $orderColumn => $this->makeTableReorderColumnExpression($order, $connection->getQueryGrammar()->wrap($modelKeyName), $connection),
+            $updateQuery->whereIn($keyColumn, $keys)->update([
+                $orderColumn => $this->makeTableReorderColumnExpression(
+                    $keys,
+                    $connection->getQueryGrammar()->wrap($keyColumn),
+                    $connection,
+                    $shouldReusePositions ? $positions->sort()->values()->all() : null,
+                ),
             ]);
         });
 
@@ -147,19 +155,19 @@ trait CanReorderRecords
 
     /**
      * @param  array<int | string>  $order
+     * @param  array<int> | null  $positions
      */
-    protected function makeTableReorderColumnExpression(array $order, string $wrappedKeyColumn, Connection $connection): Expression
+    protected function makeTableReorderColumnExpression(array $order, string $wrappedKeyColumn, Connection $connection, ?array $positions = null): Expression
     {
         return new Expression(
             'case ' . $this->getTableReorderKeys($order)
-                ->map(fn (int | string $recordKey, int $recordIndex): string => 'when ' . $wrappedKeyColumn . ' = ' . ((is_string($recordKey) && ($connection->getDriverName() === 'sqlsrv')) ? 'N' : '') . $connection->escape($recordKey) . ' then ' . ($recordIndex + 1))
+                ->map(fn (int | string $recordKey, int $recordIndex): string => 'when ' . $wrappedKeyColumn . ' = ' . ((is_string($recordKey) && ($connection->getDriverName() === 'sqlsrv')) ? 'N' : '') . $connection->escape($recordKey) . ' then ' . ($positions[$recordIndex] ?? ($recordIndex + 1)))
                 ->implode(' ') . ' end',
         );
     }
 
     /**
-     * The record keys in their new order, reversed for descending tables, so
-     * the position of a record is its index plus one. Keys stay values of the
+     * The record keys in ascending position order. Keys stay values of the
      * list, since array keys would turn numeric strings into integers.
      *
      * @param  array<int | string>  $order

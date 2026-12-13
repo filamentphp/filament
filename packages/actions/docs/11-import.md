@@ -191,13 +191,11 @@ Before [validation](#validating-csv-data), data from the CSV can be cast. This i
 use Filament\Actions\Imports\ImportColumn;
 
 ImportColumn::make('price')
-    ->castStateUsing(function (?string $state): ?float {
+    ->numeric()
+    ->castStateUsing(function (?float $state): ?float {
         if (blank($state)) {
             return null;
         }
-        
-        $state = preg_replace('/[^0-9.]/', '', $state);
-        $state = floatval($state);
     
         return round($state, precision: 2);
     })
@@ -205,7 +203,7 @@ ImportColumn::make('price')
 
 <UtilityInjection set="importColumns" extras="State;;mixed;;$state;;The state to cast, after it has been processed by other casting methods.||Original state;;mixed;;$originalState;;The state to cast, before it was processed by other casting methods.">As well as `$state`, the `castStateUsing()` method allows you to inject various utilities into the function as parameters.</UtilityInjection>
 
-In this example, we pass in a function that is used to cast the `$state`. This function removes any non-numeric characters from the string, casts it to a float, and rounds it to two decimal places.
+In this example, `numeric()` converts the `$state` to a float before passing it to the function, which rounds it to two decimal places. It rejects values that overflow to infinity. For scientific notation, use a number such as `1.5e2` without currency symbols or thousands separators.
 
 > [!NOTE]
 > An empty cell is passed to the function as `null`, so the function must accept `null`. Built-in casting methods such as `numeric()` and `boolean()` also leave an empty cell as `null`. If the column [handles multiple values](#handling-multiple-values-in-a-single-column), empty items are removed, so an empty cell is passed as an empty array.
@@ -227,6 +225,11 @@ ImportColumn::make('quantity')
 ImportColumn::make('is_visible')
     ->boolean() // Casts the state to a boolean.
 ```
+
+`numeric(decimalPlaces: 0)` rounds to a whole number and returns a float. Use `integer()` to return a PHP integer instead. It rounds decimal values halfway between two integers away from zero. If the value uses scientific notation or the rounded result is outside PHP's integer range, the row fails before `resolveRecord()` runs.
+
+> [!WARNING]
+> `numeric()` can lose precision for large values. Leave identifiers as strings if you need to preserve leading zeros or values outside PHP's integer range. Neither cast can recover digits already rounded by spreadsheet software.
 
 #### Mutating the state after it has been cast
 
@@ -329,6 +332,8 @@ ImportColumn::make('authors')
 ```
 
 You may repeat a value in the same cell. When looking up records by primary key or the column names passed to `resolveUsing`, missing related values cause the row to fail validation.
+
+When [updating an existing record](#updating-existing-records-when-importing), the related records in the cell are added to the ones that are already attached. A record that is already attached is not attached again, and records that are not in the cell are not detached.
 
 #### Customizing the relationship import resolution
 

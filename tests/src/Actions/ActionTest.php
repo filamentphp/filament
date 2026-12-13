@@ -2820,6 +2820,28 @@ describe('unmounting actions', function (): void {
     });
 });
 describe('extra modal footer actions', function (): void {
+    it('keeps modal actions on their own parent when cloning after resolution', function (): void {
+        $first = Post::factory()->create();
+        $second = Post::factory()->create();
+        $parent = Action::make('parent')
+            ->livewire(new class extends Component {})
+            ->record($first)
+            ->registerModalActions([Action::make('registered')])
+            ->extraModalFooterActions([Action::make('footer'), ActionGroup::make([Action::make('grouped')])]);
+
+        $originals = $parent->getModalActions();
+        $clone = $parent->getClone()->record($second);
+
+        foreach (['registered', 'footer', 'grouped'] as $name) {
+            $child = $clone->getModalAction($name);
+
+            expect($child->getParentAction())->toBe($clone)
+                ->and($child->getRecord())->toBeSameModel($second)
+                ->and($originals[$name]->getParentAction())->toBe($parent)
+                ->and($originals[$name]->getRecord())->toBeSameModel($first);
+        }
+    });
+
     it('can mount an action that has a group in `extraModalFooterActions()`', function (): void {
         livewire(Actions::class)
             ->mountAction('withGroupedExtraActions')

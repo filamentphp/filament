@@ -156,10 +156,10 @@ class Actions extends Component implements HasEmbeddedView
             $schema
                 ->inline()
                 ->embeddedInParentComponent()
-                ->modifyActionsUsing(fn (Action $action) => $action
+                ->modifyActionsUsing(static fn (Action $action) => $action
                     ->defaultSize(Size::Small)
                     ->defaultView(Action::LINK_VIEW))
-                ->modifyActionGroupsUsing(fn (ActionGroup $actionGroup) => $actionGroup->defaultSize(Size::Small));
+                ->modifyActionGroupsUsing(static fn (ActionGroup $actionGroup) => $actionGroup->defaultSize(Size::Small));
         }
 
         return $schema;
@@ -196,7 +196,7 @@ class Actions extends Component implements HasEmbeddedView
         // Filter to visible actions
         $visibleActions = array_filter(
             $actions,
-            fn (\Filament\Schemas\Components\Component | \Filament\Actions\Action | ActionGroup $action): bool => $action->isVisible(),
+            static fn (\Filament\Schemas\Components\Component | \Filament\Actions\Action | ActionGroup $action): bool => $action->isVisible(),
         );
 
         $outerAttributes = (new FilamentComponentAttributeBag)

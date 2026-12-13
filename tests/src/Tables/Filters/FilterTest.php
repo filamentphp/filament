@@ -79,6 +79,13 @@ describe('filtering and resetting records', function (): void {
             ->assertCanNotSeeTableRecords($posts->where('is_published', false));
     });
 
+    it('uses the indicator configured on a cloned filter', function (): void {
+        $table = livewire(PostsTable::class)->filterTable('is_published')->instance()->getTable();
+        $filter = clone $table->getFilter('is_published');
+
+        expect($filter->indicator('Published posts')->getIndicators()[0]->getLabel())->toBe('Published posts');
+    });
+
     it('can filter records by relationship', function (): void {
         $posts = Post::factory()->count(10)->create();
 

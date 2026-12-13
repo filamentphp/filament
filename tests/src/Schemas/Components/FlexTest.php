@@ -65,6 +65,17 @@ describe('alignment', function (): void {
 
         expect($flex->getAlignment())->toBe(Alignment::Between);
     });
+
+    it('evaluates alignment conditions on the cloned `Flex`', function (): void {
+        $condition = static fn (Flex $component): bool => $component->getFromBreakpoint() === 'md';
+        $flex = Flex::make([])->alignEnd($condition)->verticallyAlignCenter($condition);
+        $clone = $flex->getClone()->from('md');
+
+        expect($clone->getAlignment())->toBe(Alignment::End)
+            ->and($clone->getVerticalAlignment())->toBe(VerticalAlignment::Center)
+            ->and($flex->getAlignment())->toBeNull()
+            ->and($flex->getVerticalAlignment())->toBeNull();
+    });
 });
 
 describe('vertical alignment', function (): void {

@@ -304,7 +304,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             ->iconButton()
             ->modalHeading($this->getCreateOptionModalHeading() ?? __('filament-forms::components.select.actions.create_option.modal.heading'))
             ->modalSubmitActionLabel(__('filament-forms::components.select.actions.create_option.modal.actions.create.label'))
-            ->extraModalFooterActions(fn (Action $action, Select $component): array => $component->isMultiple() ? [
+            ->extraModalFooterActions(static fn (Action $action, Select $component): array => $component->isMultiple() ? [
                 $action->makeModalSubmitAction('createAnother', arguments: ['another' => true])
                     ->label(__('filament-forms::components.select.actions.create_option.modal.actions.create_another.label')),
             ] : []);
@@ -414,6 +414,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         }
 
         $action = Action::make($this->getEditOptionActionName())
+            ->schemaComponent($this)
             ->label(__('filament-forms::components.select.actions.edit_option.label'))
             ->schema(static function (Select $component, Schema $schema): array | Schema | null {
                 return $component->getEditOptionActionForm(
@@ -441,7 +442,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             ->iconButton()
             ->modalHeading($this->getEditOptionModalHeading() ?? __('filament-forms::components.select.actions.edit_option.modal.heading'))
             ->modalSubmitActionLabel(__('filament-forms::components.select.actions.edit_option.modal.actions.save.label'))
-            ->visible(fn (): bool => filled($this->getState()));
+            ->visible(static fn (Select $component): bool => filled($component->getState()));
 
         if ($this->modifyManageOptionActionsUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyManageOptionActionsUsing, [
@@ -1013,7 +1014,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             $schema->getRecord()?->update($data);
         });
 
-        $this->dehydrated(fn (Select $component): bool => (! $component->isMultiple()) && $component->isSaved());
+        $this->dehydrated(static fn (Select $component): bool => (! $component->isMultiple()) && $component->isSaved());
 
         return $this;
     }

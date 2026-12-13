@@ -57,7 +57,7 @@ class Tab extends Component implements HasEmbeddedView
     {
         parent::setUp();
 
-        $this->key(function (Tab $component): string {
+        $this->key(static function (Tab $component): string {
             $label = $component->getLabel();
             $statePath = $component->getStatePath();
 

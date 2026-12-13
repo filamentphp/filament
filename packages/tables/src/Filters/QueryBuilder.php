@@ -44,7 +44,7 @@ class QueryBuilder extends BaseFilter
 
         $this->label(__('filament-query-builder::query-builder.label'));
 
-        $this->form(fn (QueryBuilder $filter): array => [
+        $this->form(static fn (QueryBuilder $filter): array => [
             RuleBuilder::make('rules')
                 ->label($filter->getLabel())
                 ->hiddenLabel()
@@ -55,32 +55,32 @@ class QueryBuilder extends BaseFilter
                 ->maxNestingDepth($filter->getMaxNestingDepth()),
         ]);
 
-        $this->query(function (Builder $query, array $data): void {
+        $this->query(static function (QueryBuilder $filter, Builder $query, array $data): void {
             // Security: Rule trees are stored in tamperable Livewire state with no upstream payload limits, so an authenticated user could submit an enormous or deeply-nested tree to exhaust CPU/memory. If it exceeds the configured `maxRules()` or `maxNestingDepth()` bounds, fail safe by applying no constraints rather than processing it.
-            if ($this->exceedsRuleLimits($data['rules'])) {
+            if ($filter->exceedsRuleLimits($data['rules'])) {
                 return;
             }
 
-            $this->applyRulesToQuery($query, $data['rules'], $this->getRuleBuilder());
+            $filter->applyRulesToQuery($query, $data['rules'], $filter->getRuleBuilder());
         });
 
-        $this->baseQuery(function (Builder $query, array $data): void {
+        $this->baseQuery(static function (QueryBuilder $filter, Builder $query, array $data): void {
             // Security: See the note in `query()` above — bound the rule tree so a tampered Livewire payload cannot exhaust CPU/memory, failing safe by applying no constraints when it exceeds the configured limits.
-            if ($this->exceedsRuleLimits($data['rules'])) {
+            if ($filter->exceedsRuleLimits($data['rules'])) {
                 return;
             }
 
-            $this->applyRulesToBaseQuery($query, $data['rules'], $this->getRuleBuilder());
+            $filter->applyRulesToBaseQuery($query, $data['rules'], $filter->getRuleBuilder());
         });
 
-        $this->indicateUsing(function (array $state): array {
+        $this->indicateUsing(static function (QueryBuilder $filter, array $state): array {
             // Security: See the note in `query()` above — an over-limit tree is treated as no active filter here too, rather than traversing the whole tampered tree to build indicators.
-            if ($this->exceedsRuleLimits($state['rules'])) {
+            if ($filter->exceedsRuleLimits($state['rules'])) {
                 return [];
             }
 
             // The summaries describe the applied rules, so the rule builder must be resolved from the applied state too. Otherwise a rule that has been removed from the filters form without applying it has no matching block.
-            return $this->getTable()->withAppliedFiltersFormState(fn (): array => $this->getRuleSummaries($state['rules'], $this->getRuleBuilder()));
+            return $filter->getTable()->withAppliedFiltersFormState(static fn (): array => $filter->getRuleSummaries($state['rules'], $filter->getRuleBuilder()));
         });
 
         $this->columnSpanFull();

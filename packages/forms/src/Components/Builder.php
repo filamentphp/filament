@@ -140,18 +140,18 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
         });
 
         $this->registerActions([
-            fn (Builder $component): Action => $component->getAddAction(),
-            fn (Builder $component): Action => $component->getAddBetweenAction(),
-            fn (Builder $component): Action => $component->getCloneAction(),
-            fn (Builder $component): Action => $component->getCollapseAction(),
-            fn (Builder $component): Action => $component->getCollapseAllAction(),
-            fn (Builder $component): Action => $component->getDeleteAction(),
-            fn (Builder $component): Action => $component->getEditAction(),
-            fn (Builder $component): Action => $component->getExpandAction(),
-            fn (Builder $component): Action => $component->getExpandAllAction(),
-            fn (Builder $component): Action => $component->getMoveDownAction(),
-            fn (Builder $component): Action => $component->getMoveUpAction(),
-            fn (Builder $component): Action => $component->getReorderAction(),
+            static fn (Builder $component): Action => $component->getAddAction(),
+            static fn (Builder $component): Action => $component->getAddBetweenAction(),
+            static fn (Builder $component): Action => $component->getCloneAction(),
+            static fn (Builder $component): Action => $component->getCollapseAction(),
+            static fn (Builder $component): Action => $component->getCollapseAllAction(),
+            static fn (Builder $component): Action => $component->getDeleteAction(),
+            static fn (Builder $component): Action => $component->getEditAction(),
+            static fn (Builder $component): Action => $component->getExpandAction(),
+            static fn (Builder $component): Action => $component->getExpandAllAction(),
+            static fn (Builder $component): Action => $component->getMoveDownAction(),
+            static fn (Builder $component): Action => $component->getMoveUpAction(),
+            static fn (Builder $component): Action => $component->getReorderAction(),
         ]);
 
         $this->mutateDehydratedStateUsing(static function (?array $state): array {
@@ -227,9 +227,9 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddAction(): Action
     {
         $action = Action::make($this->getAddActionName())
-            ->label(fn (Builder $component): string => $component->getAddActionLabel())
+            ->label(static fn (Builder $component): string => $component->getAddActionLabel())
             ->color('gray')
-            ->action(function (array $arguments, Builder $component, array $data = []): void {
+            ->action(static function (array $arguments, Builder $component, array $data = []): void {
                 $newUuid = $component->generateUuid();
 
                 $items = $component->getRawState();
@@ -259,15 +259,15 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->livewireClickHandlerEnabled(false)
             ->button()
             ->size(Size::Small)
-            ->visible(fn (Builder $component): bool => $component->isAddable());
+            ->visible(static fn (Builder $component): bool => $component->isAddable());
 
         if ($this->hasBlockPreviews()) {
             $action
-                ->modalHeading(fn (Builder $component) => __('filament-forms::components.builder.actions.add.modal.heading', [
+                ->modalHeading(static fn (Builder $component) => __('filament-forms::components.builder.actions.add.modal.heading', [
                     'label' => $component->getLabel(),
                 ]))
                 ->modalSubmitActionLabel(__('filament-forms::components.builder.actions.add.modal.actions.add.label'))
-                ->schema(function (array $arguments, Builder $component): array {
+                ->schema(static function (array $arguments, Builder $component): array {
                     return $component->getBlock($arguments['block'])->getClone()->getDefaultChildComponents();
                 });
         }
@@ -314,9 +314,9 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddBetweenAction(): Action
     {
         $action = Action::make($this->getAddBetweenActionName())
-            ->label(fn (Builder $component): string => $component->getAddBetweenActionLabel())
+            ->label(static fn (Builder $component): string => $component->getAddBetweenActionLabel())
             ->color('gray')
-            ->action(function (array $arguments, Builder $component, array $data = []): void {
+            ->action(static function (array $arguments, Builder $component, array $data = []): void {
                 $state = $component->getRawState() ?? [];
 
                 if (! array_key_exists($arguments['afterItem'], $state)) {
@@ -357,15 +357,15 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->livewireClickHandlerEnabled(false)
             ->button()
             ->size(Size::Small)
-            ->visible(fn (Builder $component): bool => $component->isAddable());
+            ->visible(static fn (Builder $component): bool => $component->isAddable());
 
         if ($this->hasBlockPreviews()) {
             $action
-                ->modalHeading(fn (Builder $component) => __('filament-forms::components.builder.actions.add_between.modal.heading', [
+                ->modalHeading(static fn (Builder $component) => __('filament-forms::components.builder.actions.add_between.modal.heading', [
                     'label' => $component->getLabel(),
                 ]))
                 ->modalSubmitActionLabel(__('filament-forms::components.builder.actions.add_between.modal.actions.add.label'))
-                ->schema(function (array $arguments, Builder $component): array {
+                ->schema(static function (array $arguments, Builder $component): array {
                     return $component->getBlock($arguments['block'])->getClone()->getDefaultChildComponents();
                 });
         }
@@ -397,7 +397,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->label(__('filament-forms::components.builder.actions.clone.label'))
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_BUILDER_ACTIONS_CLONE) ?? Heroicon::Square2Stack)
             ->color('gray')
-            ->action(function (array $arguments, Builder $component): void {
+            ->action(static function (array $arguments, Builder $component): void {
                 $items = $component->getRawState() ?? [];
 
                 if (! array_key_exists($arguments['item'], $items)) {
@@ -422,7 +422,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             })
             ->iconButton()
             ->size(Size::Small)
-            ->visible(fn (Builder $component): bool => $component->isCloneable());
+            ->visible(static fn (Builder $component): bool => $component->isCloneable());
 
         if ($this->modifyCloneActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCloneActionUsing, [
@@ -430,7 +430,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ]) ?? $action;
         }
 
-        return $action->extraAttributes(fn (array $arguments): array => $this->getItemActionAttributes($arguments), merge: true);
+        return $action->extraAttributes(static fn (array $arguments, Builder $component): array => $component->getItemActionAttributes($arguments), merge: true);
     }
 
     public function cloneAction(?Closure $callback): static
@@ -451,7 +451,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->label(__('filament-forms::components.builder.actions.delete.label'))
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_BUILDER_ACTIONS_DELETE) ?? Heroicon::Trash)
             ->color('danger')
-            ->action(function (array $arguments, Builder $component): void {
+            ->action(static function (array $arguments, Builder $component): void {
                 $items = $component->getRawState() ?? [];
 
                 if (! array_key_exists($arguments['item'], $items)) {
@@ -468,7 +468,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             })
             ->iconButton()
             ->size(Size::Small)
-            ->visible(fn (Builder $component): bool => $component->isDeletable());
+            ->visible(static fn (Builder $component): bool => $component->isDeletable());
 
         if ($this->modifyDeleteActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyDeleteActionUsing, [
@@ -476,7 +476,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ]) ?? $action;
         }
 
-        return $action->extraAttributes(fn (array $arguments): array => $this->getItemActionAttributes($arguments), merge: true);
+        return $action->extraAttributes(static fn (array $arguments, Builder $component): array => $component->getItemActionAttributes($arguments), merge: true);
     }
 
     public function deleteAction(?Closure $callback): static
@@ -497,7 +497,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->label(__('filament-forms::components.builder.actions.move_down.label'))
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_BUILDER_ACTIONS_MOVE_DOWN) ?? Heroicon::ArrowDown)
             ->color('gray')
-            ->action(function (array $arguments, Builder $component): void {
+            ->action(static function (array $arguments, Builder $component): void {
                 $items = $component->getRawState() ?? [];
 
                 if (! array_key_exists($arguments['item'], $items)) {
@@ -518,7 +518,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             })
             ->iconButton()
             ->size(Size::Small)
-            ->visible(fn (Builder $component): bool => $component->isReorderable());
+            ->visible(static fn (Builder $component): bool => $component->isReorderable());
 
         if ($this->modifyMoveDownActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyMoveDownActionUsing, [
@@ -527,7 +527,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
         }
 
         return $action->extraAttributes(
-            fn (Action $action): array => $this->getReorderingActionAttributes($action, 'down', ! $this->isReorderableWithButtons()),
+            static fn (Action $action, Builder $component): array => $component->getReorderingActionAttributes($action, 'down', ! $component->isReorderableWithButtons()),
             merge: true,
         );
     }
@@ -550,7 +550,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->label(__('filament-forms::components.builder.actions.move_up.label'))
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_BUILDER_ACTIONS_MOVE_UP) ?? Heroicon::ArrowUp)
             ->color('gray')
-            ->action(function (array $arguments, Builder $component): void {
+            ->action(static function (array $arguments, Builder $component): void {
                 $items = $component->getRawState() ?? [];
 
                 if (! array_key_exists($arguments['item'], $items)) {
@@ -571,7 +571,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             })
             ->iconButton()
             ->size(Size::Small)
-            ->visible(fn (Builder $component): bool => $component->isReorderable());
+            ->visible(static fn (Builder $component): bool => $component->isReorderable());
 
         if ($this->modifyMoveUpActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyMoveUpActionUsing, [
@@ -580,7 +580,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
         }
 
         return $action->extraAttributes(
-            fn (Action $action): array => $this->getReorderingActionAttributes($action, 'up', ! $this->isReorderableWithButtons()),
+            static fn (Action $action, Builder $component): array => $component->getReorderingActionAttributes($action, 'up', ! $component->isReorderableWithButtons()),
             merge: true,
         );
     }
@@ -610,7 +610,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->label(__('filament-forms::components.builder.actions.reorder.label'))
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_BUILDER_ACTIONS_REORDER) ?? Heroicon::ArrowsUpDown)
             ->color('gray')
-            ->action(function (array $arguments, Builder $component): void {
+            ->action(static function (array $arguments, Builder $component): void {
                 $items = $component->getRawState() ?? [];
                 $order = array_flip($arguments['items']);
 
@@ -629,7 +629,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->livewireClickHandlerEnabled(false)
             ->iconButton()
             ->size(Size::Small)
-            ->visible(fn (Builder $component): bool => $component->isReorderableWithDragAndDrop());
+            ->visible(static fn (Builder $component): bool => $component->isReorderableWithDragAndDrop());
 
         if ($this->modifyReorderActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyReorderActionUsing, [
@@ -781,17 +781,17 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->modalHeading(__('filament-forms::components.builder.actions.edit.modal.heading'))
             ->modalSubmitActionLabel(__('filament-forms::components.builder.actions.edit.modal.actions.save.label'))
             ->color('gray')
-            ->fillForm(function (array $arguments, Builder $component) {
+            ->fillForm(static function (array $arguments, Builder $component) {
                 $state = $component->getState();
 
                 return $state[$arguments['item']]['data'] ?? [];
             })
-            ->schema(function (array $arguments, Builder $component): array {
+            ->schema(static function (array $arguments, Builder $component): array {
                 return $component->getChildSchema($arguments['item'])
                     ?->getClone()
                     ->getComponents(withHidden: true) ?? [];
             })
-            ->action(function (array $arguments, Builder $component, $data): void {
+            ->action(static function (array $arguments, Builder $component, $data): void {
                 $state = $component->getRawState() ?? [];
 
                 if (! array_key_exists($arguments['item'], $state)) {
@@ -811,7 +811,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->iconButton()
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_BUILDER_ACTIONS_EDIT) ?? Heroicon::Cog6Tooth)
             ->size(Size::Small)
-            ->visible(fn (Builder $component): bool => (! $component->isDisabled()) && $component->hasBlockPreviews());
+            ->visible(static fn (Builder $component): bool => (! $component->isDisabled()) && $component->hasBlockPreviews());
 
         if ($this->modifyEditActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyEditActionUsing, [
@@ -819,7 +819,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ]) ?? $action;
         }
 
-        return $action->extraAttributes(fn (array $arguments): array => $this->getItemActionAttributes($arguments), merge: true);
+        return $action->extraAttributes(static fn (array $arguments, Builder $component): array => $component->getItemActionAttributes($arguments), merge: true);
     }
 
     public function editAction(?Closure $callback): static
@@ -1694,7 +1694,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
 
                         $visibleExtraItemActions = array_filter(
                             $extraItemActions,
-                            fn (Action $action): bool => $action(['item' => $itemKey])->isVisible(),
+                            static fn (Action $action): bool => $action(['item' => $itemKey])->isVisible(),
                         );
                         $itemCloneAction = $cloneAction(['item' => $itemKey]);
                         $cloneActionIsVisible = $isCloneable && $itemCloneAction->isVisible();

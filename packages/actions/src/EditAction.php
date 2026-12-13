@@ -33,7 +33,7 @@ class EditAction extends Action
 
         $this->label(__('filament-actions::edit.single.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::edit.single.modal.heading', ['label' => $this->getRecordTitle()]));
+        $this->modalHeading(static fn (EditAction $action): string => __('filament-actions::edit.single.modal.heading', ['label' => $action->getRecordTitle()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::edit.single.modal.actions.save.label'));
 
@@ -44,7 +44,7 @@ class EditAction extends Action
         $this->tableIcon(FilamentIcon::resolve(ActionsIconAlias::EDIT_ACTION) ?? Heroicon::PencilSquare);
         $this->groupedIcon(FilamentIcon::resolve(ActionsIconAlias::EDIT_ACTION_GROUPED) ?? Heroicon::PencilSquare);
 
-        $this->fillForm(function (HasActions & HasSchemas $livewire, Model $record, ?Table $table): array {
+        $this->fillForm(static function (EditAction $action, HasActions & HasSchemas $livewire, Model $record, ?Table $table): array {
             $translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver();
 
             if ($translatableContentDriver instanceof TranslatableContentDriver) {
@@ -73,15 +73,15 @@ class EditAction extends Action
                 }
             }
 
-            if ($this->mutateRecordDataUsing instanceof Closure) {
-                $data = $this->evaluate($this->mutateRecordDataUsing, ['data' => $data]);
+            if ($action->mutateRecordDataUsing instanceof Closure) {
+                $data = $action->evaluate($action->mutateRecordDataUsing, ['data' => $data]);
             }
 
             return $data;
         });
 
-        $this->action(function (): void {
-            $this->process(function (array $data, HasActions & HasSchemas $livewire, Model $record, ?Table $table): void {
+        $this->action(static function (EditAction $action): void {
+            $action->process(static function (array $data, HasActions & HasSchemas $livewire, Model $record, ?Table $table): void {
                 $relationship = $table?->getRelationship();
 
                 $translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver();
@@ -119,7 +119,7 @@ class EditAction extends Action
                 }
             });
 
-            $this->success();
+            $action->success();
         });
     }
 

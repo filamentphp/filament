@@ -295,7 +295,7 @@ trait HasState
 
     public function formatStateUsing(?Closure $callback): static
     {
-        $this->afterStateHydrated(fn (Component $component) => $component->state($component->evaluate($callback)));
+        $this->afterStateHydrated(static fn (Component $component) => $component->state($component->evaluate($callback)));
 
         return $this;
     }

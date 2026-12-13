@@ -37,6 +37,8 @@ class ImportColumn extends Component
 
     protected bool | Closure $isNumeric = false;
 
+    protected bool $shouldCastToInteger = false;
+
     protected bool | Closure $isBoolean = false;
 
     protected bool | Closure $isBlankStateIgnored = false;
@@ -188,6 +190,7 @@ class ImportColumn extends Component
     {
         $this->isNumeric = $condition;
         $this->decimalPlaces = $decimalPlaces;
+        $this->shouldCastToInteger = false;
 
         return $this;
     }
@@ -202,6 +205,7 @@ class ImportColumn extends Component
     public function integer(bool | Closure $condition = true): static
     {
         $this->numeric($condition, decimalPlaces: 0);
+        $this->shouldCastToInteger = true;
 
         return $this;
     }
@@ -390,7 +394,30 @@ class ImportColumn extends Component
             return;
         }
 
-        $relationship->attach($this->resolveRelatedRecords($state));
+        $keysToAttach = $this->resolveRelatedRecords($state)?->pluck($relationship->getRelatedKeyName());
+        $pivotQuery = $relationship->newPivotQuery();
+        $grammar = $pivotQuery->getGrammar();
+        $relatedPivotKeyName = $relationship->getRelatedPivotKeyName();
+        $wrappedPivotKey = $grammar->wrap($relatedPivotKeyName);
+
+        // Allow two bindings per key (`whereIn()` and `CASE`) within SQLite's legacy 999-parameter limit.
+        $batchSize = max(1, intdiv(999 - count($pivotQuery->getBindings()), 2));
+
+        foreach ($keysToAttach?->chunk($batchSize) ?? [] as $batch) {
+            // Let the database compare keys, but remove matches by position to preserve duplicate new records.
+            $counts = $batch->keys()->map(
+                static fn (int $index): string => "COUNT(CASE WHEN {$wrappedPivotKey} = ? THEN 1 END) AS " . $grammar->wrap((string) $index),
+            );
+
+            $matches = (clone $pivotQuery)
+                ->whereIn($relatedPivotKeyName, $batch->all())
+                ->selectRaw($counts->implode(', '), $batch->values()->all())
+                ->first();
+
+            $keysToAttach->forget(collect($matches)->filter()->keys());
+        }
+
+        $relationship->attach($keysToAttach?->all());
     }
 
     public function getName(): string
@@ -822,7 +849,17 @@ class ImportColumn extends Component
 
     protected function castNumericStateItem(mixed $state): int | float
     {
-        $state = floatval(preg_replace('/[^0-9.-]/', '', $state));
+        if ($this->shouldCastToInteger) {
+            return $this->castIntegerStateItem($state)
+                ?? throw new RowImportFailedException(__('validation.integer', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
+        }
+
+        // Numbers in scientific notation, such as `1.5E+12`, would lose their exponent.
+        if (! is_numeric($state)) {
+            $state = preg_replace('/[^0-9.-]/', '', $state);
+        }
+
+        $state = floatval($state);
 
         if (! is_finite($state)) {
             throw new RowImportFailedException(__('validation.numeric', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
@@ -830,11 +867,43 @@ class ImportColumn extends Component
 
         $decimalPlaces = $this->getDecimalPlaces();
 
-        if ($decimalPlaces === null) {
+        return $decimalPlaces === null ? $state : round($state, $decimalPlaces);
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    protected function castIntegerStateItem(string | int | float $state): ?int
+    {
+        if (is_int($state)) {
             return $state;
         }
 
-        return round($state, $decimalPlaces);
+        if (is_float($state)) {
+            $rounded = round($state);
+
+            return (($rounded >= PHP_INT_MIN) && ($rounded < (PHP_INT_MAX + 1))) ? (int) $rounded : null;
+        }
+
+        if (preg_match('/[0-9.]e[+-]?[0-9]/i', $state)) {
+            return null;
+        }
+
+        $state = preg_replace('/[^0-9.-]/', '', $state);
+
+        // Round using the first fractional digit without converting the whole number to a float.
+        preg_match('/^(-?)0*([0-9]*)(?:\.([0-9]))?/', $state, $parts);
+        $integer = filter_var($parts[1] . ($parts[2] ?: '0'), FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE);
+
+        if (($integer === null) || (($parts[3] ?? '0') < '5')) {
+            return $integer;
+        }
+
+        if (($integer === PHP_INT_MIN) || ($integer === PHP_INT_MAX)) {
+            return null;
+        }
+
+        return $parts[1] === '-' ? $integer - 1 : $integer + 1;
     }
 
     protected function resolveDefaultClosureDependencyForEvaluationByName(string $parameterName): array

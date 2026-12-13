@@ -1925,6 +1925,19 @@ describe('item actions', function (): void {
         $undoRepeaterFake();
     });
 
+    it('describes shared item actions using the current repeater', function (): void {
+        $repeater = Repeater::make('people')->id('people');
+        $guests = Repeater::make('guests')->id('guests')
+            ->registerActions([static fn (): array => $repeater->getActions()]);
+
+        Schema::make(Livewire::make())->components([$repeater, $guests])->fill();
+
+        foreach (['delete', 'clone', 'moveDown', 'moveUp'] as $name) {
+            expect($guests->getAction($name)(['item' => 'first'])->getExtraAttributes()['aria-describedby'])->toStartWith('guests-')
+                ->and($repeater->getAction($name)(['item' => 'first'])->getExtraAttributes()['aria-describedby'])->toStartWith('people-');
+        }
+    });
+
     it('describes each item action with the position of its item', function (Closure $configureRepeater, bool $isNested): void {
         $repeater = $configureRepeater(Repeater::make('people'))
             ->cloneable()

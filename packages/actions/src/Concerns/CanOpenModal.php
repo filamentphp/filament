@@ -330,7 +330,7 @@ trait CanOpenModal
             $actions = [];
 
             foreach ($this->evaluate($this->modalFooterActions) as $modalAction) {
-                $actions[$modalAction->getName()] = $this->prepareModalAction($modalAction);
+                $actions[$modalAction->getName()] = $this->prepareModalAction($modalAction->getClone());
             }
 
             return $this->cachedModalFooterActions = $actions;
@@ -394,7 +394,7 @@ trait CanOpenModal
 
         foreach ($this->modalActions as $action) {
             foreach (Arr::wrap($this->evaluate($action)) as $modalAction) {
-                $actions[$modalAction->getName()] = $this->prepareModalAction($modalAction);
+                $actions[$modalAction->getName()] = $this->prepareModalAction($modalAction->getClone());
             }
         }
 
@@ -510,6 +510,8 @@ trait CanOpenModal
         $actions = [];
 
         foreach ($this->evaluate($this->extraModalFooterActions) as $action) {
+            $action = $action->getClone();
+
             if ($action instanceof ActionGroup) {
                 $actions[] = $this->prepareModalActionGroup($action);
             } else {

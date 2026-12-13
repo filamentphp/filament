@@ -46,7 +46,7 @@ class SelectFilter extends BaseFilter
         parent::setUp();
 
         $this->placeholder(
-            fn (SelectFilter $filter): string => $filter->isMultiple() ?
+            static fn (SelectFilter $filter): string => $filter->isMultiple() ?
                 __('filament-tables::table.filters.multi_select.placeholder') :
                 __('filament-tables::table.filters.select.placeholder'),
         );

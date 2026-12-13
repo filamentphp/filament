@@ -82,8 +82,8 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
         $this->prohibited(static fn (CheckboxList $component): bool => filled($component->getRawState()) && blank($component->getState()));
 
         $this->registerActions([
-            fn (CheckboxList $component): Action => $component->getSelectAllAction(),
-            fn (CheckboxList $component): Action => $component->getDeselectAllAction(),
+            static fn (CheckboxList $component): Action => $component->getSelectAllAction(),
+            static fn (CheckboxList $component): Action => $component->getDeselectAllAction(),
         ]);
     }
 

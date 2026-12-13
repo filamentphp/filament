@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Actions\DeleteAction;
+use Filament\Actions\Enums\ActionStatus;
 use Filament\Actions\Testing\TestAction;
 use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\Ticket;
@@ -93,6 +94,25 @@ it('can set custom process via `using()`', function (): void {
         ->using(static fn (): string => 'custom-result');
 
     expect($action)->toBeInstanceOf(DeleteAction::class);
+});
+
+it('uses the cloned `DeleteAction` record, submitted data and failure status', function (): void {
+    $first = Department::factory()->create();
+    $second = Department::factory()->create();
+    $action = DeleteAction::make()
+        ->record($first)
+        ->using(static function (Department $record, array $data) use ($second): bool {
+            expect($record)->toBeSameModel($second)
+                ->and($data)->toBe(['reason' => 'Duplicate']);
+
+            return false;
+        });
+
+    $clone = $action->getClone()->record($second)->data(['reason' => 'Duplicate']);
+    $clone->call();
+
+    expect($clone->getStatus())->toBe(ActionStatus::Failure)
+        ->and($action->getStatus())->toBe(ActionStatus::Success);
 });
 
 it('returns fluent `$this` from `using()`', function (): void {
