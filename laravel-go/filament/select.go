@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -513,13 +512,11 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 		unique[value] = true
 	}
 
-	// Resolving options may query the database, so a
-	// select that searches the server accepts at most as many values as it
-	// labels when it renders.
+	// Resolving options may query the database, so a select that searches the
+	// server accepts at most as many values as it labels when it renders,
+	// whatever MaxItems or its message says.
 	if s.search != nil && len(values) > maxLabels {
-		message := field.ValidationMessage("max_items", "The :attribute field must not have more than :max items.")
-
-		return strings.ReplaceAll(message, ":max", strconv.Itoa(maxLabels)), nil
+		return fmt.Sprintf("The %s field must not have more than %d items.", field.ValidationLabel(), maxLabels), nil
 	}
 
 	if multiple {

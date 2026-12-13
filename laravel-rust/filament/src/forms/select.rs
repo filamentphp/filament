@@ -807,17 +807,14 @@ impl Field for Select {
                 return invalid();
             }
 
-            // Resolving options may query the database, so a select that
-            // searches the server accepts at most as many values as it labels when it renders.
+            // Resolving options may query the database, so a select that searches the server
+            // accepts at most as many values as it labels when it renders, whatever
+            // `max_items()` or its message says.
             if self.search.is_some() && values.len() > MAX_LABELS {
-                return Ok(Some(
-                    field
-                        .validation_message(
-                            "max_items",
-                            "The :attribute field must not have more than :max items.",
-                        )
-                        .replace(":max", &MAX_LABELS.to_string()),
-                ));
+                return Ok(Some(format!(
+                    "The {} field must not have more than {MAX_LABELS} items.",
+                    field.validation_label()
+                )));
             }
 
             if multiple

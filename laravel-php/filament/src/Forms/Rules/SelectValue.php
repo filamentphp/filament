@@ -50,11 +50,9 @@ class SelectValue implements ValidationRule
             $seen[$item] = true;
         }
 
+        // A trusted bound on resolver work, which neither `maxItems()` nor its messages change.
         if ($this->select->searchesServer() && count($values) > Select::MAX_LABELS) {
-            $message = $this->select->getValidationMessages($this->context)['max'] ?? null;
-            $message === null
-                ? $fail('validation.max.array')->translate(['max' => Select::MAX_LABELS])
-                : $fail(strtr($message, [':max' => (string) Select::MAX_LABELS]));
+            $fail('validation.max.array')->translate(['max' => Select::MAX_LABELS]);
 
             return;
         }

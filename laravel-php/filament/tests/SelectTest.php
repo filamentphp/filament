@@ -82,16 +82,15 @@ it('uses literal `in` and `max` messages for built-in select validation', functi
         Form::make('form')->schema([
             Select::make('city')->options(['paris' => 'Paris'])->validationAttribute('destination')
                 ->validationMessages(['in' => 'Pick an available :attribute.']),
-            Select::make('owners')->multiple()->searchOptionsUsing(static fn (): array => [])
-                ->resolveOptionsUsing(static fn (): array => [])
+            Select::make('owners')->multiple()->options(['1' => 'Ada', '2' => 'Grace', '3' => 'Linus'])->maxItems(2)
                 ->validationMessages(static fn (): array => ['max' => 'Select at most :max :attribute.']),
         ]),
     ])])->register();
 
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
-        'city' => 'london', 'owners' => array_map(strval(...), range(1, 101)),
+        'city' => 'london', 'owners' => ['1', '2', '3'],
     ]])->assertOk()->assertJsonPath('errors', [
-        'city' => 'Pick an available destination.', 'owners' => 'Select at most 100 owners.',
+        'city' => 'Pick an available destination.', 'owners' => 'Select at most 2 owners.',
     ]);
 });
 
