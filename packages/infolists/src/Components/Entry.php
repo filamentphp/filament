@@ -241,10 +241,10 @@ class Entry extends Component
             $schema
                 ->inline()
                 ->embeddedInParentComponent()
-                ->modifyActionsUsing(fn (Action $action) => $action
+                ->modifyActionsUsing(static fn (Action $action) => $action
                     ->defaultSize(Size::Small)
                     ->defaultView(Action::LINK_VIEW))
-                ->modifyActionGroupsUsing(fn (ActionGroup $actionGroup) => $actionGroup->defaultSize(Size::Small));
+                ->modifyActionGroupsUsing(static fn (ActionGroup $actionGroup) => $actionGroup->defaultSize(Size::Small));
         }
 
         return $schema;

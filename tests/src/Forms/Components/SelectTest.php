@@ -138,6 +138,13 @@ describe('configuration', function (): void {
 
             expect($select->getMaxItemsMessage())->toBe('Too many items');
         });
+
+        it('evaluates placeholder selection against the cloned select', function (): void {
+            $select = Select::make('category')
+                ->disablePlaceholderSelection(static fn (Select $component): bool => $component->isRequired());
+
+            expect($select->getClone()->required()->canSelectPlaceholder())->toBeFalse();
+        });
     });
 
     describe('option actions', function (): void {
@@ -223,6 +230,17 @@ describe('configuration', function (): void {
             $select->editOptionModalHeading('Edit Category');
 
             expect($select->getEditOptionModalHeading())->toBe('Edit Category');
+        });
+
+        it('can check visibility while configuring the edit option action', function (): void {
+            $select = Select::make('category')
+                ->options(['news' => 'News'])
+                ->editOptionForm([TextInput::make('name')])
+                ->editOptionAction(static fn (Action $action): Action => $action->label($action->isVisible() ? 'Edit category' : 'No category'));
+
+            Schema::make(Livewire::make())->components([$select])->fill(['category' => 'news'])->toHtml();
+
+            expect($select->getAction('editOption')->getLabel())->toBe('Edit category');
         });
 
         it('reapplies global scopes when resolving the `editOption` action', function (): void {

@@ -55,7 +55,7 @@ TernaryFilter::make('email_verified_at')
 
 ## Customizing how a ternary filter modifies the query
 
-You may customize how the query changes for each state of the ternary filter, use the `queries()` method:
+You can use the `queries()` method to customize how each state of the ternary filter modifies the query. Name the query builder parameter `$query`, since Filament injects it by name rather than by position:
 
 ```php
 use Illuminate\Database\Eloquent\Builder;
@@ -72,6 +72,8 @@ TernaryFilter::make('email_verified_at')
         blank: fn (Builder $query) => $query, // In this example, we do not want to filter the query when it is blank.
     )
 ```
+
+<UtilityInjection set="tableFilters" extras="Query;;Illuminate\Database\Eloquent\Builder;;$query;;The Eloquent query builder to modify.||Data;;array<string, mixed>;;$data;;The filter's form data, also available as `$state`.">Each callback passed to `queries()` can inject filter utilities.</UtilityInjection>
 
 ## Filtering soft-deletable records
 

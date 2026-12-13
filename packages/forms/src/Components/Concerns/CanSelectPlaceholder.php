@@ -3,6 +3,7 @@
 namespace Filament\Forms\Components\Concerns;
 
 use Closure;
+use Filament\Support\Components\Component;
 
 trait CanSelectPlaceholder
 {
@@ -20,7 +21,7 @@ trait CanSelectPlaceholder
      */
     public function disablePlaceholderSelection(bool | Closure $condition = true): static
     {
-        $this->selectablePlaceholder(fn (): bool => ! $this->evaluate($condition));
+        $this->selectablePlaceholder(static fn (Component $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }

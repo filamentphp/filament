@@ -2,6 +2,7 @@
 
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TextInput\Actions\CopyAction;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
 use Filament\Schemas\Components\Utilities\Get;
@@ -624,6 +625,12 @@ describe('`copyable()`', function (): void {
         $input->copyable();
 
         expect($input->isCopyable())->toBeTrue();
+    });
+
+    it('uses the cloned copy action’s message and duration', function (): void {
+        $action = CopyAction::make()->getClone()->copyMessage('Copied code')->copyMessageDuration(3500);
+
+        expect($action->getAlpineClickHandler())->toContain('Copied code', '3500');
     });
 });
 

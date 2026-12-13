@@ -14,7 +14,7 @@ trait CanCallAction
     public function action(Closure | Action | string | null $action): static
     {
         if (is_string($action)) {
-            $action = function (HasTable $livewire, ?Model $record) use ($action) {
+            $action = static function (HasTable $livewire, ?Model $record) use ($action) {
                 if ($record instanceof Model) {
                     return $livewire->{$action}($record);
                 }

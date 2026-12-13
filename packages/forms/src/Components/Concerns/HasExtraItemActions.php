@@ -50,11 +50,11 @@ trait HasExtraItemActions
         foreach ($this->extraItemActions as $extraItemAction) {
             foreach (Arr::wrap($this->evaluate($extraItemAction)) as $action) {
                 $this->cachedExtraItemActions[$action->getName()] = $this->prepareAction(
-                    (clone $action)
+                    $action->getClone()
                         ->defaultColor('gray')
                         ->defaultSize(Size::Small)
                         ->defaultView(Action::ICON_BUTTON_VIEW)
-                        ->extraAttributes(fn (array $arguments): array => $this->getItemActionAttributes($arguments), merge: true),
+                        ->extraAttributes(static fn (array $arguments, self $component): array => $component->getItemActionAttributes($arguments), merge: true),
                 );
             }
         }

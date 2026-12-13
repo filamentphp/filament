@@ -103,7 +103,7 @@ trait CanGenerateUuids
     public static function fake(): Closure
     {
         return static::configureUsing(
-            fn ($component) => $component->generateUuidUsing(false),
+            static fn ($component) => $component->generateUuidUsing(false),
         );
     }
 }

@@ -630,7 +630,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
      */
     public function withoutDate(bool | Closure $condition = true): static
     {
-        $this->date(fn (DateTimePicker $component): bool => ! $component->evaluate($condition));
+        $this->date(static fn (DateTimePicker $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }
@@ -640,7 +640,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
      */
     public function withoutSeconds(bool | Closure $condition = true): static
     {
-        $this->seconds(fn (DateTimePicker $component): bool => ! $component->evaluate($condition));
+        $this->seconds(static fn (DateTimePicker $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }
@@ -650,7 +650,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
      */
     public function withoutTime(bool | Closure $condition = true): static
     {
-        $this->time(fn (DateTimePicker $component): bool => ! $component->evaluate($condition));
+        $this->time(static fn (DateTimePicker $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }

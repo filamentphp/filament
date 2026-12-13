@@ -25,27 +25,27 @@ class TrashedFilter extends TernaryFilter
         $this->falseLabel(__('filament-tables::table.filters.trashed.only_trashed'));
 
         $this->queries(
-            true: fn ($query) => $query->withTrashed(),
-            false: fn ($query) => $query->onlyTrashed(),
-            blank: fn ($query) => $query->withoutTrashed(),
+            true: static fn ($query) => $query->withTrashed(),
+            false: static fn ($query) => $query->onlyTrashed(),
+            blank: static fn ($query) => $query->withoutTrashed(),
         );
 
-        $this->baseQuery(fn (Builder $query) => $query->withoutGlobalScopes([
+        $this->baseQuery(static fn (Builder $query) => $query->withoutGlobalScopes([
             SoftDeletingScope::class,
         ]));
 
         $this->excludeWhenResolvingRecord();
 
-        $this->indicateUsing(function (array $state): array {
+        $this->indicateUsing(static function (TrashedFilter $filter, array $state): array {
             if ($state['value'] ?? null) {
-                return [Indicator::make($this->getTrueLabel())];
+                return [Indicator::make($filter->getTrueLabel())];
             }
 
             if (blank($state['value'] ?? null)) {
                 return [];
             }
 
-            return [Indicator::make($this->getFalseLabel())];
+            return [Indicator::make($filter->getFalseLabel())];
         });
     }
 }
