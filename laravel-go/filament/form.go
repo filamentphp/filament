@@ -27,7 +27,7 @@ type Form struct {
 	submitActionLabel Prop[string]
 	fillUsing         func(ctx *Context) (any, error)
 	submitUsing       func(ctx *Context) error
-	itemLimit          Prop[int]
+	itemLimit         Prop[int]
 	subject           subjectSetting
 	persistence       *persistentForm
 }
