@@ -255,7 +255,11 @@ test('a multiple `Select` at its `maxItems` disables the other options and says 
     await expect(page.getByRole('option', { name: 'Docs' })).toBeDisabled()
     await expect(page.getByRole('option', { name: 'Bug' })).toBeEnabled()
     await expect(limit).toHaveText('Only 2 can be selected.')
-    await checkAccessibility(page)
+    // The fixture loads no theme CSS, so axe checks roles and names, not contrast.
+    await page.addScriptTag({ content: axe.source })
+    expect(
+        await page.evaluate(async () => (await window.axe.run()).violations),
+    ).toEqual([])
 
     await control.press('Escape')
     await chips.getByRole('button', { name: 'Remove Bug' }).click()
@@ -1153,17 +1157,4 @@ for (const multiple of [false, true]) {
             ).toHaveCount(0)
         },
     )
-}
-
-async function checkAccessibility(page) {
-    await page.addScriptTag({ content: axe.source })
-    for (const theme of ['light', 'dark']) {
-        await page.evaluate((theme) => {
-            document.documentElement.classList.toggle('dark', theme === 'dark')
-        }, theme)
-        const violations = await page.evaluate(
-            async () => (await window.axe.run()).violations,
-        )
-        expect(violations, theme).toEqual([])
-    }
 }
