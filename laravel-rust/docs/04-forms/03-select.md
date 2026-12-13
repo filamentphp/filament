@@ -250,7 +250,7 @@ Once the user chooses `max_items()` options, the others can't be chosen until th
 
 The failures use the `min_items` and `max_items` messages, which you may replace using [`validation_messages()`](overview#changing-built-in-validation-messages), with `:min` and `:max` for the limits.
 
-These limits validate the user's choice. They aren't the [`item_limit()`](repeater#limiting-the-number-of-items) a field with items has, which bounds the work a request may cause, and they don't raise the 100 values a [select that searches the server](#searching-the-server) accepts.
+These limits validate the user's choice. They aren't the [`item_limit()`](repeater#limiting-processed-items) a field with items has, which bounds the work a request may cause, and they don't raise the 100 values a [select that searches the server](#searching-the-server) accepts.
 
 ## Setting the default value
 

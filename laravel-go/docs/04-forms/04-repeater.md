@@ -159,7 +159,7 @@ filament.NewRepeater("members").
 	AddBetweenActionLabel("Add a member here")
 ```
 
-The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenActionLabel()` method. Adding between items also requires `Addable(true)` and respects [`ItemLimit()`](#limiting-the-number-of-items).
+The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenActionLabel()` method. Adding between items also requires `Addable(true)` and respects [`ItemLimit()`](#limiting-processed-items).
 
 <DynamicSetting language="go" methods="AddBetween() AddBetweenActionLabel()" expressions="browser" />
 
@@ -178,9 +178,9 @@ It takes `AlignmentStart`, `AlignmentCenter` or `AlignmentEnd`.
 
 <DynamicSetting language="go" methods="AddActionAlignment()" expressions="browser" />
 
-## Limiting the number of items
+## Limiting processed items
 
-A repeater holds at most 100 items, `DefaultItemLimit`, until you set another limit using the `ItemLimit()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
+A repeater processes at most 100 items, `DefaultItemLimit`, until you set another limit using the `ItemLimit()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -207,6 +207,8 @@ filament.NewForm("settings").
 A form with many items may also need a higher `SERVER_MAX_INPUT_VARS` setting, which defaults to 1,000. Item keys and field values count toward this limit, and each request must still fit in 512 KiB.
 
 A form filled, or set by a hook, with more items than a limit fails the request, naming the field, since that's a mistake in the app.
+
+These limits bound the work a request may cause. They don't validate how many items the user should add, so check a business requirement, such as a minimum item count, with a [validation rule](overview#adding-validation-rules).
 
 ## Item keys and state paths
 

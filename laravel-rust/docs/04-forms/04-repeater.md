@@ -163,7 +163,7 @@ Repeater::new("members")
     .add_between_action_label("Add a member here")
 ```
 
-The new item gets its fields' defaults, and the repeater's `after_state_updated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `add_between_action_label()` method. Adding between items needs `addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
+The new item gets its fields' defaults, and the repeater's `after_state_updated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `add_between_action_label()` method. Adding between items needs `addable()` too, and stops at the repeater's [item limit](#limiting-processed-items).
 
 <DynamicSetting language="rust" methods="add_between() add_between_action_label()" expressions="browser" />
 
@@ -182,9 +182,9 @@ It takes `Alignment::Start`, `Alignment::Center` or `Alignment::End`.
 
 <DynamicSetting language="rust" methods="add_action_alignment()" expressions="browser" />
 
-## Limiting the number of items
+## Limiting processed items
 
-A repeater holds at most 100 items, `DEFAULT_ITEM_LIMIT`, until you set another limit using the `item_limit()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
+A repeater processes at most 100 items, `DEFAULT_ITEM_LIMIT`, until you set another limit using the `item_limit()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
 
 ```rust
 use filament::forms::Repeater;
@@ -211,6 +211,8 @@ Form::new("settings")
 Each request also holds at most as many values as the app's `SERVER_MAX_INPUT_VARS` allows a form, 1,000 by default, and each item's key and each of its fields' values counts, so a form whose items hold more values than that in total also needs that setting raised.
 
 A form filled, or set by a hook, with more items than a limit fails the request, naming the field, since that's a mistake in the app.
+
+These limits bound the work a request may cause. They don't validate how many items the user should add, so check a business requirement, such as a minimum item count, with a [validation rule](overview#adding-validation-rules).
 
 ## Reading item state
 
