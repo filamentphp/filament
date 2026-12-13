@@ -1928,7 +1928,7 @@ describe('item actions', function (): void {
     it('describes shared item actions using the current repeater', function (): void {
         $repeater = Repeater::make('people')->id('people');
         $guests = Repeater::make('guests')->id('guests')
-            ->registerActions([static fn (): array => $repeater->getActions()]);
+            ->registerActions([$repeater->getActions(...)]);
 
         Schema::make(Livewire::make())->components([$repeater, $guests])->fill();
 
