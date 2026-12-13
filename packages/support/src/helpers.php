@@ -59,35 +59,15 @@ if (! function_exists('Filament\Support\parse_integer')) {
             return (($value >= PHP_INT_MIN) && ($value < (PHP_INT_MAX + 1)) && (floor($value) === $value)) ? (int) $value : null;
         }
 
-        if (! is_numeric($value)) {
-            return null;
-        }
-
-        $value = trim($value, " \t\n\r\v\f");
-
-        if (($integer = filter_var($value, FILTER_VALIDATE_INT)) !== false) {
-            return $integer;
-        }
-
-        // Avoid expanding extreme exponents in `BigDecimal`.
-        if (strpbrk($value, 'eE') !== false) {
-            [$mantissa, $exponent] = preg_split('/[eE]/', $value);
-
-            if (trim($mantissa, '+-0.') === '') {
-                return 0;
-            }
-
-            if ((int) $exponent < -strlen($mantissa)) {
-                return $round ? 0 : null;
-            }
-
-            if ((int) $exponent > strlen($mantissa) + strlen((string) PHP_INT_MAX)) {
-                return null;
-            }
-        }
-
         try {
-            $decimal = BigDecimal::of($value);
+            $parts = preg_split('/[eE]/', trim($value, " \t\n\r\v\f"));
+            $decimal = BigDecimal::of($parts[0]);
+
+            if (isset($parts[1])) {
+                // Moving the point any further cannot change the integer result.
+                $limit = strlen($parts[0]) + strlen((string) PHP_INT_MAX);
+                $decimal = $decimal->withPointMovedRight(max(-$limit, min($limit, (int) $parts[1])));
+            }
 
             if ($round) {
                 // `brick/math` renamed `HALF_UP` in 0.14.2.
