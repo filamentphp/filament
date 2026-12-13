@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-A schema arranges components inside a page or another component. You can use sections, text, [forms and fields](../04-forms/01-overview.md), or your own components. For example, a section groups content under a heading:
+A schema arranges components inside a page or another component. You can use sections, text, [unordered lists](#showing-an-unordered-list), [forms and fields](../04-forms/01-overview.md), or your own components. For example, a section groups content under a heading:
 
 ```php
 use Filament\Schema\Components\Section;
@@ -213,9 +213,38 @@ The `badge()` setting defaults to `false`. Pass `false` to return to ordinary te
 
 <DynamicSetting language="php" methods="badge()" expressions="browser" />
 
+## Showing an unordered list
+
+Use `UnorderedList` to show one bullet for each visible component in its `schema()`. Use `Text` for plain, escaped strings. A section or a custom component with its own children still counts as one item:
+
+```php
+use Filament\Schema\Components\Text;
+use Filament\Schema\Components\UnorderedList;
+
+UnorderedList::make()
+    ->size('md')
+    ->schema([
+        Text::make('Daily backups'),
+        Text::make('Priority support')
+            ->size('lg'),
+    ]);
+```
+
+The list's `size()` controls the bullets independently of each item's [text size](#sizing-and-weighting-text). It accepts the same sizes and defaults to the theme's body size. Pass `null` to restore the default.
+
+<DynamicSetting language="php" methods="size()" expressions="browser" />
+
+To change the items with the request, pass a [callback to `schema()`](#resolving-child-schemas). Give each item a stable [key](#addressing-components), such as `key('backups')`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
+
+Filament omits the list if its schema is empty or you hide every item. To avoid empty list items, use [`hidden()`](#hiding-components) on custom components instead of hiding their content in React.
+
+Only include data the user may see. Give custom content meaningful text and accessible names for any controls.
+
+<DynamicSetting language="php" methods="schema()" expressions="none" />
+
 ## Configuring the layout
 
-Call `columns()` and `gap()` directly on a section, form, repeater or custom layout component. This section stacks the fields on small screens. From `48rem` wide, the names sit side by side and the email address takes the full row:
+Call `columns()` and `gap()` directly on a section, unordered list, form, repeater or custom layout component. This section stacks the fields on small screens. From `48rem` wide, the names sit side by side and the email address takes the full row:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -328,11 +357,11 @@ Section::make('Account')
     ]);
 ```
 
-Duplicate keys in a dynamic schema fail the request. Page and form schemas stay fixed; put request-dependent children in sections or custom components. Callbacks should only read data; use form [hooks](../04-forms/05-live-updates.md) to change state and a [submit handler](../04-forms/01-overview.md#submitting-a-form) for side effects.
+Duplicate keys in a dynamic schema fail the request. Page and form schemas stay fixed; put request-dependent children in sections, unordered lists or custom components. Callbacks should only read data; use form [hooks](../04-forms/05-live-updates.md) to change state and a [submit handler](../04-forms/01-overview.md#submitting-a-form) for side effects.
 
 <DynamicSetting language="php" methods="schema()" expressions="none" />
 
-This support applies to sections and custom components, and [repeater item schemas](../04-forms/04-repeater.md#choosing-each-items-fields) resolve callbacks inside each item. Their callbacks may return a `Schema`, including its layout configuration, or an array. `Schema` itself contains fixed components, not a callback. Page and form schemas accept only fixed arrays or `Schema` objects.
+[Repeater item schemas](../04-forms/04-repeater.md#choosing-each-items-fields) also resolve callbacks inside each item. Child schema callbacks may return a `Schema`, including its layout configuration, or an array. `Schema` itself contains fixed components, not a callback. Page and form schemas accept only fixed arrays or `Schema` objects.
 
 Built-in `Text`, `TextInput` and `Select` components do not accept children: a nonempty fixed schema or any `schema()` callback raises a `LogicException`. Use a section to group components instead.
 

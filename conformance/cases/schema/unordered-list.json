@@ -1,0 +1,226 @@
+{
+    "description": "Unordered lists render ordinary keyed components with independent bullet and text sizes. Dynamic items share the form context, reorder or disappear, and contribute no state to a submission.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/unordered-list",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "unordered-list",
+                                    "props": { "size": null }
+                                },
+                                {
+                                    "type": "unordered-list",
+                                    "props": { "size": "md" },
+                                    "schemaLayout": { "columns": { "lg": 2 } },
+                                    "schema": [
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "$etc": true,
+                                                "content": "Terms"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "form",
+                                    "key": "plan",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": { "tier": "basic" }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "unordered-list",
+                                            "key": "plan.benefits",
+                                            "props": { "size": "sm" },
+                                            "expressions": {
+                                                "size": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "tier"
+                                                                },
+                                                                {
+                                                                    "value": "plus"
+                                                                }
+                                                            ]
+                                                        },
+                                                        { "value": "xl" },
+                                                        { "value": "sm" }
+                                                    ]
+                                                }
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "text",
+                                                    "key": "plan.benefits.reports",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "Reports <CSV>",
+                                                        "size": "lg"
+                                                    },
+                                                    "hiddenWhen": {
+                                                        "eq": [
+                                                            { "state": "tier" },
+                                                            { "value": "trial" }
+                                                        ]
+                                                    }
+                                                },
+                                                {
+                                                    "type": "wrap",
+                                                    "key": "plan.benefits.access",
+                                                    "props": {},
+                                                    "schema": [
+                                                        {
+                                                            "type": "text",
+                                                            "key": "plan.benefits.access.label",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "content": "Access: basic"
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "unordered-list",
+                                            "props": { "size": "xs" }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/unordered-list",
+                "json": {
+                    "component": "plan",
+                    "method": "afterStateUpdated",
+                    "updated": ["tier"],
+                    "old": { "tier": "basic" },
+                    "state": { "tier": "plus" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        {
+                            "$etc": true,
+                            "key": "plan.benefits",
+                            "props": { "size": "xl" },
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "plan.benefits.access",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "content": "Access: plus"
+                                            }
+                                        }
+                                    ]
+                                },
+                                { "$etc": true, "key": "plan.benefits.reports" }
+                            ]
+                        },
+                        {
+                            "type": "unordered-list",
+                            "props": { "size": "lg" }
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/unordered-list",
+                "json": {
+                    "component": "plan",
+                    "method": "afterStateUpdated",
+                    "updated": ["tier"],
+                    "old": { "tier": "plus" },
+                    "state": { "tier": "none" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        {
+                            "type": "unordered-list",
+                            "key": "plan.benefits",
+                            "props": { "size": "sm" },
+                            "expressions": "$any"
+                        },
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/unordered-list",
+                "json": {
+                    "component": "plan",
+                    "method": "submit",
+                    "state": { "tier": "plus", "benefits": ["reports"] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": { "tier": "basic" },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "key": "plan.received",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "tier: \"plus\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

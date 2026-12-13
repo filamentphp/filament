@@ -16,6 +16,8 @@ declare global {
 
 registerComponents({
     metadata: () => <input type="hidden" name="source" value="profile" />,
+    plain: ({ content }: { content: string | null }) =>
+        content === null ? null : <span>{content}</span>,
     raw: (_props, _children, schema, _key, layout) => (
         <Schema schema={schema} layout={layout} />
     ),

@@ -1,10 +1,14 @@
-import type { TextProps } from '../core/contract'
+import type { TextProps, TextSize } from '../core/contract'
 import { semanticColors, type ColorMap } from '../core/colors'
 import { Badge } from './badge'
 import { useComponentColor } from './colors'
 
 const knownSizes: string[] = ['xs', 'sm', 'md', 'lg', 'xl']
 const knownWeights: string[] = ['normal', 'medium', 'semibold', 'bold']
+
+export function textSizeClass(size: TextSize | null) {
+    return size !== null && knownSizes.includes(size) ? ` fi-size-${size}` : ''
+}
 
 const textColors: ColorMap = {
     authored: 'color',
@@ -36,13 +40,12 @@ export function Text({ content, color, size, weight, badge }: TextProps) {
         themeDefault: semantic,
     })
     const semanticColor = semantic ? color : 'gray'
-    size = size !== null && knownSizes.includes(size) ? size : null
     weight = weight !== null && knownWeights.includes(weight) ? weight : null
 
     return (
         <p
             ref={badge ? undefined : reference}
-            className={`fi-sc-text fi-color-${semanticColor}${size === null ? '' : ` fi-size-${size}`}${weight === null ? '' : ` fi-font-${weight}`}`}
+            className={`fi-sc-text fi-color-${semanticColor}${textSizeClass(size)}${weight === null ? '' : ` fi-font-${weight}`}`}
         >
             {badge ? <Badge color={color}>{content}</Badge> : content}
         </p>

@@ -153,3 +153,13 @@ A `null` size or weight uses the defaults: body size and normal weight for ordin
 Like other component props, each setting may have an entry in the node's `expressions`; the generic schema renderer applies these as form values change. Custom components can use the exported `Color`, `TextSize`, and `TextWeight` types and the same expression mechanism.
 
 Text and badges render escaped text, not HTML. Badges are noninteractive and do not announce updates as live regions. Give a status meaningful text rather than relying on color alone, and preserve contrast when overriding theme palettes.
+
+## Rendering unordered lists
+
+An `unordered-list` node uses its `schema` for items. `UnorderedListProps` contains `size` (`TextSize | null`), which sets the bullet size independently of the content. `null` uses the theme's body size.
+
+When rendering the list yourself, pass `<UnorderedList schema={nodes} layout={layout} size={size} />`. The list renders a `<ul>` with one `<li>` per visible child, using the same [layout](#laying-out-a-schema), registered renderers, expressions and keys as `Schema`. Give items stable keys so they keep their identity when reordered.
+
+Filament omits the list if its schema is empty or you hide every item. To hide a custom item, use `hidden` or `hiddenWhen` on its schema node. If your renderer returns `<MyComponent />`, the `<li>` remains even when `MyComponent` returns `null`.
+
+Use `text` for escaped strings. Only send data the user may see, and give custom content meaningful text and accessible names for any controls.

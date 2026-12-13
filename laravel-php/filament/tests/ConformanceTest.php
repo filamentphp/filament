@@ -19,6 +19,7 @@ use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\Components\UnorderedList;
 use Filament\Schema\Gap;
 use Filament\Schema\HeadingLevel;
 use Filament\Schema\Method;
@@ -211,7 +212,8 @@ class ConformanceFixture
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
-            static::subjectPage(), static::persistencePage(), static::sectionsPage(), static::sectionCollapsePage(), Page::make('lock-resolution')->schema([$lockResolution]),
+            static::subjectPage(), static::persistencePage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(),
+            Page::make('lock-resolution')->schema([$lockResolution]),
             Page::make('protected-defaults')->schema([static::recordingForm('form', [
                 Repeater::make('items')->schema([
                     TextInput::make('kind')->disabled()->default('K')->submittedWhenDisabled(),
@@ -900,6 +902,32 @@ class ConformanceFixture
                 Section::make('Notes')->key('callback')
                     ->headingLevel(static fn (Context $context): HeadingLevel => $context->getString('layout') === 'aside' ? HeadingLevel::H5 : HeadingLevel::H2)
                     ->aside(static fn (Context $context): bool => $context->getString('layout') === 'aside'),
+            ]),
+        ]);
+    }
+
+    protected static function unorderedListPage(): Page
+    {
+        return Page::make('unordered-list')->schema([
+            UnorderedList::make(),
+            UnorderedList::make()->size('md')->columns(2)->schema([Text::make('Terms')]),
+            static::recordingForm('plan', [
+                TextInput::make('tier')->default('basic')->live(),
+                UnorderedList::make()->key('benefits')
+                    ->size(Expression::when(Expression::state('tier')->is('plus'), then: 'xl', otherwise: 'sm'))
+                    ->schema(static function (Context $context): array {
+                        $reports = Text::make('Reports <CSV>')->key('reports')->size('lg')->hidden(Expression::state('tier')->is('trial'));
+                        $access = new ConformanceNode('wrap')->key('access')->schema([
+                            Text::make(static fn (Context $context): string => 'Access: ' . $context->getString('tier'))->key('label'),
+                        ]);
+
+                        return match ($context->getString('tier')) {
+                            'none' => [],
+                            'plus' => [$access, $reports],
+                            default => [$reports, $access],
+                        };
+                    }),
+                UnorderedList::make()->size(static fn (Context $context): string => $context->getString('tier') === 'plus' ? 'lg' : 'xs'),
             ]),
         ]);
     }

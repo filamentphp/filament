@@ -1,0 +1,29 @@
+.fi-sc-unordered-list {
+    @apply text-fi-text m-0 list-disc p-0 wrap-anywhere;
+
+    & > li {
+        @apply list-item;
+
+        margin-inline-start: 1.25em;
+    }
+
+    &.fi-size-xs > li::marker {
+        font-size: var(--fi-font-size-caption);
+    }
+
+    &.fi-size-sm > li::marker {
+        font-size: var(--fi-font-size-body);
+    }
+
+    &.fi-size-md > li::marker {
+        font-size: var(--fi-font-size-title);
+    }
+
+    &.fi-size-lg > li::marker {
+        font-size: var(--fi-font-size-lg);
+    }
+
+    &.fi-size-xl > li::marker {
+        font-size: var(--fi-font-size-xl);
+    }
+}

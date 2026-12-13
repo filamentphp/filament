@@ -74,6 +74,7 @@ export interface SchemaComponentProps {
         slot: string
     }
     text: TextProps
+    'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
     select: SelectFieldProps
@@ -256,6 +257,12 @@ export interface TextProps {
     size: TextSize | null
     weight: TextWeight | null
     badge: boolean
+}
+
+/** The `props` of an `unordered-list`. Each component in its `schema` is one item. */
+export interface UnorderedListProps {
+    /** The bullet size, independent of the content of each item. */
+    size: TextSize | null
 }
 
 /** The `props` of a `form` component. Its fields are in its `schema`. */

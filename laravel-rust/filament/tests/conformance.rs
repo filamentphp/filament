@@ -30,7 +30,7 @@ use filament::forms::{
 use filament::props::{Prop, Props};
 use filament::schema::{
     Breakpoint, Component, CustomComponent, Gap, HeadingLevel, Section, Span, Text, TextSize,
-    TextWeight,
+    TextWeight, UnorderedList,
 };
 use filament::{Color, Context, Page, Panel, Schema};
 use laravel::testing::TestResponse;
@@ -187,6 +187,7 @@ fn fixture() -> Panel {
         repeater_simple(),
         sections(),
         section_collapse(),
+        unordered_list(),
         Page::new("repeater-simple-invalid").schema([Form::new("form").schema([Section::new(
             "Dynamic",
         )
@@ -1878,6 +1879,58 @@ fn sections() -> Page {
                     .into(),
             ])
             .into(),
+    ])
+}
+
+fn unordered_list() -> Page {
+    Page::new("unordered-list").schema([
+        Component::from(UnorderedList::new()),
+        UnorderedList::new()
+            .size(TextSize::Md)
+            .columns(2)
+            .schema([Text::new("Terms")])
+            .into(),
+        recording(
+            "plan",
+            vec![
+                TextInput::new("tier").default("basic").live(true).into(),
+                UnorderedList::new()
+                    .key("benefits")
+                    .size(when(state("tier").is("plus"), TextSize::Xl, TextSize::Sm))
+                    .schema(|context: Context| async move {
+                        let reports = Text::new("Reports <CSV>")
+                            .key("reports")
+                            .size(TextSize::Lg)
+                            .hidden(state("tier").is("trial"));
+                        let access =
+                            CustomComponent::new("wrap", ())
+                                .key("access")
+                                .schema([Text::new("")
+                                    .content(|context: Context| async move {
+                                        let tier = context.get_string("tier").unwrap_or_default();
+                                        Ok(format!("Access: {tier}"))
+                                    })
+                                    .key("label")]);
+
+                        Ok(match context.get_string("tier").as_deref() {
+                            Some("none") => vec![],
+                            Some("plus") => vec![access.into(), reports.into()],
+                            _ => vec![reports.into(), access.into()],
+                        })
+                    })
+                    .into(),
+                UnorderedList::new()
+                    .size(|context: Context| async move {
+                        Ok(if context.get("tier") == "plus" {
+                            TextSize::Lg
+                        } else {
+                            TextSize::Xs
+                        })
+                    })
+                    .into(),
+            ],
+        )
+        .into(),
     ])
 }
 

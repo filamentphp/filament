@@ -6,17 +6,17 @@ use BackedEnum;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Schema\Concerns\HasTextSize;
 use LogicException;
 
 class Text extends Component
 {
+    use HasTextSize;
+
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
     /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
     protected string | BackedEnum | Expression | Closure | null $color = null;
-
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $size = null;
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $weight = null;
@@ -49,14 +49,6 @@ class Text extends Component
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $size */
-    public function size(string | Expression | Closure | null $size): static
-    {
-        $this->size = $size;
-
-        return $this;
-    }
-
     /** @param string | Expression<string> | Closure | null $weight */
     public function weight(string | Expression | Closure | null $weight): static
     {
@@ -81,7 +73,7 @@ class Text extends Component
     public function getProps(Context $context): array
     {
         $color = $context->prop('color', $this->color, $this) ?? 'gray';
-        $size = $context->prop('size', $this->size, $this);
+        $size = $this->getSize($context);
         $weight = $context->prop('weight', $this->weight, $this);
 
         if ($color instanceof BackedEnum) {
@@ -90,10 +82,6 @@ class Text extends Component
 
         if (! is_string($color) || ! preg_match('/^[a-z][a-z0-9-]*$/D', $color)) {
             throw new LogicException(sprintf('Unsupported text color [%s].', var_export($color, true)));
-        }
-
-        if (! in_array($size, [null, 'xs', 'sm', 'md', 'lg', 'xl'], true)) {
-            throw new LogicException(sprintf('Unsupported text size [%s].', var_export($size, true)));
         }
 
         if (! in_array($weight, [null, 'normal', 'medium', 'semibold', 'bold'], true)) {

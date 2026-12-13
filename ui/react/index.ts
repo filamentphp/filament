@@ -27,6 +27,7 @@ export type {
     TextProps,
     TextSize,
     TextWeight,
+    UnorderedListProps,
 } from '../core/contract'
 export { Select, type SelectProps } from './select'
 export { useComponentMethod, useField } from './component-methods'
@@ -42,6 +43,7 @@ export {
 } from './disclosure'
 export { Section } from './section'
 export { Text } from './text'
+export { UnorderedList } from './unordered-list'
 export { Button, type ButtonProps } from './button'
 export { Badge, type BadgeProps } from './badge'
 export { useColor } from './colors'
