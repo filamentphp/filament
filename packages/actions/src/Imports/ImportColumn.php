@@ -400,7 +400,30 @@ class ImportColumn extends Component
             return;
         }
 
-        $relationship->attach($this->resolveRelatedRecords($state));
+        $keysToAttach = $this->resolveRelatedRecords($state)?->pluck($relationship->getRelatedKeyName());
+        $pivotQuery = $relationship->newPivotQuery();
+        $grammar = $pivotQuery->getGrammar();
+        $relatedPivotKeyName = $relationship->getRelatedPivotKeyName();
+        $wrappedPivotKey = $grammar->wrap($relatedPivotKeyName);
+
+        // Allow two bindings per key (`whereIn()` and `CASE`) within SQLite's legacy 999-parameter limit.
+        $batchSize = max(1, intdiv(999 - count($pivotQuery->getBindings()), 2));
+
+        foreach ($keysToAttach?->chunk($batchSize) ?? [] as $batch) {
+            // Let the database compare keys, but remove matches by position to preserve duplicate new records.
+            $counts = $batch->keys()->map(
+                static fn (int $index): string => "COUNT(CASE WHEN {$wrappedPivotKey} = ? THEN 1 END) AS " . $grammar->wrap((string) $index),
+            );
+
+            $matches = (clone $pivotQuery)
+                ->whereIn($relatedPivotKeyName, $batch->all())
+                ->selectRaw($counts->implode(', '), $batch->values()->all())
+                ->first();
+
+            $keysToAttach->forget(collect($matches)->filter()->keys());
+        }
+
+        $relationship->attach($keysToAttach?->all());
     }
 
     public function getName(): string

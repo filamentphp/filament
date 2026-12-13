@@ -1015,7 +1015,7 @@ class FileUpload extends BaseFileUpload implements HasEmbeddedView
                     x-show="isEditorOpen"
                     x-cloak
                     x-on:click.stop=""
-                    x-trap.noscroll="isEditorOpen"
+                    x-trap.noscroll="isEditorTrapActive"
                     x-on:keydown.escape.prevent.stop="closeEditor"
                     <?= (new FilamentComponentAttributeBag)->class([
                         'fi-fo-file-upload-editor',
