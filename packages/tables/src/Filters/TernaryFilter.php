@@ -143,7 +143,7 @@ class TernaryFilter extends SelectFilter
                 ? $blank
                 : ($data['value'] ? $true : $false);
 
-            if (! $callback) {
+            if (! $callback instanceof Closure) {
                 return $query;
             }
 

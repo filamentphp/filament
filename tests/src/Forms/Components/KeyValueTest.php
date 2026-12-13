@@ -348,7 +348,7 @@ describe('action modifiers', function (): void {
     it('uses the current field for shared add action visibility', function (): void {
         $field = KeyValue::make('meta');
         $locked = KeyValue::make('locked')->addable(false)
-            ->registerActions([static fn (): array => $field->getActions()]);
+            ->registerActions([$field->getActions(...)]);
 
         Schema::make(Livewire::make())->components([$field, $locked])->fill();
 
