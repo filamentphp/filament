@@ -155,7 +155,7 @@ class ListRecords extends Page implements Tables\Contracts\HasTable
                     if (($actionGroup = $action->getRootGroup()) instanceof ActionGroup) {
                         $action = $actionGroup->getClone()->getFlatActions()[$action->getName()];
                     } else {
-                        $action = clone $action;
+                        $action = $action->getClone();
                     }
 
                     $action->record($record);
@@ -194,7 +194,7 @@ class ListRecords extends Page implements Tables\Contracts\HasTable
                     if (($actionGroup = $action->getRootGroup()) instanceof ActionGroup) {
                         $action = $actionGroup->getClone()->getFlatActions()[$action->getName()];
                     } else {
-                        $action = clone $action;
+                        $action = $action->getClone();
                     }
 
                     $action->record($record);

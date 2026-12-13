@@ -83,7 +83,7 @@ trait CanFormatState
     {
         $this->isDateTime = true;
 
-        $format ??= fn (TextEntry $component): string => $component->getContainer()->getDefaultDateTimeDisplayFormat();
+        $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultDateTimeDisplayFormat();
 
         $this->date($format, $timezone);
 
@@ -94,7 +94,7 @@ trait CanFormatState
     {
         $this->isDate = true;
 
-        $format ??= fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoDateDisplayFormat();
+        $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoDateDisplayFormat();
 
         $this->formatStateUsing(static function (TextEntry $component, $state, ?Model $relatedRecord) use ($format, $timezone): ?string {
             if (blank($state)) {
@@ -113,7 +113,7 @@ trait CanFormatState
     {
         $this->isDateTime = true;
 
-        $format ??= fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoDateTimeDisplayFormat();
+        $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoDateTimeDisplayFormat();
 
         $this->isoDate($format, $timezone);
 
@@ -154,7 +154,7 @@ trait CanFormatState
 
     public function dateTimeTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextEntry $component): string => $component->getContainer()->getDefaultDateTimeDisplayFormat();
+        $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultDateTimeDisplayFormat();
 
         $this->dateTooltip($format, $timezone);
 
@@ -163,7 +163,7 @@ trait CanFormatState
 
     public function timeTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextEntry $component): string => $component->getContainer()->getDefaultTimeDisplayFormat();
+        $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultTimeDisplayFormat();
 
         $this->dateTooltip($format, $timezone);
 
@@ -187,7 +187,7 @@ trait CanFormatState
 
     public function isoDateTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoDateDisplayFormat();
+        $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoDateDisplayFormat();
 
         $this->tooltip(static function (TextEntry $component, mixed $state, ?Model $relatedRecord) use ($format, $timezone): ?string {
             if (blank($state)) {
@@ -204,7 +204,7 @@ trait CanFormatState
 
     public function isoDateTimeTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoDateTimeDisplayFormat();
+        $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoDateTimeDisplayFormat();
 
         $this->isoDateTooltip($format, $timezone);
 
@@ -213,7 +213,7 @@ trait CanFormatState
 
     public function isoTimeTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoTimeDisplayFormat();
+        $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoTimeDisplayFormat();
 
         $this->isoDateTooltip($format, $timezone);
 
@@ -306,7 +306,7 @@ trait CanFormatState
     {
         $this->isTime = true;
 
-        $format ??= fn (TextEntry $component): string => $component->getContainer()->getDefaultTimeDisplayFormat();
+        $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultTimeDisplayFormat();
 
         $this->date($format, $timezone);
 
@@ -317,7 +317,7 @@ trait CanFormatState
     {
         $this->isTime = true;
 
-        $format ??= fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoTimeDisplayFormat();
+        $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoTimeDisplayFormat();
 
         $this->isoDate($format, $timezone);
 
