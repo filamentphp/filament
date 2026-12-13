@@ -330,6 +330,8 @@ ImportColumn::make('authors')
 
 You may repeat a value in the same cell. When looking up records by primary key or the column names passed to `resolveUsing`, missing related values cause the row to fail validation.
 
+When [updating an existing record](#updating-existing-records-when-importing), the related records in the cell are added to the ones that are already attached. A record that is already attached is not attached again, and records that are not in the cell are not detached.
+
 #### Customizing the relationship import resolution
 
 If you want to find a related record using a different column, you can pass the column name as `resolveUsing`:
