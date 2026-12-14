@@ -167,11 +167,11 @@ class SpatieMediaLibraryFileAttachmentProvider implements FileAttachmentProvider
     {
         $model = $this->getExistingModel();
         $collectionName = $this->getCollection();
-        $exceptIds = array_map(strtolower(...), $exceptIds);
+        $exceptIdLookup = array_fill_keys(array_map(strtolower(...), $exceptIds), true);
 
         $model->clearMediaCollectionExcept(
             $collectionName,
-            $model->getMedia($collectionName)->filter(static fn (Media $media): bool => in_array(strtolower($media->uuid), $exceptIds, strict: true)),
+            $model->getMedia($collectionName)->filter(static fn (Media $media): bool => isset($exceptIdLookup[strtolower($media->uuid)])),
         );
     }
 
