@@ -19,6 +19,7 @@ Filament provides these components:
 
 - [Sections](sections) group components under a heading.
 - Text shows a paragraph, with `Text::new("...")`. Change it with `content()`. It has the `key()`, `hidden()` and `visible()` methods a section has.
+- [Unordered lists](#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
 You may also build your own [custom components](custom-components).
@@ -153,6 +154,36 @@ The `badge()` setting defaults to `false`. Pass `false` to return to ordinary te
 
 <DynamicSetting language="rust" methods="badge()" expressions="browser" />
 
+## Showing an unordered list
+
+Use `UnorderedList` to show one bullet for each visible component in its `schema()`. Use `Text` for plain, escaped strings. A section or a custom component with its own children still counts as one item:
+
+```rust
+use filament::schema::{Text, TextSize, UnorderedList};
+
+UnorderedList::new()
+    .size(TextSize::Md)
+    .schema([
+        Text::new("Daily backups"),
+        Text::new("Priority support")
+            .size(TextSize::Lg),
+    ])
+```
+
+The list's `size()` controls the bullets independently of each item's [text size](#sizing-and-weighting-text). It accepts the same sizes and defaults to the theme's body size.
+
+<DynamicSetting language="rust" methods="size()" expressions="browser" />
+
+To change the items with the request, pass an [async closure to `schema()`](#working-out-components-from-the-forms-state). Give each item a stable [key](#setting-component-keys), such as `key("backups")`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
+
+Put fields in `schema()`. The [built-in list renderer](../../../ui/docs/02-pages-and-schemas.md#rendering-unordered-lists) doesn't display named slots, but the form can still validate and submit fields in them.
+
+Filament omits the list if its schema is empty or you hide every item. To avoid empty list items, use [`hidden()`](#hiding-components) on custom components instead of hiding their content in React.
+
+Only include data the user may see. Give custom content meaningful text and accessible names for any controls.
+
+<DynamicSetting language="rust" methods="schema()" expressions="none" />
+
 ## Mixing component types
 
 Every component converts into `Component`, which `schema()` methods accept. A list holding components of different types needs `.into()`, or `Component::from()`, on each:
@@ -173,7 +204,7 @@ Section::new("General")
 
 ## Setting columns
 
-Call `columns()` and `gap()` on a section, form, repeater or custom component to arrange its immediate children. For example, `columns(2)` puts these fields side by side at viewport widths of 64rem and above. On narrower screens they stack in one column:
+Call `columns()` and `gap()` on a section, unordered list, form, repeater or custom component to arrange its immediate children. For example, `columns(2)` puts these fields side by side at viewport widths of 64rem and above. On narrower screens they stack in one column:
 
 ```rust
 use filament::forms::TextInput;
@@ -352,7 +383,7 @@ A form nested inside an expression-disabled section does not follow that outer e
 
 ## Working out components from the form's state
 
-The same `schema()` method on a section or custom component accepts an array, a vector, a `Schema`, or an async closure that returns `Vec<Component>` or `Schema`. It doesn't accept expressions. Use a closure to work out the components inside a section or custom component from the form's state, such as different fields for each type of account:
+The same `schema()` method on a section, unordered list or custom component accepts an array, a vector, a `Schema`, or an async closure that returns `Vec<Component>` or `Schema`. It doesn't accept expressions. Use a closure to work out the components from the form's state, such as different fields for each type of account:
 
 ```rust
 use filament::Context;

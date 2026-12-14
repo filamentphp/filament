@@ -588,6 +588,168 @@ test('wrapped labels, a long select value and validation feedback fit a nested c
     await checkAccessibility(page)
 })
 
+test('`UnorderedList` lays out visible items and preserves their identity through reordering', async (context) => {
+    const reports = {
+        type: 'text',
+        key: 'settings.benefits.reports',
+        props: { content: 'Reports <em>CSV</em>', size: 'lg' },
+    }
+    const access = {
+        type: 'plain',
+        key: 'settings.benefits.access',
+        props: { content: 'basic' },
+        expressions: { content: { state: 'tier' } },
+        // `plain` ignores its children, so they need no registered renderer.
+        schema: [{ type: 'unregistered', props: {} }],
+    }
+    const benefits = {
+        type: 'unordered-list',
+        key: 'settings.benefits',
+        props: { size: 'sm' },
+        expressions: {
+            size: {
+                if: [
+                    { eq: [{ state: 'tier' }, { value: 'plus' }] },
+                    { value: 'xl' },
+                    { value: 'sm' },
+                ],
+            },
+        },
+        schemaLayout: { columns: { md: 2 } },
+        schema: [reports, { type: 'text', hidden: true, props: {} }, access],
+    }
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { submitActionLabel: 'Save', state: { tier: 'basic' } },
+                schema: [field('tier', 'Tier', { onBlur: true }), benefits],
+            },
+        ],
+        () => ({
+            result: null,
+            nodes: {
+                [benefits.key]: { ...benefits, schema: [access, reports] },
+            },
+        }),
+    )
+    const list = page.getByRole('list')
+    const items = list.getByRole('listitem')
+    const first = items.first()
+    const markerSize = () =>
+        first.evaluate((item) => getComputedStyle(item, '::marker').fontSize)
+    const tier = page.getByRole('textbox', { name: 'Tier' })
+
+    await expect(list).toHaveJSProperty('tagName', 'UL')
+    await expect(items).toHaveText(['Reports <em>CSV</em>', 'basic'])
+    await expect(first).toHaveCSS('display', 'list-item')
+    await expect(first).toHaveCSS('list-style-type', 'disc')
+    expect(await markerSize()).toBe('14px')
+    expect((await first.boundingBox()).y).toBe(
+        (await items.last().boundingBox()).y,
+    )
+    await checkAccessibility(page)
+
+    const original = await first.elementHandle()
+    await tier.fill('plus')
+    await expect(items).toHaveText(['Reports <em>CSV</em>', 'plus'])
+    expect(await markerSize()).toBe('20px')
+    await expect(page.getByText('plus')).toHaveCSS('font-size', '14px')
+    await expect(page.getByText('Reports <em>CSV</em>')).toHaveCSS(
+        'font-size',
+        '18px',
+    )
+    await tier.blur()
+    await expect(items).toHaveText(['plus', 'Reports <em>CSV</em>'])
+    expect(
+        await items
+            .last()
+            .evaluate((item, previous) => item === previous, original),
+    ).toBe(true)
+})
+
+test('`UnorderedList` omits empty items and leaves no section toggle when the last nested item disappears', async (context) => {
+    const list = (schema) => ({
+        type: 'unordered-list',
+        props: { size: null },
+        schema,
+    })
+    const group = (child) => ({ type: 'group', props: {}, schema: [child] })
+    const backups = {
+        type: 'text',
+        props: { content: 'Daily backups' },
+        hiddenWhen: { eq: [{ state: 'tier' }, { value: 'none' }] },
+    }
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: { submitActionLabel: 'Save', state: { tier: 'basic' } },
+            schema: [
+                field('tier', 'Tier'),
+                {
+                    type: 'section',
+                    props: { heading: 'Benefits', collapsible: true },
+                    schema: [
+                        list([group(group(list([backups])))]),
+                        {
+                            type: 'slot',
+                            props: { slot: 'footer' },
+                            schema: [list([])],
+                        },
+                    ],
+                },
+            ],
+        },
+    ])
+    const tier = page.getByRole('textbox', { name: 'Tier' })
+    const toggle = page.getByRole('button', { name: 'Benefits' })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByRole('listitem')).toHaveCount(2)
+
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await tier.fill('none')
+    await expect(page.getByRole('list', { includeHidden: true })).toHaveCount(0)
+    await expect(toggle).toHaveCount(0)
+
+    await tier.fill('plus')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByText('Daily backups')).toBeHidden()
+    await toggle.click()
+    await expect(page.getByText('Daily backups')).toBeVisible()
+    await checkAccessibility(page)
+})
+
+test('custom and standalone lists render only body items and leave unused slots unmounted', async (context) => {
+    const slot = (name, child) => ({
+        type: 'slot',
+        props: { slot: name },
+        schema: [child],
+    })
+    const items = [
+        {
+            type: 'card',
+            props: {},
+            schema: [
+                slot('header', { type: 'text', props: { content: 'Reports' } }),
+                slot('unused', { type: 'unregistered', props: {} }),
+            ],
+        },
+        { type: 'plain', props: { content: null } },
+        slot('footer', { type: 'text', props: { content: 'Summary' } }),
+    ]
+    const page = await schemaPage(context, [
+        { type: 'ordered-list', props: {}, schema: items },
+        { type: 'direct-list', props: { items } },
+    ])
+
+    await expect(page.locator('ul > li')).toHaveText(['Reports'])
+    await expect(page.locator('ol > li')).toHaveText(['Reports'])
+})
+
 test('named section slots preserve form state, expressions, errors and focus through partial renders', async (context) => {
     const header = field('billing.header.note', 'Header reference', {
         onBlur: true,

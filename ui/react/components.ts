@@ -19,6 +19,9 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
     layout: SchemaLayout | undefined,
     slots: Record<string, ReactNode>,
 ) => ReactNode) & {
+    /** Hide this component when its body has no visible schema components. */
+    hideWhenEmpty?: boolean
+
     /** Converts a surviving field's value when its effective props change, before requests read it. */
     convertValue?: (previous: Props, next: Props, value: FormValue) => FormValue
 }

@@ -22,6 +22,7 @@ Filament provides these components:
 
 - [Sections](sections) group components under a heading.
 - Text shows a paragraph, with `NewText("...")`. Change it with `Content()`. It has the `Key()`, `Hidden()` and `Visible()` methods a section has.
+- [Unordered lists](#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
 You may also build your own [custom components](custom-components).
@@ -47,7 +48,7 @@ filament.NewSection("General").
 
 ## Setting columns
 
-By default, components stack in one column. Call `Columns()` directly on a section, form, repeater or custom container that embeds `ComponentBase`. `Columns(2)` places these fields side by side at viewport widths of 64rem and above, and stacks them on narrower screens:
+By default, components stack in one column. Call `Columns()` directly on a section, unordered list, form, repeater or custom container that embeds `ComponentBase`. `Columns(2)` places these fields side by side at viewport widths of 64rem and above, and stacks them on narrower screens:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -194,6 +195,36 @@ The `Badge()` setting defaults to `false`. Pass `false` to return to ordinary te
 
 <DynamicSetting language="go" methods="Badge()" expressions="browser" />
 
+## Showing an unordered list
+
+Use `UnorderedList` to show one bullet for each visible component in its `Schema()`. Use `Text` for plain, escaped strings. A section or a custom component with its own children still counts as one item:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewUnorderedList().
+	Size(filament.TextSizeMd).
+	Schema([]filament.Component{
+		filament.NewText("Daily backups"),
+		filament.NewText("Priority support").
+			Size(filament.TextSizeLg),
+	})
+```
+
+The list's `Size()` controls the bullets independently of each item's [text size](#sizing-and-weighting-text). It accepts the same sizes and defaults to the theme's body size.
+
+<DynamicSetting language="go" methods="Size()" expressions="browser" />
+
+To change the items with the request, pass a [callback to `Schema()`](#working-out-components-from-the-forms-state). Give each item a stable [key](#setting-component-keys), such as `Key("backups")`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
+
+Put fields in `Schema()`. The [built-in list renderer](../../../ui/docs/02-pages-and-schemas.md#rendering-unordered-lists) doesn't display named slots, but the form can still validate and submit fields in them.
+
+Filament omits the list if its schema is empty or you hide every item. To avoid empty list items, use [`Hidden()`](#hiding-components) on custom components instead of hiding their content in React.
+
+Only include data the user may see. Give custom content meaningful text and accessible names for any controls.
+
+<DynamicSetting language="go" methods="Schema()" expressions="none" />
+
 ## Setting component keys
 
 A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components#adding-methods) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:
@@ -313,7 +344,7 @@ A form nested inside an expression-disabled section does not follow that outer e
 
 ## Working out components from the form's state
 
-The same `Schema()` method accepts a component slice or a callback. Use a callback to work out the components inside a section or custom component from the form's state, such as different fields for each type of account:
+The same `Schema()` method accepts a component slice or a callback. Use a callback to work out the components inside a section, unordered list or custom component from the form's state, such as different fields for each type of account:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -341,7 +372,7 @@ filament.NewSection("Billing").
 
 Make the fields it reads [`Live()`](../forms/live-updates) to show the change at once.
 
-Return a `*Schema` instead of a slice to set columns or spacing along with its components, such as `return filament.NewSchema(fields).Columns(2), nil`. Section and custom-component schemas accept slices, `*Schema` values, or callbacks returning either, never expressions.
+Return a `*Schema` instead of a slice to set columns or spacing along with its components, such as `return filament.NewSchema(fields).Columns(2), nil`. Sections, unordered lists and custom components accept slices, `*Schema` values, or callbacks returning either, never expressions.
 
 Each `Schema()` call replaces the previous schema, not the [layout settings on the container](#replacing-layout-settings). Page and form schemas accept only fixed component slices or `*Schema` values; put a section inside them for request-dependent content.
 

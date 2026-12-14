@@ -42,6 +42,10 @@
     grid-template-columns: minmax(0, 1fr);
     gap: inherit;
 
+    &:is(li) {
+        @apply list-item;
+    }
+
     /* A renderer can return only hidden inputs. Keep them in the form without reserving a cell. */
     &:empty,
     &:has(> *):not(:has(> :not([hidden], input[type='hidden']))) {

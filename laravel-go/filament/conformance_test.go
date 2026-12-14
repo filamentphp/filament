@@ -546,6 +546,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceSelectCounts(),
 		conformanceSections(),
 		conformanceSectionCollapse(),
+		conformanceUnorderedList(),
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
@@ -1682,6 +1683,41 @@ func conformanceSections() *filament.Page {
 				}).
 				Aside(func(ctx *filament.Context) (bool, error) { return ctx.String("layout") == "aside", nil }),
 		}),
+	})
+}
+
+func conformanceUnorderedList() *filament.Page {
+	return filament.NewPage("unordered-list").Schema([]filament.Component{
+		filament.NewUnorderedList(),
+		filament.NewUnorderedList().Size(filament.TextSizeMd).Columns(2).Schema([]filament.Component{filament.NewText("Terms")}),
+		recordingConformanceForm("plan",
+			filament.NewUnorderedList().Size(func(ctx *filament.Context) (filament.TextSize, error) {
+				if ctx.String("tier") == "plus" {
+					return filament.TextSizeLg, nil
+				}
+
+				return filament.TextSizeXs, nil
+			}).Schema([]filament.Component{filament.NewTextInput("tier").Default("basic").Required(true).Live(true)}),
+			filament.NewUnorderedList().Key("benefits").
+				Size(filament.When(filament.State("tier").Is("plus"), filament.TextSizeXl, filament.TextSizeSm)).
+				Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+					reports := filament.NewText("Reports <CSV>").Key("reports").Size(filament.TextSizeLg).Hidden(filament.State("tier").Is("trial"))
+					access := newConformanceNode("wrap", "access", nil).Schema([]filament.Component{
+						filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
+							return "Access: " + ctx.String("tier"), nil
+						}).Key("label"),
+					})
+
+					switch ctx.String("tier") {
+					case "none":
+						return nil, nil
+					case "plus":
+						return []filament.Component{access, reports}, nil
+					default:
+						return []filament.Component{reports, access}, nil
+					}
+				}),
+		),
 	})
 }
 

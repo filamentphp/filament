@@ -380,6 +380,54 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "unordered-list"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/UnorderedListProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "form"
                         },
                         "key": {
@@ -971,6 +1019,27 @@
                 "bold"
             ],
             "description": "A schema text's font weight."
+        },
+        "UnorderedListProps": {
+            "type": "object",
+            "properties": {
+                "size": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextSize"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The bullet size, independent of the content of each item."
+                }
+            },
+            "required": [
+                "size"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of an `unordered-list`. Each component in its `schema` is one item."
         },
         "FormProps": {
             "type": "object",
@@ -1611,6 +1680,7 @@
                             "section",
                             "slot",
                             "text",
+                            "unordered-list",
                             "form",
                             "text-input",
                             "select",
@@ -1710,6 +1780,9 @@
                 "text": {
                     "$ref": "#/definitions/TextProps"
                 },
+                "unordered-list": {
+                    "$ref": "#/definitions/UnorderedListProps"
+                },
                 "form": {
                     "$ref": "#/definitions/FormProps"
                 },
@@ -1730,6 +1803,7 @@
                 "section",
                 "slot",
                 "text",
+                "unordered-list",
                 "form",
                 "text-input",
                 "select",
