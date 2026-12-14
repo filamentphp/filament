@@ -114,17 +114,22 @@ it('replaces `Text` styling callbacks and clears optional typography', function 
         ->assertJsonPath('props.page.schema.2.props.badge', true);
 });
 
-it('rejects non-boolean `Text::badge()` expression results', function (): void {
+it('rejects non-boolean expression results for `Text` and `Section` flags', function (string $componentClass, string $setting): void {
     Panel::make('admin')->pages([
         Page::make('dashboard')->schema([
-            Text::make('Published')->badge(Expression::when(Expression::all(), then: '0', otherwise: '1')),
+            $componentClass::make('Published')->{$setting}(Expression::when(Expression::all(), then: '0', otherwise: '1')),
         ]),
     ])->register();
     $this->withoutExceptionHandling();
 
     expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
         ->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
-});
+})->with([
+    [Text::class, 'badge'],
+    [Section::class, 'aside'],
+    [Section::class, 'collapsible'],
+    [Section::class, 'collapsed'],
+]);
 
 it('includes rejected `Text` styling values in errors', function (string $setting, string $value, string $source): void {
     $configuration = match ($source) {
