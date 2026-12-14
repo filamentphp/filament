@@ -8,13 +8,20 @@
                 "json": {
                     "component": "settings",
                     "method": "submit",
-                    "state": { "title": "Draft", "other": "Note", "members": [] },
+                    "state": {
+                        "title": "Draft",
+                        "other": "Note",
+                        "members": []
+                    },
                     "arguments": { "publish": true, "title": "Not the field" }
                 }
             },
             "response": {
                 "status": 200,
-                "json": { "$etc": true, "errors": { "title": "Choose a title before publishing." } }
+                "json": {
+                    "$etc": true,
+                    "errors": { "title": "Choose a title before publishing." }
+                }
             }
         },
         {
@@ -24,12 +31,23 @@
                 "json": {
                     "component": "settings",
                     "method": "submit",
-                    "state": { "title": "Draft", "other": "Note", "members": [] }
+                    "state": {
+                        "title": "Draft",
+                        "other": "Note",
+                        "members": []
+                    }
                 }
             },
             "response": {
                 "status": 200,
-                "json": { "$etc": true, "submitted": { "$etc": true, "schema": "$any", "state": "$any" } }
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": "$any",
+                        "state": "$any"
+                    }
+                }
             }
         }
     ]
