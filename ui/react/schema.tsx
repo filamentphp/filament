@@ -190,7 +190,7 @@ export function Schema({
 
         const content = render(
             props,
-            body.some(isVisible) && (
+            (render.hideWhenEmpty || body.some(isVisible)) && (
                 <Schema schema={body} layout={component.schemaLayout} />
             ),
             body,
