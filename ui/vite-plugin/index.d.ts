@@ -1,5 +1,21 @@
 import type { Plugin } from 'vite'
 
+interface IconifyAttributes {
+    left?: number
+    top?: number
+    width?: number
+    height?: number
+    rotate?: number
+    hFlip?: boolean
+    vFlip?: boolean
+}
+
+interface IconifyCollection extends IconifyAttributes {
+    prefix?: string
+    icons: Record<string, IconifyAttributes & { body: string }>
+    aliases?: Record<string, IconifyAttributes & { parent: string }>
+}
+
 export interface FilamentOptions {
     /**
      * Filament's `ui` directory to copy, relative to the Vite root. Defaults
@@ -17,6 +33,8 @@ export interface FilamentOptions {
      * and `createPageResolver()` registers.
      */
     packages?: (string | { path: string })[]
+    /** Trusted SVG directories relative to the Vite root or Iconify JSON collections, by prefix. */
+    icons?: Record<string, string | IconifyCollection>
 }
 
 /** The module that exports the merged schema components of `packages`. */

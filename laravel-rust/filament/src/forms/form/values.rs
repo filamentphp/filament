@@ -32,7 +32,7 @@ impl Input<'_> {
         })
     }
 
-    fn wrote(&self, path: &str) -> bool {
+    pub(super) fn wrote(&self, path: &str) -> bool {
         matches!(self, Self::State { state, .. }
             if matches!(self.last_write(path), Some(StateWrite::Explicit(_)))
                 && get_path(&state.snapshot(), path).is_some())

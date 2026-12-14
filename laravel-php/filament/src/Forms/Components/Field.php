@@ -9,6 +9,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasItemLimit;
 use Filament\Schemas\Concerns\HasName;
+use Filament\Schemas\Slot;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
@@ -65,6 +66,18 @@ abstract class Field extends Component
     public function getItemProps(Context $context): array
     {
         return [];
+    }
+
+    /** @return list<Slot> */
+    public function getItemSlots(string $item, int $index): array
+    {
+        return [];
+    }
+
+    /** @internal A collection must opt into editing existing items without refreshing its controls. */
+    public function hasFixedItemControls(): bool
+    {
+        return false;
     }
 
     /**

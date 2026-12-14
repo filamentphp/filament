@@ -1,11 +1,12 @@
 import axe from 'axe-core'
 import { build } from 'esbuild'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
+
+import { addTheme } from './fixtures/accessibility.mjs'
 
 function entry(label, state, settings = {}) {
     return {
@@ -54,12 +55,7 @@ async function renderEntries(context, schema) {
     await page.evaluate((schema) => {
         window.exampleSchema = schema
     }, schema)
-    await page.addStyleTag({
-        content: readFileSync(
-            resolve(dependencies, '@filament-hq/ui/core/theme.css'),
-            'utf8',
-        ),
-    })
+    await addTheme(page)
     await page.addScriptTag({ content: bundle.outputFiles[0].text })
     return page
 }

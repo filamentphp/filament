@@ -35,9 +35,17 @@ With a fixed form like the one above, users can add, insert, duplicate, delete a
 
 Local changes follow the same [hook timing](live-updates#running-a-hook-when-a-field-changes) as other non-live edits. `AfterStateUpdated()` waits for the next live update, writing method or submission. Set `Live(true)` on the repeater itself if a change to its items needs a server response immediately. This doesn't make the fields inside each item live.
 
-You can use simple, nested and table repeaters, sections, text inputs, selects with fixed options or browser expressions, and direct [previews](../infolists/repeatable-entry#previewing-a-repeater). If a scalar field inside an item uses `FillUsing()` or a default that depends on a callback or expression, adding, inserting or duplicating items needs a request. Without a preview, users can still remove and reorder items locally.
+You can use simple, nested and table repeaters, sections, text inputs, selects with fixed options or browser expressions, and direct [previews](../infolists/repeatable-entry#previewing-a-repeater).
 
-Filament uses requests for the whole form when it can't reproduce the item schema safely. Examples include schema or presentation callbacks, callback-based item actions or limits, `FillUsing()` on a repeater, server-hidden or disabled fields, shared or overlapping field paths, named slots, record identities, persistence and unsupported [custom fields](custom-fields). Form-level `FillUsing()` and `SubmitUsing()` still work with local edits.
+Filament checks what each edit needs. An unrelated field with a label callback, a disabled input or a server search doesn't prevent local edits. The form's `FillUsing()` and `SubmitUsing()` can still load and save the data.
+
+- Adding or inserting needs a reusable item and fixed defaults. A default callback, default expression or `FillUsing()` on a scalar field makes these operations request the server for that list. Adding a parent with an empty nested list doesn't need the child fields' defaults.
+- Duplicating needs a reusable item but copies the current values. A server search, a [custom field](custom-fields) without reusable rendering, a record identity or `FillUsing()` on the repeater prevents the browser from creating rows in that branch. Record-backed rows can't be duplicated.
+- Deleting and reordering can reuse existing rows, even when adding requires a request. A callback controlling any item operation, such as `Addable()` or `Deletable()`, sends every list edit in that branch to the server. Even a move can change which row you may delete. Customized buttons and protected state can also require a request for every edit.
+
+A branch includes the outer repeater and its nested lists. If any item needs the server to render it, the browser won't create or duplicate rows anywhere in that branch. Other repeaters can still use their own templates.
+
+If Filament can't determine the item limits, field paths or affected previews in advance, it uses requests for the whole form. Examples include dynamic child schemas, overlapping paths and previews the browser can't rebuild. Validation and saving still run on the server.
 
 ## Choosing each item's fields
 
@@ -120,7 +128,7 @@ Nested simple repeaters keep the same unframed layout. Use an ordinary outer rep
 
 ## Editing items in a table
 
-Use `Table()` to line up fields under shared headings. Pass one `schemas.TableColumn` per immediate component in the item schema, in order, including hidden components. Don't include a column for the item buttons. Filament checks fixed item schemas at startup when available and when rendering the repeater, even if it's empty. If a callback defines each item's schema, Filament checks each row when rendering it, after filling values and defaults:
+Use `Table()` to line up fields under shared headings. Pass one `schemas.TableColumn` per immediate component in the item schema, in order, including hidden components and actions you add to `Schema()`. The repeater's own buttons don't need columns, even when you customize them. Filament checks fixed item schemas at startup when available and when rendering the repeater, even if it's empty. If a callback defines each item's schema, Filament checks each row when rendering it, after filling values and defaults:
 
 ```go
 import (
@@ -164,6 +172,54 @@ forms.NewRepeater("members").
 ```
 
 <DynamicSetting language="go" methods="AddActionLabel()" expressions="browser" />
+
+## Customizing repeater buttons
+
+Use `ModifyDeleteActionUsing()` to customize the existing delete button. For example, ask for [confirmation](../schemas/actions#asking-for-confirmation) before removing an item from the draft:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewRepeater("members").
+	ModifyDeleteActionUsing(func(action *schemas.Action) *schemas.Action {
+		return action.RequiresConfirmation(true)
+	}).
+	Schema([]filament.Component{forms.NewTextInput("name")})
+```
+
+Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related record.
+
+You can also customize the other buttons with `ModifyAddActionUsing()`, `ModifyAddBetweenActionUsing()`, `ModifyMoveUpActionUsing()`, `ModifyMoveDownActionUsing()` and `ModifyDuplicateActionUsing()`. Each callback receives a fresh [action](../schemas/actions) with its operation configured. Here the add button gets a new label and icon, and the delete button opens a custom confirmation naming the member:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewRepeater("members").
+	ModifyAddActionUsing(func(action *schemas.Action) *schemas.Action {
+		return action.
+			Label("Invite member").
+			Icon(filament.HeroiconPlus)
+	}).
+	ModifyDeleteActionUsing(func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
+		return action.
+			Label("Remove").
+			Modal(schemas.NewModal().
+				Heading("Remove " + ctx.String("name") + "?")), nil
+	}).
+	Schema([]filament.Component{forms.NewTextInput("name")})
+```
+
+The contextual callback reads the current item's fields, its schema's subject, `ctx.ItemKey()` and `ctx.ItemIndex()`. The add action runs in the repeater's scope instead. Keep customization callbacks read-only: they run while resolving the schema, not just on click. Return `nil` to keep the supplied action or return another component to replace it. Replacing the component or its `Action()` also replaces the default operation. Calling a customization method again replaces its callback; pass a typed nil function to restore the default.
+
+The repeater's capability settings still control which buttons appear. Default operations check those settings and limits again on the server. Adding a confirmation or a required action form only controls that interaction. Validate the final collection when submitting or persisting the surrounding form.
 
 ## Preventing changes to the items
 

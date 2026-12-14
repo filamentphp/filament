@@ -1,4 +1,8 @@
-import type { FormValue, SchemaComponent } from '../core/contract'
+import type {
+    FormValue,
+    PreparedProps,
+    SchemaComponent,
+} from '../core/contract'
 import { evaluate, sameValue } from '../core/expression'
 import { ownValue } from '../core/object'
 import { type ComponentRenderer, components } from './components'
@@ -6,6 +10,14 @@ import { type ComponentRenderer, components } from './components'
 /** Resolves a component's browser expressions against the fields the server shows. */
 export function componentProps(
     component: Exclude<SchemaComponent, { hidden: true }>,
+    values: Record<string, FormValue>,
+): Record<string, unknown>
+export function componentProps<Props extends object>(
+    component: PreparedProps<Props>,
+    values: Record<string, FormValue>,
+): Props
+export function componentProps(
+    component: PreparedProps<object>,
     values: Record<string, FormValue>,
 ): Record<string, unknown> {
     return {
@@ -24,6 +36,7 @@ export function reconcileValues(
     previousValues: Record<string, FormValue>,
     schema: SchemaComponent[],
     values: Record<string, FormValue>,
+    preserveRepresentations?: ReadonlySet<string>,
 ): { values: Record<string, FormValue>; changed: Set<string> } {
     const fields = (
         schema: SchemaComponent[],
@@ -102,6 +115,7 @@ export function reconcileValues(
             ) {
                 continue
             }
+            if (preserveRepresentations?.has(name)) continue
             const value = ownValue(values, name) ?? null
             const next = field.convert(before.props, field.props, value)
             // Visible variants must agree before either can replace the shared value.
@@ -141,11 +155,7 @@ export function reconcileValues(
     )
 }
 
-/**
- * The state paths of the fields that `schema` renders, at any depth, by the
- * `name` in their props. A hidden component sends none, so the fields it
- * holds have no value in the browser.
- */
+/** The state paths available to expressions, including item identities. */
 export function fieldNames(schema: SchemaComponent[]): Set<string> {
     const names = new Set<string>()
     const collect = (components: SchemaComponent[]) => {

@@ -31,6 +31,10 @@ type Context struct {
 	// as one from [FieldBase.AfterStateUpdated], changes in it.
 	State *FormState
 
+	mount             map[string]any
+	parentData        *FormState
+	actionReplacement *actionReplacement
+
 	// Old is, in an after-state-updated hook, the field's value before the
 	// change: the value the server last saw, or nil when the browser didn't
 	// send one. Elsewhere it's nil. Like State, it comes from the browser, so
@@ -46,12 +50,57 @@ type Context struct {
 	itemIndex    int
 }
 
+// MountArguments returns an isolated copy of the untrusted opening arguments.
+func (c *Context) MountArguments() map[string]any {
+	arguments, _ := cloneValue(c.mount).(map[string]any)
+
+	return arguments
+}
+
+// ReplaceAction asks the browser to open a sibling dialog after this action
+// succeeds. Pass a nonempty local key and nil for no arguments. The last call wins.
+func (c *Context) ReplaceAction(action string, arguments map[string]any) {
+	if action == "" {
+		panic("filament: a replacement action key cannot be empty")
+	}
+	copied, _ := cloneValue(arguments).(map[string]any)
+	c.actionReplacement = &actionReplacement{Action: action, Arguments: copied}
+}
+
+// ParentData returns a copy of the enclosing form's validated, transformed
+// submission, or nil when the action didn't request parent validation.
+func (c *Context) ParentData() map[string]any {
+	if c.parentData == nil {
+		return nil
+	}
+
+	return c.parentData.All()
+}
+
+// AncestorDraft returns a copy of an outer surface owner's unvalidated state,
+// starting at one for the immediate owner, or nil if that level doesn't exist.
+func (c *Context) AncestorDraft(level int) *FormState {
+	if level < 1 {
+		return nil
+	}
+	for range level {
+		memo := memoOf(c)
+		if memo == nil || memo.owner == nil {
+			return nil
+		}
+		c = memo.owner
+	}
+
+	return copyState(c.State)
+}
+
 // Clone gives a setting callback its own copy of the current form state,
 // preserving the request, subject and relative paths without sharing writes.
 func (c *Context) Clone() *Context { return newContext(c, c.State) }
 
-// ItemKey returns the key in an item schema callback or inside a display
-// item. Check ItemIndex to distinguish an empty map key from no item.
+// ItemKey returns the key in item schema, subject, guard and action callbacks
+// or inside a display item. Check ItemIndex to distinguish an empty map key
+// from no item.
 func (c *Context) ItemKey() string { return c.itemKey }
 
 // ItemIndex returns that item's zero-based position, or -1 outside an item.
@@ -138,15 +187,17 @@ func newContext(ctx context.Context, state *FormState) *Context {
 // without a copy.
 func at(ctx context.Context, where where, state *FormState) *Context {
 	var subject *subjectScope
+	var mount map[string]any
 	var itemKey string
 	var itemIndex int
 	if parent, ok := ctx.(*Context); ok {
 		subject = parent.subject
+		mount = parent.mount
 		itemKey, itemIndex = parent.itemKey, parent.itemIndex
 		ctx = parent.Context
 	}
 
-	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex}
+	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, mount: mount}
 }
 
 // whereOf returns where the component that ctx is for is, or nothing when

@@ -158,7 +158,7 @@ func (*Directory) DisplayItems(ctx *filament.Context) (filament.DisplayItems, er
 }
 ```
 
-Register [React renderers](../../../ui/docs/03-custom-components.md#rendering-a-component) for both types. Each wrapper receives the rendered children, not the raw source or its key. Filament scopes the schema callback and child callbacks to each item, including `ctx.ItemKey()` and `ctx.ItemIndex()`. Item schemas can't contain fields, forms, components with server methods or persistence relationships. Named slots on the directory render once outside the items.
+Register [React renderers](../../../ui/docs/03-custom-components.md#rendering-a-component) for both types. Each wrapper receives the rendered children, not the raw source or its key. Filament scopes the schema callback and child callbacks to each item, including `ctx.ItemKey()` and `ctx.ItemIndex()`. Item schemas can't contain fields, forms, actions, action groups, surfaces, components with server methods or persistence relationships. Named slots on the directory render once outside the items.
 
 `ctx.DisplayItemsFromState()` previews only a declared collection sent to the browser. It follows changes to item order and membership and enables [form state lookups](../infolists/overview#showing-a-form-summary) for child entries. Use `"/members"` for the form root or `"../members"` to leave one container. A dotted path counts as one level when a child reads `"../../"` to reach the collection's siblings. Treat form values and keys as untrusted. In an `ItemLimit()` callback, the preview is always empty.
 

@@ -135,6 +135,12 @@ func (p Prop[T]) resolve(ctx context.Context, state *FormState) (T, error) {
 	switch {
 	case p.resolved:
 	case p.using != nil:
+		if ctx.Value(itemTemplateKey{}) != nil {
+			var zero T
+
+			return zero, fmt.Errorf("filament: item templates cannot evaluate callbacks")
+		}
+
 		return p.using(newContext(ctx, state))
 	case p.expr != nil:
 		return result[T](p.expr.evaluate(at(ctx, whereOf(ctx), state)))
@@ -151,7 +157,7 @@ func (p Prop[T]) hasCallback() bool { return p.using != nil }
 
 // HasCallbacks reports whether any setting needs the server rather than a
 // fixed value or a browser expression, without evaluating it.
-func HasCallbacks(settings ...anyProp) bool {
+func HasCallbacks(settings ...interface{ hasCallback() bool }) bool {
 	for _, setting := range settings {
 		if setting.hasCallback() {
 			return true
@@ -189,7 +195,6 @@ func (p Prop[T]) resolveProp(ctx *Context) (any, *expressionNode, error) {
 // anyProp is a [Prop] of any type, as the props a component returns hold
 // it, since a type switch can't name a generic type.
 type anyProp interface {
-	hasCallback() bool
 	resolveProp(ctx *Context) (any, *expressionNode, error)
 }
 

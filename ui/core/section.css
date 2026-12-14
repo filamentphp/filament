@@ -80,13 +80,11 @@
         outline-offset: var(--fi-focus-offset);
     }
 
-    & > svg {
-        @apply size-5;
-
+    & > .fi-icon {
         transition: transform var(--fi-motion-duration) var(--fi-motion-easing);
     }
 
-    &[data-closed] > svg {
+    &[data-closed] > .fi-icon {
         transform: rotate(-90deg);
 
         &:dir(rtl) {

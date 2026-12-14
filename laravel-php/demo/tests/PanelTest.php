@@ -131,3 +131,19 @@ it('saves nested teams as ordered lists and reloads them with fresh item keys', 
         'teams.1.members' => ['0'], 'teams.1.members.0.name' => 'Ada Lovelace', 'teams.1.members.0.role' => 'lead',
     ]);
 });
+
+it('opens a read-only invitation preview with the submitted email', function (): void {
+    $email = 'ada@example.com';
+    $response = $this->postJson('/admin/teams', [
+        'component' => 'shortcuts.tools.invite', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['email' => $email], 'arguments' => (object) [],
+        ]],
+    ])->assertOk()->assertJsonPath('result.result', $email)
+        ->assertJsonPath('result.replacement', ['action' => 'review', 'arguments' => ['email' => $email]]);
+
+    $this->postJson('/admin/teams', [
+        'component' => 'shortcuts.tools.review', 'method' => 'prepareSurface',
+        'arguments' => ['surface' => 'modal', 'mount' => $response->json('result.replacement.arguments')],
+    ])->assertOk()->assertJsonPath('result.schema.0.props.content', 'Prepared for ' . $email);
+});

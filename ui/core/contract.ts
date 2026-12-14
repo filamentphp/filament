@@ -74,6 +74,10 @@ export interface SchemaComponentProps {
         slot: string
     }
     text: TextProps
+    button: ActionProps
+    /** A footer position for an action or group rendered against a local form. */
+    'footer-action': { form: string; action: string }
+    'action-group': ActionGroupProps
     'text-entry': EntryProps
     'repeatable-entry': RepeatableEntryProps
     'repeatable-item': Record<string, never>
@@ -106,6 +110,8 @@ export type BuiltInSchemaComponent = {
          * `true`, as the user changes the form. The server applies it too.
          */
         hiddenWhen?: Expression
+        /** In an item template only, the absolute path of the collection being previewed. */
+        itemsFrom?: string
         props: SchemaComponentProps[Type]
         /**
          * Expressions that work out props, by name, in the browser as the
@@ -113,6 +119,7 @@ export type BuiltInSchemaComponent = {
          */
         expressions?: Record<string, Expression>
         schema?: SchemaComponent[]
+        surfaces?: Record<string, ModalSurfaceDefinition>
         schemaLayout?: SchemaLayout
         columnSpan?: ColumnSpan
     }
@@ -128,9 +135,11 @@ export interface CustomSchemaComponent {
     key?: string
     hidden?: false
     hiddenWhen?: Expression
+    itemsFrom?: string
     props: Record<string, unknown>
     expressions?: Record<string, Expression>
     schema?: SchemaComponent[]
+    surfaces?: Record<string, ModalSurfaceDefinition>
     schemaLayout?: SchemaLayout
     columnSpan?: ColumnSpan
 }
@@ -197,12 +206,17 @@ export type Expression =
 export type SchemaComponent =
     BuiltInSchemaComponent | CustomSchemaComponent | HiddenSchemaComponent
 
-/**
- * What the server sends back from a component's method: only its `result`,
- * except from a form's `afterStateUpdated` and `submit`.
- */
+/** A successful action can open a sibling dialog with fresh opening arguments. */
+export interface ActionReplacement {
+    action: string
+    arguments?: Record<string, unknown>
+}
+
+/** The application result is independent of form updates and action transitions. */
 export interface MethodResponse<Result = unknown> {
     result: Result
+    outcome?: 'halt' | 'cancel'
+    replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
     /** Validation messages by state path, from a form's `submit` that didn't save. */
@@ -220,6 +234,8 @@ export interface MethodResponse<Result = unknown> {
     schema?: SchemaComponent[]
     /** Only some of the form's components, rendered again, by key. */
     nodes?: Record<string, SchemaComponent>
+    /** Replaces this form's own surface definitions on a processed write; omission means empty. */
+    surfaces?: Record<string, ModalSurfaceDefinition>
 }
 
 /** A semantic HTML heading level. */
@@ -260,6 +276,122 @@ export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 /** A schema text's font weight. */
 export type TextWeight = 'normal' | 'medium' | 'semibold' | 'bold'
 
+/** Prepared props, with expressions evaluated against the enclosing form. */
+export interface PreparedProps<Props> {
+    props: Props
+    expressions?: Record<string, Expression>
+}
+
+/** The presentation and default footer labels of a modal. */
+export interface ModalProps {
+    slideOver?: boolean
+    width?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | 'full'
+    alignment?: Alignment
+    slideOverPosition?: 'start' | 'end'
+    stickyHeader?: boolean
+    stickyFooter?: boolean
+    closeButton?: boolean
+    closeByClickingAway?: boolean
+    closeByEscaping?: boolean
+    autofocus?: boolean
+    icon?: string | null
+    eyebrow?: string | null
+    heading: string
+    description: string | null
+    submitActionLabel: string
+    cancelActionLabel: string
+}
+
+/** Separately mounted content. Explicit forms own any editable state. */
+export interface SurfaceContent {
+    schema: SchemaComponent[]
+    schemaLayout?: SchemaLayout
+    /** Opening-time browser-value overlays, by exact local form key and field state path. */
+    fill?: Record<string, Record<string, Expression>>
+}
+
+/** Application results and successful UI completion have separate meanings. */
+export interface SurfaceResponse extends MethodResponse<unknown> {
+    completion?: { close: boolean }
+}
+
+export interface ModalSurfaceDefinition extends PreparedProps<ModalProps> {
+    key: string
+    applyForm: string | null
+    unsavedChangesAlert: boolean
+    /** The opening button has an operation to run on agreement. */
+    action?: boolean
+    defaultFooter?: boolean
+    closeAfterSubmit?: boolean
+    content?: SurfaceContent
+}
+
+export interface ActionGroupProps {
+    label: string
+    buttonGroup?: boolean
+    icon?: string | null
+    color?: Color | null
+    disabled?: boolean
+}
+
+/** A schema button, styled independently of whether it navigates or runs a method. */
+export interface ActionProps {
+    label: string
+    /** Register the dialog without rendering a control. */
+    trigger?: false
+    arguments?: Record<string, unknown>
+    size?: 'sm' | 'md' | 'lg'
+    outlined?: boolean
+    iconPosition?: 'before' | 'after'
+    labeledFrom?: 'sm' | 'md' | 'lg'
+    tooltip?: string | null
+    badge?: string | null
+    keyBindings?: string[]
+    extraAttributes?: Record<string, string>
+    openUrlInNewTab?: boolean
+    postToUrl?: boolean
+    /** On successful submission reset to opening values, retaining these field paths. */
+    createAnother?: string[]
+    /** Allow opening this dialog via the action query parameter. */
+    openFromUrl?: boolean
+    successNotificationTitle?: string | null
+    failureNotificationTitle?: string | null
+    successRedirectUrl?: string | null
+    dispatch?: string | null
+    /** Local key for dialogs and actions whose own key contains a dot. */
+    actionName?: string
+    modalLabel?: 'submit' | 'cancel'
+    cancelParentActions?: true | string
+    cancelParentActionsOnClose?: true | string
+    color?: Color | null
+    presentation?: 'button' | 'link' | 'icon'
+    icon?: string | null
+    url?: string | null
+    disabled?: boolean
+    action?: {
+        component?: string
+        method: string
+        arguments?: Record<string, unknown>
+        writing: boolean
+        /** Only present while the configured control retains its default operation. */
+        repeaterOperation?:
+            | 'add'
+            | 'addBetween'
+            | 'moveUp'
+            | 'moveDown'
+            | 'delete'
+            | 'duplicate'
+    } | null
+    surface?: string | null
+    /** Only simple operations may skip their confirmation. Input schemas always open. */
+    requiresConfirmation?: boolean
+    /** Validate the enclosing draft before opening as well as on execution. */
+    validateParentForm?: boolean
+    /** A local form key, or true to submit the primary form or run the opening operation. */
+    submit?: string | true | null
+    close?: boolean
+}
+
 /** The `props` of a `text` component. */
 export interface TextProps {
     content: string
@@ -290,8 +422,6 @@ export interface EntryProps extends EntryLabelProps {
 /** A collection of keyed `repeatable-item` schemas, without the underlying records. */
 export interface RepeatableEntryProps extends EntryLabelProps {
     contained: boolean
-    /** In an item template only, the absolute path of the collection being previewed. */
-    itemsFrom?: string
     /** One heading per immediate component in the item schema, including hidden cells. */
     table: TableColumn[] | null
 }
@@ -316,18 +446,26 @@ export interface UnorderedListProps {
 export interface FormProps {
     /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
-    submitActionLabel: string
+    submitActionLabel: string | null
     /** Absent when structural edits need a server render. */
     localItems?: LocalItems
 }
 
-/** A fixed form with one example row per collection. Never part of submitted state. */
+/** Local collection operations and reusable rows. Never part of submitted state. */
 export interface LocalItems {
     /** Maximum number of items across the form, including nested items. */
     limit: number
     /** Absolute collection paths, with `__fi__` in place of each enclosing item key. */
-    fields: Record<string, { limit: number; add: boolean }>
-    /** Without a template only existing rows can be removed or reordered. */
+    fields: Record<
+        string,
+        {
+            limit: number
+            /** Most the browser can do: create from defaults, copy a row,
+             * move/remove existing rows, or just count them toward the limit. */
+            mode: 'create' | 'copy' | 'existing' | 'server'
+        }
+    >
+    /** Hidden nodes retain the corresponding live subtree without templating it. */
     schema?: SchemaComponent[]
     state?: Record<string, FormValue>
 }

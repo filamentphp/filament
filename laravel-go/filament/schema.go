@@ -56,8 +56,10 @@ type MethodComponent interface {
 // Method is a method of a [MethodComponent]. Make one with [NewMethod],
 // or [NewWriteMethod] for one that changes the form's state.
 type Method struct {
-	call   func(ctx *Context, arguments map[string]any) (any, error)
-	writes bool
+	call              func(ctx *Context, arguments map[string]any) (any, error)
+	writes            bool
+	isolated          bool
+	repeaterOperation string
 }
 
 // NewMethod returns a method that receives a [Context], whose State holds the

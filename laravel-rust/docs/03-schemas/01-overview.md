@@ -18,6 +18,7 @@ Page::new("dashboard")
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
+- [Actions](actions) navigate, run server methods or open modal editors.
 - [Infolist entries](../infolists/overview) display labelled, read-only values.
 - Text shows a paragraph, with `Text::new("...")`. Change it with `content()`. It has the `key()`, `hidden()` and `visible()` methods a section has.
 - [Unordered lists](#showing-an-unordered-list) show components as bulleted items.

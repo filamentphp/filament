@@ -1,13 +1,25 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::fmt;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use laravel::http::Request;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::forms::{FormState, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
 use crate::subject::{Replacement, Scope};
-use crate::tree::Memo;
+use crate::tree::{Memo, lock};
+
+#[derive(Debug)]
+pub(crate) struct ActionStop(pub(crate) &'static str);
+
+impl fmt::Display for ActionStop {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl std::error::Error for ActionStop {}
 
 #[derive(Clone, Debug)]
 pub(crate) struct ItemScope {
@@ -69,9 +81,17 @@ pub struct Context {
     pub(crate) persistent: bool,
     pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
     pub(crate) replacement: Option<Replacement>,
+    pub(crate) action_replacement: Option<Arc<Mutex<Option<Value>>>>,
     pub(crate) entry_scope: EntryScope,
     pub(crate) entry_state: Option<Arc<Value>>,
     request: Arc<Request>,
+    arguments: Arc<Map<String, Value>>,
+    submit_result: Option<Arc<Value>>,
+    mount_depth: usize,
+    mount_owner: Option<Arc<Context>>,
+    pub(crate) parent_data: Option<Arc<Value>>,
+    pub(crate) saved: Arc<OnceLock<(String, usize)>>,
+    pub(crate) fill_paths: Arc<HashMap<String, BTreeSet<String>>>,
     state: FormState,
     old: Value,
     item: Option<(String, usize)>,
@@ -91,14 +111,26 @@ pub struct Context {
 
 impl Context {
     pub(crate) fn new(request: Request) -> Self {
+        Self::empty(Arc::new(request))
+    }
+
+    fn empty(request: Arc<Request>) -> Self {
         Self {
             subject: None,
             persistent: false,
             item_scopes: Arc::default(),
             replacement: None,
+            action_replacement: None,
             entry_scope: EntryScope::default(),
             entry_state: None,
-            request: Arc::new(request),
+            request,
+            arguments: Arc::default(),
+            submit_result: None,
+            mount_depth: 0,
+            mount_owner: None,
+            parent_data: None,
+            saved: Arc::default(),
+            fill_paths: Arc::default(),
             state: FormState::default(),
             old: Value::Null,
             item: None,
@@ -108,6 +140,115 @@ impl Context {
             items: Arc::default(),
             paths: None,
         }
+    }
+
+    /// The untrusted arguments of the current action or surface.
+    #[must_use]
+    pub fn arguments(&self) -> &Map<String, Value> {
+        &self.arguments
+    }
+
+    /// Returns an error that stops this action without closing its dialog.
+    pub fn halt(&self) -> laravel::Error {
+        ActionStop("halt").into()
+    }
+
+    /// Returns an error that stops this action and dismisses its dialog.
+    pub fn cancel(&self) -> laravel::Error {
+        ActionStop("cancel").into()
+    }
+
+    /// Opens another action's dialog on success. The last request wins, without
+    /// interrupting the handler, its hooks or its transaction.
+    ///
+    /// # Errors
+    /// Returns an error outside an action, for an empty key or for non-object arguments.
+    pub fn replace_action(
+        &self,
+        action: impl Into<String>,
+        arguments: Value,
+    ) -> laravel::Result<()> {
+        let Some(replacement) = &self.action_replacement else {
+            return Err(laravel::Error::msg(
+                "only an action can request a replacement",
+            ));
+        };
+        let action = action.into();
+        if action.is_empty() {
+            return Err(laravel::Error::msg("a replacement action needs a key"));
+        }
+        let Value::Object(arguments) = arguments else {
+            return Err(laravel::Error::msg(
+                "replacement arguments must be an object",
+            ));
+        };
+        let mut request = json!({"action": action});
+        if !arguments.is_empty() {
+            request["arguments"] = Value::Object(arguments);
+        }
+        *lock(replacement) = Some(request);
+        Ok(())
+    }
+
+    /// A detached snapshot of the enclosing surface's owner, if any.
+    #[must_use]
+    pub fn ancestor(&self) -> Option<Self> {
+        self.mount_owner
+            .as_ref()
+            .map(|owner| owner.with_state(owner.state.snapshot()))
+    }
+
+    /// The validated owner form data when `validate_parent_form(true)` was requested.
+    #[must_use]
+    pub fn parent_data(&self) -> Option<&Value> {
+        self.parent_data.as_deref()
+    }
+
+    /// The explicit form's result during an owner handoff, otherwise `null`.
+    #[must_use]
+    pub fn submit_result(&self) -> &Value {
+        self.submit_result.as_deref().unwrap_or(&Value::Null)
+    }
+
+    pub(crate) fn is_handoff(&self) -> bool {
+        self.submit_result.is_some()
+    }
+
+    pub(crate) fn with_arguments(&self, arguments: Map<String, Value>) -> Self {
+        Self {
+            arguments: Arc::new(arguments),
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn with_result(&self, result: Value) -> Self {
+        Self {
+            submit_result: Some(Arc::new(result)),
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn mounted(&self) -> Self {
+        Self {
+            arguments: Arc::clone(&self.arguments),
+            mount_depth: self.mount_depth + 1,
+            mount_owner: Some(Arc::new(self.clone())),
+            saved: Arc::clone(&self.saved),
+            ..Self::empty(Arc::clone(&self.request))
+        }
+    }
+
+    pub(crate) fn mount_owner(&self) -> Self {
+        let owner = self
+            .mount_owner
+            .as_deref()
+            .expect("an action form is mounted");
+        owner.with_state(owner.state.snapshot())
+    }
+
+    pub(crate) fn mark_saved(&self, key: &str) {
+        self.saved
+            .get_or_init(|| (key.to_owned(), self.mount_depth));
     }
 
     pub(crate) fn with_subject(&self, subject: Option<Arc<Scope>>) -> Self {
@@ -133,21 +274,10 @@ impl Context {
     /// The same request and container with its own copy of `values` as the form's state.
     pub(crate) fn with_state(&self, values: impl Into<Arc<Map<String, Value>>>) -> Self {
         Self {
-            subject: self.subject.clone(),
-            persistent: self.persistent,
-            item_scopes: Arc::clone(&self.item_scopes),
             replacement: None,
-            entry_scope: self.entry_scope.clone(),
-            entry_state: self.entry_state.clone(),
-            request: Arc::clone(&self.request),
             state: FormState::new(values),
             old: Value::Null,
-            item: self.item.clone(),
-            container: Arc::clone(&self.container),
-            memo: Arc::clone(&self.memo),
-            disabled: self.disabled,
-            items: Arc::clone(&self.items),
-            paths: self.paths.clone(),
+            ..self.clone()
         }
     }
 
@@ -155,6 +285,29 @@ impl Context {
         Self {
             item: Some((key.to_owned(), index)),
             ..self.clone()
+        }
+    }
+
+    /// Capture only the collection scope, never its state or the memo holding this tree.
+    pub(crate) fn scope(&self) -> impl Fn(&Self) -> Self + Clone + Send + Sync + use<> {
+        let subject = self.subject.clone();
+        let defaults = self.entry_scope.clone();
+        let container = Arc::clone(&self.container);
+        let item = self.item.clone();
+        move |context| {
+            let mut scoped = context
+                .at(&container)
+                .with_subject(subject.clone())
+                .with_entry_scope(&defaults);
+            scoped.item.clone_from(&item);
+            if let Some(key) = context.item_key() {
+                let scope = ItemScope {
+                    subject: context.subject.clone(),
+                    defaults: context.entry_scope.clone(),
+                };
+                scoped.item_scopes = Arc::new(HashMap::from([(key.to_owned(), scope)]));
+            }
+            scoped
         }
     }
 

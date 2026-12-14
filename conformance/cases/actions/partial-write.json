@@ -1,0 +1,43 @@
+{
+    "description": "When rendering the enclosing draft fails after a rename, only the submitted editor reports a save and neither draft is returned.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings.editTitle",
+                    "method": "surface",
+                    "state": { "title": "Page" },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form.rename",
+                            "method": "applySurface",
+                            "state": { "title": "Outer" },
+                            "arguments": {
+                                "surface": "modal",
+                                "key": "modal",
+                                "request": {
+                                    "component": "form",
+                                    "method": "submit",
+                                    "state": { "title": "Unrenderable" },
+                                    "arguments": {}
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "result": { "result": null, "savedWithoutReload": true }
+                    }
+                }
+            }
+        }
+    ]
+}

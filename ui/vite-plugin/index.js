@@ -11,6 +11,8 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import { iconModules } from './icons.js'
+
 const packageName = '@filament-hq/ui'
 
 /** The theme of panels that don't set their own, as a Vite input. */
@@ -145,7 +147,7 @@ export function resolveUi(root, entry, run = runCommand) {
  * The `package.json` of the `ui` directory at `source`.
  *
  * @param {string} source
- * @returns {{ name: string, files: string[], exports?: Record<string, unknown>, peerDependencies?: Record<string, string> }}
+ * @returns {{ name: string, files: string[], exports?: Record<string, unknown>, peerDependencies?: Record<string, string>, filamentIcons?: Record<string, string> }}
  */
 export function readManifest(source) {
     const manifest = JSON.parse(
@@ -481,7 +483,7 @@ export function checkPeerDependencies(source, root) {
  *
  * @param {string} root
  * @param {{ path?: string, packages?: (string | { path: string })[] }} [options]
- * @returns {{ source: string, name: string, watched: boolean, components: boolean }[]}
+ * @returns {{ source: string, name: string, watched: boolean, components: boolean, filamentIcons?: Record<string, string> }[]}
  */
 export function copyPackages(root, options = {}) {
     const entries = [
@@ -503,6 +505,7 @@ export function copyPackages(root, options = {}) {
         return {
             source,
             name: manifest.name,
+            filamentIcons: manifest.filamentIcons,
             watched: typeof entry === 'object',
             components:
                 index > 0 &&
@@ -535,12 +538,13 @@ export function copyPackages(root, options = {}) {
  * `createPageResolver()` registers. Directories given as `path` are copied
  * again file by file as they change, so the dev server picks up edits.
  *
- * @param {{ path?: string, packages?: (string | { path: string })[] }} [options]
+ * @param {import('./index.js').FilamentOptions} [options]
  * @returns {import('vite').Plugin[]}
  */
 export default function filament(options = {}) {
     let root
     let copied = []
+    let icons
     const resolvedComponentsModule = `\0${componentsModule}`
 
     const copy = {
@@ -549,6 +553,7 @@ export default function filament(options = {}) {
         config(config) {
             root = path.resolve(config.root ?? process.cwd())
             copied = copyPackages(root, options)
+            icons = iconModules(root, copied, options.icons)
             const names = copied.map(({ name }) => name)
 
             return {
@@ -558,11 +563,25 @@ export default function filament(options = {}) {
             }
         },
         resolveId(id) {
+            if (icons.modules.has(id)) return `\0${id}`
             return id === componentsModule
                 ? resolvedComponentsModule
                 : undefined
         },
         load(id) {
+            // Vite appends its dependency version to the client request, but not SSR.
+            if (
+                id
+                    .split('?', 1)[0]
+                    .endsWith(
+                        `/node_modules/${packageName}/react/custom-icons.ts`,
+                    )
+            ) {
+                return icons.index
+            }
+            if (id.startsWith('\0virtual:filament/icons/')) {
+                return icons.modules.get(id.slice(1))
+            }
             if (id !== resolvedComponentsModule) {
                 return undefined
             }
@@ -577,6 +596,20 @@ export default function filament(options = {}) {
             await compileStyles(copied[0].source, root)
         },
         configureServer(server) {
+            const updateIcons = (file) => {
+                if (
+                    file.endsWith('.svg') &&
+                    icons.directories.has(path.dirname(file))
+                ) {
+                    return server.restart()
+                }
+            }
+            for (const directory of icons.directories)
+                server.watcher.add(directory)
+            server.watcher.on('add', updateIcons)
+            server.watcher.on('change', updateIcons)
+            server.watcher.on('unlink', updateIcons)
+
             for (const { source, name, watched } of copied) {
                 if (!watched) {
                     continue

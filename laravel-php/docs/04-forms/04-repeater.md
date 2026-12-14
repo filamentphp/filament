@@ -32,9 +32,15 @@ In a fixed form like the example above, Filament sends the item layout and defau
 
 Local edits follow the same [hook timing](05-live-updates.md#running-a-hook-when-a-field-changes) as other non-live changes. `afterStateUpdated()` waits for the next live update, writing method or submission. Call `live()` on the repeater itself if its buttons should make a request immediately. A live field inside an item doesn't make the repeater live.
 
-Filament checks the whole form. Unsupported [custom fields](01-overview.md#supporting-local-repeater-edits), named slots, shared field paths, server-hidden or disabled fields, bound subjects, record identities, persistence and a repeater's `fillUsing()` keep item changes on the server. So do server searches and callbacks for schemas, labels, button permissions or limits. You can still use the form's `fillUsing()` and `submitUsing()` to load and save data.
+Filament checks what each edit needs. An unrelated field with a label callback, a disabled input or a server search doesn't prevent local edits. The form's `fillUsing()` and `submitUsing()` can still load and save the data.
 
-If only an item field's default or fill transformation needs the server, the browser can still remove and reorder existing items unless a repeatable preview needs the item layout. [Item limits](#limiting-processed-items) still apply. Validation and saving still run on the server.
+- Adding or inserting needs a reusable item and fixed defaults. A default callback, default expression or `fillUsing()` on a scalar field makes these operations request the server for that list. Adding a parent with an empty nested list doesn't need the child fields' defaults.
+- Duplicating needs a reusable item but copies the current values. A server search, a [custom field](01-overview.md#supporting-local-repeater-edits) without reusable rendering, a record identity or `fillUsing()` on the repeater prevents the browser from creating rows in that branch. Record-backed rows can't be duplicated.
+- Deleting and reordering can reuse existing rows, even when adding requires a request. A callback controlling any item operation, such as `addable()` or `deletable()`, sends every list edit in that branch to the server. Even a move can change which row you may delete. Customized buttons and protected state can also require a request for every edit.
+
+A branch includes the outer repeater and its nested lists. If any item needs the server to render it, the browser won't create or duplicate rows anywhere in that branch. Other repeaters can still use their own templates.
+
+If Filament can't determine the [item limits](#limiting-processed-items), field paths or affected previews in advance, it uses requests for the whole form. Examples include dynamic child schemas, overlapping paths and previews the browser can't rebuild. Validation and saving still run on the server.
 
 ## Choosing each item's fields
 
@@ -120,7 +126,7 @@ Nested simple repeaters keep the same unframed layout. Use an ordinary outer rep
 
 ## Editing items in a table
 
-Pass one `TableColumn` per immediate component in `schema()` in the same order, including hidden components. A section occupies one cell regardless of how many fields it contains. Don't include a column for the item buttons:
+Pass one `TableColumn` per immediate component in `schema()` in the same order, including hidden components and actions you add to the schema. A section occupies one cell regardless of how many fields it contains. The repeater's own buttons don't need columns, even when you customize them:
 
 ```php
 use Filament\Forms\Components\Repeater;
@@ -276,6 +282,41 @@ Repeater::make('members')
 ```
 
 <DynamicSetting language="php" methods="addActionAlignment()" expressions="browser" />
+
+## Confirming removal
+
+Use `modifyDeleteActionUsing()` to ask before removing an item from the draft. For the default dialog, call `$action->requiresConfirmation()`. To choose the question and button labels, pass a `Modal` instead:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
+
+Repeater::make('members')
+    ->modifyDeleteActionUsing(static fn (Action $action): Action => $action
+        ->label('Remove')
+        ->modal(Modal::make()
+            ->heading('Remove this member?')
+            ->description('Save the form to apply the change.')
+            ->submitActionLabel('Remove member')
+            ->cancelActionLabel('Keep member')))
+    ->schema([
+        TextInput::make('name')->required(),
+    ]);
+```
+
+Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related database record. The callback receives the default removal action in the item's context. Return it fluently or modify it without returning anything. You may inject `Get`, `Context` or application services as in field callbacks. Calling `modifyDeleteActionUsing()` again replaces the callback; passing `null` restores the default button. Pass a callback to [the action's `modal()` method](../03-schemas/03-actions.md#customizing-a-modal) to keep existing modal settings.
+
+The confirmation condition and text accept fixed values, callbacks or expressions. Callbacks run during server rendering, not when the user opens the modal. Expressions follow the current item's draft values in the browser without a request. Prepared text is already available to the browser: do not put protected information in it and rely on the closed modal to conceal it.
+
+<DynamicSetting language="php" methods="requiresConfirmation() label() heading() description() submitActionLabel() cancelActionLabel()" expressions="browser" />
+
+Opening or cancelling the confirmation sends no request and creates no hidden modal content for the other items. Confirmation uses the existing ordered form-update pipeline, including pending field hooks and server-side `deletable()` checks, without validating unrelated required fields. Confirmation is an interaction safeguard, not authorization; the server does not require proof that a caller opened the dialog.
+
+While removal is pending, repeated confirmation and dismissal are blocked. Failure or a refused removal keeps the dialog open with an error so the user can retry or cancel. Reordering preserves its target; removing the target, replacing its record selector or successfully submitting the form discards its open confirmation. Cancelling before confirmation leaves the draft unchanged; dismissing UI cannot undo server work already started.
+
+All six repeater controls use `Action`. Customize the others with `modifyAddActionUsing()`, `modifyAddBetweenActionUsing()`, `modifyMoveUpActionUsing()`, `modifyMoveDownActionUsing()` and `modifyDuplicateActionUsing()`, and add `requiresConfirmation()` to any of them. You can change their presentation, icon, visibility and disabled state, or explicitly replace their operation. See [Actions](../03-schemas/03-actions.md) for standalone buttons, links, icon buttons and the shared customization API.
 
 ## Limiting processed items
 

@@ -142,7 +142,7 @@ Your custom field also takes [`Rules()`](overview#adding-validation-rules), whic
 
 Make `BrowserState()` idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `FillUsing()` instead.
 
-Custom fields keep [repeater edits](repeater#editing-items-without-a-request) on the server by default. Implement `LocalItemSupport() filament.LocalItemSupport` only if the browser can reuse your rendering for any item. Return the zero value for unsupported settings. Set `Component` to the receiver only when rendering needs no application callbacks or server-only data. Use `filament.HasCallbacks()` to check your props without resolving them. For a scalar field, set `FixedDefault` to `true` only if `DefaultState()` and `BrowserState()` produce a constant default without application callbacks. Filament sends that value to the browser even when the repeater is empty.
+By default, a custom field needs the server to [create or duplicate a repeater item](repeater#editing-items-without-a-request). Implement `LocalItemSupport() filament.LocalItemSupport` only if the browser can reuse your rendering for any item. Return the zero value for unsupported settings. Set `Component` to the receiver only when rendering needs no application callbacks or server-only data. Use `filament.HasCallbacks()` to check your props without resolving them. For a scalar field, set `FixedDefault` to `true` only if `DefaultState()` and `BrowserState()` produce a constant default without application callbacks. Filament sends that value to the browser even when the repeater is empty.
 
 ## Adding methods
 

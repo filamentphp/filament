@@ -960,9 +960,13 @@ async fn item_guards_use_the_same_schema_subject_when_rendering_and_handling_met
     let members = Repeater::new("members")
         .deletable(allowed)
         .duplicable(allowed)
+        .modify_delete_action_using(|context, action| async move {
+            let name = TextEntry::new("name").resolve_state(&context).await?;
+            Ok(action.label(format!("Remove {}", name.as_str().expect("member"))))
+        })
         .schema(Schema::new([TextInput::new("name")]).subject(member));
     let schema = Schema::new([members]).subject(json!({
-        "allowed": true, "members": [{"permissions": {"allowed": false}}]
+        "allowed": true, "members": [{"name": "Ada Lovelace", "permissions": {"allowed": false}}]
     }));
     let app = common::form_app(
         Form::new("settings")
@@ -975,12 +979,20 @@ async fn item_guards_use_the_same_schema_subject_when_rendering_and_handling_met
         .assert_ok()
         .assert_inertia()
         .equals("page.schema.0.schema.0.schema.0.props.deletable", false)
-        .equals("page.schema.0.schema.0.schema.0.props.duplicable", false);
-    for method in ["delete", "duplicate"] {
+        .equals("page.schema.0.schema.0.schema.0.props.duplicable", false)
+        .equals(
+            "page.schema.0.schema.0.schema.0.schema.0.schema.0.props.label",
+            "Remove Ada Lovelace",
+        );
+    for (component, method) in [
+        ("settings.members", "delete"),
+        ("settings.members", "duplicate"),
+        ("settings.members.0.@deleteButton.button", "action"),
+    ] {
         let response = app
             .post(METHODS)
             .json(common::call(
-                "settings.members",
+                component,
                 method,
                 json!({"item": "0"}),
                 json!({"members": ["0"], "members.0.name": "Ada"}),

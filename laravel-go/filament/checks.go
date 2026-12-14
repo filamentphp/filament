@@ -3,6 +3,7 @@ package filament
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -33,7 +34,11 @@ func (p *Panel) check() error {
 			list(pageAt.problem("another page in the panel has the same slug"))
 		}
 
-		pageProblems, err := page.check(pageAt)
+		resolved, err := resolveTree(page.schema, nil, resolveMode{})
+		if err != nil {
+			return err
+		}
+		pageProblems, err := resolved.check(pageAt)
 		if err != nil {
 			return err
 		}
@@ -49,16 +54,27 @@ func (p *Panel) check() error {
 // absolute key, which a request or a partial render couldn't tell apart.
 // Components that only a [ComponentBase.Schema] callback returns
 // aren't checked.
-func (p *Page) check(pageAt location) ([]error, error) {
-	resolved, err := resolveTree(p.schema, nil, resolveMode{})
-	if err != nil {
-		return nil, err
-	}
-
+func (t *tree) check(pageAt location) ([]error, error) {
 	var problems []error
 
-	for index := range resolved.entries {
-		entry := &resolved.entries[index]
+	for index := range t.entries {
+		entry := &t.entries[index]
+		// The startup tree already includes form descendants. Check each
+		// surface once, including its fixed footer when the body is dynamic.
+		for _, name := range slices.Sorted(maps.Keys(entry.surfaces)) {
+			modal := entry.surfaces[name]
+			schema, _ := modal.schema.Value()
+			surface, err := modal.resolve(schema, nil, resolveMode{})
+			if err != nil {
+				return nil, err
+			}
+			issues, err := surface.check(pageAt.and("component", entry.key).and("surface", name))
+			if err != nil {
+				return nil, err
+			}
+			problems = append(problems, issues...)
+		}
+
 		if form := entry.form(); form != nil {
 			formProblems, err := form.check(pageAt.and("form", entry.key), entry.key)
 			if err != nil {
@@ -69,14 +85,14 @@ func (p *Page) check(pageAt location) ([]error, error) {
 		}
 	}
 
-	for index := range resolved.entries {
-		entry := &resolved.entries[index]
+	for index := range t.entries {
+		entry := &t.entries[index]
 		if entry.key == "" && len(entry.methods()) > 0 {
 			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs a Key from an embedded ComponentBase, which addresses them", entry.kind())))
 		}
 	}
 
-	for _, key := range resolved.duplicateKeys() {
+	for _, key := range t.duplicateKeys() {
 		problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the key %q, so give one of them another Key", key)))
 	}
 

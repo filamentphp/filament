@@ -19,6 +19,12 @@ trait HasItemLimit
         return $this;
     }
 
+    /** @internal */
+    public function hasFixedItemLimit(): bool
+    {
+        return ! $this->itemLimit instanceof Closure;
+    }
+
     public function getItemLimit(Context $context): int
     {
         $limit = $this->evaluate($this->itemLimit, $context->at(new FormState)->withExpressionValues(null)) ?? static::DEFAULT_ITEM_LIMIT;

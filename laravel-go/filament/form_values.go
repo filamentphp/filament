@@ -60,7 +60,9 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 
 		if pass == 0 && browser == nil {
 			// Defaults can add items to a form that already holds some.
-			*total += resolved.itemCount()
+			for _, count := range resolved.itemCounts {
+				*total += count
+			}
 		}
 
 		// Each field's value is placed first, so that converting one, or
@@ -273,16 +275,15 @@ func (t *tree) checkItems(ctx context.Context, path, key string, count, total, f
 }
 
 // Repeaters sharing a state path hold one list towards the form limit.
-func (t *tree) itemCount() int {
-	total := 0
+func (t *tree) itemCounts(yield func(string, int) bool) {
 	for path, indexes := range t.byPath {
 		if slices.ContainsFunc(indexes, func(index int) bool { return t.entries[index].itemSchema() != nil }) {
 			value, _ := getPath(t.values, path)
-			total += len(itemKeys(value))
+			if !yield(path, len(itemKeys(value))) {
+				return
+			}
 		}
 	}
-
-	return total
 }
 
 // A plain helper sharing a collection's path cannot supply its records,

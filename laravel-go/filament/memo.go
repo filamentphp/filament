@@ -12,10 +12,12 @@ import (
 // values. A submit that succeeded forgets it, since the handler may change
 // what the callbacks find.
 type memo struct {
+	owner    *Context
 	fills    map[string]*FormState
 	trees    map[string]*tree
 	subjects map[string]resolvedSubject
 	request  *web.Request
+	method   *methodRequest
 }
 
 type memoKey struct{}

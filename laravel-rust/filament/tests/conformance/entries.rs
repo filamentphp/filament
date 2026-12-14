@@ -162,8 +162,46 @@ pub(super) fn repeatable() -> Page {
         .from_state(true),
     );
 
+    let mixed = Form::new("mixed").schema([
+        Component::from(
+            TextInput::new("owner")
+                .disabled(true)
+                .label(|_: Context| async { Ok("Owner".to_owned()) }),
+        ),
+        Repeater::new("contacts")
+            .schema([TextInput::new("name").default("New")])
+            .into(),
+        Repeater::new("codes")
+            .schema([
+                TextInput::new("code").default(|_: Context| async { Ok("Generated".to_owned()) })
+            ])
+            .into(),
+        Repeater::new("records").record_identity(true).into(),
+        Repeater::new("approvals")
+            .deletable(|_: Context| async { Ok(true) })
+            .into(),
+        Repeater::new("steps")
+            .reorderable(|_: Context| async { Ok(true) })
+            .into(),
+    ]);
+
+    let pinned = Form::new("pinned")
+        .fill_using(|_| async { Ok(json!({"contacts": [{"name": "Ada"}]})) })
+        .schema(
+            Schema::new([
+                Component::from(Repeater::new("contacts").schema([TextInput::new("name")])),
+                Repeater::new("teams")
+                    .schema([TextInput::new("title")])
+                    .into(),
+                RepeatableEntry::new("teams")
+                    .schema([TextEntry::new("/contacts.0.name")])
+                    .into(),
+            ])
+            .from_state(true),
+        );
+
     Page::new("repeatable-entries").schema(
-        Schema::new([Component::from(teams), form.into(), conditional.into()]).subject(json!({
+        Schema::new([Component::from(teams), form.into(), conditional.into(), mixed.into(), pinned.into()]).subject(json!({
             "account": {"teams": [
                 {"name": "Design", "private": "secret", "members": [{"name": "Ada"}, {"name": "Grace"}]},
                 {"name": "Sales", "members": []}

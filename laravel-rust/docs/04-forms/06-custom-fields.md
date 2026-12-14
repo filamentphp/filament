@@ -147,7 +147,7 @@ The `Field` trait's other methods have defaults that suit a field holding one va
 
 Make `browser_state()` idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fill_using()` instead.
 
-Custom fields keep [repeater edits](repeater#editing-items-without-a-request) on the server by default. Return `true` from `supports_local_items()` only when the browser can reuse your field's rendering for any item without application callbacks or server-only data. For a scalar field, also return `true` from `has_fixed_default()` only when `default_state()` returns a constant browser value without running application code. Filament can then send that value to the browser even when no items exist.
+By default, a custom field needs the server to [create or duplicate a repeater item](repeater#editing-items-without-a-request). Return `true` from `supports_local_items()` only when the browser can reuse your field's rendering for any item without application callbacks or server-only data. For a scalar field, also return `true` from `has_fixed_default()` only when `default_state()` returns a constant browser value without running application code. Filament can then send that value to the browser even when no items exist.
 
 ## Adding methods
 

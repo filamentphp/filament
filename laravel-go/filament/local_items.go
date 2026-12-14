@@ -9,13 +9,16 @@ import (
 
 const templateItem = "__fi__"
 
-// LocalItemSupport opts a component into rendering with synthetic items.
-// Return the receiver only if rendering needs no application callbacks or
-// private data. An embedded component cannot opt its wrapper in implicitly.
+type itemTemplateKey struct{}
+
+// LocalItemSupport opts a component into local edits. Return the receiver
+// only if rendering examples needs no callbacks or private data, or restrict
+// a collection to its existing rows. Embedding does not opt in a wrapper.
 type LocalItemSupport struct {
 	Component    Component
 	FixedDefault bool // A scalar field can supply a constant browser default.
 	PreviewLimit int  // Maximum rows for a display component bound to form state.
+	ExistingOnly bool // The server must render new rows.
 }
 
 type localItemComponent interface {
@@ -23,66 +26,80 @@ type localItemComponent interface {
 }
 
 type localItemField struct {
-	Limit int  `json:"limit"`
-	Add   bool `json:"add"`
+	Limit int    `json:"limit"`
+	Mode  string `json:"mode"`
 }
 
 type localItems struct {
-	Limit  int                       `json:"limit"`
-	Fields map[string]localItemField `json:"fields"`
-	Schema []wireNode                `json:"schema,omitempty"`
-	State  map[string]any            `json:"state,omitzero"`
+	Limit  int                        `json:"limit"`
+	Fields map[string]*localItemField `json:"fields"`
+	Schema []wireNode                 `json:"schema,omitempty"`
+	State  map[string]any             `json:"state,omitzero"`
 }
 
 type itemTemplate struct {
 	localItems
-	paths          map[string]bool
-	state          *FormState
-	nonLive        bool
-	dynamicDefault bool
-	previews       map[DisplayItemComponent]int
+	paths    map[string]bool // Every field path, true for defaults to include.
+	state    *FormState
+	previews map[DisplayItemComponent]int
 }
 
-func (f *formSettings) localItems(ctx context.Context, resolved *tree) *localItems {
+// A new outer row must be able to reproduce its entire subtree. Independent
+// branches share the form budget, but not their rendering requirements.
+type itemBranch struct {
+	collections  []string
+	existingOnly bool
+	protected    bool
+	preview      bool
+}
+
+func (f *formSettings) localItems(ctx context.Context, resolved *tree, rendered []wireNode) *localItems {
 	limit, fixed := f.itemLimit.Value()
-	if !fixed || limit <= 0 || whereOf(ctx).disabled || f.persistence != nil || f.subject.set ||
+	if !fixed || limit <= 0 || whereOf(ctx).disabled ||
 		!slices.ContainsFunc(resolved.fields(), func(index int) bool { return resolved.entries[index].itemSchema() != nil }) {
 		return nil
 	}
 
 	template := &itemTemplate{
-		localItems: localItems{Limit: limit, Fields: map[string]localItemField{}},
+		localItems: localItems{Limit: limit, Fields: map[string]*localItemField{}},
 		paths:      map[string]bool{},
 		state:      NewFormState(nil),
 		previews:   map[DisplayItemComponent]int{},
 	}
-	if !template.inspect(f.schema, "") || !template.nonLive || template.dynamicDefault && len(template.previews) > 0 {
+	schema := template.project(resolved, resolved.roots, rendered)
+	if schema == nil {
 		return nil
 	}
 	// A dotted sibling under a collection is not a child of its item.
 	for path := range template.paths {
 		for parent := path; strings.Contains(parent, "."); {
 			parent = parent[:strings.LastIndex(parent, ".")]
-			if template.paths[parent] && !strings.HasPrefix(path, parent+"."+templateItem+".") {
+			if _, found := template.paths[parent]; found && !strings.HasPrefix(path, parent+"."+templateItem+".") {
 				return nil
 			}
 		}
 	}
-	if template.dynamicDefault {
-		return &template.localItems
+	if !schemaHasExamples(schema) {
+		for _, field := range template.Fields {
+			if field.Mode == "existing" {
+				return &template.localItems
+			}
+		}
+
+		return nil
 	}
 
-	// Keep the example independent of request memoization and loaded values.
-	// Example rows do not consume the actual form's item budget.
+	// Examples use neither the request's subjects nor its loaded values.
+	ctx = context.WithValue(context.Background(), itemTemplateKey{}, true)
 	state := template.state
-	example, err := resolveTree(f.schema, resolved.rootKeys, resolveMode{live: true, ctx: ctx, state: state})
+	example, err := resolveTree(schema, resolved.rootKeys, resolveMode{live: true, ctx: ctx, state: state})
 	if err != nil {
 		return nil
 	}
 	example.template = template
 	for _, index := range example.fields() {
 		entry := &example.entries[index]
-		if entry.itemSchema() != nil || !hasTemplateItem(entry.path) {
+		if entry.itemSchema() != nil || !template.paths[entry.path] {
 			continue
 		}
 		value, err := entry.field.defaultValue(example.contextFor(ctx, index, state), state)
@@ -96,54 +113,176 @@ func (f *formSettings) localItems(ctx context.Context, resolved *tree) *localIte
 	if err != nil {
 		return nil
 	}
-	maps.DeleteFunc(template.State, func(path string, _ any) bool { return !hasTemplateItem(path) })
+	maps.DeleteFunc(template.State, func(path string, _ any) bool { return !template.paths[path] })
 	template.Schema, err = example.renderRoots(ctx, state)
 	if err != nil {
 		return nil
-	}
-	for path, field := range template.Fields {
-		field.Add = true
-		template.Fields[path] = field
 	}
 
 	return &template.localItems
 }
 
-// Inspect declarations before resolving anything, including descendants of
-// empty collections and previews that the current render never visited.
-func (t *itemTemplate) inspect(schema *Schema, parent string) bool {
-	if schema != nil && schema.subject.set {
-		return false
-	}
-	for _, component := range schema.children() {
-		local, ok := component.(localItemComponent)
-		if !ok {
-			return false
+// Reuse the visible layout's props without calling its renderer again.
+// Other nodes retain only their position and type.
+type projectedNode struct {
+	ComponentBase[*projectedNode]
+	node Node
+}
+
+func (n *projectedNode) Node() Node { return n.node }
+
+func schemaHasExamples(schema *Schema) bool {
+	return slices.ContainsFunc(schema.children(), func(component Component) bool {
+		node, skipped := component.(*projectedNode)
+		return !skipped || !node.hidden.value
+	})
+}
+
+func (t *itemTemplate) project(resolved *tree, indexes []int, rendered []wireNode) *Schema {
+	projected := &Schema{components: make([]Component, len(indexes))}
+	for position, index := range indexes {
+		entry := &resolved.entries[index]
+		if entry.dynamic {
+			return nil
 		}
-		support := local.LocalItemSupport()
-		if support.Component != component {
-			return false
+		node := &projectedNode{}
+		node.hidden = fixed(true)
+		projected.components[position] = node
+		var current wireNode
+		if position < len(rendered) {
+			current = rendered[position]
+			node.node.Type = current.Type
 		}
-		if field, ok := component.(Field); ok {
-			if !t.field(field, parent, support.FixedDefault) {
-				return false
+
+		switch component := entry.component.(type) {
+		case Field:
+			branch := &itemBranch{}
+			if hasTemplateItem(entry.path) || !t.field(branch, component, entry.path, entry.itemSchema(), nil) {
+				return nil
+			}
+			if entry.itemSchema() == nil {
+				continue
+			}
+			if branch.protected || branch.existingOnly {
+				// A skipped preview could depend on another collection.
+				if branch.preview {
+					return nil
+				}
+				for _, path := range branch.collections {
+					field := t.Fields[path]
+					field.Mode = "existing"
+					if branch.protected {
+						field.Mode = "server"
+					}
+				}
+
+				continue
+			}
+			for _, path := range branch.collections {
+				t.state.Set(path, skeleton([]string{templateItem}))
+			}
+		case DisplayItemComponent:
+			branch := &itemBranch{}
+			if !entry.entryScope.fromState || !t.content(branch, component, "", nil) || branch.existingOnly || branch.protected {
+				return nil
+			}
+		default:
+			if len(entry.children) == 0 {
+				continue
+			}
+			before := len(t.Fields)
+			body := t.project(resolved, entry.children, current.Schema)
+			if body == nil {
+				return nil
+			}
+			hasExamples := schemaHasExamples(body)
+			if before == len(t.Fields) && !hasExamples {
+				continue
+			}
+			settings := settingsOf(component)
+			if settings == nil || current.Hidden || !localVisibility(settings.hidden, settings.disabled) || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
+				return nil
+			}
+			if hasExamples {
+				node.hidden = fixed(false)
+				node.node.Props = current.Props
+				node.key, node.statePath, node.schema = settings.key, settings.statePath, fixed(body)
 			}
 
 			continue
 		}
-		settings := settingsOf(component)
-		if settings == nil || settings.subject.set || settings.relationship != nil || len(settings.slots) != 0 || settings.schema.dynamic() ||
-			!localVisibility(settings.hidden, settings.disabled) || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
-			return false
+		projected.components[position] = entry.component
+		projected.fromState, projected.inlineLabel = &entry.entryScope.fromState, &entry.entryScope.inlineLabel
+	}
+
+	return projected
+}
+
+func itemSupport(component Component) LocalItemSupport {
+	if local, ok := component.(localItemComponent); ok {
+		if support := local.LocalItemSupport(); support.Component == component {
+			return support
 		}
-		if display, ok := component.(DisplayItemComponent); ok {
-			t.previews[display] = support.PreviewLimit
+	}
+
+	return LocalItemSupport{}
+}
+
+func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setting *Prop[*Schema], owner *localItemField) bool {
+	base := field.base()
+	if _, found := t.paths[path]; found || hasTemplateItem(base.key) || hasTemplateItem(base.name) {
+		return false
+	}
+	t.paths[path] = owner != nil
+	if setting == nil && owner == nil {
+		return true
+	}
+
+	support := itemSupport(field)
+	// Modified buttons can depend on position, including the last item's.
+	if len(base.buttons) > 0 || len(base.surfaces) > 0 || !localVisibility(base.hidden, base.disabled) {
+		branch.protected = true
+	}
+	if support.Component == nil || base.subject.set || base.relationship != nil || HasCallbacks(base.label, base.helperText, base.required, base.live) {
+		branch.existingOnly = true
+	}
+	if setting == nil {
+		if !support.FixedDefault || base.fillUsing != nil {
+			t.paths[path], owner.Mode = false, "copy"
 		}
-		container := parent
-		if settings.statePath != "" {
-			container = join(parent, settings.statePath)
-		}
-		if !t.inspect(settings.schema.value, container) {
+
+		return true
+	}
+
+	limit, fixed := base.itemLimit.Value()
+	if !fixed || limit <= 0 || setting.dynamic() || base.hidden.using != nil || base.hidden.value {
+		return false
+	}
+	if support.Component == nil {
+		branch.protected = true
+	}
+	if support.ExistingOnly || field.ItemIdentity() != "" || base.fillUsing != nil {
+		branch.existingOnly = true
+	}
+	local := &localItemField{Limit: limit, Mode: "create"}
+	t.Fields[path] = local
+	branch.collections = append(branch.collections, path)
+
+	return t.inspect(branch, setting.value, join(path, templateItem), local)
+}
+
+// Inspect even the descendants of unsupported rows: their collections still
+// count against the same limit, and their previews must not go stale.
+func (t *itemTemplate) inspect(branch *itemBranch, schema *Schema, parent string, owner *localItemField) bool {
+	if schema != nil && schema.subject.set {
+		branch.protected = true
+	}
+	for _, component := range schema.children() {
+		if field, ok := component.(Field); ok {
+			if owner == nil || !t.field(branch, field, join(parent, field.base().name), field.ItemSchema(), owner) {
+				return false
+			}
+		} else if !t.content(branch, component, parent, owner) {
 			return false
 		}
 	}
@@ -151,33 +290,38 @@ func (t *itemTemplate) inspect(schema *Schema, parent string) bool {
 	return true
 }
 
-func (t *itemTemplate) field(field Field, parent string, fixedDefault bool) bool {
-	base := field.base()
-	path := join(parent, base.name)
-	if t.paths[path] || hasTemplateItem(base.name) || hasTemplateItem(base.key) || base.subject.set ||
-		base.relationship != nil || field.ItemIdentity() != "" ||
-		!localVisibility(base.hidden, base.disabled) || HasCallbacks(base.label, base.helperText, base.required, base.live) {
-		return false
+func (t *itemTemplate) content(branch *itemBranch, component Component, parent string, owner *localItemField) bool {
+	support := itemSupport(component)
+	if support.Component == nil {
+		branch.existingOnly = true
 	}
-	t.paths[path] = true
-	setting := field.ItemSchema()
-	if setting == nil {
-		if hasTemplateItem(parent) && (!fixedDefault || base.fillUsing != nil) {
-			t.dynamicDefault = true
-		}
-
+	if _, action := component.(FooterAction); action {
+		branch.protected = true
+	}
+	settings := settingsOf(component)
+	if settings == nil {
 		return true
 	}
-	limit, fixed := base.itemLimit.Value()
-	if !fixed || limit <= 0 || setting.dynamic() || base.fillUsing != nil {
+	if settings.schema.dynamic() || len(settings.slots) > 0 || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
 		return false
 	}
-	// Even live collections contribute to the total and can contain local ones.
-	t.nonLive = t.nonLive || base.live.value == nil
-	t.Fields[path] = localItemField{Limit: limit}
-	t.state.Set(path, skeleton([]string{templateItem}))
+	if settings.hidden.using != nil || settings.hidden.value {
+		// A withheld subtree may contain collections the browser cannot count.
+		return false
+	}
+	if settings.subject.set || settings.relationship != nil || len(settings.surfaces) > 0 || settings.disabled.dynamic() || settings.disabled.value {
+		branch.protected = true
+	}
+	if display, ok := component.(DisplayItemComponent); ok {
+		branch.preview = true
+		t.previews[display] = support.PreviewLimit
+		owner = nil
+	}
+	if settings.statePath != "" {
+		parent = join(parent, settings.statePath)
+	}
 
-	return t.inspect(setting.value, join(path, templateItem))
+	return t.inspect(branch, settings.schema.value, parent, owner)
 }
 
 func localVisibility(hidden, disabled Prop[bool]) bool {

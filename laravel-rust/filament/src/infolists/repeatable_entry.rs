@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::{Presentation, subject_value};
 use crate::Context;
-use crate::forms::{DEFAULT_ITEM_LIMIT, Limit, relative};
+use crate::forms::{DEFAULT_ITEM_LIMIT, Limit};
 use crate::props::{Prop, Props};
 use crate::schemas::{
     Component, CustomComponent, DisplayItem, DisplayItems, Responsive, TableColumn,
@@ -142,13 +142,16 @@ impl From<RepeatableEntry> for Component {
         let path = presentation.path.clone();
         let table = Arc::new(entry.table);
         let validator = Arc::clone(&table);
-        let items = DisplayItems::new("repeatable-item", move |context: Context| {
+        let mut items = DisplayItems::new("repeatable-item", move |context: Context| {
             let source = Arc::clone(&source);
             let path = path.clone();
             async move { source.rows(&context, &path).await }
         })
         .grid(entry.grid)
         .validate_schema_using(move |count, props| validator.validate_item_schema(count, props));
+        if component.supports_local_items {
+            items.preview = limit.map(|limit| (presentation.path.clone(), limit));
+        }
 
         component
             .display_items(items)
@@ -157,24 +160,11 @@ impl From<RepeatableEntry> for Component {
                 let table = Arc::clone(&table);
                 let contained = entry.contained.clone();
                 async move {
-                    let mut props = presentation
+                    let props = presentation
                         .props(Props::new(), &context)
                         .await?
                         .prop("contained", &contained, &context)
                         .await?;
-                    if let Some(fields) = &context.entry_scope.local_items {
-                        let path = relative(context.container_levels(), &[], &presentation.path);
-                        if !context.entry_scope.from_state
-                            || fields
-                                .get(&path)
-                                .is_none_or(|max| *max > limit.unwrap_or_default())
-                        {
-                            return Err(laravel::Error::msg(
-                                "a local preview needs a matching collection and item limit",
-                            ));
-                        }
-                        props = props.insert("itemsFrom", path);
-                    }
                     Ok(props.insert("table", table.headers(&context).await?))
                 }
             })

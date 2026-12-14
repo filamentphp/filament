@@ -127,6 +127,21 @@ class Operand
         };
     }
 
+    /** @internal */
+    public function scopedTo(string $container): static
+    {
+        $expression = clone $this;
+
+        if ($expression->operation === 'state') {
+            $expression->path = '/' . FormState::relative($container, $expression->path);
+        }
+
+        $expression->arguments = array_map(static fn (self $argument): self => $argument->scopedTo($container), $expression->arguments);
+        $expression->cases = array_map(static fn (array $case): array => [$case[0], $case[1]->scopedTo($container)], $expression->cases);
+
+        return $expression;
+    }
+
     /** @return array<string, mixed> */
     public function toArray(string $container = ''): array
     {

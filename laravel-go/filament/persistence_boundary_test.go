@@ -77,6 +77,44 @@ func TestRootAuthorizationAllowsOrdinaryOwnedRelationshipsAndTheirDescendants(t 
 		AssertDatabaseCount("persisted_details", 0).AssertDatabaseCount("persisted_notes", 0).AssertDatabaseCount("persisted_annotations", 0)
 }
 
+func TestAnOpenPersistentEditorReloadsRelatedSelectorsForItsNextSave(t *testing.T) {
+	article := persistedArticle{Title: "Draft", Owner: "server"}
+	editor := forms.NewForm("editor").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+			record, err := model.Find[persistedArticle](ctx, article.ID)
+
+			return &record, err
+		})).Schema([]filament.Component{
+		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{forms.NewTextInput("body")}),
+	})
+	client := newPage(t, schemas.NewAction("open").Modal(schemas.NewModal().CloseAfterSubmit(false).Schema([]filament.Component{editor})))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	child := call("editor", "submit", map[string]any{}, map[string]any{"notes": []string{"new"}, "notes.new.body": "First"})
+	request := call("open", "surface", map[string]any{"surface": "modal", "key": "modal", "request": child}, nil)
+	response := client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.completion.close", false).JSON[struct {
+		Result struct {
+			Submitted struct {
+				State map[string]any `json:"state"`
+			} `json:"submitted"`
+		} `json:"result"`
+	}]()
+	note, err := model.Query[persistedNote]().First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := response.Result.Submitted.State
+	if state["notes.0._record"] == nil {
+		t.Fatalf("missing saved selector in %v", state)
+	}
+	state["notes.0.body"] = "Second"
+	child["state"] = state
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.completion.close", false)
+	client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Second"})
+}
+
 func TestAReadDeniedAfterCreationReportsTheSaveWithoutExposingTheRecord(t *testing.T) {
 	denied := web.Errorf(http.StatusForbidden, "Cannot read the article")
 	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().

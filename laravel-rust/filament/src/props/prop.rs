@@ -7,10 +7,10 @@ use laravel::validation::Rule;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::Context;
 use crate::expression::{Expression, Node};
-use crate::forms::{CallbackFuture, FormState};
+use crate::forms::{CallbackFuture, FormState, relative};
 use crate::schemas::Component;
+use crate::{Context, Heroicon};
 
 type UsingFn<T> = Arc<dyn Fn(Context) -> CallbackFuture<T> + Send + Sync>;
 type FromJson<T> = fn(Value) -> laravel::Result<T>;
@@ -105,6 +105,9 @@ impl<T: Clone + Send + 'static> Prop<T> {
     ) -> laravel::Result<T> {
         match &self.0 {
             Inner::Fixed(value) => Ok(value.clone()),
+            Inner::Using(_) if context.entry_scope.local_items.is_some() => Err(
+                laravel::Error::msg("item templates cannot evaluate callbacks"),
+            ),
             Inner::Using(callback) => callback(context.with_state(state.snapshot())).await,
             Inner::Expression(node, from_json) => from_json(node.evaluate(&context.sharing(state))),
         }
@@ -112,6 +115,19 @@ impl<T: Clone + Send + 'static> Prop<T> {
 }
 
 impl Prop<String> {
+    /// Keep a label in its owner's scope when rendering it on a descendant.
+    pub(crate) async fn scoped(&self, context: &Context) -> laravel::Result<Self> {
+        match &self.0 {
+            Inner::Expression(node, decode) => {
+                let node = node.map_paths(&|path| {
+                    format!("/{}", relative(context.container_levels(), &[], path))
+                });
+                Ok(Self(Inner::Expression(node, *decode)))
+            }
+            _ => Ok(Self::fixed(self.resolve(context).await?)),
+        }
+    }
+
     /// The setting, with `fallback` when its text is blank (empty or only whitespace), for the
     /// server and the browser alike, such as a repeater's add label that falls back to one made
     /// from the field's label.
@@ -253,6 +269,30 @@ impl From<Option<f64>> for Prop<Option<f64>> {
 impl From<&str> for Prop<String> {
     fn from(value: &str) -> Self {
         Self::fixed(value.to_owned())
+    }
+}
+
+impl From<Heroicon> for String {
+    fn from(icon: Heroicon) -> Self {
+        icon.as_str().to_owned()
+    }
+}
+
+impl From<Heroicon> for Option<String> {
+    fn from(icon: Heroicon) -> Self {
+        Some(icon.into())
+    }
+}
+
+impl From<Heroicon> for Prop<String> {
+    fn from(icon: Heroicon) -> Self {
+        Self::fixed(icon.into())
+    }
+}
+
+impl From<Heroicon> for Prop<Option<String>> {
+    fn from(icon: Heroicon) -> Self {
+        Self::fixed(icon.into())
     }
 }
 

@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 
 use super::{CustomComponent, Node, Responsive, SchemaLayout};
 use crate::Context;
+use crate::forms::relative;
 use crate::infolists::EntryScope;
 use crate::props::{Prop, Props};
 use crate::subject::Instance;
@@ -23,6 +24,7 @@ pub struct DisplayItems {
     items: Prop<Vec<DisplayItem>>,
     grid: Responsive<usize>,
     validator: Option<Arc<Validator>>,
+    pub(crate) preview: Option<(String, usize)>,
 }
 
 impl DisplayItems {
@@ -35,6 +37,7 @@ impl DisplayItems {
             items: items.into(),
             grid: Responsive::default(),
             validator: None,
+            preview: None,
         }
     }
 
@@ -79,8 +82,23 @@ impl DisplayItems {
         context: &Context,
         props: Props,
         mut nodes: Vec<Node>,
-    ) -> laravel::Result<(Props, Vec<Node>, SchemaLayout)> {
-        let items = self.items.resolve(context).await?;
+    ) -> laravel::Result<(Props, Vec<Node>, SchemaLayout, Option<String>)> {
+        // Examples preview only a matching collection. Never call an item source
+        // or read a subject to manufacture a display row.
+        let (items, items_from) = if let Some(fields) = &context.entry_scope.local_items {
+            let Some((name, limit)) = &self.preview else {
+                return Err(laravel::Error::msg("a local preview needs a fixed source"));
+            };
+            let path = relative(context.container_levels(), &[], name);
+            if !context.entry_scope.from_state || fields.get(&path).is_none_or(|max| max > limit) {
+                return Err(laravel::Error::msg(
+                    "a local preview needs a matching collection and item limit",
+                ));
+            }
+            (DisplayItem::from_state(context, name, *limit)?, Some(path))
+        } else {
+            (self.items.resolve(context).await?, None)
+        };
         let mut seen = HashSet::with_capacity(items.len());
         if items.iter().any(|item| !seen.insert(&item.key)) {
             return Err(laravel::Error::msg("display item keys must be unique"));
@@ -129,8 +147,10 @@ impl DisplayItems {
                 key: Some(keys.join(".")),
                 hidden: false,
                 hidden_when: None,
+                items_from: None,
                 props: Map::new(),
                 expressions: Map::new(),
+                surfaces: Map::new(),
                 schema: tree
                     .render_all(&tree.roots, &inside, inside.state())
                     .await?,
@@ -145,6 +165,7 @@ impl DisplayItems {
             props,
             nodes,
             SchemaLayout::default().with_overrides(Some(&self.grid), None),
+            items_from,
         ))
     }
 }

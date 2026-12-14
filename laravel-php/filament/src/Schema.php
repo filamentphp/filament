@@ -185,6 +185,11 @@ class Schema
             DisplayItems::validateComponent($component, $displayOnly);
             $component->validate();
             $component->validateFixedSchema();
+
+            foreach ($component->getSurfaces() as $surface) {
+                $surface->validate($component);
+            }
+
             $key = static::absoluteKey($parentKey, $component->getKey());
             static::checkKey($component->getKey() !== null && $component->getKey() !== '' ? $key : '', $keys);
             static::validateComponents($component->getSlots(), $key, $keys, $displayOnly);

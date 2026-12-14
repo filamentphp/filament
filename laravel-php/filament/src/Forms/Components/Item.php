@@ -20,6 +20,21 @@ class Item extends Component
         return $this->field->getItemType();
     }
 
+    public function getIndex(): int
+    {
+        return $this->index;
+    }
+
+    public function getItemIdentity(): ?string
+    {
+        return $this->field->getItemIdentity();
+    }
+
+    public function getSlots(): array
+    {
+        return $this->field->getItemSlots((string) $this->getKey(), $this->index);
+    }
+
     public function getSchema(?Context $context = null, array $parameters = []): Schema
     {
         if ($context !== null) {

@@ -57,7 +57,9 @@ func (i DisplayItems) Len() int {
 // Callbacks without form state, such as item limits, get an empty preview.
 func (c *Context) DisplayItemsFromState(path string) (DisplayItems, error) {
 	tree := c.where.tree
-	if tree == nil {
+	// An explicit example key would resolve here but wouldn't follow the
+	// enclosing row once a real key replaces it.
+	if tree == nil || tree.template != nil && hasTemplateItem(path) {
 		return DisplayItems{}, nil
 	}
 

@@ -556,6 +556,7 @@ func conformanceFixture() *filament.Panel {
 		schemaLayoutConformancePage(),
 		dynamicItemsConformancePage(),
 		sectionSlotsConformancePage(),
+		actionsConformancePage(),
 		entriesConformancePage(),
 		repeatableEntriesConformancePage(),
 		filament.NewPage("protected-defaults").Schema([]filament.Component{
@@ -2749,6 +2750,21 @@ func compileContract(t *testing.T, path string) map[string]*jsonschema.Schema {
 	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	// Each built-in branch already requires its own `type`. Test that
+	// constraint first so the validator doesn't recursively check every
+	// descendant against every mismatched branch, even for a valid page.
+	definitions := document.(map[string]any)["definitions"].(map[string]any)
+	builtIn := definitions["BuiltInSchemaComponent"].(map[string]any)
+	branches := builtIn["anyOf"].([]any)
+	for index, branch := range branches {
+		properties := branch.(map[string]any)["properties"].(map[string]any)
+		branches[index] = map[string]any{
+			"if":   map[string]any{"properties": map[string]any{"type": properties["type"]}},
+			"then": branch,
+			"else": false,
+		}
 	}
 
 	compiler := jsonschema.NewCompiler()

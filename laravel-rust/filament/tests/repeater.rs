@@ -5,10 +5,10 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::expression::state;
-use filament::forms::{Form, Repeater, Select, TextInput};
-use filament::schemas::{Component, CustomComponent, Section, TableColumn};
-use filament::{Alignment, Context, Page, Panel, Schema};
+use filament::expression::{state, when};
+use filament::forms::{Form, Repeater, RepeaterAction, Select, TextInput};
+use filament::schemas::{Component, CustomComponent, Section, TableColumn, Text, UnorderedList};
+use filament::{Alignment, Context, Page, Panel, Schema, Subject};
 use laravel::testing::prelude::*;
 use serde_json::{Map, Value};
 
@@ -198,6 +198,10 @@ async fn a_partial_item_refresh_checks_the_current_table_headers_but_a_leaf_refr
     let calls = Arc::new(AtomicUsize::new(0));
     let counting = Arc::clone(&calls);
     let members = Repeater::new("members")
+        .modify_add_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
+        .modify_delete_action_using(
+            |_, action| async move { Ok(action.requires_confirmation(true)) },
+        )
         .table(move |context: Context| {
             counting.fetch_add(1, Ordering::SeqCst);
             async move {
@@ -398,9 +402,9 @@ async fn mixed_collections_share_limits_and_defer_local_hooks() {
         .equals(
             "page.schema.0.props.localItems.fields",
             json!({
-                "data.teams": {"limit": 100, "add": true},
-                "data.teams.__fi__.members": {"limit": 7, "add": true},
-                "data.teams.__fi__.members.__fi__.scores": {"limit": 3, "add": true}
+                "data.teams": {"limit": 100, "mode": "create"},
+                "data.teams.__fi__.members": {"limit": 7, "mode": "create"},
+                "data.teams.__fi__.members.__fi__.scores": {"limit": 3, "mode": "create"}
             }),
         )
         .equals(
@@ -423,7 +427,7 @@ async fn mixed_collections_share_limits_and_defer_local_hooks() {
 }
 
 #[laravel::test]
-async fn callback_defaults_allow_local_removal_and_reordering_without_a_template() {
+async fn callback_defaults_leave_a_template_for_duplication_without_running_for_the_example() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&calls);
     let app = common::form_app(
@@ -436,12 +440,19 @@ async fn callback_defaults_allow_local_removal_and_reordering_without_a_template
                 })]),
             ]),
     );
-    app.get(PAGE).await.assert_ok().assert_inertia().equals(
-        "page.schema.0.props.localItems",
-        json!({
-            "limit": 500, "fields": {"members": {"limit": 100, "add": false}}
-        }),
-    );
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.localItems.fields.members",
+            json!({"limit": 100, "mode": "copy"}),
+        )
+        .equals("page.schema.0.props.localItems.state", json!({}))
+        .equals(
+            "page.schema.0.props.localItems.schema.0.schema.0.schema.0.props.name",
+            "members.__fi__.name",
+        );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     app.post(METHODS)
         .json(common::call(
@@ -456,42 +467,206 @@ async fn callback_defaults_allow_local_removal_and_reordering_without_a_template
 }
 
 #[laravel::test]
-async fn a_child_fill_transform_only_needs_a_request_for_new_rows() {
+async fn only_the_collection_whose_new_items_need_server_defaults_defers_addition() {
     let app = common::form_app(
-        Form::new("settings").schema([Repeater::new("members").simple(
-            TextInput::new("name").fill_using(|_, _| async { panic!("no real rows to transform") }),
-        )]),
+        Form::new("settings").schema([Repeater::new("teams").schema([
+            Component::from(TextInput::new("team").default("New team")),
+            Repeater::new("members")
+                .schema([
+                    Component::from(
+                        Section::new("Profile").state_path("data").schema([
+                            TextInput::new("name")
+                                .default("not transformed")
+                                .fill_using(|_, _| async { panic!("no real rows to transform") }),
+                            TextInput::new("role").default(when(
+                                state("name").is("Ada"),
+                                "lead",
+                                "member",
+                            )),
+                        ]),
+                    ),
+                    Repeater::new("tags")
+                        .simple(TextInput::new("tag").default("New"))
+                        .into(),
+                ])
+                .into(),
+        ])]),
     );
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.localItems.fields",
+            json!({
+                "teams": {"limit": 100, "mode": "create"},
+                "teams.__fi__.members": {"limit": 100, "mode": "copy"},
+                "teams.__fi__.members.__fi__.tags": {"limit": 100, "mode": "create"}
+            }),
+        )
+        .equals(
+            "page.schema.0.props.localItems.state",
+            json!({
+                "teams.__fi__.team": "New team",
+                "teams.__fi__.members": ["__fi__"],
+                "teams.__fi__.members.__fi__.tags": ["__fi__"],
+                "teams.__fi__.members.__fi__.tags.__fi__.tag": "New"
+            }),
+        );
+}
+
+#[laravel::test]
+async fn a_bound_form_keeps_layout_positions_without_rerendering_unrelated_content() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let subject = Subject::of::<Value>().resolve_using(move |_| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        async { Ok(json!({"members":[{"name":"private"}]})) }
+    });
+    let counted = Arc::clone(&calls);
+    let notice = CustomComponent::new("notice", move |_: Context| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        async { Ok(json!({"title":"Read me"})) }
+    });
+    let counted = Arc::clone(&calls);
+    let title = TextInput::new("title")
+        .disabled(true)
+        .label(move |_: Context| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            async { Ok("Title".to_owned()) }
+        });
+    let app = common::form_app(
+        Form::new("settings").subject(subject).schema([
+            Component::from(title),
+            UnorderedList::new().schema([Text::new("One")]).into(),
+            Section::new("Data")
+                .key("details")
+                .state_path("data")
+                .header([notice])
+                .schema([
+                    Component::from(Text::new("Names")),
+                    Repeater::new("members")
+                        .simple(TextInput::new("name"))
+                        .into(),
+                    Repeater::new("manual")
+                        .schema([CustomComponent::new(
+                            "server",
+                            async |_: Context| -> laravel::Result<Value> { panic!("no real rows") },
+                        )])
+                        .into(),
+                ])
+                .into(),
+        ]),
+    );
+    let response = app
+        .get(PAGE)
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert!(!response.to_string().contains("private"));
+    let local = &response["props"]["page"]["schema"][0]["props"]["localItems"];
+    assert_eq!(
+        local["fields"],
+        json!({
+            "data.members": {"limit": 100, "mode": "create"},
+            "data.manual": {"limit": 100, "mode": "existing"}
+        })
+    );
+    assert_eq!(local["state"], json!({"data.members.__fi__.name": ""}));
+    let schema = &local["schema"];
+    assert_eq!(
+        schema[2]["props"],
+        response["props"]["page"]["schema"][0]["schema"][2]["props"]
+    );
+    let body = &schema[2]["schema"];
+    for (node, kind) in [
+        (&schema[0], "text-input"),
+        (&schema[1], "unordered-list"),
+        (&body[0], "slot"),
+        (&body[1], "text"),
+        (&body[3], "repeater"),
+    ] {
+        assert_eq!(*node, json!({"type": kind, "hidden": true, "props": {}}));
+    }
+    assert_eq!(
+        body[2]["schema"][0]["key"],
+        "settings.details.members.__fi__"
+    );
+}
+
+#[laravel::test]
+async fn server_controls_block_all_local_edits_only_in_their_own_branch() {
+    let app = common::form_app(Form::new("settings").schema(vec![
+            Repeater::new("records").record_identity(true),
+            Repeater::new("search").schema([Select::new("name")
+                .search_options_using(|_, _| async { panic!("not searching") })
+                .resolve_options_using(|_, _| async { panic!("no selection") })]),
+            Repeater::new("count").addable(|_: Context| async { Ok(false) }),
+            Repeater::new("insertion").add_between(|_: Context| async { Ok(true) }),
+            Repeater::new("deletion").deletable(|_: Context| async { panic!("no rows") }),
+            Repeater::new("copy").duplicable(|_: Context| async { panic!("no rows") }),
+            Repeater::new("position").reorderable(|_: Context| async { Ok(true) }),
+            Repeater::new("buttons").modify_move_up_action_using(
+                async |_, _| -> laravel::Result<Component> { panic!("no real rows") },
+            ),
+        ]));
+    let server = json!({"limit": 100, "mode": "server"});
     app.get(PAGE).await.assert_ok().assert_inertia().equals(
         "page.schema.0.props.localItems",
         json!({
-            "limit": 500, "fields": {"members": {"limit": 100, "add": false}}
+            "limit": 500,
+            "fields": {
+                "records": {"limit": 100, "mode": "existing"},
+                "search": {"limit": 100, "mode": "existing"},
+                "count": server,
+                "insertion": server,
+                "deletion": server,
+                "copy": server,
+                "position": server,
+                "buttons": server
+            }
         }),
     );
 }
 
 #[laravel::test]
+async fn restoring_a_default_button_allows_item_templates_again() {
+    let field = Repeater::new("members")
+        .modify_delete_action_using(
+            |_, action| async move { Ok(action.requires_confirmation(true)) },
+        )
+        .reset_action(RepeaterAction::Delete);
+    common::form_app(Form::new("settings").schema([field]))
+        .get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.localItems.fields.members.mode",
+            "create",
+        );
+}
+
+#[laravel::test]
 async fn unsupported_item_settings_keep_server_edits_without_probing_empty_rows() {
     for field in vec![
-        Repeater::new("members").live(true),
         Repeater::new("members").item_limit(0),
-        Repeater::new("members").record_identity(true),
-        Repeater::new("members").deletable(|_: Context| async { panic!("guard") }),
+        Repeater::new("members").addable(|_: Context| async { Ok(false) }),
         Repeater::new("members").schema(|_: Context| async { Ok(Schema::default()) }),
         Repeater::new("members").schema([TextInput::new("secret").hidden(true).default("private")]),
-        Repeater::new("members").schema([
-            TextInput::new("name").placeholder(|_: Context| async { panic!("placeholder") })
-        ]),
+        Repeater::new("members").schema([Section::new("Fields")
+            .header(async |_: Context| -> laravel::Result<Schema> { panic!("no rows") })]),
         Repeater::new("members")
             .schema([TextInput::new("name"), TextInput::new("name").key("again")]),
         Repeater::new("teams").schema([
             Component::from(Repeater::new("members")),
             TextInput::new("members.name").into(),
         ]),
-        Repeater::new("members")
-            .schema([Select::new("role").options(|_: Context| async { panic!("options") })]),
-        Repeater::new("members").schema([CustomComponent::new("section", ())]),
-    ] {
+    ]
+    .into_boxed_slice()
+    {
         let app = common::form_app(Form::new("settings").schema([field]));
         app.get(PAGE)
             .await

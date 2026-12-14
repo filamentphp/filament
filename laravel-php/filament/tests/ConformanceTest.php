@@ -19,6 +19,8 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\ActionGroup;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -26,6 +28,7 @@ use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\Gap;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
+use Filament\Schemas\Modal;
 use Filament\Schemas\TableColumn;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -421,6 +424,7 @@ class ConformanceFixture
             static::dynamicItemsPage(),
             static::repeaterSimplePage(),
             static::sectionSlotsPage(),
+            static::actionsPage(),
             Page::make('text-colors')->schema([static::textColors()]),
             static::customColors(),
             static::entriesPage(),
@@ -452,6 +456,20 @@ class ConformanceFixture
                     ? [RepeatableEntry::make('teams')->schema([TextEntry::make('name')])]
                     : [Text::make('Empty')]),
             ])),
+            Form::make('mixed')->schema([
+                TextInput::make('owner')->disabled()->label(static fn (): string => 'Owner'),
+                Repeater::make('contacts')->schema([TextInput::make('name')->default('New')]),
+                Repeater::make('codes')->schema([TextInput::make('code')->default(static fn (): string => 'Generated')]),
+                Repeater::make('records')->recordIdentity(),
+                Repeater::make('approvals')->deletable(static fn (): bool => true),
+                Repeater::make('steps')->reorderable(static fn (): bool => true),
+            ]),
+            Form::make('pinned')->fillUsing(static fn (): array => ['contacts' => [['name' => 'Ada']]])
+                ->schema(Schema::make()->fromState()->components([
+                    Repeater::make('contacts')->schema([TextInput::make('name')]),
+                    Repeater::make('teams')->schema([TextInput::make('title')]),
+                    RepeatableEntry::make('teams')->schema([TextEntry::make('/contacts.0.name')]),
+                ])),
         ]));
     }
 
@@ -1618,6 +1636,131 @@ class ConformanceFixture
                 ]),
             Form::make('other')->schema([TextInput::make('first')->default('Separate')]),
         ]));
+    }
+
+    protected static function actionsPage(): Page
+    {
+        $rename = static function (Context $context, Action $action, array $data): bool {
+            $context->set('title', $data['title']);
+
+            if ($data['title'] === 'Cancel') {
+                $action->cancel();
+            }
+
+            return false;
+        };
+
+        return Page::make('actions')->schema([
+            Action::make('viewProjects')->link()->color(static fn (): string => 'navy')->url('/admin/projects'),
+            Form::make('settings')->schema([
+                TextInput::make('title'),
+                TextInput::make('other')->required(),
+                Action::make('reset')->iconButton()->icon('trash')->color('danger')
+                    ->modal(Modal::make()
+                        ->modifySubmitActionUsing(static fn (Action $action): Action => $action->link())
+                        ->extraFooterActions([
+                            Action::make('delete')->requiresConfirmation()->cancelParentActions('reset')->cancelParentActionsOnClose()
+                                ->action(static fn (): bool => true),
+                        ]))
+                    ->requiresConfirmation(Expression::state('title')->is('Draft'))
+                    ->modal(static fn (Modal $modal): Modal => $modal->heading('Reset title?'))
+                    ->action(static function (Context $context): bool {
+                        $context->set('title', 'Reset');
+
+                        return true;
+                    }),
+                Action::make('editTitle')
+                    ->color(Expression::when(Expression::state('title')->is('Draft'), then: 'success', otherwise: 'warning'))
+                    ->modal(Modal::make()->slideOver()->lazy(false)->unsavedChangesAlert()->closeAfterSubmit(false)
+                        ->alignment(Alignment::Center)->slideOverPosition('start')
+                        ->stickyHeader()->stickyFooter()->closeButton(false)->closeByClickingAway(false)
+                        ->closeByEscaping(false)->autofocus(false)->icon('pencil')->eyebrow('Settings')
+                        ->footer([
+                            Action::make('apply')->submit(),
+                            Action::make('cancel')->close(),
+                            Action::make('review')->requiresConfirmation()->validateParentForm()->action(static function (Context $context, array $parentData): string {
+                                $context->set('title', 'Reviewed');
+
+                                return $parentData['title'];
+                            }),
+                            Action::make('independent')->parentForm(false)->action(static fn (): bool => true),
+                        ]))
+                    ->schema([
+                        Section::make('Details')->schema(Schema::make()->fromState()->components([
+                            TextInput::make('title')->required()->label(static function (Context $context): string {
+                                abort_if($context->get('title') === 'Unrenderable', 403);
+
+                                return 'Title';
+                            }),
+                            TextEntry::make('title'),
+                            Section::make('Organization')->schema(static fn (Context $context): array => $context->get('title') === 'Business'
+                                ? [TextInput::make('company')->required()->default('Acme')]
+                                : []),
+                        ]))->afterStateUpdated(static fn (Context $context) => $context->set('title', ltrim($context->getString('title'), '#'))),
+                        Action::make('rename')->schema([TextInput::make('title')->required()])
+                            ->action(static function (Context $context, array $data, array $arguments): array {
+                                $previous = $context->get('title');
+                                $context->set('title', $data['title']);
+
+                                if ($data['title'] === 'Taken') {
+                                    throw ValidationException::withMessages(['title' => 'Unavailable']);
+                                }
+
+                                return ['previous' => $previous, 'mount' => (object) $arguments];
+                            }),
+                    ])
+                    ->fillForm(['title' => Expression::state('title')])
+                    ->modal(static fn (Modal $modal): Modal => $modal->width('lg'))
+                    ->action($rename),
+                Repeater::make('members')->schema([TextInput::make('name')])
+                    ->afterStateUpdated(static function (Context $context): void {
+                        $context->set('other', 'Changed');
+                    })
+                    ->deletable(static fn (Context $context): bool => $context->getItemIndex() !== 0)
+                    ->duplicable(static fn (Context $context): bool => $context->getItemKey() !== 'first')
+                    ->modifyAddActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
+                    ->modifyDeleteActionUsing(static fn (Action $action): Action => $action->label('Remove')->requiresConfirmation()),
+                Section::make('Locked')->disabled()->schema([
+                    Action::make('visit')->url('/admin')->disabled(Expression::state('title')->is('locked')),
+                ]),
+                Section::make('Draft')->schema(static fn (Context $context): array => $context->get('title') === 'Done' ? [] : [
+                    Action::make('finish')->action(static function (Context $context): void {
+                        $context->set('title', 'Done');
+                    }),
+                ])->afterStateUpdated(static function (Context $context): void {
+                    $context->set('other', 'Finished');
+                }),
+                ActionGroup::make('tools')->icon('plus')->color('warning')
+                    ->disabled(Expression::state('title')->is('Locked'))->schema([
+                        ActionGroup::make('reports')->buttonGroup()->schema([
+                            Action::make('export')->arguments(['format' => 'csv'])
+                                ->action(static function (Context $context, Action $action, array $arguments): mixed {
+                                    if (! array_key_exists('format', $arguments)) {
+                                        $context->set('title', 'Discarded');
+                                        $action->halt();
+                                    }
+
+                                    if ($arguments['format'] === 'review') {
+                                        $action->replace('preview', ['format' => 'csv']);
+                                    }
+
+                                    return $arguments['format'];
+                                }),
+                        ]),
+                    ]),
+            ]),
+            Section::make('History')->key('history')->surface('details', Modal::make()->key('v2')
+                ->schema(static fn (array $arguments): Schema => Schema::make()
+                    ->subject(['title' => $arguments['title'] ?? 'Unknown'])
+                    ->inlineLabel()
+                    ->components([
+                        Text::make($arguments['title'] ?? 'Unknown'),
+                        TextEntry::make('title'),
+                        Action::make('peek')->action(Method::make(static fn (): string => 'Read')),
+                        Action::make('archive')->action(static fn (): string => 'Archived'),
+                    ]))),
+            Action::make('settings.preview')->action(Method::make(static fn (): string => 'Preview')),
+        ]);
     }
 
     protected static function sectionSlotsPage(): Page

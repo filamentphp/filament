@@ -82,21 +82,34 @@ func (f *formSettings) runHooks(ctx *Context, key string, updated []string, old 
 // changed, or the component at an absolute key, whose writing method ran,
 // such as a repeater's add.
 type change struct {
-	path      string
-	component string
+	path       string
+	components []*entry
+	// Track the hooked levels around each start even when a validating
+	// action must wait for field changes to bubble before it can write.
+	pendingMethod bool
+	ran           [][2]int
 }
 
 // starts returns, for each component that holds the change now, it and the
 // components around it, innermost first: those around each shown, enabled
 // field at the path, or the component at the key and those around it.
 func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
-	if c.component != "" {
-		index := resolved.indexOf(c.component)
-		if index < 0 {
-			return nil, nil
+	if len(c.components) > 0 {
+		for _, previous := range c.components {
+			index := resolved.indexOf(previous.key)
+			// A fixed layout can be reused across items. Match the same
+			// instance in the same keyed scope, not a replacement at its position.
+			if settings := settingsOf(previous.component); previous.key == "" && settings != nil {
+				index = slices.IndexFunc(resolved.entries, func(current entry) bool {
+					return settingsOf(current.component) == settings && slices.Equal(current.keys, previous.keys) && slices.Equal(current.container, previous.container)
+				})
+			}
+			if index >= 0 {
+				return [][]int{append([]int{index}, resolved.ancestors(index)...)}, nil
+			}
 		}
 
-		return [][]int{append([]int{index}, resolved.ancestors(index)...)}, nil
+		return nil, nil
 	}
 
 	var starts [][]int
@@ -132,10 +145,6 @@ func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
 // another at that level. Hooks that keep adding
 // components with hooks around a change fail the request.
 func (f *formSettings) runBubbled(ctx *Context, key string, changed []change) error {
-	// ran holds each run component, as the change, which component holding
-	// it, and how many hooked components outside it.
-	var ran [][3]int
-
 	runs, limit := 0, -1
 
 	for {
@@ -173,9 +182,12 @@ func (f *formSettings) runBubbled(ctx *Context, key string, changed []change) er
 		var pending []int
 
 		for _, held := range chains {
+			if changed[held.change].pendingMethod {
+				continue
+			}
 			for level, index := range held.chain {
 				entry := &resolved.entries[index]
-				if entry.hook() == nil || slices.Contains(ran, [3]int{held.change, held.start, level}) {
+				if slices.Contains(changed[held.change].ran, [2]int{held.start, level}) {
 					continue
 				}
 
@@ -208,7 +220,7 @@ func (f *formSettings) runBubbled(ctx *Context, key string, changed []change) er
 		for _, held := range chains {
 			for level, index := range held.chain {
 				if index == next {
-					ran = append(ran, [3]int{held.change, held.start, level})
+					changed[held.change].ran = append(changed[held.change].ran, [2]int{held.start, level})
 				}
 			}
 		}

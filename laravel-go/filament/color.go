@@ -1,5 +1,12 @@
 package filament
 
+import (
+	"fmt"
+	"regexp"
+)
+
+var colorName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
 // Color names a semantic color, a Tailwind palette or a custom stylesheet color.
 type Color string
 
@@ -42,3 +49,16 @@ const (
 	ColorNeutral Color = "neutral"
 	ColorStone   Color = "stone"
 )
+
+// ColorProp validates a color and retains its browser expression.
+func ColorProp(ctx *Context, setting Prop[Color], component string) (any, error) {
+	color, err := setting.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !colorName.MatchString(string(color)) {
+		return nil, fmt.Errorf("filament: unsupported %s color [%q]", component, color)
+	}
+
+	return ResolvedProp(color, setting), nil
+}

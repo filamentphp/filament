@@ -33,8 +33,11 @@
         @apply min-w-0 flex-1 basis-64;
     }
 
+    /* Level with the control, even when a message shows under it. */
     & > .fi-fo-repeater-item-actions {
-        @apply ms-auto max-w-full;
+        @apply ms-auto max-w-full flex-wrap items-center;
+
+        min-height: var(--fi-control-min-height);
     }
 
     & > .fi-sc > .fi-sc-item > * > .fi-fo-field-label {
@@ -43,59 +46,26 @@
 }
 
 .fi-fo-repeater-item-actions {
-    @apply flex flex-wrap items-center justify-end gap-1;
+    @apply gap-fi-action flex flex-wrap items-center justify-end;
+
+    & > .fi-sc {
+        @apply block;
+
+        & > .fi-sc-item > .fi-sc {
+            @apply block;
+        }
+    }
 }
 
 .fi-repeatable-table-actions > .fi-fo-repeater-item-actions {
-    @container fi-repeatable (width >= 36rem) {
-        @apply w-max;
-    }
-}
-
-.fi-fo-repeater-item-action {
-    @apply rounded-fi text-fi-muted inline-flex items-center justify-center p-0;
-
-    min-width: var(--fi-control-min-height);
     min-height: var(--fi-control-min-height);
-    border: 0;
-    background: transparent;
-    cursor: pointer;
-    transition:
-        background-color var(--fi-motion-duration) var(--fi-motion-easing),
-        color var(--fi-motion-duration) var(--fi-motion-easing),
-        transform var(--fi-motion-duration) var(--fi-motion-easing);
 
-    & > svg {
-        @apply size-5;
+    @container fi-repeatable (width >= 36rem) {
+        @apply w-max whitespace-nowrap;
     }
 
-    &[data-color='danger'] {
-        @apply text-fi-danger;
-    }
-
-    &:hover:not([data-disabled]) {
-        @apply bg-fi-hover;
-
-        &[data-color='gray'] {
-            @apply text-fi-text;
-        }
-    }
-
-    &:focus-visible {
-        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
-        outline-offset: var(--fi-focus-offset);
-    }
-
-    &:active:not([data-disabled]) {
-        transform: translateY(var(--fi-button-press-offset));
-    }
-
-    &[data-disabled] {
-        cursor: default;
-
-        & > svg {
-            opacity: var(--fi-opacity-disabled);
-        }
+    @container fi-repeatable (36rem <= width < 46rem) {
+        @apply max-w-40;
     }
 }
 

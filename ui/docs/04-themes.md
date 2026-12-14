@@ -161,7 +161,8 @@ Caption, body, title, large text, extra-large text and heading sizes default to 
 | `--fi-field-gap`, `--fi-schema-gap`, `--fi-section-padding`, `--fi-group-spacing`, `--fi-action-gap`, `--fi-page-padding` | Spacing for fields, schemas, sections, repeater items, actions and pages, scaled by layout density. |
 | `--fi-content-width`, `--fi-select-max-height` | Maximum panel content width, following `--container-7xl` with an `80rem` fallback, and select popup height, defaulting to `15rem`. The popup also respects UI SDK's available viewport height. Neither scales with density. |
 | `--fi-corner-radius` | Shared rounding baseline, following `--radius-md` with a `0.375rem` fallback. Inputs, buttons, navigation tracks and dropdown overlays share this shape. |
-| `--fi-surface-radius`, `--fi-overlay-radius`, `--fi-modal-radius` | Corner radii for cards and repeater items, dropdowns and modals. The modal role is reserved for future components. |
+| `--fi-surface-radius`, `--fi-overlay-radius`, `--fi-modal-radius` | Corner radii for cards and repeater items, dropdowns and modals. |
+| `--fi-backdrop-bg` | The dimmed background behind a modal. |
 | `--fi-option-radius`, `--fi-small-radius` | Options default to the overlay radius minus list padding, clamped at zero. The small radius is half the baseline, shared by badges and embedded clear/remove buttons. |
 | `--fi-control-shadow`, `--fi-surface-shadow`, `--fi-raised-shadow`, `--fi-overlay-shadow`, `--fi-modal-shadow` | Five elevation roles, with dark-mode highlights designed separately. Raised items sit inside recessed tracks; overlays float above content. The modal role is reserved for modal components. Use `0 0 0 0 transparent` for flat surfaces so composed focus halos remain valid; `none` can't appear in a comma-separated shadow list. |
 | `--fi-button-edge-shadow` | The solid button's inset top highlight and darker inner edge, separate from its elevation. |

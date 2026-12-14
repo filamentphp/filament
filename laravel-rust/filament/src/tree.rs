@@ -23,7 +23,7 @@ use crate::forms::{
 use crate::infolists::EntryScope;
 use crate::props::{Prop, Props};
 use crate::schemas::{
-    Component, CustomComponent, Inner, Method, Node, NodeProps, Responsive, SchemaLayout,
+    Component, CustomComponent, Inner, Method, Node, NodeProps, SchemaLayout, Surfaces,
 };
 use crate::subject::{Scope, Subjects};
 use crate::{Context, Schema};
@@ -53,6 +53,9 @@ pub(crate) struct Entry {
     pub(crate) component: Option<Component>,
     /// A repeater item's key.
     pub(crate) item: Option<String>,
+    item_scope: Option<Arc<(String, usize)>>,
+    /// The item's schema size before adding action slots, which aren't table cells.
+    item_component_count: usize,
     /// The absolute key, or `None` for a component without a key.
     pub(crate) key: Option<String>,
     /// The levels of the absolute key of the keyed components around it, which its relative
@@ -98,6 +101,8 @@ impl Entry {
             item_scopes: Arc::default(),
             component: component.cloned(),
             item: None,
+            item_scope: None,
+            item_component_count: 0,
             key: None,
             keys: keys.to_vec(),
             container: container.to_vec(),
@@ -114,10 +119,16 @@ impl Entry {
     }
 
     fn context(&self, context: &Context) -> Context {
-        context
+        let context = context
             .at(&self.container)
             .with_subject(self.subject.clone())
-            .with_entry_scope(&self.defaults)
+            .with_entry_scope(&self.defaults);
+        if let Some((key, index)) = self.item_scope.as_deref()
+            && matches!(self.component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.uses_item_context)
+        {
+            return context.with_item(key, *index);
+        }
+        context
     }
 
     /// Only an owned relationship changes a persistent record's scope. A layout's
@@ -207,6 +218,34 @@ impl Entry {
         }
     }
 
+    fn surfaces(&self) -> Option<&Surfaces> {
+        match &*self.component.as_ref()?.0 {
+            Inner::Node(node) => Some(&node.surfaces),
+            Inner::Field(field) => Some(&field.base().surfaces),
+            Inner::Form(form) => Some(&form.surfaces),
+        }
+    }
+
+    pub(crate) fn method(&self, name: &str) -> Option<Method> {
+        self.surfaces()?
+            .method(name)
+            .or_else(|| self.methods().remove(name))
+    }
+
+    fn field_slots(
+        &self,
+        field: &dyn Field,
+        mode: Mode<'_>,
+        item: Option<(&str, usize, usize)>,
+    ) -> Vec<Component> {
+        match mode {
+            Mode::Static => Vec::new(),
+            Mode::Live { context, state, .. } => {
+                field.slots(&self.context(context).with_state(state.snapshot()), item)
+            }
+        }
+    }
+
     /// The frontend type of the component, which problems name it by.
     pub(crate) fn kind(&self) -> &str {
         match self.component.as_ref().map(|component| &*component.0) {
@@ -243,6 +282,21 @@ pub(crate) struct Inherited {
     pub(crate) renders_hidden: bool,
     pub(crate) locked: bool,
     pub(crate) disabled_when: Vec<Value>,
+}
+
+impl Inherited {
+    pub(crate) fn disabled_expression(&self, own: &OwnFlags) -> Option<Value> {
+        if self.locked || own.disabled && own.disabled_when.is_none() {
+            return None;
+        }
+        let mut expressions = self.disabled_when.clone();
+        expressions.extend(own.disabled_when.clone());
+        match expressions.len() {
+            0 => None,
+            1 => expressions.pop(),
+            _ => Some(json!({"any": expressions})),
+        }
+    }
 }
 
 /// A field's settings for one request and state, and how the components around it and its own
@@ -507,6 +561,20 @@ impl Tree {
         ancestors
     }
 
+    pub(crate) fn identities(&self, index: usize, state: &FormState) -> Map<String, Value> {
+        self.ancestors(index)
+            .into_iter()
+            .filter_map(|ancestor| {
+                let item = &self.entries[ancestor];
+                item.item.as_ref()?;
+                let identity = self.entries[item.parent?].field()?.item_identity()?;
+                let path = format!("{}.{identity}", item.path.as_ref()?);
+                let value = state.get(&path);
+                Some((path, value))
+            })
+            .collect()
+    }
+
     /// Whether a component around the entry `index`, such as a section or a repeater, is
     /// hidden, and whether one is disabled, for `state`, and how the browser follows them.
     pub(crate) async fn inherited(
@@ -565,7 +633,13 @@ impl Tree {
             _ => return Ok(OwnFlags::default()),
         };
 
-        if let (Some(hidden), Some(disabled)) = (hidden.value(), disabled.value()) {
+        let authorized = match entry.component.as_ref().map(|component| &*component.0) {
+            Some(Inner::Node(node)) => node.authorized.as_ref(),
+            _ => None,
+        };
+        if authorized.is_none()
+            && let (Some(hidden), Some(disabled)) = (hidden.value(), disabled.value())
+        {
             return Ok(OwnFlags {
                 hidden: *hidden,
                 disabled: *disabled,
@@ -580,20 +654,29 @@ impl Tree {
         }
 
         let context = self.at(context, index);
-        let flags = OwnFlags {
-            hidden: match self.hidden_by_closure.get(&index) {
-                Some(hidden) if remembered => *hidden,
-                // A closure runs without the withheld paths, as `browser_paths()` runs it, since
-                // they depend on it. An expression reads them as the browser does.
-                _ if !hidden.is_expression() => {
-                    let without = context.with_paths(Arc::clone(&self.items), None);
-                    hidden.resolve_in(&without, state).await?
-                }
-                _ => hidden.resolve_in(&context, state).await?,
-            },
-            disabled: disabled.resolve_in(&context, state).await?,
-            hidden_when: hidden.expression_at(&entry.container),
-            disabled_when: disabled.expression_at(&entry.container),
+        let flags = if let Some(authorized) = authorized
+            && !authorized.resolve_in(&context, state).await?
+        {
+            OwnFlags {
+                hidden: true,
+                ..OwnFlags::default()
+            }
+        } else {
+            OwnFlags {
+                hidden: match self.hidden_by_closure.get(&index) {
+                    Some(hidden) if remembered => *hidden,
+                    // A closure runs without the withheld paths, as `browser_paths()` runs it, since
+                    // they depend on it. An expression reads them as the browser does.
+                    _ if !hidden.is_expression() => {
+                        let without = context.with_paths(Arc::clone(&self.items), None);
+                        hidden.resolve_in(&without, state).await?
+                    }
+                    _ => hidden.resolve_in(&context, state).await?,
+                },
+                disabled: disabled.resolve_in(&context, state).await?,
+                hidden_when: hidden.expression_at(&entry.container),
+                disabled_when: disabled.expression_at(&entry.container),
+            }
         };
 
         if remembered {
@@ -896,6 +979,7 @@ impl Tree {
                     })?;
                 let inside = at
                     .at(&[entry.container.as_slice(), std::slice::from_ref(&item)].concat())
+                    .with_item(&item, entry.item_scope.as_ref().expect("item scope").1)
                     .with_state(state.snapshot());
                 let mut props = field.item_props(&inside).await?;
                 props.values.insert("item".to_owned(), json!(item));
@@ -904,15 +988,13 @@ impl Tree {
                 return Ok(Node {
                     kind: field.item_kind().to_owned(),
                     key: entry.key.clone(),
-                    hidden: false,
-                    hidden_when: None,
                     expressions: props.expressions,
                     props: props.values,
                     schema: self.render_all(&entry.children, context, state).await?,
                     schema_layout: entry
                         .schema_layout
                         .with_overrides(field.base().item_columns.as_ref(), field.base().item_gap),
-                    column_span: Responsive::default(),
+                    ..Node::default()
                 });
             };
 
@@ -922,31 +1004,34 @@ impl Tree {
 
                     // The browser hides and shows a component an `Expression` hides, so it needs its
                     // props and those of the components inside it.
-                    if self.inherited(index, context, state).await?.renders_hidden
-                        || own.hidden && own.hidden_when.is_none()
-                    {
+                    let inherited = self.inherited(index, context, state).await?;
+                    if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
                         return Ok(Node {
                             kind: node.kind.clone(),
                             key: entry.key.clone(),
                             hidden: true,
-                            hidden_when: None,
-                            props: Map::new(),
-                            expressions: Map::new(),
-                            schema: Vec::new(),
-                            schema_layout: SchemaLayout::default(),
-                            column_span: Responsive::default(),
+                            ..Node::default()
                         });
                     }
 
-                    let (props, schema, schema_layout) = self
+                    let (mut props, schema, schema_layout, items_from) = self
                         .render_content(node, entry, &at, context, state)
                         .await?;
 
+                    if node.is_action {
+                        props = props.insert("disabled", own.disabled || inherited.disabled);
+                        if let Some(expression) = inherited.disabled_expression(&own) {
+                            props.expressions.insert("disabled".to_owned(), expression);
+                        }
+                    }
+
                     Ok(Node {
                         kind: node.kind.clone(),
+                        surfaces: node.surfaces.render(&at.sharing(state)).await?,
                         key: entry.key.clone(),
                         hidden: false,
                         hidden_when: own.hidden_when,
+                        items_from,
                         props: props.values,
                         expressions: props.expressions,
                         schema,
@@ -973,13 +1058,17 @@ impl Tree {
                             field
                                 .validate_item_schema(schema.components.len(), Some(&node.props))?;
                         } else if entry.dynamic {
-                            for item in &entry.children {
-                                field.validate_item_schema(
-                                    self.entries[*item].children.len(),
-                                    Some(&node.props),
-                                )?;
+                            for &index in &entry.children {
+                                let item = &self.entries[index];
+                                if item.item.is_some() {
+                                    field.validate_item_schema(
+                                        item.item_component_count,
+                                        Some(&node.props),
+                                    )?;
+                                }
                             }
                         }
+                        node.surfaces = field.base().surfaces.render(&at.sharing(state)).await?;
                         node.schema = self.render_all(&entry.children, context, state).await?;
                     }
 
@@ -996,8 +1085,9 @@ impl Tree {
         at: &Context,
         context: &Context,
         state: &FormState,
-    ) -> laravel::Result<(Props, Vec<Node>, SchemaLayout)> {
+    ) -> laravel::Result<(Props, Vec<Node>, SchemaLayout, Option<String>)> {
         let props = match &node.props {
+            NodeProps::Invalid(error) => return Err(laravel::Error::msg(*error)),
             NodeProps::Static(props) => props.clone().into(),
             NodeProps::Render(render) => render(at.with_state(state.snapshot())).await?,
         };
@@ -1010,7 +1100,7 @@ impl Tree {
         let layout = entry
             .schema_layout
             .with_overrides(node.columns.as_ref(), node.gap);
-        Ok((props, schema, layout))
+        Ok((props, schema, layout, None))
     }
 }
 
@@ -1145,6 +1235,17 @@ pub(crate) async fn resolve<'a>(
             return Err(laravel::Error::msg(format!(
                 "more than one component has the key `{key}`"
             )));
+        }
+        if let Some(surfaces) = entry.surfaces()
+            && !surfaces.is_empty()
+        {
+            surfaces
+                .validate(
+                    entry.key.as_deref(),
+                    &entry.methods(),
+                    matches!(mode, Mode::Static),
+                )
+                .await?;
         }
 
         if entry.field().is_some()
@@ -1323,10 +1424,13 @@ fn with(levels: &[String], level: &str) -> Vec<String> {
     levels
 }
 
-fn push(entries: &mut Vec<Entry>, entry: Entry) -> usize {
+fn push(entries: &mut Vec<Entry>, mut entry: Entry) -> usize {
     let index = entries.len();
 
     if let Some(parent) = entry.parent {
+        if entry.field().is_none() && entry.item_scope.is_none() {
+            entry.item_scope.clone_from(&entries[parent].item_scope);
+        }
         entries[parent].children.push(index);
     }
 
@@ -1353,6 +1457,10 @@ fn walk<'f>(
             .enumerate()
         {
             let location = match parent {
+                // A collection's slot at position zero and its item keyed `0` are distinct.
+                Some(parent) if entries[parent].field().is_some() => {
+                    format!("{}/@{position}", entries[parent].location)
+                }
                 Some(parent) => format!("{}/{position}", entries[parent].location),
                 None => position.to_string(),
             };
@@ -1364,7 +1472,9 @@ fn walk<'f>(
 
             let mut here = Entry::new(Some(component), keys, state, location.clone(), parent);
             here.may_submit_when_hidden = children.may_submit_when_hidden;
-            let slot = position < children.slots.len();
+            // Item actions use the resolved item's subject and defaults, just like its guards.
+            let slot = position < children.slots.len()
+                && parent.is_none_or(|parent| entries[parent].item.is_none());
             here.from_dynamic_schema = parent.is_some_and(|parent| {
                 entries[parent].from_dynamic_schema || (!slot && entries[parent].dynamic)
             });
@@ -1398,6 +1508,9 @@ fn walk<'f>(
 
             match &*component.0 {
                 Inner::Node(node) => {
+                    if let NodeProps::Invalid(error) = node.props {
+                        return Err(laravel::Error::msg(error));
+                    }
                     walk_node(entries, node, here, keys, state, mode).await?;
                 }
                 Inner::Form(form) => {
@@ -1425,20 +1538,7 @@ fn walk<'f>(
                     }
                 }
                 Inner::Field(field) => {
-                    let field_keys = with(keys, field.key());
-                    let field_state = with(state, field.name());
-                    let absolute = field_keys.join(".");
-                    let path = field_state.join(".");
-                    let index = push(
-                        entries,
-                        Entry {
-                            key: Some(absolute.clone()),
-                            path: Some(path.clone()),
-                            ..here
-                        },
-                    );
-
-                    walk_items(entries, index, &**field, &field_keys, &field_state, mode).await?;
+                    walk_field(entries, &**field, here, keys, state, mode).await?;
                 }
             }
         }
@@ -1479,9 +1579,9 @@ fn check_component(
             "display items cannot contain fields or forms",
         ));
     };
-    if !node.methods.is_empty() {
+    if node.is_action || !node.methods.is_empty() || !node.surfaces.is_empty() {
         return Err(laravel::Error::msg(
-            "display items cannot contain component methods",
+            "display items cannot contain actions, component methods or surfaces",
         ));
     }
     Ok(())
@@ -1677,17 +1777,53 @@ async fn hidden_while_resolving(
     Ok(false)
 }
 
+async fn walk_field(
+    entries: &mut Vec<Entry>,
+    field: &dyn Field,
+    here: Entry,
+    keys: &[String],
+    state: &[String],
+    mode: Mode<'_>,
+) -> laravel::Result<()> {
+    if !field.base().surfaces.is_empty() && field.key().is_empty() {
+        return Err(laravel::Error::msg("a surface owner needs a key"));
+    }
+    let keys = with(keys, field.key());
+    let state = with(state, field.name());
+    let index = push(
+        entries,
+        Entry {
+            key: Some(keys.join(".")),
+            path: Some(state.join(".")),
+            ..here
+        },
+    );
+    let Some(schema) = field.item_schema() else {
+        return Ok(());
+    };
+    let slots = entries[index].field_slots(field, mode, None);
+    if !slots.is_empty() {
+        let body = Schema::default();
+        let children = Children::new(
+            &slots,
+            &body,
+            &entries[index].defaults,
+            entries[index].may_submit_when_hidden,
+        );
+        walk(entries, &children, &keys, &state, Some(index), mode).await?;
+    }
+    walk_items(entries, index, field, schema, &keys, &state, mode).await
+}
+
 async fn walk_items(
     entries: &mut Vec<Entry>,
     index: usize,
     field: &dyn Field,
+    schema: &Prop<Schema>,
     keys: &[String],
     path: &[String],
     mode: Mode<'_>,
 ) -> laravel::Result<()> {
-    let Some(schema) = field.item_schema() else {
-        return Ok(());
-    };
     if let (Mode::Static, Some(schema)) = (mode, schema.value()) {
         field.validate_item_schema(schema.components.len(), None)?;
     }
@@ -1708,6 +1844,7 @@ async fn walk_items(
         && hidden_while_resolving(entries, index, mode).await?
         && !may_submit_when_hidden;
 
+    let count = items.len();
     // Browser item keys identify form state, never a branch of a subject.
     let mut inherited = entries[index].defaults.clone();
     if field.base().has_relationship() {
@@ -1758,13 +1895,16 @@ async fn walk_items(
                     .await?
             }
         };
-        let children = Children::new(&[], &schema, &inherited, may_submit_when_hidden);
+        let slots = entries[index].field_slots(field, mode, Some((&item, position, count)));
+        let children = Children::new(&slots, &schema, &inherited, may_submit_when_hidden);
         let item_index = push(
             entries,
             Entry {
                 subject,
                 defaults: children.defaults.clone(),
                 item: Some(item.clone()),
+                item_scope: Some(Arc::new((item.clone(), position))),
+                item_component_count: schema.components.len(),
                 key: Some(item_keys.join(".")),
                 path: Some(item_state.join(".")),
                 dynamic,

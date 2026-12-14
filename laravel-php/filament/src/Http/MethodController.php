@@ -39,23 +39,45 @@ class MethodController
         $decoded = json_decode($request->getContent(), associative: true, depth: 65, flags: JSON_THROW_ON_ERROR);
         abort_if(count($decoded, COUNT_RECURSIVE) > 1000, 413, 'The POST data is too large.');
 
-        $data = get_object_vars($body);
         $maxBytes = static function (string $attribute, mixed $value, Closure $fail): void {
             if (is_string($value) && strlen($value) > 1024) {
                 $fail("The {$attribute} field must not be greater than 1024 bytes.");
             }
         };
-        Validator::make($data, [
-            'component' => ['required', 'string', $maxBytes],
-            'method' => ['required', 'string', $maxBytes],
-            'updated' => ['bail', 'sometimes', 'nullable', 'array', 'list'],
-            'updated.*' => ['string'],
-        ])->validate();
+        $target = $body;
+        $depth = 0;
 
-        foreach (['arguments', 'state', 'old'] as $name) {
-            if (isset($data[$name]) && ! $data[$name] instanceof stdClass) {
-                throw ValidationException::withMessages([$name => "The {$name} field must be an object."]);
+        while (true) {
+            $data = get_object_vars($target);
+            Validator::make($data, [
+                'component' => ['required', 'string', $maxBytes],
+                'method' => ['required', 'string', $maxBytes],
+                'updated' => ['bail', 'sometimes', 'nullable', 'array', 'list'],
+                'updated.*' => ['string'],
+            ])->validate();
+
+            foreach (['arguments', 'state', 'old'] as $name) {
+                if (isset($data[$name]) && ! $data[$name] instanceof stdClass) {
+                    throw ValidationException::withMessages([$name => "The {$name} field must be an object."]);
+                }
             }
+
+            $arguments = $data['arguments'] ?? null;
+
+            if (! $arguments instanceof stdClass || ! in_array($data['method'], ['surface', 'readSurface', 'applySurface', 'prepareSurface'], true)) {
+                break;
+            }
+
+            if (isset($arguments->mount) && ! $arguments->mount instanceof stdClass) {
+                throw ValidationException::withMessages(['mount' => 'The mount field must be an object.']);
+            }
+
+            if ($data['method'] === 'prepareSurface' || ! ($arguments->request ?? null) instanceof stdClass) {
+                break;
+            }
+
+            $target = $arguments->request;
+            $depth++;
         }
 
         $decoded['arguments'] ??= [];
@@ -64,22 +86,30 @@ class MethodController
         $decoded['updated'] ??= [];
 
         // Associative decoding loses the distinction between an empty object and an explicit empty list.
-        $decoded['wireState'] = (array) ($body->state ?? []);
+        $context = app(Context::class, ['request' => $request]);
+        $context->wireRequest = $body;
 
         /** @var Panel $panel */
         $panel = app('filament.panels.' . $filamentPanel);
 
         // A hook, rendering or JSON encoding can fail after a successful write. Never imply the caller should retry it.
         try {
-            return response()->json($panel->getPage($filamentPage)->call(app(Context::class, ['request' => $request]), $decoded));
+            return response()->json($panel->getPage($filamentPage)->call($context, $decoded));
         } catch (Throwable $exception) {
-            if ($decoded['method'] !== 'submit' || (! $exception instanceof AfterSaveException && $request->attributes->get('filament.savedForm') !== $decoded['component'])) {
+            if ($target->method !== 'submit' || ! is_string($target->component) || (! $exception instanceof AfterSaveException && $request->attributes->get('filament.savedForm') !== $target->component)) {
                 throw $exception;
             }
 
-            report($exception instanceof AfterSaveException ? $exception : new RuntimeException("Form [{$decoded['component']}] was saved but could not reload.", previous: $exception));
+            report($exception instanceof AfterSaveException ? $exception : new RuntimeException("Form [{$target->component}] was saved but could not reload.", previous: $exception));
 
-            return response()->json(['result' => null, 'savedWithoutReload' => true]);
+            // Return the save status to the submitted form, not its enclosing drafts.
+            $response = ['result' => null, 'savedWithoutReload' => true];
+
+            while ($depth-- > 0) {
+                $response = ['result' => $response];
+            }
+
+            return response()->json($response);
         } finally {
             $request->attributes->remove('filament.savedForm');
         }

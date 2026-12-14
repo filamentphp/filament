@@ -23,6 +23,13 @@ macro_rules! field_builders {
     ($field:ty) => {
         $crate::__persistence_field_builders!($field);
         impl $field {
+            /// Replaces or removes a named modal owned by the field.
+            #[must_use]
+            pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<$crate::schemas::Modal>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).surface(name.into(), modal.into());
+                self
+            }
+
             /// Replaces the inherited subject for this field and its item schema.
             #[must_use]
             pub fn subject(mut self, subject: impl Into<$crate::Subject>) -> Self {
@@ -393,7 +400,7 @@ pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_ITEM_LIMIT, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
-pub use repeater::Repeater;
+pub use repeater::{Repeater, RepeaterAction};
 pub use select::{Select, SelectDefault, SelectOption};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};

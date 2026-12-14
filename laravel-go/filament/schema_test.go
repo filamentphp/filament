@@ -205,6 +205,30 @@ func TestCustomComponentsRender(t *testing.T) {
 		AssertProp("page.schema.4", map[string]any{"type": "divider", "props": map[string]any{}})
 }
 
+func TestCustomComponentsKeepTheirOwnDisabledPropsAndExpressions(t *testing.T) {
+	type customBadge struct {
+		filament.ComponentBase[*customBadge]
+		tagBadge
+	}
+	badge := func(disabled any) *customBadge {
+		component := &customBadge{tagBadge: tagBadge{props: map[string]any{"disabled": disabled}}}
+		component.ComponentBase = filament.NewComponentBase(component)
+
+		return component
+	}
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("status"),
+		badge(true),
+		schemas.NewSection("Locked").Disabled(true).Schema([]filament.Component{
+			badge(filament.NewProp[bool](filament.State("status").Is("archived"))),
+		}),
+	}))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.1.props.disabled", true).
+		AssertProp("page.schema.0.schema.2.schema.0.props.disabled", false).
+		AssertProp("page.schema.0.schema.2.schema.0.expressions.disabled.eq.0.state", "status")
+}
+
 func TestTheFormSetsACustomComponentsKeyAndWhetherItsHiddenAroundItsTypeAndProps(t *testing.T) {
 	var submitted map[string]any
 

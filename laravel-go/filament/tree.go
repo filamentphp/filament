@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"go.laravel.com/auth"
 )
 
 // A tree is a schema resolved for one request: each component with its
@@ -17,7 +19,8 @@ import (
 // item's. Rendering, method calls, hooks, validation and the startup checks
 // all walk it, so they agree on where every component is.
 type tree struct {
-	entries []entry
+	entries     []entry
+	fillTargets map[string]map[string]any
 	// Display rows resolve separately but preview fields from the original tree.
 	source *tree
 	// Only the synthetic tree annotates previews with their editable source.
@@ -74,6 +77,9 @@ func (t *tree) forget() { t.stale = true }
 
 // entry is one component of a [tree], or one repeater item.
 type entry struct {
+	surfaces surfaceSet
+	buttons  []int
+	position int
 	// component is nil for a repeater item, and field is how a form uses a
 	// field, or nil.
 	component Component
@@ -152,6 +158,34 @@ func (e *entry) methods() map[string]Method {
 	}
 
 	return nil
+}
+
+func (e *entry) method(name string) (Method, bool) {
+	if method, ok := e.surfaces.method(name); ok {
+		return method, true
+	}
+	method, ok := e.methods()[name]
+
+	return method, ok
+}
+
+func (t *tree) itemIdentities(index int, state *FormState) map[string]any {
+	var identities map[string]any
+	for ancestor := t.entries[index].parent; ancestor >= 0; ancestor = t.entries[ancestor].parent {
+		item := &t.entries[ancestor]
+		if item.item == "" {
+			continue
+		}
+		if identity := t.entries[item.parent].field.ItemIdentity(); identity != "" {
+			if identities == nil {
+				identities = map[string]any{}
+			}
+			path := join(item.path, identity)
+			identities[path] = state.Get(path)
+		}
+	}
+
+	return identities
 }
 
 // kind returns the frontend type of the component, which problems name it by.
@@ -344,11 +378,41 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 
 		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope}
+		if action, ok := component.(actionComponent); ok && action.validatesParent() && len(t.rootKeys) == 0 {
+			// Startup walks into forms; live form trees already have root keys.
+			ancestor := parent
+			for ancestor >= 0 && t.entries[ancestor].form() == nil {
+				ancestor = t.entries[ancestor].parent
+			}
+			if ancestor < 0 {
+				return errors.New("filament: ValidateParentForm requires a surrounding form")
+			}
+		}
+		surfaces, err := surfacesOf(component)
+		if err != nil {
+			return err
+		}
+		here.surfaces = surfaces
+		if len(surfaces) > 0 {
+			for _, modal := range surfaces {
+				if modal.footer == nil && slices.ContainsFunc(modal.extraFooterActions, func(action FooterAction) bool { return action.componentBase().key == "submit" }) {
+					return errors.New("filament: the default footer reserves the submit key for its primary action")
+				}
+			}
+			for name := range here.methods() {
+				if _, reserved := surfaces.method(name); reserved {
+					return errors.New("filament: a surface owner cannot override surface transport methods")
+				}
+			}
+		}
 		place := where{container: statePath, entryScope: mode.entryScope}
 		if mode.entryScope.displayItem {
 			switch component.(type) {
-			case Field, formComponent, MethodComponent:
-				return errors.New("filament: display items cannot contain fields, forms or component methods")
+			case Field, formComponent, MethodComponent, FooterAction:
+				return errors.New("filament: display items cannot contain fields, forms, actions or component methods")
+			}
+			if len(surfaces) > 0 {
+				return errors.New("filament: display items cannot contain surfaces")
 			}
 		}
 		var relationship *relationshipSetting
@@ -418,6 +482,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		switch component := component.(type) {
 		case formComponent:
 			form := component.formBase()
+			if len(surfaces) > 0 && form.key == "" {
+				return errors.New("filament: a surface owner needs a key")
+			}
 			innerKeys := keys
 			if form.key != "" {
 				innerKeys = with(keys, form.key)
@@ -453,6 +520,15 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			here.key = strings.Join(fieldKeys, ".")
 			here.path = strings.Join(fieldState, ".")
 			index := t.push(here)
+			buttons := component.base().buttons
+			if buttons["add"] != nil {
+				if err := t.walk(NewSchema(buttons.slots(index, "", -1, 0)), fieldKeys, fieldState, index, mode); err != nil {
+					return err
+				}
+				// Only items belong to the persistence and collection walks.
+				t.entries[index].buttons = t.entries[index].children
+				t.entries[index].children = nil
+			}
 
 			if itemSchema == nil {
 				continue
@@ -521,6 +597,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				schema = schema.snapshot()
 				itemIndex := t.push(entry{
 					item:         item,
+					position:     position,
 					key:          strings.Join(itemKeys, "."),
 					keys:         fieldKeys,
 					container:    fieldState,
@@ -535,8 +612,20 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				}
 				t.entries[index].itemIndexes[item] = itemIndex
 
+				var buttonCount int
+				if len(buttons) > 0 {
+					// Unlike a layout's slots, item actions inherit the item's schema subject.
+					itemButtons := buttons.slots(index, item, position, len(items))
+					buttonCount = len(itemButtons)
+					schema.components = append(itemButtons, schema.components...)
+				}
 				if err := t.walk(schema, itemKeys, itemState, itemIndex, itemMode); err != nil {
 					return err
+				}
+				if buttonCount > 0 {
+					// Operation buttons are not table cells or persisted item components.
+					row := &t.entries[itemIndex]
+					row.buttons, row.children = row.children[:buttonCount], row.children[buttonCount:]
 				}
 			}
 		default:
@@ -552,6 +641,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 
 			innerKeys := keys
+			if len(surfaces) > 0 && settings.key == "" {
+				return errors.New("filament: a surface owner needs a key")
+			}
 			if settings.key != "" {
 				innerKeys = with(keys, settings.key)
 				here.key = strings.Join(innerKeys, ".")
@@ -595,7 +687,11 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 						return err
 					}
 					if !hidden || resolvesHiddenItem(component) {
-						resolved, err := settings.schema.resolve(at(mode.ctx, place, nil), mode.state)
+						callback := at(mode.ctx, place, nil)
+						if _, action := component.(FooterAction); action {
+							callback.itemKey, callback.itemIndex = t.actionItem(parent)
+						}
+						resolved, err := settings.schema.resolve(callback, mode.state)
 						if err != nil {
 							return err
 						}
@@ -607,6 +703,19 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 			children = children.snapshot()
 			t.entries[index].schemaLayout = settings.childLayout.apply(children.layout)
+			if _, group := component.(interface{ actionGroup() }); group {
+				if settings.key == "" {
+					return errors.New("filament: an action group needs a key")
+				}
+				if len(settings.slots) > 0 {
+					return errors.New("filament: an action group cannot contain slots")
+				}
+				for _, child := range children.components {
+					if _, ok := child.(FooterAction); !ok {
+						return errors.New("filament: an action group can contain only actions and action groups")
+					}
+				}
+			}
 			childMode.entryScope = mode.entryScope.nested(settings)
 			if err := t.walk(children, innerKeys, innerState, index, childMode, settings.slots...); err != nil {
 				return err
@@ -684,6 +793,22 @@ func (t *tree) hasHooks(index int) bool {
 	return false
 }
 
+// Only actions inherit selectors through ordinary components and slots.
+func (t *tree) actionItem(parent int) (string, int) {
+	for ; parent >= 0; parent = t.entries[parent].parent {
+		item := &t.entries[parent]
+		if item.field != nil {
+			// A nested collection's add button doesn't belong to an item.
+			break
+		}
+		if item.item != "" {
+			return item.item, item.position
+		}
+	}
+
+	return "", -1
+}
+
 // contextFor returns the context of the entry index for state, as it is,
 // without a copy: where it is in the form, and whether a component around
 // the form disables it, which ctx's place holds.
@@ -695,7 +820,10 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 	here.where.entryScope = entry.entryScope
 	here.subject = entry.subject
 	if !entry.entryScope.displayItem {
-		here.itemKey, here.itemIndex = "", 0
+		here.itemKey, here.itemIndex = entry.item, entry.position
+		if _, action := entry.component.(FooterAction); action {
+			here.itemKey, here.itemIndex = t.actionItem(entry.parent)
+		}
 	}
 	here.itemIndexes = entry.itemIndexes
 
@@ -853,9 +981,11 @@ func (t *tree) own(ctx context.Context, index int, state *FormState) (ownFlags, 
 	entry := &t.entries[index]
 
 	hidden, disabled := entry.settings()
+	action, _ := entry.component.(actionComponent)
+	checksAccess := action != nil && action.authorizer() != nil
 
 	// Fixed settings need no callback, so no comparison of the state.
-	if !hidden.dynamic() && !disabled.dynamic() {
+	if !checksAccess && !hidden.dynamic() && !disabled.dynamic() {
 		return ownFlags{hidden: hidden.value, disabled: disabled.value}, nil
 	}
 
@@ -865,6 +995,15 @@ func (t *tree) own(ctx context.Context, index int, state *FormState) (ownFlags, 
 	}
 
 	around := t.contextFor(ctx, index, state)
+	if checksAccess {
+		err := action.authorizer()(newContext(around, state))
+		if _, denied := errors.AsType[*auth.Denial](err); denied {
+			return ownFlags{hidden: true}, nil
+		}
+		if err != nil {
+			return ownFlags{}, err
+		}
+	}
 
 	var (
 		flags ownFlags

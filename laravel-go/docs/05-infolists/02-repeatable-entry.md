@@ -30,7 +30,7 @@ filament.NewSchema([]filament.Component{
 
 Each item becomes the subject for its children. Nest another repeatable entry to display a collection within an item. Filament sends the rendered components, not the source records. Authorize access to each value you display. A server-side `Hidden()` setting withholds the content and skips resolving the collection. A browser expression only hides content already sent to the browser.
 
-Use entries, text and layouts in each item. Fields, forms, components with server methods and persistence relationships aren't supported inside items. To let users edit a collection, use a [repeater](../forms/repeater) instead.
+Use entries, text and layouts in each item. Items can't contain fields, forms, actions, action groups, surfaces, components with server methods or persistence relationships. To let users edit a collection, use a [repeater](../forms/repeater) instead.
 
 ## Providing items
 
@@ -184,6 +184,6 @@ forms.NewForm("directory").
 
 The preview follows the repeater's item keys and order, including nested repeaters. Inside a section with `StatePath("account")`, use `NewRepeatableEntry("/members")` to preview the form's root `members` repeater instead of `account.members`. The browser updates the text as you type, without `Live()`.
 
-When the repeater supports [local edits](../forms/repeater#editing-items-without-a-request), adding, removing or reordering rows updates the preview without a request. Use a fixed item schema with text entries, browser expressions or nested previews. Keep the preview's item limit high enough for every row the repeater can hold. Overriding the collection with `State()` or `Default()`, using a callback to render the preview or requiring server-side defaults for new items makes structural edits use requests instead.
+When the repeater supports [local edits](../forms/repeater#editing-items-without-a-request), adding, removing or reordering rows updates the preview without a request. Use a fixed item schema with text entries, browser expressions or nested previews. Keep the preview's item limit high enough for every row the repeater can hold. Overriding the collection with `State()` or `Default()` or using a callback to render the preview makes structural edits use requests instead.
 
 The preview adds no fields to the submission. It reads only declared fields sent to the browser, never arbitrary submitted paths or withheld fields. Form state and item keys are untrusted: don't use them to authorize a lookup.

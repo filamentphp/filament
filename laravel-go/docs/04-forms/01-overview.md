@@ -179,7 +179,7 @@ forms.NewForm("settings").
 
 <DynamicSetting language="go" methods="SubmitActionLabel()" expressions="server" />
 
-The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record.
+The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. Use `SubmitActionLabel("")` to omit the button when a [modal footer](../schemas/actions#customizing-the-footer) submits the form instead.
 
 ## Setting a field's label
 

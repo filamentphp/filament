@@ -11,8 +11,10 @@ use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Modal;
 use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -710,4 +712,166 @@ it('fills a simple repeater from an object of values', function (): void {
 
     expect($this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state'))
         ->toBe(['tags' => ['first', 'second'], 'tags.first.tag' => 'news', 'tags.second.tag' => 'php']);
+});
+
+it('prepares item-scoped delete confirmations without submitting or replacing removal behavior', function (): void {
+    $submissions = 0;
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->fillUsing(static fn (): array => ['members' => [
+            'ada' => ['name' => 'Ada'], 'grace' => ['name' => 'Grace'],
+        ]])->submitUsing(function () use (&$submissions): void {
+            $submissions++;
+        })->schema([
+            TextInput::make('required')->required(),
+            Repeater::make('members')
+                ->modifyDeleteActionUsing(static fn (Action $action, array $subject): Action => $action
+                    ->label('Remove ' . $subject['role'])
+                    ->modal(Modal::make()
+                        ->alignment(Expression::when(Expression::state('name')->is('Ada'), then: Alignment::Center, otherwise: Alignment::Start))
+                        ->heading(static fn (Get $get, Context $context): string => 'Remove ' . $get('name') . ' (' . $context->getItemKey() . ')?')
+                        ->description(Expression::when(Expression::state('name')->is('Ada'), then: 'Remove Ada.', otherwise: 'Remove another member.'))
+                        ->submitActionLabel('Remove member')
+                        ->cancelActionLabel('Keep member')))
+                ->schema(Schema::make()->subject(static fn (Context $context): array => [
+                    'role' => $context->getItemKey() === 'ada' ? 'lead' : 'member',
+                ])->components([TextInput::make('name')])),
+        ]),
+    ])])->register();
+
+    $response = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk();
+    $action = 'props.page.schema.0.schema.1.schema.0.schema.0.schema.0';
+    $response->assertJsonPath($action . '.props.label', 'Remove lead')
+        ->assertJsonPath($action . '.surfaces.modal.props.alignment', 'center')
+        ->assertJsonPath($action . '.surfaces.modal.expressions.alignment.if.0.eq.0.state', 'members.ada.name')
+        ->assertJsonPath($action . '.surfaces.modal.props.heading', 'Remove Ada (ada)?')
+        ->assertJsonPath($action . '.surfaces.modal.props.description', 'Remove Ada.')
+        ->assertJsonPath($action . '.surfaces.modal.expressions.description.if.0.eq.0.state', 'members.ada.name')
+        ->assertJsonPath($action . '.surfaces.modal.content.schema.0.props.slot', 'footer')
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.1.schema.0.schema.0.props.label', 'Remove member')
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.1.schema.0.schema.0.surfaces.modal.props.heading', 'Remove Grace (grace)?');
+
+    $this->postJson('/admin/settings', [
+        'component' => 'form.members.grace.@deleteButton.button', 'method' => 'action',
+        'state' => $response->json('props.page.schema.0.props.state'),
+    ])->assertOk()->assertJsonPath('state.members', ['ada'])->assertJsonMissingPath('errors');
+    expect($submissions)->toBe(0);
+});
+
+it('scopes nested add actions to the collection and delete actions to the inner item', function (): void {
+    $label = static fn (Context $context): string => $context->getItemKey() ?? 'Collection';
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['tasks' => ['first' => ['name' => 'Draft']]]]])
+            ->schema([Repeater::make('members')->schema([
+                Repeater::make('tasks')->schema([TextInput::make('name')])
+                    ->modifyAddActionUsing(static fn (Action $action): Action => $action->label($label))
+                    ->modifyDeleteActionUsing(static fn (Action $action): Action => $action->label($label)),
+            ])]),
+    ])])->register();
+
+    $tasks = 'props.page.schema.0.schema.0.schema.0.schema.0';
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath($tasks . '.schema.0.schema.0.props.label', 'Collection')
+        ->assertJsonPath($tasks . '.schema.1.schema.0.schema.0.props.label', 'first');
+});
+
+it('replaces delete button configuration and can remove its confirmation', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->fillUsing(static fn (): array => ['members' => [['name' => 'Ada']]])->schema([
+            Repeater::make('members')
+                ->modifyDeleteActionUsing(static fn (): never => throw new RuntimeException('Replaced callback ran'))
+                ->modifyDeleteActionUsing(static fn (Action $action): Action => $action
+                    ->requiresConfirmation()->requiresConfirmation(false)->label('Remove'))
+                ->schema([TextInput::make('name')]),
+            Repeater::make('other')->fillUsing(static fn (): array => [['name' => 'Grace']])
+                ->modifyDeleteActionUsing(static fn (): never => throw new RuntimeException('Cleared callback ran'))
+                ->modifyDeleteActionUsing(null)->schema([TextInput::make('name')]),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.schema.0.props.label', 'Remove')
+        ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.0.schema.0.schema.0.surfaces.modal')
+        ->assertJsonMissingPath('props.page.schema.0.schema.1.schema.0.props.deleteButton');
+});
+
+it('rejects removal when a pending hook replaces the confirmed record selector', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            TextInput::make('mode')->afterStateUpdated(static fn (Set $set) => $set('members.same._record', 42)),
+            Repeater::make('members')->recordIdentity()->schema([TextInput::make('name')]),
+        ]),
+    ])])->register();
+
+    $state = ['mode' => 'replace', 'members' => ['same'], 'members.same._record' => 17, 'members.same.name' => 'Original'];
+    $this->postJson('/admin/settings', [
+        'component' => 'form.members', 'method' => 'delete', 'arguments' => ['item' => 'same', 'identity' => 17],
+        'state' => $state, 'updated' => ['mode'], 'old' => ['mode' => null],
+    ])->assertUnprocessable();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'form.members', 'method' => 'delete', 'arguments' => ['item' => 'same', 'identity' => 17], 'state' => $state,
+    ])->assertOk()->assertJsonPath('state.members', []);
+});
+
+it('customizes every repeater button as an addressable schema component', function (string $operation, string $item, array $names): void {
+    $repeater = Repeater::make('members')->addBetween()->schema([TextInput::make('name')]);
+    $setter = 'modify' . ucfirst($operation) . 'ActionUsing';
+    $repeater->{$setter}(static function (Action $control) use ($operation): void {
+        $control->label('Custom ' . $operation)->modal(Modal::make()->heading('Confirm ' . $operation));
+    });
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['name' => 'Ada'], 'grace' => ['name' => 'Grace']]])->schema([$repeater]),
+    ])])->register();
+
+    $response = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonFragment(['action' => ['method' => 'action', 'writing' => true, 'repeaterOperation' => $operation]])
+        ->assertJsonFragment(['heading' => 'Confirm ' . $operation, 'description' => null, 'submitActionLabel' => 'Confirm', 'cancelActionLabel' => 'Cancel']);
+    $state = $response->json('props.page.schema.0.props.state');
+    $key = 'form.members.' . ($item !== '' ? $item . '.' : '') . '@' . $operation . 'Button.button';
+    $response = $this->postJson('/admin/settings', ['component' => $key, 'method' => 'action', 'state' => $state])->assertOk();
+    $state = array_replace($state, $response->json('state'));
+    expect(array_map(static fn (string $key): mixed => $state['members.' . $key . '.name'] ?? null, $state['members']))->toBe($names);
+})->with([
+    'add' => ['add', '', ['Ada', 'Grace', '']],
+    'add between' => ['addBetween', 'ada', ['Ada', '', 'Grace']],
+    'duplicate' => ['duplicate', 'ada', ['Ada', 'Ada', 'Grace']],
+    'delete' => ['delete', 'ada', ['Grace']],
+    'move up' => ['moveUp', 'grace', ['Grace', 'Ada']],
+    'move down' => ['moveDown', 'ada', ['Grace', 'Ada']],
+]);
+
+it('omits repeater operations on replacement handlers and buttons with action forms', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            Repeater::make('members')->modifyAddActionUsing(static fn (Action $action): Action => $action->action(static fn (): bool => false)),
+            Repeater::make('guests')->modifyAddActionUsing(static fn (Action $action): Action => $action->schema([TextInput::make('reason')])),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.action', ['method' => 'action', 'writing' => true])
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.schema.0.props.action', null)
+        ->assertJsonMissingPath('props.page.schema.0.schema.1.schema.0.schema.0.props.repeaterOperation');
+});
+
+it('preserves inherited repeater label expressions when customizing its buttons', function (): void {
+    $label = Expression::when(Expression::state('mode')->is('short'), then: 'Add', otherwise: 'Add a member');
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->fillUsing(static fn (): array => ['mode' => 'short', 'members' => ['ada' => ['name' => 'Ada'], 'grace' => ['name' => 'Grace']]])->schema([
+            TextInput::make('mode'),
+            Repeater::make('members')->addBetween()->addActionLabel($label)->addBetweenActionLabel($label)
+                ->modifyAddActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
+                ->modifyAddBetweenActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
+                ->schema([TextInput::make('name')]),
+        ]),
+    ])])->register();
+
+    $response = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk();
+    $repeater = $response->json('props.page.schema.0.schema.1');
+    $add = $repeater['schema'][0]['schema'][0];
+    $between = $repeater['schema'][1]['schema'][0]['schema'][0];
+    expect($add['props']['label'])->toBe('Add')
+        ->and($between['props']['label'])->toBe('Add')
+        ->and($add['expressions']['label'])->toBe($repeater['expressions']['addActionLabel'])
+        ->and($between['expressions']['label'])->toBe($repeater['expressions']['addBetweenActionLabel']);
 });

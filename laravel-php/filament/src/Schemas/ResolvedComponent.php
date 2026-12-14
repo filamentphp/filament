@@ -4,7 +4,10 @@ namespace Filament\Schemas;
 
 use Filament\Context;
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\ActionTrigger;
 use Filament\Schemas\Components\Component;
 use Filament\Subject\SubjectScope;
 
@@ -41,13 +44,34 @@ class ResolvedComponent
         public array $ancestors,
         public string $location,
         protected Tree $tree,
+        protected bool $inDisplayItem = false,
     ) {}
 
     public function context(Context $context, FormState $state, bool $writing = false, mixed $old = null, bool $resolvingSchema = false): Context
     {
         $state = $writing ? $state : clone $state;
 
+        if (! $this->inDisplayItem) {
+            $context = $context->withoutItem();
+        }
+
+        // An action can address its row, but ordinary descendant callbacks don't own the item selector.
+        if ($this->component instanceof ActionTrigger) {
+            foreach (array_reverse($this->ancestors) as $ancestor) {
+                if ($ancestor->component instanceof Field) {
+                    break;
+                }
+
+                if ($ancestor->component instanceof Item) {
+                    $context = $context->withItem((string) $ancestor->component->getKey(), $ancestor->component->getIndex());
+
+                    break;
+                }
+            }
+        }
+
         $here = $context->withSubjectScope($this->subject)->at($state, $this->container, $old)
+            ->withResolvedComponent($this)
             ->withEntryScope($this->entryScope)
             ->withItemScopes($this->itemSubjects, $this->itemEntryScopes);
 
@@ -69,6 +93,23 @@ class ResolvedComponent
         return $this->isCollectionField() && $this->component->getRelationship() === null;
     }
 
+    /** @return array<string, mixed> */
+    public function getItemIdentities(FormState $state): array
+    {
+        $identities = [];
+
+        foreach ($this->ancestors as $ancestor) {
+            if (! $ancestor->component instanceof Item || ($identity = $ancestor->component->getItemIdentity()) === null) {
+                continue;
+            }
+
+            $path = $ancestor->path . '.' . $identity;
+            $identities[$path] = $state->get($path);
+        }
+
+        return $identities;
+    }
+
     public function isFromDynamicSchema(): bool
     {
         if ($this->ancestors === []) {
@@ -83,7 +124,9 @@ class ResolvedComponent
 
     public function isServerHidden(Context $context, FormState $state): bool
     {
-        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getHiddenExpression() === null && $entry->component->isHidden($entry->context($context, $state, resolvingSchema: true)));
+        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getHiddenExpression() === null
+            ? $entry->component->isHidden($entry->context($context, $state, resolvingSchema: true))
+            : $entry->component instanceof Action && ! $entry->component->isAuthorized($entry->context($context, $state, resolvingSchema: true)));
     }
 
     public function maySubmitWhenHidden(): bool

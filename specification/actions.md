@@ -32,7 +32,7 @@ Implementations must support these configurable UI capabilities around actions:
 
 | Capability | Required support |
 | --- | --- |
-| Confirmation | Ask for confirmation before execution. |
+| Confirmation | Ask before execution, optionally depending on the current draft. Skipping confirmation never skips required input or validation. |
 | Dialog content | Render schemas containing input, read-only content, or both in a dialog. |
 | Multi-step input | Collect input across multiple steps where needed. |
 | Cancellation | Cancel the interaction before execution. |

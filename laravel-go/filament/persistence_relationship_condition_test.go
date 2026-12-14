@@ -1192,6 +1192,43 @@ func TestRevealingACollectionSharingAPathWithAHiddenRepeaterKeepsExistingRows(t 
 	}
 }
 
+func TestAnActionRevealingRelatedRowsDoesNotCopyValuesFromAHiddenRepeaterWithTheSameItemKeys(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		write any
+		want  string
+	}{
+		{"untouched", nil, "Saved"},
+		{"same value", "42", "42"},
+		{"same after conversion", 42, "42"},
+		{"different value", "Edited", "Edited"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			helper := hiddenNotesHelper().FillUsing(func(*filament.Context, any) (any, error) {
+				return []any{map[string]any{"body": "42"}, map[string]any{"body": "Template"}}, nil
+			})
+			reveal := schemas.NewAction("reveal").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+				ctx.Set("show", "yes")
+				if test.write != nil {
+					ctx.Set("notes.0.body", test.write)
+				}
+
+				return ctx.String("notes.1.body"), nil
+			}))
+			mapped := forms.NewRepeater("notes").Schema([]filament.Component{forms.NewTextInput("body")})
+			client, article := newNotesPage(t, 2, false, mapped, helper, reveal)
+			note := persistedNote{Body: "Saved"}
+			if err := model.CreateRelated(client.Context(), article, "notes", &note); err != nil {
+				t.Fatal(err)
+			}
+			client.PostJSON(methodsURL, call("form.reveal", "action", nil, map[string]any{"show": "no"})).AssertOK().
+				AssertJSONPath("result", "Template").AssertJSONPath("state", map[string]any{
+				"show": "yes", "notes": []string{"0"}, "notes.0._record": note.ID, "notes.0.body": test.want,
+			})
+		})
+	}
+}
+
 func TestAHookRevealingACollectionKeepsSubmittedAndHookSuppliedRows(t *testing.T) {
 	for _, withHelper := range []bool{false, true} {
 		t.Run(fmt.Sprintf("withHelper=%t", withHelper), func(t *testing.T) {

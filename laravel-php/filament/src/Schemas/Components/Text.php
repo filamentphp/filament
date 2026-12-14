@@ -4,6 +4,7 @@ namespace Filament\Schemas\Components;
 
 use BackedEnum;
 use Closure;
+use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Schemas\Concerns\HasTextSize;
@@ -76,13 +77,7 @@ class Text extends Component
         $size = $this->getSize($context);
         $weight = $context->prop('weight', $this->weight, $this);
 
-        if ($color instanceof BackedEnum) {
-            $color = $color->value;
-        }
-
-        if (! is_string($color) || ! preg_match('/^[a-z][a-z0-9-]*$/D', $color)) {
-            throw new LogicException(sprintf('Unsupported text color [%s].', var_export($color, true)));
-        }
+        $color = Color::resolveName($color, 'text');
 
         if (! in_array($weight, [null, 'normal', 'medium', 'semibold', 'bold'], true)) {
             throw new LogicException(sprintf('Unsupported text weight [%s].', var_export($weight, true)));

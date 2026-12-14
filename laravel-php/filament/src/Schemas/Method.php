@@ -8,7 +8,7 @@ use Filament\Schemas\Components\Component;
 
 class Method
 {
-    public function __construct(protected Closure $callback, protected bool $writes = false) {}
+    public function __construct(protected Closure $callback, protected bool $writes = false, protected bool $isolated = false) {}
 
     public static function make(Closure $callback): static
     {
@@ -20,14 +20,32 @@ class Method
         return app(static::class, ['callback' => $callback, 'writes' => true]);
     }
 
+    /**
+     * Runs writes in a separate boundary without writing the owner's state.
+     *
+     * @internal
+     */
+    public static function isolated(Closure $callback): static
+    {
+        return app(static::class, ['callback' => $callback, 'isolated' => true]);
+    }
+
     public function isWriting(): bool
     {
         return $this->writes;
     }
 
-    /** @param array<string, mixed> $arguments */
-    public function call(Context $context, array $arguments, ?Component $component = null): mixed
+    public function isReading(): bool
     {
-        return $context->evaluate($this->callback, $component, ['arguments' => $arguments]);
+        return ! $this->writes && ! $this->isolated;
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     * @param  array<string, mixed>  $parameters  Server-provided utility injections.
+     */
+    public function call(Context $context, array $arguments, ?Component $component = null, array $parameters = []): mixed
+    {
+        return $context->evaluate($this->callback, $component, [...$parameters, 'arguments' => $arguments]);
     }
 }

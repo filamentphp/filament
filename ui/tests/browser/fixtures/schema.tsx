@@ -17,7 +17,7 @@ declare global {
     }
 }
 
-function Card({ header }: { header?: ReactNode }) {
+function Card({ header = 'Overview' }: { header?: ReactNode }) {
     return <article>{header}</article>
 }
 

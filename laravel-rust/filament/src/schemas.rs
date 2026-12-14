@@ -1,13 +1,18 @@
 //! Schemas: trees of components that make up a page's content.
 
+mod action;
+mod action_group;
 mod display_items;
 mod layout;
+mod modal;
 mod section;
+mod surface;
 mod table_column;
 mod text;
 mod unordered_list;
 
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -23,13 +28,46 @@ use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject};
 
+pub use action::{Action, ActionSize, IconPosition, ParentActions, ParentForm};
+pub use action_group::{ActionGroup, ActionGroupItem};
 pub use display_items::{DisplayItem, DisplayItems};
 pub(crate) use layout::SchemaLayout;
 pub use layout::{Breakpoint, Gap, Responsive, Span};
+pub use modal::{Modal, ModalConfiguration, ModalWidth, SlideOverPosition};
 pub use section::{HeadingLevel, Section};
+pub(crate) use surface::{Dispatch, Surfaces};
 pub use table_column::TableColumn;
 pub use text::{Text, TextSize, TextWeight};
 pub use unordered_list::UnorderedList;
+
+// Optional settings must preserve explicit false values without sending defaults.
+macro_rules! optional_settings {
+    ($owner:ident, $settings:ident, $($(#[$documentation:meta])* $field:ident: $kind:ty => $name:literal),+ $(,)?) => {
+        #[derive(Clone, Debug, Default)]
+        struct $settings {
+            $($field: Option<Prop<$kind>>,)+
+        }
+
+        impl $settings {
+            async fn render(&self, mut props: Props, context: &Context) -> laravel::Result<Props> {
+                $(if let Some(value) = &self.$field {
+                    props = props.prop($name, value, context).await?;
+                })+
+                Ok(props)
+            }
+        }
+
+        impl $owner {
+            $($(#[$documentation])*
+            #[must_use]
+            pub fn $field(mut self, value: impl Into<Prop<$kind>>) -> Self {
+                self.settings.$field = Some(value.into());
+                self
+            })+
+        }
+    };
+}
+use optional_settings;
 
 /// A reusable collection of components and its presentation, without a key or state scope.
 #[derive(Clone, Debug)]
@@ -266,6 +304,17 @@ macro_rules! component_builders {
     };
     (@display $type:ty) => {
         impl $type {
+            /// Replaces or removes a named modal owned by this component.
+            #[must_use]
+            pub fn surface(
+                mut self,
+                name: impl Into<String>,
+                modal: impl Into<Option<$crate::schemas::Modal>>,
+            ) -> Self {
+                self.component = self.component.surface(name, modal);
+                self
+            }
+
             /// Replaces the inherited subject for this component and its children.
             #[must_use]
             pub fn subject(mut self, subject: impl Into<$crate::Subject>) -> Self {
@@ -401,7 +450,12 @@ pub struct CustomComponent {
     pub(crate) gap: Option<Gap>,
     pub(crate) slots: Vec<Component>,
     pub(crate) methods: BTreeMap<String, Method>,
+    pub(crate) surfaces: Surfaces,
+    pub(crate) uses_item_context: bool,
+    pub(crate) is_action: bool,
+    parent_form: Option<ParentForm>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
+    pub(crate) authorized: Option<Arc<Prop<bool>>>,
     /// Whether it's hidden, with everything inside it.
     pub(crate) hidden: Prop<bool>,
     /// Whether it's disabled, with every field inside it.
@@ -450,10 +504,32 @@ impl CustomComponent {
             gap: None,
             slots: Vec::new(),
             methods: BTreeMap::new(),
+            surfaces: Surfaces::default(),
+            uses_item_context: false,
+            is_action: false,
+            parent_form: None,
             after_state_updated: None,
+            authorized: None,
             hidden: Prop::fixed(false),
             disabled: Prop::fixed(false),
         }
+    }
+
+    pub(crate) fn with_item_context(mut self) -> Self {
+        self.uses_item_context = true;
+        self
+    }
+
+    fn with_action_behavior(mut self) -> Self {
+        self.is_action = true;
+        self.with_item_context()
+    }
+
+    /// Replaces or removes a named modal owned by this keyed component.
+    #[must_use]
+    pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<Modal>>) -> Self {
+        self.surfaces.set(name.into(), modal.into());
+        self
     }
 
     /// Connects this component's state path and descendants to an owned singular relationship.
@@ -669,7 +745,7 @@ impl CustomComponent {
 
     /// Renders [`Self::schema`] once per read-only item instead of once for the component.
     /// Slots still render once outside the items. Items cannot contain fields, forms,
-    /// persistence mappings or component methods.
+    /// actions, surfaces, persistence mappings or component methods.
     #[must_use]
     pub fn display_items(mut self, items: DisplayItems) -> Self {
         self.display_items = Some(Arc::new(items));
@@ -746,7 +822,54 @@ impl From<CustomComponent> for Component {
 pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Props> + Send + Sync>;
 
 pub(crate) type MethodFn =
-    Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
+    Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<MethodResponse> + Send + Sync>;
+
+pub(crate) struct MethodResponse {
+    pub(crate) result: Value,
+    replacement: Option<Value>,
+}
+
+impl MethodResponse {
+    pub(crate) fn write_to(self, response: &mut Value) {
+        response["result"] = self.result;
+        if let Some(replacement) = self.replacement {
+            response["replacement"] = replacement;
+        }
+    }
+}
+
+impl From<Value> for MethodResponse {
+    fn from(result: Value) -> Self {
+        Self {
+            result,
+            replacement: None,
+        }
+    }
+}
+
+impl From<MethodResponse> for Value {
+    fn from(method: MethodResponse) -> Self {
+        let mut response = Self::Object(Map::new());
+        method.write_to(&mut response);
+        response
+    }
+}
+
+/// Distinguishes a successful write with an unusable result from a failed callback.
+#[derive(Debug)]
+pub(crate) struct ResultSerializationError(pub(crate) serde_json::Error);
+
+impl fmt::Display for ResultSerializationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the callback's result doesn't serialize to JSON: {}",
+            self.0
+        )
+    }
+}
+
+impl Error for ResultSerializationError {}
 
 /// A method of a component that its React component calls on the server, which takes its JSON
 /// arguments and returns its JSON result: one that reads, made with [`Method::new`], or one
@@ -755,7 +878,8 @@ pub(crate) type MethodFn =
 #[derive(Clone)]
 pub struct Method {
     function: MethodFn,
-    pub(crate) writes: bool,
+    pub(crate) mode: MethodMode,
+    pub(crate) validate_parent: bool,
 }
 
 impl Method {
@@ -769,7 +893,7 @@ impl Method {
         F: Fn(Context, A) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
-        Self::decoding(false, method)
+        Self::decoding(MethodMode::Read, method)
     }
 
     /// A method that changes the form's state, as [`CustomComponent::write_method`] describes,
@@ -781,10 +905,10 @@ impl Method {
         F: Fn(Context, A) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
-        Self::decoding(true, method)
+        Self::decoding(MethodMode::Write, method)
     }
 
-    fn decoding<A, R, F, Fut>(writes: bool, method: F) -> Self
+    fn decoding<A, R, F, Fut>(mode: MethodMode, method: F) -> Self
     where
         A: DeserializeOwned,
         R: Serialize,
@@ -811,23 +935,31 @@ impl Method {
             let future = method(context, arguments);
 
             Box::pin(async move {
-                let result = future.await?;
-                serde_json::to_value(result).map_err(|error| {
-                    laravel::Error::msg(format!(
-                        "the method's result doesn't serialize to JSON: {error}"
-                    ))
-                })
+                Ok(serde_json::to_value(future.await?)
+                    .map_err(ResultSerializationError)?
+                    .into())
             })
         });
 
-        Self { function, writes }
+        Self {
+            function,
+            mode,
+            validate_parent: false,
+        }
     }
 
     pub(crate) fn call(
         &self,
         context: Context,
         arguments: Map<String, Value>,
-    ) -> CallbackFuture<Value> {
+    ) -> CallbackFuture<MethodResponse> {
+        if self.validate_parent && context.parent_data().is_none() {
+            return Box::pin(async {
+                Err(laravel::Error::msg(
+                    "validate_parent_form() requires a surrounding form",
+                ))
+            });
+        }
         (self.function)(context, arguments)
     }
 }
@@ -835,6 +967,21 @@ impl Method {
 impl fmt::Debug for Method {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("Method").finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MethodMode {
+    Read,
+    Write,
+    Action,
+    Isolated,
+    Apply,
+}
+
+impl MethodMode {
+    pub(crate) fn writes(self) -> bool {
+        matches!(self, Self::Write | Self::Action | Self::Apply)
     }
 }
 
@@ -869,6 +1016,7 @@ where
 /// A custom component's props: fixed, or rendered for each request.
 #[derive(Clone)]
 pub(crate) enum NodeProps {
+    Invalid(&'static str),
     Static(Map<String, Value>),
     Render(RenderFn),
 }
@@ -905,6 +1053,7 @@ impl NodeProps {
 impl fmt::Debug for NodeProps {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            NodeProps::Invalid(error) => formatter.debug_tuple("Invalid").field(error).finish(),
             NodeProps::Static(props) => formatter.debug_tuple("Static").field(props).finish(),
             NodeProps::Render(_) => formatter.debug_struct("Render").finish_non_exhaustive(),
         }
@@ -913,7 +1062,7 @@ impl fmt::Debug for NodeProps {
 
 /// A component as the frontend receives it: the `type` that selects its React component, that
 /// component's props, and any child components.
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub(crate) struct Node {
     #[serde(rename = "type")]
     pub(crate) kind: String,
@@ -925,10 +1074,14 @@ pub(crate) struct Node {
     /// The expression that hides the component in the browser as the user changes the form.
     #[serde(rename = "hiddenWhen", skip_serializing_if = "Option::is_none")]
     pub(crate) hidden_when: Option<Value>,
+    #[serde(rename = "itemsFrom", skip_serializing_if = "Option::is_none")]
+    pub(crate) items_from: Option<String>,
     pub(crate) props: Map<String, Value>,
     /// The expressions of its props, by name, which the browser follows.
     #[serde(skip_serializing_if = "Map::is_empty")]
     pub(crate) expressions: Map<String, Value>,
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub(crate) surfaces: Map<String, Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) schema: Vec<Node>,
     #[serde(

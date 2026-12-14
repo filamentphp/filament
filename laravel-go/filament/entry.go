@@ -221,7 +221,17 @@ func (e *EntryBase[Self]) entryStatePath(ctx *Context) string {
 		return ""
 	}
 
-	fields := tree.fieldsAt(relative(ctx.where.container, nil, e.name))
+	path := relative(ctx.where.container, nil, e.name)
+	if template := tree.template; template != nil {
+		// A preview can read a scalar outside the examples. Bind its path
+		// without rendering the field or copying its value into the example.
+		if _, found := template.paths[path]; found && template.Fields[path] == nil {
+			return e.name
+		}
+
+		return ""
+	}
+	fields := tree.fieldsAt(path)
 	if len(fields) == 0 || slices.ContainsFunc(fields, func(index int) bool { return tree.entries[index].itemSchema() != nil }) {
 		return ""
 	}
@@ -249,10 +259,9 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 		case []any, map[string]any:
 			source.value = nil
 		}
+	} else if ctx.where.tree != nil && ctx.where.tree.template != nil {
+		return resolved, errors.New("filament: a local preview needs a matching field in the item template")
 	} else if !scope.fromState {
-		if ctx.where.tree != nil && ctx.where.tree.template != nil {
-			return resolved, errors.New("filament: an example item cannot read an entry from a subject")
-		}
 		// Select one scalar without copying the whole subject for every entry.
 		if subject, ok := ctx.subjectInstance().(*map[string]any); ok {
 			source.value = entrySubjectState(*subject, join(scope.subjectPath, e.name))

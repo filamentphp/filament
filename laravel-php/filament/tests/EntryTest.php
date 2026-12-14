@@ -404,14 +404,16 @@ it('exposes item selectors to the item subject resolver without changing descend
     ])->components([
         Section::make('Details')
             ->hidden(static fn (Context $context): bool => $context->getItemKey() !== null)
+            ->header(static fn (Context $context): array => $context->getItemKey() === null ? [Text::make('Header')] : [])
             ->schema(static fn (Context $context): array => $context->getItemIndex() === null ? [TextEntry::make('name')] : []),
     ]);
     $form = Form::make('edit')->fillUsing(static fn (): array => ['rows' => ['a' => [], 'b' => []]])
         ->schema([Repeater::make('rows')->schema($item)]);
 
     $items = Schema::render([$form], new Context(Request::create('/')))[0]['schema'][0]['schema'];
-    expect($items[0]['schema'][0]['schema'][0]['props']->state)->toBe('a:0')
-        ->and($items[1]['schema'][0]['schema'][0]['props']->state)->toBe('b:1');
+    expect($items[0]['schema'][0]['schema'][0]['schema'][0]['props']->content)->toBe('Header')
+        ->and($items[0]['schema'][0]['schema'][1]['props']->state)->toBe('a:0')
+        ->and($items[1]['schema'][0]['schema'][1]['props']->state)->toBe('b:1');
 });
 
 it('uses each item schema for `deletable()` and `duplicable()` when rendering and checking methods', function (): void {

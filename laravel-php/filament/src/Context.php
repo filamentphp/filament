@@ -9,6 +9,7 @@ use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Container\BindingResolutionException;
@@ -19,6 +20,7 @@ use LogicException;
 use ReflectionAttribute;
 use ReflectionFunction;
 use ReflectionParameter;
+use stdClass;
 use WeakMap;
 
 /** @phpstan-type EntryScope array{fromState: bool, path: string, inlineLabel: bool} */
@@ -31,7 +33,14 @@ class Context
      */
     public ArrayObject $subjects;
 
+    /** @internal */
+    public ?stdClass $wireRequest = null;
+
     protected ?SubjectScope $subject = null;
+
+    protected bool $isItemTemplate = false;
+
+    protected ?ResolvedComponent $resolvedComponent = null;
 
     /** @var EntryScope | null */
     protected ?array $entryScope = null;
@@ -56,6 +65,67 @@ class Context
     /** @var array<string, array<string, mixed>> */
     protected array $expressions = [];
 
+    /** @var array<string, mixed> */
+    protected array $arguments = [];
+
+    /** @var array<array-key, mixed> | null */
+    protected ?array $parentData = null;
+
+    /** @var list<array<array-key, mixed>> */
+    protected array $ancestorDrafts = [];
+
+    /**
+     * @internal
+     *
+     * @param  array<array-key, mixed>  $data
+     */
+    public function withParentData(array $data): static
+    {
+        $context = clone $this;
+        $context->parentData = $data;
+
+        return $context;
+    }
+
+    /** @return array<array-key, mixed> | null */
+    public function getParentData(): ?array
+    {
+        return $this->parentData;
+    }
+
+    /** @return list<array<array-key, mixed>> Outermost first, excluding the current draft. */
+    public function getAncestorDrafts(): array
+    {
+        return $this->ancestorDrafts;
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     *
+     * @internal
+     */
+    public function withArguments(array $arguments): static
+    {
+        $context = clone $this;
+        $context->arguments = $arguments;
+
+        return $context;
+    }
+
+    /** @internal */
+    public function forSurface(): static
+    {
+        $context = app(static::class, ['request' => $this->request])->withArguments($this->arguments);
+        $context->ancestorDrafts = [...$this->ancestorDrafts, $this->state->all()];
+        $arguments = $this->wireRequest->arguments ?? null;
+
+        if ($arguments instanceof stdClass && ($arguments->request ?? null) instanceof stdClass) {
+            $context->wireRequest = $arguments->request;
+        }
+
+        return $context;
+    }
+
     public function __construct(
         public Request $request,
         public FormState $state = new FormState,
@@ -68,6 +138,15 @@ class Context
     public function getContainer(): string
     {
         return $this->container;
+    }
+
+    /** @internal */
+    public function withResolvedComponent(ResolvedComponent $component): static
+    {
+        $context = clone $this;
+        $context->resolvedComponent = $component;
+
+        return $context;
     }
 
     /**
@@ -95,6 +174,19 @@ class Context
         $context->entryScope = $scope;
 
         return $context;
+    }
+
+    /** @internal */
+    public function forComponent(Component $component): Context
+    {
+        $entries = $this->resolvedComponent === null ? [] : [...$this->resolvedComponent->ancestors, $this->resolvedComponent];
+        $entry = array_find(array_reverse($entries), static fn (ResolvedComponent $entry): bool => $entry->component === $component);
+
+        if ($entry === null) {
+            throw new LogicException('The component does not own this context.');
+        }
+
+        return $entry->context($this, $this->state, writing: true);
     }
 
     /** @internal */
@@ -214,6 +306,15 @@ class Context
     }
 
     /** @internal */
+    public function forItemTemplate(): static
+    {
+        $context = $this->withSubjectScope(null);
+        $context->isItemTemplate = true;
+
+        return $context;
+    }
+
+    /** @internal */
     public function writingSubjects(): static
     {
         $context = clone $this;
@@ -282,6 +383,10 @@ class Context
             return $value;
         }
 
+        if ($this->isItemTemplate) {
+            throw new LogicException('Item templates cannot evaluate callbacks.');
+        }
+
         static::$callbackParameters ??= new WeakMap;
         $reflectedParameters = static::$callbackParameters[$value] ??= new ReflectionFunction($value)->getParameters();
 
@@ -299,6 +404,7 @@ class Context
             'subjectType' => $this->getSubjectType(),
             'subject' => $this->getSubject(),
             'parentSubject' => $this->getParentSubject(),
+            'arguments' => $this->arguments,
         ];
         $objects = [$this, $this->request, $this->state];
 

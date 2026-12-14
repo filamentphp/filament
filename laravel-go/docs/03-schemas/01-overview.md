@@ -24,6 +24,7 @@ filament.NewPage("dashboard").
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
+- [Actions](actions) navigate, run server methods or open modal editors.
 - Text shows a paragraph, with `schemas.NewText("...")`. Change it with `Content()`. It has the `Key()`, `Hidden()` and `Visible()` methods a section has.
 - [Unordered lists](#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).

@@ -1,9 +1,11 @@
 package forms
 
 import (
+	"encoding/json"
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/web"
 )
@@ -62,6 +64,40 @@ func NewRepeater(name string) *Repeater {
 	repeater.CollectionBase = filament.NewCollectionBase(repeater, "repeater", name)
 
 	return repeater
+}
+
+type actionCustomizer interface {
+	func(*schemas.Action) *schemas.Action | func(*filament.Context, *schemas.Action) (filament.Component, error)
+}
+
+// ModifyAddActionUsing customizes the button beneath the collection.
+func (r *Repeater) ModifyAddActionUsing[V actionCustomizer](configure V) *Repeater {
+	return r.ModifyCollectionActionUsing(repeaterAdd, &r.addActionLabel, schemas.NewAction, configure)
+}
+
+// ModifyAddBetweenActionUsing customizes insertion after the current item.
+func (r *Repeater) ModifyAddBetweenActionUsing[V actionCustomizer](configure V) *Repeater {
+	return r.ModifyCollectionActionUsing("addBetween", &r.addBetweenActionLabel, schemas.NewAction, configure)
+}
+
+// ModifyMoveUpActionUsing customizes the move button disabled on the first item.
+func (r *Repeater) ModifyMoveUpActionUsing[V actionCustomizer](configure V) *Repeater {
+	return r.ModifyCollectionActionUsing("moveUp", nil, schemas.NewAction, configure)
+}
+
+// ModifyMoveDownActionUsing customizes the move button disabled on the last item.
+func (r *Repeater) ModifyMoveDownActionUsing[V actionCustomizer](configure V) *Repeater {
+	return r.ModifyCollectionActionUsing("moveDown", nil, schemas.NewAction, configure)
+}
+
+// ModifyDuplicateActionUsing customizes the copy button on duplicable items.
+func (r *Repeater) ModifyDuplicateActionUsing[V actionCustomizer](configure V) *Repeater {
+	return r.ModifyCollectionActionUsing(repeaterDuplicate, nil, schemas.NewAction, configure)
+}
+
+// ModifyDeleteActionUsing customizes removal in each item's own state scope.
+func (r *Repeater) ModifyDeleteActionUsing[V actionCustomizer](configure V) *Repeater {
+	return r.ModifyCollectionActionUsing(repeaterDelete, nil, schemas.NewAction, configure)
 }
 
 // Table displays one column per immediate item component, including hidden ones.
@@ -179,14 +215,17 @@ func (r *Repeater) ItemIdentity() string {
 	return r.FieldBase.ItemIdentity()
 }
 
-// LocalItemSupport allows local edits when the browser can follow all actions.
+// LocalItemSupport requires the browser to follow every permission. Even a
+// deletion can change whether another item may be added or moved.
 func (r *Repeater) LocalItemSupport() filament.LocalItemSupport {
-	if filament.HasCallbacks(r.addActionLabel, r.addBetweenActionLabel, r.addActionAlignment,
-		r.addable, r.addBetween, r.deletable, r.duplicable, r.reorderable) {
+	if filament.HasCallbacks(r.addable, r.addBetween, r.deletable, r.duplicable, r.reorderable) {
 		return filament.LocalItemSupport{}
 	}
 
-	return filament.LocalItemSupport{Component: r}
+	return filament.LocalItemSupport{
+		Component:    r,
+		ExistingOnly: filament.HasCallbacks(r.addActionLabel, r.addBetweenActionLabel, r.addActionAlignment),
+	}
 }
 
 // Methods returns the methods that change the repeater's items, which the
@@ -238,7 +277,11 @@ func (r *Repeater) Methods() map[string]filament.Method {
 
 			return nil, nil
 		}),
-		repeaterDelete: filament.NewWriteMethod(func(ctx *filament.Context, arguments item) (any, error) {
+		repeaterDelete: filament.NewWriteMethod(func(ctx *filament.Context, arguments struct {
+			Item     string          `json:"item"`
+			Identity json.RawMessage `json:"identity,omitempty"`
+		},
+		) (any, error) {
 			items := r.Items(ctx)
 
 			index := itemIndex(items, arguments.Item)
@@ -246,6 +289,15 @@ func (r *Repeater) Methods() map[string]filament.Method {
 				return nil, nil
 			}
 
+			if identity := r.ItemIdentity(); identity != "" && arguments.Identity != nil {
+				current, err := json.Marshal(items[index].Values[identity])
+				if err != nil {
+					return nil, err
+				}
+				if !slices.Equal(current, arguments.Identity) {
+					return nil, wire.InvalidArguments("arguments", "The item has changed. Open the confirmation again.")
+				}
+			}
 			if allowed, err := r.deletable.Resolve(r.ItemContext(ctx, arguments.Item)); !allowed || err != nil {
 				return nil, err
 			}

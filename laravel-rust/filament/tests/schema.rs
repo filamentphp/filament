@@ -184,6 +184,41 @@ async fn a_custom_component_renders_its_props_and_children() {
 }
 
 #[laravel::test]
+async fn custom_components_keep_their_own_disabled_props_and_expressions() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(TextInput::new("title")),
+            Section::new("Details")
+                .disabled(true)
+                .schema([
+                    CustomComponent::new("card", json!({"disabled": "custom"})),
+                    CustomComponent::new("preview", |context: Context| async move {
+                        let disabled: Prop<bool> = state("title").is("locked").into();
+                        Props::new().prop("disabled", &disabled, &context).await
+                    }),
+                ])
+                .into(),
+        ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.1.schema.0.props.disabled",
+            json!("custom"),
+        )
+        .equals(
+            "page.schema.0.schema.1.schema.1.props.disabled",
+            json!(false),
+        )
+        .equals(
+            "page.schema.0.schema.1.schema.1.expressions.disabled",
+            json!({"eq": [{"state": "title"}, {"value": "locked"}]}),
+        );
+}
+
+#[laravel::test]
 async fn a_custom_component_renders_its_props_for_each_request_and_form() {
     let greeting = || -> Component {
         CustomComponent::new("greeting", |context: Context| async move {

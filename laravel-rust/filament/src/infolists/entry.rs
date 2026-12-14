@@ -166,6 +166,7 @@ impl From<Entry> for Component {
             async move {
                 let mut props = settings.props(&mut context).await?;
                 let extra = match extra {
+                    NodeProps::Invalid(error) => return Err(laravel::Error::msg(error)),
                     NodeProps::Static(values) => Props::from(values),
                     NodeProps::Render(render) => render(context).await?,
                 };
@@ -293,7 +294,13 @@ impl Settings {
         let (mut state, state_path) = if let Some(state) = &self.state {
             (state.resolve(context).await?, None)
         } else if context.entry_scope.from_state {
-            context.entry_state_at(path)
+            let source = context.entry_state_at(path);
+            if context.entry_scope.local_items.is_some() && source.1.is_none() {
+                return Err(laravel::Error::msg(
+                    "a local preview needs a matching field in the item template",
+                ));
+            }
+            source
         } else if context.entry_scope.local_items.is_some() {
             return Err(laravel::Error::msg(
                 "an example item cannot read an entry from a subject",

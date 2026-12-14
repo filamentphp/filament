@@ -44,6 +44,9 @@ func (e Expression[T]) entrySetting() entrySetting {
 // from [State], or a fixed one, from [Value].
 type Operand struct{ node *expressionNode }
 
+func (e Operand) binding() *expressionNode       { return e.node }
+func (e Expression[T]) binding() *expressionNode { return e.node }
+
 // expressionNode is one operation of an expression: op, and its arguments.
 type expressionNode struct {
 	op    string

@@ -30,9 +30,15 @@ These edits work like changes to other non-live fields. The repeater's [`after_s
 
 Use fixed schemas, limits and defaults with `TextInput`, `Select`, `Section` and [form previews](../infolists/repeatable-entry#previewing-a-repeater). Simple, nested and table repeaters with fixed headers work too. You can use [browser expressions](../schemas/expressions) for settings such as a field's label, select options or an item's delete button.
 
-Filament checks the whole form. Server callbacks for schemas, rendering or action availability, a repeater's `fill_using()`, protected fields, shared or overlapping field paths, record identity, bound subjects and unsupported components keep list edits on the server. A form's own `fill_using()` and `submit_using()` can still load and save the data.
+Filament checks what each edit needs. An unrelated field with a label callback, a disabled input or a server search doesn't prevent local edits. The form's `fill_using()` and `submit_using()` can still load and save the data.
 
-If only an item field's default or a scalar field's `fill_using()` needs the server, deletion and reordering can stay local unless a collection preview needs the example item. Adding, inserting or duplicating an item then makes a request.
+- Adding or inserting needs a reusable item and fixed defaults. A default callback, default expression or `fill_using()` on a scalar field makes these operations request the server for that list. Adding a parent with an empty nested list doesn't need the child fields' defaults.
+- Duplicating needs a reusable item but copies the current values. A server search, a [custom field](custom-fields) without reusable rendering, a record identity or `fill_using()` on the repeater prevents the browser from creating rows in that branch. Record-backed rows can't be duplicated.
+- Deleting and reordering can reuse existing rows, even when adding requires a request. A callback controlling any item operation, such as `addable()` or `deletable()`, sends every list edit in that branch to the server. Even a move can change which row you may delete. Customized buttons and protected state can also require a request for every edit.
+
+A branch includes the outer repeater and its nested lists. If any item needs the server to render it, the browser won't create or duplicate rows anywhere in that branch. Other repeaters can still use their own templates.
+
+If Filament can't determine the item limits, field paths or affected previews in advance, it uses requests for the whole form. Examples include dynamic child schemas, overlapping paths and previews the browser can't rebuild. Validation and saving still run on the server.
 
 ## Choosing each item's fields
 
@@ -117,7 +123,7 @@ Nested simple repeaters keep the same unframed layout. Use an ordinary outer rep
 
 ## Editing items in a table
 
-Use `table()` to display one row per item. Pass one `TableColumn` per immediate component in schema order, including hidden components. A mismatch fails at startup for fixed schemas and columns, or at render time for callbacks:
+Use `table()` to display one row per item. Pass one `TableColumn` per immediate component in schema order, including hidden components and actions you add to `schema()`. The repeater's own buttons don't need columns, even when you customize them. A mismatch fails at startup for fixed schemas and columns, or at render time for callbacks:
 
 ```rust
 use filament::forms::{Repeater, Select, TextInput};
@@ -159,6 +165,40 @@ Repeater::new("members")
 ```
 
 <DynamicSetting language="rust" methods="add_action_label()" expressions="browser" />
+
+## Customizing repeater buttons
+
+Each callback receives a fresh [action](../schemas/actions) with the repeater operation already configured. For a default [confirmation](../schemas/actions#asking-for-confirmation), return `Ok(action.requires_confirmation(true))`. To customize the dialog, pass a `Modal` instead:
+
+```rust
+use filament::Heroicon;
+use filament::forms::{Repeater, TextInput};
+use filament::schemas::Modal;
+
+Repeater::new("members")
+    .modify_add_action_using(|_, action| async move {
+        Ok(action
+            .label("Add member")
+            .icon(Heroicon::Plus))
+    })
+    .modify_delete_action_using(|_, action| async move {
+        Ok(action
+            .icon_button()
+            .icon(Heroicon::Trash)
+            .modal(Modal::new()
+                .heading("Remove this member?")
+                .submit_action_label("Remove")))
+    })
+    .schema([TextInput::new("name")])
+```
+
+Use `modify_add_action_using()`, `modify_add_between_action_using()`, `modify_move_up_action_using()`, `modify_move_down_action_using()`, `modify_duplicate_action_using()` or `modify_delete_action_using()`. Keep these callbacks read-only: they run when resolving the schema, not just on a click.
+
+The Add callback runs inside the collection. Use `context.get("../title")` to read a field beside the repeater. The other callbacks run inside the item with its schema's [subject](subjects), where you can read `context.item_key()`, `context.item_index()` and fields such as `context.get("name")`. Use `context.get("../../title")` to reach the same field beside the repeater from an item.
+
+Return the configured action or another component. Replacing the component or its operation replaces the default behavior. Calling the same method again replaces its callback. To remove a customization, import `filament::forms::RepeaterAction` and call `reset_action(RepeaterAction::Delete)`, for example.
+
+The repeater's settings still determine which buttons appear. Default operations recheck their capabilities and limits on the server. A confirmation or action form guards only that invocation, not other ways of editing a draft. Validate and authorize the final collection before saving.
 
 ## Preventing changes to the items
 

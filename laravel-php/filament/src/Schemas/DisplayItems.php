@@ -6,6 +6,7 @@ use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
+use Filament\Schemas\Components\ActionTrigger;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Subject\SubjectScope;
@@ -84,8 +85,8 @@ class DisplayItems
     /** @internal */
     public static function validateComponent(Component $component, bool $displayOnly): void
     {
-        if ($displayOnly && ($component instanceof Field || $component instanceof Form || $component->getRelationship() !== null || $component->getMethods() !== [])) {
-            throw new LogicException('Display items cannot contain fields, forms, persistence relationships or component methods.');
+        if ($displayOnly && ($component instanceof Field || $component instanceof Form || $component instanceof ActionTrigger || $component->getRelationship() !== null || $component->getMethods() !== [])) {
+            throw new LogicException('Display items cannot contain fields, forms, actions, surfaces, persistence relationships or component methods.');
         }
 
         if ($component instanceof HasDisplayItems && ($component instanceof Field || $component instanceof Form || $component->getRelationship() !== null)) {

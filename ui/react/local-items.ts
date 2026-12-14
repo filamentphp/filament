@@ -57,7 +57,43 @@ function updateSchema(
     previous: Values,
     values: Values,
     name: string,
+    owner: string,
 ) {
+    let applied = false
+    // Server-rendered branches have no reusable example. Move the original
+    // keyed rows, keeping their slots, nested schemas and record selectors.
+    const existingOnly = (node: SchemaComponent): SchemaComponent => {
+        if (node.hidden || !node.schema) return node
+        if (
+            node.key === owner &&
+            'name' in node.props &&
+            node.props.name === name
+        ) {
+            const rows = new Map<string, SchemaComponent>()
+            const slots = node.schema.filter((child) => {
+                if (
+                    child.hidden ||
+                    !('item' in child.props) ||
+                    typeof child.props.item !== 'string'
+                )
+                    return true
+                rows.set(child.props.item, child)
+                return false
+            })
+            const order = keys(values, name)
+            if (!order.every((item) => rows.has(item))) return node
+            applied = true
+            return {
+                ...node,
+                schema: [...slots, ...order.map((item) => rows.get(item)!)],
+            }
+        }
+        const children = node.schema.map(existingOnly)
+        return children.some((child, index) => child !== node.schema![index])
+            ? { ...node, schema: children }
+            : node
+    }
+
     const visit = (
         template: SchemaComponent,
         current: SchemaComponent | undefined,
@@ -65,7 +101,7 @@ function updateSchema(
         componentKey: Scope,
     ): SchemaComponent => {
         if (current?.hidden) return current
-        if (template.hidden) return template
+        if (template.hidden) return current ? existingOnly(current) : template
 
         const node = current ?? { ...template, props: { ...template.props } }
         if (!current) {
@@ -90,28 +126,19 @@ function updateSchema(
         }
 
         const props = template.props
-        const preview =
-            'itemsFrom' in props && typeof props.itemsFrom === 'string'
-        const source = preview ? props.itemsFrom : 'name' in props && props.name
+        const preview = template.itemsFrom !== undefined
+        const source = template.itemsFrom ?? ('name' in props && props.name)
         const children = template.schema ?? []
         const rendered = current?.schema ?? []
-        if (!plan.schema && source === name) {
-            // Without a template the existing item nodes are the only source.
-            const rows = new Map(
-                rendered.map((child) => [
-                    'item' in child.props && child.props.item,
-                    child,
-                ]),
-            )
-            return {
-                ...node,
-                schema: keys(values, name).map((item) => rows.get(item)!),
-            }
-        }
+        const row = children.at(-1)
         if (
-            !plan.schema ||
             typeof source !== 'string' ||
-            !Object.hasOwn(plan.fields, source)
+            !Object.hasOwn(plan.fields, source) ||
+            !row ||
+            row.hidden ||
+            !row.key ||
+            (!preview &&
+                (!('item' in row.props) || row.props.item !== '__fi__'))
         ) {
             if (!children.length) return node
             return {
@@ -125,8 +152,7 @@ function updateSchema(
         const path = statePath(source)
 
         // Named slots belong to the collection, not each row.
-        const row = children.at(-1)
-        if (!row || !row.key || row.type === 'slot') return node
+        if (!preview && path === name && node.key === owner) applied = true
         const slots = children
             .slice(0, -1)
             .map((child, index) =>
@@ -161,30 +187,38 @@ function updateSchema(
     }
 
     const root = (path: string) => path
-    return (plan.schema ?? schema).map((template, index) =>
-        visit(template, schema[index], root, root),
-    )
+    const result =
+        plan.schema?.map((template, index) =>
+            visit(template, schema[index], root, root),
+        ) ?? schema.map(existingOnly)
+    return applied ? result : undefined
+}
+
+function templatePath(plan: LocalItems, path: string) {
+    let prefix = ''
+    for (const part of path.split('.')) {
+        const segment = Object.hasOwn(plan.fields, prefix) ? '__fi__' : part
+        prefix = prefix ? `${prefix}.${segment}` : segment
+    }
+    return prefix
+}
+
+export function isCollection(plan: LocalItems, path: string) {
+    return Object.hasOwn(plan.fields, templatePath(plan, path))
 }
 
 /** Return `undefined` to defer to the server or `null` for a no-op at the limit. */
 export function editItems(
     plan: LocalItems,
+    owner: string,
     edit: ItemEdit,
     schema: SchemaComponent[],
     previous: Values,
 ) {
     const { name } = edit
-    const templatePath = (path: string) => {
-        let prefix = ''
-        for (const part of path.split('.')) {
-            const segment = Object.hasOwn(plan.fields, prefix) ? '__fi__' : part
-            prefix = prefix ? `${prefix}.${segment}` : segment
-        }
-        return prefix
-    }
-    const source = templatePath(name)
+    const source = templatePath(plan, name)
     const field = ownValue(plan.fields, source)
-    if (!field) return
+    if (!field || !['create', 'copy', 'existing'].includes(field.mode)) return
 
     if (!Object.hasOwn(previous, name)) return
     const items = keys(previous, name)
@@ -210,7 +244,12 @@ export function editItems(
         )
         values[name] = items.filter((item) => item !== edit.remove)
     } else {
-        if (!field.add || !plan.schema || !plan.state) return
+        if (
+            !plan.schema ||
+            field.mode === 'existing' ||
+            (!edit.copy && (field.mode !== 'create' || !plan.state))
+        )
+            return
         if (items.length >= field.limit) return null
         const key = Array.from(
             crypto.getRandomValues(new Uint8Array(8)),
@@ -224,7 +263,7 @@ export function editItems(
 
         const prefix = edit.copy ? `${name}.${edit.copy}.` : `${source}.__fi__.`
         for (const [path, value] of Object.entries(
-            edit.copy ? previous : plan.state,
+            edit.copy ? previous : plan.state!,
         )) {
             if (!path.startsWith(prefix)) continue
             const suffix = path.slice(prefix.length)
@@ -235,19 +274,14 @@ export function editItems(
         }
         let count = 0
         for (const [path, value] of Object.entries(values)) {
-            if (
-                Array.isArray(value) &&
-                Object.hasOwn(plan.fields, templatePath(path))
-            ) {
+            if (Array.isArray(value) && isCollection(plan, path)) {
                 count += value.length
             }
         }
         if (count > plan.limit) return null
     }
 
-    return {
-        values,
-        schema: updateSchema(plan, schema, previous, values, name),
-        removedItem,
-    }
+    const updated = updateSchema(plan, schema, previous, values, name, owner)
+    if (!updated) return
+    return { values, schema: updated, removedItem }
 }

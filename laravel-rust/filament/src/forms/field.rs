@@ -10,7 +10,9 @@ use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, item_keys, skeleton,
 };
 use crate::props::{Prop, Props, default_label, non_empty};
-use crate::schemas::{Component, Gap, Inner, Method, Node, Responsive, Schema, SchemaLayout, Span};
+use crate::schemas::{
+    Component, Gap, Inner, Method, Modal, Node, Responsive, Schema, SchemaLayout, Span, Surfaces,
+};
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Context, Subject};
 
@@ -121,11 +123,17 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props>;
 
     /// Whether the browser can reuse this field's rendering across collection items.
-    /// Opt in only when rendering (including item settings) needs no application
+    /// Opt in only when rendering (including slots and item settings) needs no application
     /// callbacks or server data, and all changing settings use browser expressions.
     /// Filament checks the shared [`FieldBase`] settings separately.
     fn supports_local_items(&self) -> bool {
         false
+    }
+
+    /// Whether all collection controls stay current after any local edit, including
+    /// when removing or moving existing keyed rows without a reusable example.
+    fn supports_local_item_controls(&self) -> bool {
+        self.supports_local_items()
     }
 
     /// Whether [`Self::default_state`] always returns the same browser value without
@@ -174,6 +182,11 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// [`Method::write`], such as a select's `search`. None by default.
     fn methods(&self) -> BTreeMap<String, Method> {
         BTreeMap::new()
+    }
+
+    /// Extra schema nodes in the field's scope or, with an item key, that item's scope.
+    fn slots(&self, _context: &Context, _item: Option<(&str, usize, usize)>) -> Vec<Component> {
+        Vec::new()
     }
 
     /// Each problem with the field's setup, as a sentence about the field. The panel reports
@@ -259,6 +272,7 @@ impl<F: Field> From<F> for Component {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct FieldBase {
+    pub(crate) surfaces: Surfaces,
     #[cfg(feature = "database")]
     pub(crate) attribute: Option<crate::persistence::model::ColumnBinding>,
     #[cfg(feature = "database")]
@@ -322,6 +336,11 @@ pub struct FieldBase {
 }
 
 impl FieldBase {
+    #[doc(hidden)]
+    pub fn surface(&mut self, name: String, modal: Option<Modal>) {
+        self.surfaces.set(name, modal);
+    }
+
     /// The base of a field of the React component type `kind`, such as `rating`, for the form
     /// value `name`, labelled from its name until it gets a label: `owner_id` is labelled
     /// "Owner id".
@@ -334,6 +353,7 @@ impl FieldBase {
             #[cfg(feature = "database")]
             relationship: None,
             subject: None,
+            surfaces: Surfaces::default(),
             kind: kind.into(),
             label: Prop::fixed(default_label(&name.name)),
             key: None,
@@ -488,14 +508,18 @@ impl ResolvedField {
             return attribute.clone();
         }
 
-        let mut characters = self.label.chars();
+        Self::label_for_validation(&self.label)
+    }
+
+    pub(super) fn label_for_validation(label: &str) -> String {
+        let mut characters = label.chars();
 
         match (characters.next(), characters.next()) {
             (Some(first), second) if !second.is_some_and(char::is_uppercase) => first
                 .to_lowercase()
-                .chain(self.label[first.len_utf8()..].chars())
+                .chain(label[first.len_utf8()..].chars())
                 .collect(),
-            _ => self.label.clone(),
+            _ => label.to_owned(),
         }
     }
 
@@ -765,7 +789,9 @@ impl dyn Field {
             key,
             hidden: true,
             hidden_when: None,
+            items_from: None,
             props: Map::new(),
+            surfaces: Map::new(),
             expressions: Map::new(),
             schema: Vec::new(),
             schema_layout: SchemaLayout::default(),
@@ -823,23 +849,8 @@ impl dyn Field {
 
         // A field is disabled while any component around it is, so its expression is any of
         // theirs.
-        if !locked {
-            let mut expressions = inherited.disabled_when.clone();
-            expressions.extend(own.disabled_when.clone());
-
-            match expressions.len() {
-                0 => {}
-                1 => {
-                    shared
-                        .expressions
-                        .insert("disabled".to_owned(), expressions.remove(0));
-                }
-                _ => {
-                    shared
-                        .expressions
-                        .insert("disabled".to_owned(), json!({ "any": expressions }));
-                }
-            }
+        if let Some(expression) = inherited.disabled_expression(own) {
+            shared.expressions.insert("disabled".to_owned(), expression);
         }
 
         props.extend(shared);

@@ -169,7 +169,7 @@ abstract class Entry extends Component
 
         return [
             ...$this->getEntryProps($context, $parameters, ['state' => static::browserState($state)]),
-            'alignment' => $this->evaluateAlignment($this->alignment, $context, 'alignment', $parameters),
+            'alignment' => Alignment::resolve($this->alignment, $context, 'alignment', $this, $parameters),
             'tooltip' => $this->evaluateText($this->tooltip, $context, 'tooltip', $parameters),
             'url' => $this->evaluateText($this->url, $context, 'url', $parameters),
             'openUrlInNewTab' => $this->evaluateBoolean($this->shouldOpenUrlInNewTab, $context, 'openUrlInNewTab', $parameters),

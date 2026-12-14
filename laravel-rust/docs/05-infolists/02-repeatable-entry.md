@@ -27,7 +27,7 @@ Schema::new([
 
 The entry reads a list or keyed object. Each JSON item must be an object or array. The item becomes the subject for its children, so you can nest another `RepeatableEntry` to display a collection inside it. Only the values you choose to display reach the browser, not the entire record. Authorize access before returning data. A visibility expression hides content that's already in the browser.
 
-Use the [forms repeater](../forms/repeater) to edit a collection instead. Display rows don't support form fields, forms, persistence mappings or callable component methods.
+Use the [forms repeater](../forms/repeater) to edit a collection instead. Display rows don't support fields, forms, actions, action groups, surfaces, persistence mappings or callable component methods.
 
 ## Supplying a collection
 

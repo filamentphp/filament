@@ -113,6 +113,7 @@ func (r *CollectionBase[Self]) ItemContext(ctx *Context, key string) *Context {
 	inside := at(ctx, here, ctx.State)
 	if index, exists := ctx.itemIndexes[key]; exists {
 		item := &ctx.where.tree.entries[index]
+		inside.itemKey, inside.itemIndex = key, item.position
 		inside.subject = item.subject
 		inside.where.entryScope = item.entryScope
 	}

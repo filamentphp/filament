@@ -94,11 +94,15 @@ registerComponents({ steps })
 
 Filament checks [schema visibility](#following-expressions) without calling child renderers. Returning `null` from a child doesn't tell its parent that the child is hidden. A replacement renderer doesn't inherit `hideWhenEmpty` from the built-in renderer.
 
+Set `isRegistration` on your renderer to a function of its fixed props when a component needs to mount without taking up a layout position. For example, a custom button renderer can use `props => props.trigger === false` to keep [triggerless actions](forms#replacing-an-action-after-success) available without adding a list item or grid cell.
+
+Set `layoutOnly: true` on a layout renderer to mount those registrations outside its visible content. This keeps an open draft when the layout disappears because its last visible item was hidden. Filament still checks the layout's visibility and `disabled` setting. Leave this unset when a component provides its own state, renders only some children or changes their context.
+
 ### Rendering named slots
 
 Backend layout components configure named content with `slot()` in PHP, `slot()` in Rust and `Slot()` in Go. Sections use slots for their `header` and `footer` content.
 
-The registry separates these nodes from body `children` and raw body `schema`, then passes them in the sixth argument. Slots without visible content are absent. Filament only calls child renderers for the `children` and slots you render:
+The registry separates these nodes from body `children` and raw body `schema`, then passes them in the sixth argument. Slots without visible content are absent by default. Set `preserveEmptySlots` on your renderer to receive `null` for an empty slot, for example when hiding a custom button should also suppress the default button. Filament only calls child renderers for the `children` and slots you render:
 
 ```tsx
 import { registerComponents } from '@filament-hq/ui/react'
@@ -115,6 +119,52 @@ registerComponents({
 ```
 
 Slot children use the normal component registry, expressions and form context. A slot name adds a level to both component keys and field state paths; it does not create a new form. Keep form state, validation and persistence on the enclosing form. Do not put interactive schema content inside a heading or a paragraph.
+
+### Opening owned surfaces
+
+A schema component can own separately mounted content, independently of its body and slots. Register a modal on a keyed component with `surface('details', Modal::make())` in Laravel PHP, `surface("details", Modal::new())` in Laravel Rust or `Surface("details", schemas.NewModal())` in Laravel Go. The node's wrapper carries named `surfaces` definitions. The schema renderer manages their instances. Custom components need no hidden button or custom transport:
+
+```tsx
+import { Button, registerComponents, useSurface } from '@filament-hq/ui/react'
+
+interface StatusCardProps {
+    componentKey: string
+    status: string
+}
+
+export function StatusCard({ componentKey, status }: StatusCardProps) {
+    const { open } = useSurface(componentKey)
+
+    return (
+        <div className="app-status-card">
+            <p>{status}</p>
+            <Button
+                onClick={(event) =>
+                    open('details', { source: 'status-card' }, { trigger: event.currentTarget })
+                }
+            >
+                View details
+            </Button>
+        </div>
+    )
+}
+
+registerComponents({
+    'status-card': (props: { status: string }, _children, _schema, key) => (
+        <StatusCard {...props} componentKey={key} />
+    ),
+})
+```
+
+Use the renderer's absolute key, and register `details` on that keyed backend component. `open()` captures JSON arguments for the mounted instance; they remain untrusted server input. Built-in buttons use the same mechanism: their `surface` prop is a name, not a content definition. Buttons cannot have ordinary children or named slots.
+
+Pass `trigger` in the optional third argument to return focus to the opening control, even if activating it didn't focus it. Otherwise Filament remembers the focused element at open. You can also pass `color` here to choose a [color](06-colors.md) for the generated submit button. These options stay in the browser, separate from the mount arguments.
+
+The renderer normally mounts `SurfaceOwner` around your component. A custom state boundary can set `ownsSurfaces: true` on its renderer function and receive the definitions as the seventh argument, after `slots`. It must mount the exported `SurfaceOwner` inside its own state provider, passing `componentKey`, `definitions` and its children. By default, `SurfaceOwner` inherits the enclosing form and repeater item's lifetime, so an editor cannot follow a reused key to a different item. The built-in Form uses this capability so its surfaces read its current unsaved state and reconcile Apply through its own queue. Form responses replace their owned definitions, including removals; unchanged definition keys preserve open instances within the same lifetime.
+
+Content may be read-only or contain explicit forms with isolated drafts. Ordinary rerenders keep an instance; removing the definition or owner, or changing its definition `key`, invalidates it and its descendants. No closed DOM is mounted. Editors prepare lazily by default. Serialized `content` can include forms and opens without a request, but exposes the last rendered snapshot in the payload. See [mounting schema modals](forms#mounting-schema-modals) for request routing, completion and dismissal boundaries.
+
+Only modal and slideover presentations are implemented. For client-only content, use the public [Modal and Confirmation components](forms#using-dialogs-in-custom-views); `ModalSurface` is internal and is not a public export.
 
 ### Following expressions
 
@@ -163,7 +213,7 @@ export function TemplatePicker({ componentKey }: TemplatePickerProps) {
 }
 ```
 
-A writing method needs a form around the component. Outside one, `write()` rejects.
+A writing method outside a form sends an independent request with empty state. Handle its errors in your component; it does not update other components or render a form response.
 
 ## Writing a custom field
 

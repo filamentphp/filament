@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::expression::{case, state, switch};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::schemas::{Breakpoint, Component, Gap, Section, TableColumn, Text};
+use filament::schemas::{
+    Action, ActionGroup, Breakpoint, Component, Gap, Modal, Section, TableColumn, Text,
+};
 use filament::{Alignment, Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -220,7 +222,7 @@ async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
     let form = &response["props"]["page"]["schema"][0];
     assert_eq!(form["props"]["state"], json!({"teams": []}));
     let empty = &form["schema"][1]["schema"][0];
-    assert!(empty["props"].get("itemsFrom").is_none());
+    assert!(empty.get("itemsFrom").is_none());
     assert!(empty.get("schema").is_none());
 
     let local = &form["props"]["localItems"];
@@ -228,8 +230,8 @@ async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
     assert_eq!(
         local["fields"],
         json!({
-            "teams": {"limit": 100, "add": true},
-            "teams.__fi__.members": {"limit": 8, "add": true}
+            "teams": {"limit": 100, "mode": "create"},
+            "teams.__fi__.members": {"limit": 8, "mode": "create"}
         })
     );
     assert_eq!(
@@ -250,9 +252,9 @@ async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
     assert_eq!(inputs[1]["props"]["optionLabels"]["member"], "Member");
 
     let teams = &local["schema"][1]["schema"][0];
-    assert_eq!(teams["props"]["itemsFrom"], "teams");
+    assert_eq!(teams["itemsFrom"], "teams");
     let members = &teams["schema"][0]["schema"][0];
-    assert_eq!(members["props"]["itemsFrom"], "teams.__fi__.members");
+    assert_eq!(members["itemsFrom"], "teams.__fi__.members");
     let entries = &members["schema"][0]["schema"];
     assert_eq!(
         entries[0]["expressions"]["state"]["entryState"][0]["state"],
@@ -266,9 +268,45 @@ async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
 }
 
 #[laravel::test]
+async fn local_previews_bind_to_external_scalar_paths_without_copying_their_values() {
+    let app = common::form_app(
+        Form::new("settings").schema(
+            Schema::new([
+                Component::from(
+                    TextInput::new("title")
+                        .disabled(true)
+                        .default("Actual title"),
+                ),
+                Repeater::new("teams").into(),
+                RepeatableEntry::new("teams")
+                    .schema([TextEntry::new("/title")])
+                    .into(),
+            ])
+            .from_state(true),
+        ),
+    );
+    let response = app
+        .get(PAGE)
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json();
+    let props = &response["props"]["page"]["schema"][0]["props"];
+    assert_eq!(props["state"]["title"], "Actual title");
+    let local = &props["localItems"];
+    assert!(!local.to_string().contains("Actual title"));
+    let entry = &local["schema"][2]["schema"][0]["schema"][0];
+    assert_eq!(
+        entry["expressions"]["state"]["entryState"][0]["state"],
+        "title"
+    );
+}
+
+#[laravel::test]
 async fn unsupported_previews_keep_structural_edits_on_the_server() {
     for preview in [
         RepeatableEntry::new("other"),
+        RepeatableEntry::new("teams").schema([TextEntry::new("/undeclared")]),
         RepeatableEntry::new("teams").state(json!([])),
         RepeatableEntry::new("teams").item_limit(2),
         RepeatableEntry::new("teams").schema([TextEntry::new("name").state(|_: Context| async {
@@ -278,6 +316,7 @@ async fn unsupported_previews_keep_structural_edits_on_the_server() {
         let app = common::form_app(
             Form::new("settings").schema(
                 Schema::new([
+                    Component::from(TextInput::new("title")),
                     Component::from(Repeater::new("teams").schema([TextInput::new("name")])),
                     preview.into(),
                 ])
@@ -290,6 +329,27 @@ async fn unsupported_previews_keep_structural_edits_on_the_server() {
             .assert_inertia()
             .missing("page.schema.0.props.localItems");
     }
+}
+
+#[laravel::test]
+async fn an_unsupported_branch_must_not_hide_a_preview_of_another_collection() {
+    let teams = Repeater::new("teams")
+        .record_identity(true)
+        .schema([RepeatableEntry::new("/members").schema([TextEntry::new("name")])]);
+    let app = common::form_app(
+        Form::new("settings").schema(
+            Schema::new([
+                teams,
+                Repeater::new("members").schema([TextInput::new("name")]),
+            ])
+            .from_state(true),
+        ),
+    );
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .missing("page.schema.0.props.localItems");
 }
 
 #[laravel::test]
@@ -437,13 +497,22 @@ async fn an_empty_display_table_in_a_dynamic_section_checks_its_schema_after_def
 }
 
 #[laravel::test]
-async fn display_rows_reject_fields_forms_and_mismatched_tables_in_fixed_and_dynamic_schemas() {
+async fn fixed_and_dynamic_display_rows_reject_interactive_components_and_mismatched_tables() {
     for (child, error) in [
         (
             Component::from(Section::new("Details").slot("header", [TextInput::new("name")])),
             "fields or forms",
         ),
         (Form::new("nested").into(), "fields or forms"),
+        (Action::new("visit").url("/admin").into(), "actions"),
+        (ActionGroup::new("tools").into(), "actions"),
+        (
+            Section::new("Details")
+                .key("details")
+                .surface("details", Modal::new())
+                .into(),
+            "surfaces",
+        ),
         (
             RepeatableEntry::new("members")
                 .table([TableColumn::new("Member")])

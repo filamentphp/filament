@@ -738,6 +738,11 @@ test('custom and standalone lists render only body items and leave unused slots 
                 slot('unused', { type: 'unregistered', props: {} }),
             ],
         },
+        {
+            type: 'card',
+            props: {},
+            schema: [slot('header', { type: 'text', hidden: true, props: {} })],
+        },
         { type: 'plain', props: { content: null } },
         slot('footer', { type: 'text', props: { content: 'Summary' } }),
     ]
@@ -746,8 +751,8 @@ test('custom and standalone lists render only body items and leave unused slots 
         { type: 'direct-list', props: { items } },
     ])
 
-    await expect(page.locator('ul > li')).toHaveText(['Reports'])
-    await expect(page.locator('ol > li')).toHaveText(['Reports'])
+    await expect(page.locator('ul > li')).toHaveText(['Reports', 'Overview'])
+    await expect(page.locator('ol > li')).toHaveText(['Reports', 'Overview'])
 })
 
 test('named section slots preserve form state, expressions, errors and focus through partial renders', async (context) => {

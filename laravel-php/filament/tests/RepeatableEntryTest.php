@@ -12,10 +12,13 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\ActionGroup;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Gap;
 use Filament\Schemas\Method;
+use Filament\Schemas\Modal;
 use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
 
@@ -196,14 +199,17 @@ it('checks empty display tables built by a dynamic section after sibling default
     expect($render)->toThrow(LogicException::class, 'one column');
 });
 
-it('rejects fields, forms, persistence mappings and methods even in nested slots and dynamic schemas', function (string $kind): void {
+it('rejects interactive components and persistence mappings even in nested slots and dynamic item schemas', function (string $kind): void {
     $component = match ($kind) {
         'field' => TextInput::make('name'),
         'form' => Form::make('edit'),
+        'action' => Action::make('visit')->url('/directory'),
+        'group' => ActionGroup::make('tools')->schema([Action::make('visit')->url('/directory')]),
+        'surface' => Section::make()->key('details')->surface('help', Modal::make()),
         'relationship' => Section::make()->relationship('profile'),
         'method' => TextEntry::make('name')->key('name')->methods(['read' => Method::make(static fn (): string => 'Ada')]),
     };
     $entry = RepeatableEntry::make('members')->state([[]]);
     expect(static fn () => Schema::validate([$entry->schema([Section::make()->header([$component])])]))->toThrow(LogicException::class, 'cannot contain')
         ->and(static fn () => Schema::render([$entry->schema(static fn (): array => [$component])], new Context(Request::create('/'))))->toThrow(LogicException::class, 'cannot contain');
-})->with(['field', 'form', 'relationship', 'method']);
+})->with(['field', 'form', 'action', 'group', 'surface', 'relationship', 'method']);

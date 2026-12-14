@@ -2,12 +2,9 @@ package schemas
 
 import (
 	"fmt"
-	"regexp"
 
 	"github.com/filamentphp/filament-laravel-go"
 )
-
-var colorName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 // TextSize is a schema text's font size.
 type TextSize string
@@ -112,12 +109,9 @@ func (t *Text) Node() filament.Node {
 // Render returns the text with its content for the request and the form's
 // state in ctx.
 func (t *Text) Render(ctx *filament.Context) (filament.Node, error) {
-	color, err := t.color.Resolve(ctx)
+	color, err := filament.ColorProp(ctx, t.color, "text")
 	if err != nil {
 		return filament.Node{}, err
-	}
-	if !colorName.MatchString(string(color)) {
-		return filament.Node{}, fmt.Errorf("filament: unsupported text color [%q]", color)
 	}
 
 	size, err := resolveTextSize(ctx, t.size)
@@ -126,7 +120,7 @@ func (t *Text) Render(ctx *filament.Context) (filament.Node, error) {
 	}
 
 	props := map[string]any{
-		"content": t.content, "color": filament.ResolvedProp(color, t.color), "size": size, "weight": nil, "badge": t.badge,
+		"content": t.content, "color": color, "size": size, "weight": nil, "badge": t.badge,
 	}
 	if t.weight != nil {
 		weight, err := t.weight.Resolve(ctx)

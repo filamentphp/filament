@@ -1,10 +1,13 @@
+use std::sync::Arc;
+
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::context::ActionStop;
 use crate::forms::FormState;
 use crate::panel::MethodRequest;
-use crate::schemas::{Node, SchemaLayout};
-use crate::tree::{self, Mode};
+use crate::schemas::{Dispatch, MethodMode, Node, SchemaLayout};
+use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema};
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
@@ -81,6 +84,10 @@ impl Page {
     /// `schema()` callback returns aren't checked.
     pub(crate) async fn problems(&self) -> laravel::Result<Vec<String>> {
         let tree = tree::resolve(&self.schema, &[], &[], Mode::Static).await?;
+        Self::tree_problems(&tree).await
+    }
+
+    pub(crate) async fn tree_problems(tree: &Tree) -> laravel::Result<Vec<String>> {
         let mut problems = Vec::new();
 
         for entry in &tree.entries {
@@ -119,7 +126,7 @@ impl Page {
     /// Runs a component's method for `request` and returns the response, or `None` when the
     /// page has no such component or method, or the component is hidden. A component in a
     /// form runs with the values the browser sent for it, as [`Form::call`](crate::forms::Form)
-    /// describes. Outside a form, it has no values, and only returns its `result`.
+    /// describes. Outside a form, it has no values.
     pub(crate) async fn call(
         &self,
         context: Context,
@@ -139,61 +146,109 @@ impl Page {
         )
         .await?;
 
-        // The form holding the component is the one whose key is the longest `.`-prefix of
-        // the component's, or the form itself. One pass over the forms keeps a long key cheap.
-        let component = request.component.as_str();
-        let holding = tree
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| entry.form().is_some())
-            .filter_map(|(index, entry)| Some((index, entry.key.as_deref()?)))
-            .filter(|(_, key)| {
-                component
-                    .strip_prefix(key)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-            })
-            .max_by_key(|(_, key)| key.len());
+        // Rendering an enclosing draft can fail after a mounted form has already saved.
+        // Discard every draft delta and stop retries at the submitted form's depth.
+        let saved = Arc::clone(&context.saved);
+        match Self::dispatch(&tree, context, request, Dispatch::Page).await {
+            Err(error) if let Some((key, depth)) = saved.get() => {
+                if error.status().is_client_error() {
+                    tracing::warn!(form = key, status = %error.status(), "The saved form could not reload.");
+                }
+                laravel::report(error);
+                let mut response = json!({ "result": null, "savedWithoutReload": true });
+                for _ in 0..*depth {
+                    response = json!({ "result": response });
+                }
+                Ok(Some(response))
+            }
+            result => result,
+        }
+    }
 
-        if let Some((index, key)) = holding
-            && let Some(form) = tree.entries[index].form()
+    pub(crate) async fn dispatch(
+        tree: &Tree,
+        context: Context,
+        request: MethodRequest,
+        dispatch: Dispatch<'_>,
+    ) -> laravel::Result<Option<Value>> {
+        match Self::execute(tree, context, request, dispatch).await {
+            Err(ref error) if let Some(stop) = error.downcast_ref::<ActionStop>() => {
+                Ok(Some(json!({"result":null, "outcome":stop.0})))
+            }
+            result => result,
+        }
+    }
+
+    async fn execute(
+        tree: &Tree,
+        context: Context,
+        request: MethodRequest,
+        dispatch: Dispatch<'_>,
+    ) -> laravel::Result<Option<Value>> {
+        let empty = context.state();
+        // A dotted key can name a standalone component. Only look inside the form with
+        // the longest matching prefix when there's no exact entry in this tree.
+        let component = request.component.as_str();
+        let Some(index) = tree.index_of(component).or_else(|| {
+            tree.entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.form().is_some())
+                .filter_map(|(index, entry)| Some((index, entry.key.as_deref()?)))
+                .filter(|(_, key)| {
+                    component
+                        .strip_prefix(key)
+                        .is_some_and(|rest| rest.starts_with('.'))
+                })
+                .max_by_key(|(_, key)| key.len())
+                .map(|(index, _)| index)
+        }) else {
+            return Ok(None);
+        };
+
+        if let Some(form) = tree.entries[index].form()
+            && let Some(key) = tree.entries[index].key.as_deref()
         {
             // A form inside a hidden component can't be used, and one inside a disabled
             // component is disabled.
-            let (hidden, disabled) = tree.hidden_disabled(index, &context, &empty).await?;
+            let (hidden, disabled) = tree.hidden_disabled(index, &context, empty).await?;
 
             if hidden {
                 return Ok(None);
             }
 
-            let key = key.to_owned();
+            dispatch.target((component == key && request.method == "submit").then_some(key))?;
 
             return form
-                .call(&context.disabled_around(disabled), &key, request)
+                .call(&context.disabled_around(disabled), key, request, dispatch)
                 .await;
         }
 
-        let Some(index) = tree.index_of(&request.component) else {
-            return Ok(None);
-        };
-        let Some(method) = tree.entries[index].methods().remove(&request.method) else {
+        dispatch.target(None)?;
+        let Some(method) = tree.entries[index].method(&request.method) else {
             return Ok(None);
         };
 
-        if !tree.usable(index, &context, &empty, method.writes).await? {
+        if !tree
+            .usable(index, &context, empty, method.mode != MethodMode::Read)
+            .await?
+        {
             return Ok(None);
         }
 
+        dispatch.check(method.mode)?;
         let mut called = tree.at(&context, index);
-        if method.writes {
+        if method.mode.writes() {
             called = called.writing();
         }
-        let result = method
+        let response = method
             .call(called.clone(), request.arguments.unwrap_or_default())
             .await?;
-        let _ = called.publish_subject();
+        if method.mode != MethodMode::Apply || response.result.get("submitted").is_some() {
+            let _ = called.publish_subject();
+        }
 
-        Ok(Some(json!({ "result": result })))
+        Ok(Some(response.into()))
     }
 }
 

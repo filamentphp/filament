@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react'
 
-import type { FormValue, SchemaComponent, SchemaLayout } from '../core/contract'
+import type {
+    FormValue,
+    ModalSurfaceDefinition,
+    SchemaComponent,
+    SchemaLayout,
+} from '../core/contract'
 
 /**
  * Renders a schema component of one `type` from its `props`, its rendered
@@ -18,9 +23,20 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
     key: string,
     layout: SchemaLayout | undefined,
     slots: Record<string, ReactNode>,
+    surfaces?: Record<string, ModalSurfaceDefinition>,
 ) => ReactNode) & {
+    /** Mounts its surfaces inside its own state provider instead of the surrounding one. */
+    ownsSurfaces?: boolean
+    /** Keep slots in the raw schema when the renderer reconciles its own children. */
+    ownsSlots?: boolean
     /** Hide this component when its body has no visible schema components. */
     hideWhenEmpty?: boolean
+    /** Pass triggerless registrations through this layout to its surrounding scope. */
+    layoutOnly?: boolean
+    /** Register a component without placing a control in its owner's layout. */
+    isRegistration?: (props: Props) => boolean
+    /** Preserve empty slots as `null` when their presence suppresses a fallback. */
+    preserveEmptySlots?: boolean
 
     /** Converts a surviving field's value when its effective props change, before requests read it. */
     convertValue?: (previous: Props, next: Props, value: FormValue) => FormValue
