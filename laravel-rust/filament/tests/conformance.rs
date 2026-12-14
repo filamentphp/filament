@@ -1559,7 +1559,7 @@ fn record_items() -> Page {
                             .submitted_when_disabled(true)])
                         .into(),
                     TextEntry::new("status")
-                        .value(when(state("_record").is_filled(), "Existing", "New"))
+                        .state(when(state("_record").is_filled(), "Existing", "New"))
                         .into(),
                 ])
                 .into(),

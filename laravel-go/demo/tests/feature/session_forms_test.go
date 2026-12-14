@@ -73,14 +73,22 @@ func TestTeamsReloadTheirNestedMembers(t *testing.T) {
 	})
 }
 
-func TestSiteNamesUpdateOnlyGeneratedAddresses(t *testing.T) {
+func TestSiteNamesUpdateThePreviewAndOnlyGeneratedAddresses(t *testing.T) {
 	client := tests.New(t)
+	client.Get("/admin/site").
+		AssertProp("page.schema.0.schema.0.schema.3.props.label", "Preview").
+		AssertProp("page.schema.0.schema.0.schema.3.props.state", "Acme Studio").
+		AssertProp("page.schema.0.schema.0.schema.3.props.placeholder", "Your site").
+		AssertProp("page.schema.0.schema.0.schema.3.expressions.state.entryState.0.state", "site_name")
+
 	state := map[string]any{"site_name": "New Studio", "slug": "acme-studio", "support_email": "hello@example.com", "support_phone": ""}
 	update := map[string]any{
 		"component": "settings", "method": "afterStateUpdated", "state": state,
 		"updated": []string{"site_name"}, "old": map[string]any{"site_name": "Acme Studio"},
 	}
-	client.PostJSON("/admin/site", update).AssertOK().AssertJSONPath("state.slug", "new-studio")
+	client.PostJSON("/admin/site", update).AssertOK().
+		AssertJSONPath("state.slug", "new-studio").
+		AssertJSONPath("schema.3.props.state", "New Studio")
 
 	state["slug"] = "custom"
 	client.PostJSON("/admin/site", update).AssertOK().AssertJSONMissingPath("state.slug")
@@ -96,10 +104,17 @@ func TestSiteSettingsValidateTheAddressNameAndFallbackPhone(t *testing.T) {
 
 	state["slug"], state["support_phone"] = "studio", "0123456789"
 	client.PostJSON("/admin/site", submission).AssertOK().AssertJSONPath("errors.site_name", "Choose a name other than admin.")
-	client.Get("/admin/site").AssertProp("page.schema.0.schema.0.props.state.site_name", "Acme Studio")
+	client.Get("/admin/site").AssertProp("page.schema.0.schema.0.props.state.site_name", "Acme Studio").
+		AssertProp("page.schema.0.schema.0.schema.4.props.hiddenLabel", true).
+		AssertProp("page.schema.0.schema.0.schema.4.props.state", "Customers can contact you by email.").
+		AssertProp("page.schema.0.schema.0.schema.4.props.placeholder", "Add a phone number so customers can reach you.").
+		AssertProp("page.schema.0.schema.0.schema.4.expressions.state.entryState.0.if.0.filled.state", "support_email").
+		AssertProp("page.schema.0.schema.0.schema.4.expressions.placeholder.if.0.filled.state", "support_phone")
 
 	state["site_name"] = "Studio"
 	client.PostJSON("/admin/site", submission).AssertOK().AssertJSONMissingPath("errors")
 	client.Get("/admin/site").AssertProp("page.schema.0.schema.0.props.state.support_phone", "0123456789").
-		AssertProp("page.schema.0.schema.0.props.state.support_email", nil)
+		AssertProp("page.schema.0.schema.0.props.state.support_email", nil).
+		AssertProp("page.schema.0.schema.0.schema.4.props.state", nil).
+		AssertProp("page.schema.0.schema.0.schema.4.props.placeholder", "Customers can contact you by phone.")
 }

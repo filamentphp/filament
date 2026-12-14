@@ -2,9 +2,9 @@
 
 use Filament\Context;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Forms\State;
 use Filament\Schema\Components\Component;
 use Illuminate\Container\Attributes\Config;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -15,10 +15,10 @@ use Illuminate\Http\Request;
 
 it('injects callback objects by type and inputs by name without positional arguments', function (): void {
     $request = Request::create('/settings');
-    $context = new Context($request, new State(['address' => ['city' => 'York']]), 'address');
+    $context = new Context($request, new FormState(['address' => ['city' => 'York']]), 'address');
     $component = TextInput::make('city');
 
-    $result = $component->evaluate(static fn (string $search, Request $http, Get $read, Context $current, Translator $translator, Component $owner, $old, $value, string $suffix = 'default'): array => [$search, $http->path(), $read('city'), $current, $translator, $owner, $old, $value, $suffix, func_num_args()], $context, ['search' => 'harbor', 'unused' => 'Never appended']);
+    $result = $component->evaluate(static fn (string $search, Request $http, Get $read, Context $current, Translator $translator, Component $owner, $old, $state, string $suffix = 'default'): array => [$search, $http->path(), $read('city'), $current, $translator, $owner, $old, $state, $suffix, func_num_args()], $context, ['search' => 'harbor', 'unused' => 'Never appended']);
 
     expect($result)->toBe(['harbor', 'settings', 'York', $context, app(Translator::class), $component, null, 'York', 'default', 9]);
 });
@@ -55,16 +55,16 @@ it('resolves native Laravel contextual attributes before service types and defau
 });
 
 it('shares scoped state between typed and named callback utilities', function (): void {
-    $context = new Context(Request::create('/'), new State(['address' => ['city' => 'York'], 'name' => 'Studio']), 'address');
+    $context = new Context(Request::create('/'), new FormState(['address' => ['city' => 'York'], 'name' => 'Studio']), 'address');
 
-    $result = $context->evaluate(static function ($get, Set $write, $request, $state): array {
+    $result = TextInput::make('city')->evaluate(static function ($get, Set $write, $request, $state, $formState, FormState $root): array {
         $write('city', 'Leeds');
         $write('../name', $get('/name') . ' North');
 
-        return [$get('city'), $request->path(), $state->all()];
-    });
+        return [$request->path(), $state, $get('city'), $formState === $root, $root->all()];
+    }, $context);
 
-    expect($result)->toBe(['Leeds', '/', ['address' => ['city' => 'Leeds'], 'name' => 'Studio North']]);
+    expect($result)->toBe(['/', 'York', 'Leeds', true, ['address' => ['city' => 'Leeds'], 'name' => 'Studio North']]);
 });
 
 it('preserves callback defaults and explicit nulls and rejects unresolved required inputs', function (): void {

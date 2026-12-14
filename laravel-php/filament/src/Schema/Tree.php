@@ -6,8 +6,8 @@ use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
+use Filament\Forms\FormState;
 use Filament\Forms\Items;
-use Filament\Forms\State;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Subject\SubjectScope;
@@ -39,14 +39,14 @@ class Tree
         return $this->itemCount;
     }
 
-    public function exceedsSharedItemLimit(string $path, State $state): bool
+    public function exceedsSharedItemLimit(string $path, FormState $state): bool
     {
         return isset($this->itemLimits[$path]) && count($this->byPath[$path]) > 1
             && count(Items::fromState($state->get($path))) > $this->itemLimits[$path];
     }
 
     /** @param list<Component> | Schema $components */
-    public function __construct(array | Schema $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false, protected int $maxItems = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null)
+    public function __construct(array | Schema $components, Context $context, FormState $state, string $root = '', protected bool $isDisabled = false, protected int $maxItems = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null)
     {
         $schema = Schema::from($components);
         $this->resolve($schema->getComponents(), $schema->scopeEntries($context), $state, $root, '', [], '');
@@ -88,7 +88,7 @@ class Tree
      * @param  list<Component>  $components
      * @param  list<ResolvedComponent>  $ancestors
      */
-    protected function resolve(array $components, Context $context, State $state, string $parentKey, string $container, array $ancestors, string $location): void
+    protected function resolve(array $components, Context $context, FormState $state, string $parentKey, string $container, array $ancestors, string $location): void
     {
         $parent = $ancestors === [] ? null : $ancestors[array_key_last($ancestors)];
         $owner = $parent->persistenceOwner ?? $this->persistenceOwner;
@@ -235,7 +235,7 @@ class Tree
         return isset($this->byPath[$path]) && ! isset($this->itemLimits[$path]);
     }
 
-    public function expressionValue(Context $context, State $state, string $path): mixed
+    public function expressionValue(Context $context, FormState $state, string $path): mixed
     {
         foreach ($this->byPath[$path] ?? [] as $entry) {
             if (! $entry->isServerHidden($context, $state)) {
@@ -258,7 +258,7 @@ class Tree
     }
 
     /** @return array<string, mixed> */
-    public function flat(Context $context, State $state, bool $includeHidden = false): array
+    public function flat(Context $context, FormState $state, bool $includeHidden = false): array
     {
         $values = [];
 
@@ -282,7 +282,7 @@ class Tree
     }
 
     /** @return list<array<string, mixed>> */
-    public function render(Context $context, State $state, ?ResolvedComponent $parent = null): array
+    public function render(Context $context, FormState $state, ?ResolvedComponent $parent = null): array
     {
         $nodes = [];
 
@@ -294,7 +294,7 @@ class Tree
     }
 
     /** @return array<string, mixed> */
-    public function renderNode(ResolvedComponent $entry, Context $context, State $state): array
+    public function renderNode(ResolvedComponent $entry, Context $context, FormState $state): array
     {
         $component = $entry->component;
         $node = ['type' => $component->getType()];

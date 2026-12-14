@@ -451,7 +451,7 @@ async fn a_custom_identity_is_a_literal_item_key_in_browser_state_and_expression
         field: FieldBase::new("tasks", "tasks"),
         identity: Some("@odata.id"),
         schema: Prop::fixed(Schema::new([
-            TextEntry::new("saved").value(expression::state("@odata.id").is("Tasks(7)")),
+            TextEntry::new("saved").state(expression::state("@odata.id").is("Tasks(7)"))
         ])),
     };
     let app = common::form_app(
@@ -468,7 +468,7 @@ async fn a_custom_identity_is_a_literal_item_key_in_browser_state_and_expression
             "page.schema.0.props.state",
             json!({ "tasks": ["0"], "tasks.0.@odata.id": "Tasks(7)" }),
         )
-        .equals("page.schema.0.schema.0.schema.0.schema.0.props.value", true);
+        .equals("page.schema.0.schema.0.schema.0.schema.0.props.state", true);
 }
 
 #[laravel::test]

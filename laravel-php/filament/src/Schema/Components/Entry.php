@@ -15,11 +15,11 @@ use ReflectionMethod;
 
 abstract class Entry extends Component
 {
-    protected bool $hasValue = false;
+    protected bool $hasState = false;
 
-    // Keep `Stringable` objects intact until `getValue()` can reject them instead of coercing records to JSON.
+    // Keep `Stringable` objects intact until `getState()` can reject them instead of coercing records to JSON.
     /** @var string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null */
-    protected mixed $value = null;
+    protected mixed $state = null;
 
     /** @var string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null */
     protected mixed $default = null;
@@ -77,11 +77,11 @@ abstract class Entry extends Component
         return $prefix === '' ? $this->getName() : $prefix . '.' . $this->getName();
     }
 
-    /** @param string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null $value */
-    public function value(mixed $value): static
+    /** @param string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null $state */
+    public function state(mixed $state): static
     {
-        $this->hasValue = true;
-        $this->value = $value;
+        $this->hasState = true;
+        $this->state = $state;
 
         return $this;
     }
@@ -158,56 +158,56 @@ abstract class Entry extends Component
         return $this;
     }
 
-    public function getValue(Context $context): string | int | float | bool | null
+    public function getState(Context $context): string | int | float | bool | null
     {
-        return $this->resolveValue($context)[0];
+        return $this->resolveState($context)[0];
     }
 
     /** @return array{string | int | float | bool | null, bool, ?string} */
-    protected function resolveValue(Context $context): array
+    protected function resolveState(Context $context): array
     {
         $scope = $context->getEntryScope();
         $statePath = null;
 
-        if ($this->hasValue) {
-            $value = $this->evaluate($this->value, $context->inside(''));
+        if ($this->hasState) {
+            $state = $this->evaluate($this->state, $context->inside(''));
         } elseif ($scope['fromState'] ?? false) {
             $path = $this->getDataPath($context);
             $statePath = $context->hasEntryField($path) ? $path : null;
-            $value = $statePath === null ? null : $context->getExpressionValue($statePath);
-            $value = is_scalar($value) ? $value : null;
+            $state = $statePath === null ? null : $context->getExpressionValue($statePath);
+            $state = is_scalar($state) ? $state : null;
         } else {
-            $value = $scope['data'] ?? $context->getSubject();
+            $state = $scope['data'] ?? $context->getSubject();
 
             // Native array keys distinguish canonical list indices from literal map keys such as `01`.
             foreach (explode('.', $this->getDataPath($context)) as $segment) {
-                $value = (is_array($value) || $value instanceof ArrayAccess) && Arr::exists($value, $segment)
-                    ? $value[$segment]
-                    : ($value->{$segment} ?? null);
+                $state = (is_array($state) || $state instanceof ArrayAccess) && Arr::exists($state, $segment)
+                    ? $state[$segment]
+                    : ($state->{$segment} ?? null);
             }
         }
 
-        $value = static::normalizeValue($value);
+        $state = static::normalizeState($state);
 
         return [
-            $value ?? static::normalizeValue($this->evaluate($this->default, $context->inside(''))),
-            $value === null,
+            $state ?? static::normalizeState($this->evaluate($this->default, $context->inside(''))),
+            $state === null,
             $statePath,
         ];
     }
 
-    protected static function normalizeValue(mixed $value): string | int | float | bool | null
+    protected static function normalizeState(mixed $state): string | int | float | bool | null
     {
-        if (($value !== null && ! is_scalar($value)) || (is_float($value) && ! is_finite($value))) {
+        if (($state !== null && ! is_scalar($state)) || (is_float($state) && ! is_finite($state))) {
             throw new LogicException('An entry value must be a string, finite number, boolean or null.');
         }
 
-        return is_string($value) && static::isBlank($value) ? null : $value;
+        return is_string($state) && static::isBlank($state) ? null : $state;
     }
 
-    protected static function browserValue(string | int | float | bool | null $value): string | int | float | bool | null
+    protected static function browserState(string | int | float | bool | null $state): string | int | float | bool | null
     {
-        return is_int($value) && abs($value) > 9_007_199_254_740_991 ? (string) $value : $value;
+        return is_int($state) && abs($state) > 9_007_199_254_740_991 ? (string) $state : $state;
     }
 
     protected static function isBlank(string $value): bool
@@ -216,15 +216,15 @@ abstract class Entry extends Component
     }
 
     /** @return array<string, mixed> | null */
-    protected function getValueExpression(Context $context, bool $usesDefault, ?string $statePath): ?array
+    protected function getStateExpression(Context $context, bool $usesDefault, ?string $statePath): ?array
     {
         if ($this->default instanceof Closure) {
             return null;
         }
 
-        $scalar = static fn (mixed $value): string | int | float | bool | null => static::browserValue(static::normalizeValue($value));
+        $scalar = static fn (mixed $state): string | int | float | bool | null => static::browserState(static::normalizeState($state));
         $source = match (true) {
-            $this->value instanceof Expression => $this->value->mapResults($scalar),
+            $this->state instanceof Expression => $this->state->mapResults($scalar),
             $statePath !== null => Expression::state($statePath),
             $usesDefault && $this->default instanceof Expression => Expression::value(null),
             default => null,
@@ -236,21 +236,21 @@ abstract class Entry extends Component
 
         $fallback = $this->default instanceof Expression ? $this->default->mapResults($scalar) : Expression::value($scalar($this->default));
 
-        return ['entryValue' => [$source->toArray($context->getContainer()), $fallback->toArray($context->getContainer())]];
+        return ['entryState' => [$source->toArray($context->getContainer()), $fallback->toArray($context->getContainer())]];
     }
 
     public function getProps(Context $context): array
     {
-        // A browser rule can't reproduce a custom `getValue()` projection.
-        if ((new ReflectionMethod($this, 'getValue'))->getDeclaringClass()->name === self::class) {
-            [$value, $usesDefault, $statePath] = $this->resolveValue($context);
-            $context->setEntryValueExpression($this->getValueExpression($context, $usesDefault, $statePath));
+        // A browser rule can't reproduce a custom `getState()` projection.
+        if ((new ReflectionMethod($this, 'getState'))->getDeclaringClass()->name === self::class) {
+            [$state, $usesDefault, $statePath] = $this->resolveState($context);
+            $context->setEntryStateExpression($this->getStateExpression($context, $usesDefault, $statePath));
         } else {
-            $value = $this->getValue($context);
-            $context->setEntryValueExpression(null);
+            $state = $this->getState($context);
+            $context->setEntryStateExpression(null);
         }
 
-        $parameters = ['value' => $value];
+        $parameters = ['state' => $state];
         $label = $this->label instanceof Expression ? $this->label->orIfBlank($this->defaultLabel) : $this->label;
         $label = $context->prop('label', $label, $this, $parameters);
         $alignment = $context->prop('alignment', $this->alignment, $this, $parameters);
@@ -262,7 +262,7 @@ abstract class Entry extends Component
 
         return [
             'label' => is_string($label) && ! static::isBlank($label) ? $label : $this->defaultLabel,
-            'value' => static::browserValue($value),
+            'state' => static::browserState($state),
             'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder', $parameters),
             'hiddenLabel' => $this->evaluateBoolean($this->isLabelHidden, $context, 'hiddenLabel', $parameters),
             'inlineLabel' => $this->evaluateBoolean($this->isLabelInline ?? $context->getEntryScope()['inlineLabel'] ?? false, $context, 'inlineLabel', $parameters),

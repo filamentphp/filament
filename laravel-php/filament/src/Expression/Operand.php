@@ -4,7 +4,7 @@ namespace Filament\Expression;
 
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\State;
+use Filament\Forms\FormState;
 use InvalidArgumentException;
 use stdClass;
 
@@ -110,7 +110,7 @@ class Operand
     public function toArray(string $container = ''): array
     {
         return match ($this->operation) {
-            'state' => ['state' => State::relative($container, $this->path)],
+            'state' => ['state' => FormState::relative($container, $this->path)],
             'value' => ['value' => self::normalize($this->literal)],
             'filled', 'not' => [$this->operation => $this->arguments[0]->toArray($container)],
             'switch' => [

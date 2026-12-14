@@ -39,8 +39,8 @@ registerComponents({
         <Entry
             {...props}
             slots={slots}
-            renderValue={(value) => (
-                <strong dir="ltr">{`${value} / ${maximum}`}</strong>
+            renderState={(state) => (
+                <strong dir="ltr">{`${state} / ${maximum}`}</strong>
             )}
         >
             {children}

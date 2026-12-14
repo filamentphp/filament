@@ -22,11 +22,11 @@ it('fills transformed item sources and submits nested ordered data through field
                 $submitted = $data;
             })
             ->schema([
-                Repeater::make('teams')->fillUsing(static fn (array $value): array => [...$value, ['title' => 'Support', 'members' => []]])
-                    ->submitUsing(static fn (array $value): array => ['groups' => $value])->schema([
-                        TextInput::make('title')->fillUsing(static fn (string $value): string => trim($value)),
+                Repeater::make('teams')->fillUsing(static fn (array $state): array => [...$state, ['title' => 'Support', 'members' => []]])
+                    ->submitUsing(static fn (array $state): array => ['groups' => $state])->schema([
+                        TextInput::make('title')->fillUsing(static fn (string $state): string => trim($state)),
                         Repeater::make('members')->schema([
-                            TextInput::make('name')->fillUsing(static fn (string $value): string => strtoupper($value))->submitUsing(static fn (string $value): string => strtolower($value)),
+                            TextInput::make('name')->fillUsing(static fn (string $state): string => strtoupper($state))->submitUsing(static fn (string $state): string => strtolower($state)),
                             TextInput::make('role')->default('member'),
                             TextInput::make('secret')->hidden()->default('private'),
                         ]),
@@ -119,7 +119,7 @@ it('maps handler indexes through nested `simple()` repeaters while keeping field
         Form::make('form')->schema([
             Section::make('Mail')->statePath('mail')->schema([
                 Repeater::make('groups')->simple(Repeater::make('members')->simple(TextInput::make('email')->required()))
-                    ->submitUsing(static fn (array $value): array => $value),
+                    ->submitUsing(static fn (array $state): array => $state),
             ]),
         ])->submitUsing(static function (array $data): void {
             expect($data['mail']['groups'])->toBe([['First', 'Second'], ['Third']]);
@@ -153,7 +153,7 @@ it('maps a shared repeater path once and keeps ambiguous errors off individual r
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->schema([
             $rows('one'),
-            $rows('two')->submitUsing(static fn (array $value): array => $reverse ? array_reverse($value) : $value),
+            $rows('two')->submitUsing(static fn (array $state): array => $reverse ? array_reverse($state) : $state),
         ])->submitUsing(static function (array $data) use ($simple, $reverse): never {
             $expected = $simple ? ['Bob', 'Ann'] : [['name' => 'Bob'], ['name' => 'Ann']];
             expect($data['members'])->toBe($reverse ? array_reverse($expected) : $expected);
@@ -171,7 +171,7 @@ it('maps a shared repeater path once and keeps ambiguous errors off individual r
 it('returns only form errors when a collection transform changes item order or a submitted index is invalid', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->schema([
-            Repeater::make('members')->schema([TextInput::make('email')])->submitUsing(static fn (array $value): array => array_reverse($value)),
+            Repeater::make('members')->schema([TextInput::make('email')])->submitUsing(static fn (array $state): array => array_reverse($state)),
             Repeater::make('others')->schema([TextInput::make('name')]),
         ])->submitUsing(static fn (): never => throw ValidationException::withMessages([
             'members.0.email' => 'Reordered.', 'others.01.name' => 'Invalid index.', 'others.9.name' => 'Out of range.',
@@ -371,7 +371,7 @@ it('isolates operation settings from writes made by other setting callbacks', fu
 
                     return true;
                 })
-                ->duplicable(static fn (Get $get, array $value): bool => $get('role') === 'member' && $value[0]['role'] === 'member')
+                ->duplicable(static fn (Get $get, array $state): bool => $get('role') === 'member' && $state[0]['role'] === 'member')
                 ->schema([TextInput::make('role')]),
         ]),
     ])])->register();
@@ -384,8 +384,27 @@ it('isolates operation settings from writes made by other setting callbacks', fu
         ->assertOk()->assertJsonCount(2, 'state.members');
 });
 
-it('injects the whole repeater `$value` while scoping per-item callbacks to the item', function (): void {
-    $allowed = static fn (Context $context, array $value): bool => count($value) === 2 && $context->getString('role') !== 'owner';
+it('scopes `Get` to the item and `$state` to the nested repeater in dynamic schemas', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->fillUsing(static fn (): array => [
+            'teams' => [['members' => [['name' => 'Ada'], ['name' => 'Grace']]]],
+        ])->schema([
+            Repeater::make('teams')->schema([
+                Repeater::make('members')->schema(static fn (Get $get, array $state): array => [
+                    TextInput::make('name'),
+                    Text::make($get('name') . ' of ' . count($state)),
+                ]),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonFragment(['content' => 'Ada of 2'])
+        ->assertJsonFragment(['content' => 'Grace of 2']);
+});
+
+it('injects the whole repeater `$state` while scoping per-item callbacks to the item', function (): void {
+    $allowed = static fn (Context $context, array $state): bool => count($state) === 2 && $context->getString('role') !== 'owner';
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->fillUsing(static fn (): array => ['members' => [['role' => 'owner'], ['role' => 'member']]])->schema([
             Repeater::make('members')->deletable($allowed)->duplicable($allowed)->schema([TextInput::make('role')]),
@@ -453,12 +472,12 @@ it('fills descendants only from transformed item sources including collections i
             TextInput::make('show')->live(),
             Repeater::make('teams')->schema([
                 Repeater::make('members')->fillUsing(static fn (): array => [['name' => 'New']])->schema([
-                    TextInput::make('name')->fillUsing(static fn (string $value): string => strtoupper($value)),
+                    TextInput::make('name')->fillUsing(static fn (string $state): string => strtoupper($state)),
                 ]),
             ]),
             Section::make('Extra')->schema(static fn (Get $get): array => $get('show') === 'yes' ? [
                 Repeater::make('extra')->fillUsing(static fn (): array => [['name' => 'Default']])->schema([
-                    TextInput::make('name')->fillUsing(static fn (string $value): string => strtoupper($value)),
+                    TextInput::make('name')->fillUsing(static fn (string $state): string => strtoupper($state)),
                 ]),
             ] : []),
         ]),
@@ -500,10 +519,10 @@ it('bounds protected default filling across browser input and restoration withou
                 Section::make('Details')->schema(function () use (&$resolutions, &$fills): array {
                     $resolutions++;
 
-                    $fill = function (string $value) use (&$fills): string {
+                    $fill = function (string $state) use (&$fills): string {
                         $fills++;
 
-                        return 'filled:' . $value;
+                        return 'filled:' . $state;
                     };
 
                     return [

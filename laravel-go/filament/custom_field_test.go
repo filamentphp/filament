@@ -262,9 +262,9 @@ func TestACustomIdentityIsALiteralItemKeyInEntryExpressions(t *testing.T) {
 		}).
 		Schema([]filament.Component{
 			field,
-			filament.NewTextEntry("saved").Value(filament.State("tasks.0.@odata.id").Is("Tasks(7)")),
+			filament.NewTextEntry("saved").State(filament.State("tasks.0.@odata.id").Is("Tasks(7)")),
 		}))
-	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.props.value", true)
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.props.state", true)
 }
 
 // tags is a custom field whose value is a flat list of tags, each item

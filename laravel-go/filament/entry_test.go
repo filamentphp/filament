@@ -49,10 +49,10 @@ func (s *score) Render(ctx *filament.Context) (filament.Node, error) {
 	return filament.Node{Type: "score", Props: props}, nil
 }
 
-func TestACustomEntryResolvesItsValueOnceForCommonAndCustomPropsOnly(t *testing.T) {
+func TestACustomEntryResolvesItsStateOnceForCommonAndCustomPropsOnly(t *testing.T) {
 	var calls, defaults int
 	entry := newScore("rating").Key("result").
-		Value(func(ctx *filament.Context) (any, error) {
+		State(func(ctx *filament.Context) (any, error) {
 			calls++
 			ctx.Set("name", "Changed")
 
@@ -60,19 +60,19 @@ func TestACustomEntryResolvesItsValueOnceForCommonAndCustomPropsOnly(t *testing.
 		}).
 		Default(func(*filament.Context) (any, error) { defaults++; return 4, nil }).
 		Label(func(ctx *filament.Context) (string, error) {
-			return fmt.Sprintf("%s: %v", ctx.String("name"), ctx.EntryValue()), nil
+			return fmt.Sprintf("%s: %v", ctx.String("name"), ctx.EntryState()), nil
 		}).
 		Alignment(func(ctx *filament.Context) (filament.Alignment, error) {
-			if ctx.EntryValue() != 4 {
-				return "", errors.New("missing entry value")
+			if ctx.EntryState() != 4 {
+				return "", errors.New("missing entry state")
 			}
 
 			return filament.AlignmentCenter, nil
 		}).
-		Maximum(func(ctx *filament.Context) (int, error) { return ctx.EntryValue().(int) + 1, nil }).
+		Maximum(func(ctx *filament.Context) (int, error) { return ctx.EntryState().(int) + 1, nil }).
 		Schema([]filament.Component{filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
-			if ctx.EntryValue() != nil {
-				return "", errors.New("child inherited the entry value")
+			if ctx.EntryState() != nil {
+				return "", errors.New("child inherited the entry state")
 			}
 
 			return "Details", nil
@@ -89,24 +89,24 @@ func TestACustomEntryResolvesItsValueOnceForCommonAndCustomPropsOnly(t *testing.
 		"state": map[string]any{"afterContent.note": "Excellent"},
 	}).AssertOK().AssertJSONPath("result", "Excellent")
 	if calls != 1 || defaults != 1 {
-		t.Fatalf("got %d value calls and %d default calls, want one of each", calls, defaults)
+		t.Fatalf("got %d state calls and %d default calls, want one of each", calls, defaults)
 	}
 }
 
 func TestEntriesSelectOnlyTheRequestedScalarAndSkipOverriddenData(t *testing.T) {
 	page := filament.NewPage("edit").Schema(filament.NewSchema([]filament.Component{
 		filament.NewTextEntry("contacts.0.name"),
-		filament.NewTextEntry("contacts.0.name").Value("Grace"),
+		filament.NewTextEntry("contacts.0.name").State("Grace"),
 		filament.NewTextEntry("contacts.1.name").Default("Unassigned"),
-		filament.NewTextEntry("name").Value("Replaced").Value(nil).Default("Public"),
-		filament.NewTextEntry("name").Value("").Default("Replaced").Label(" "),
+		filament.NewTextEntry("name").State("Replaced").State(nil).Default("Public"),
+		filament.NewTextEntry("name").State("").Default("Replaced").Label(" "),
 	}).Data(map[string]any{"contacts": []any{map[string]any{"name": "Ada"}}, "name": make(chan int)}))
 	newClient(t, filament.NewPanel("admin").Pages(page)).Get(editPage).AssertOK().
-		AssertProp("page.schema.0.props.value", "Ada").
-		AssertProp("page.schema.1.props.value", "Grace").
-		AssertProp("page.schema.2.props.value", "Unassigned").
-		AssertProp("page.schema.3.props.value", "Public").
-		AssertProp("page.schema.4.props.value", "Replaced").
+		AssertProp("page.schema.0.props.state", "Ada").
+		AssertProp("page.schema.1.props.state", "Grace").
+		AssertProp("page.schema.2.props.state", "Unassigned").
+		AssertProp("page.schema.3.props.state", "Public").
+		AssertProp("page.schema.4.props.state", "Replaced").
 		AssertProp("page.schema.4.props.label", "Name")
 }
 
@@ -146,60 +146,60 @@ func TestEntriesOnlyAcceptCanonicalListIndicesButKeepMapKeysLiteral(t *testing.T
 	client := newPage(t, filament.NewSection("Contacts").Schema(filament.NewSchema(components).Data(data)))
 	response := client.Get(editPage).AssertOK()
 	for index, want := range wants {
-		response.AssertProp(fmt.Sprintf("page.schema.0.schema.%d.props.value", index), want)
+		response.AssertProp(fmt.Sprintf("page.schema.0.schema.%d.props.state", index), want)
 	}
 }
 
-func TestEntriesApplyDefaultsOnlyToBlankScalarsAndExposeTheEffectiveValue(t *testing.T) {
+func TestEntriesApplyDefaultsOnlyToBlankScalarsAndExposeTheEffectiveState(t *testing.T) {
 	unused := func(*filament.Context) (any, error) { return nil, errors.New("unused default evaluated") }
 	client := newPage(t,
-		filament.NewTextEntry("status").Value(entryStatus("\u2003\t")).Default(unused).Default(" Active "),
-		filament.NewTextEntry("status").Value("\u0085").Default(entryStatus("\u00a0")).Placeholder("Unknown").
-			Tooltip(func(ctx *filament.Context) (string, error) { return fmt.Sprint(ctx.EntryValue()), nil }),
-		filament.NewTextEntry("status").Value(" Active ").Default(unused),
+		filament.NewTextEntry("status").State(entryStatus("\u2003\t")).Default(unused).Default(" Active "),
+		filament.NewTextEntry("status").State("\u0085").Default(entryStatus("\u00a0")).Placeholder("Unknown").
+			Tooltip(func(ctx *filament.Context) (string, error) { return fmt.Sprint(ctx.EntryState()), nil }),
+		filament.NewTextEntry("status").State(" Active ").Default(unused),
 	)
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.props.value", " Active ").
-		AssertProp("page.schema.1.props.value", nil).
+		AssertProp("page.schema.0.props.state", " Active ").
+		AssertProp("page.schema.1.props.state", nil).
 		AssertProp("page.schema.1.props.tooltip", "<nil>").
-		AssertProp("page.schema.2.props.value", " Active ")
+		AssertProp("page.schema.2.props.state", " Active ")
 }
 
 func TestEntriesRejectRecordsAndContainersInsteadOfSerializingThem(t *testing.T) {
 	for _, component := range []filament.Component{
-		filament.NewTextEntry("owner").Value([]any{}).Default("Not a list"),
+		filament.NewTextEntry("owner").State([]any{}).Default("Not a list"),
 		filament.NewSection("Owner").Schema(filament.NewSchema([]filament.Component{
 			filament.NewTextEntry("owner"),
 		}).Data(map[string]any{"owner": map[string]any{"secret": true}})),
-		filament.NewTextEntry("owner").Value(func(*filament.Context) (any, error) { return &subjectPost{Secret: "private"}, nil }),
+		filament.NewTextEntry("owner").State(func(*filament.Context) (any, error) { return &subjectPost{Secret: "private"}, nil }),
 		filament.NewTextEntry("owner").Default([]any{"private"}),
-		filament.NewTextEntry("owner").Value(filament.When[any](filament.State("mode").IsFilled(), map[string]any{"secret": true}, "Public")),
-		filament.NewTextEntry("owner").Value(filament.State("mode").IsFilled()).Default(
+		filament.NewTextEntry("owner").State(filament.When[any](filament.State("mode").IsFilled(), map[string]any{"secret": true}, "Public")),
+		filament.NewTextEntry("owner").State(filament.State("mode").IsFilled()).Default(
 			filament.Switch[any](filament.State("mode"), "Public", filament.Case[any]("private", []any{"secret"}))),
 	} {
 		newPage(t, component).Get(editPage).AssertInternalServerError()
 	}
 }
 
-func TestAnEntrySendsValueAndPresentationRulesButKeepsTypedResultsForCallbacks(t *testing.T) {
+func TestAnEntrySendsStateAndPresentationRulesButKeepsTypedResultsForCallbacks(t *testing.T) {
 	on := filament.State("mode").Is("on")
 	tooltip := func(ctx *filament.Context) (string, error) {
-		return fmt.Sprintf("%T: %v", ctx.EntryValue(), ctx.EntryValue()), nil
+		return fmt.Sprintf("%T: %v", ctx.EntryState(), ctx.EntryState()), nil
 	}
 	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
 		filament.NewTextInput("mode").Default("on").Live(true),
 		filament.NewTextEntry("status").
-			Value(filament.When[any](on, nil, false)).Default(filament.When(on, 42, 0)).Tooltip(tooltip).
+			State(filament.When[any](on, nil, false)).Default(filament.When(on, 42, 0)).Tooltip(tooltip).
 			InlineLabel(on).Alignment(filament.When(on, filament.AlignmentEnd, filament.AlignmentStart)),
-		filament.NewTextEntry("rating").Value(filament.When(on, 4, 0)).Tooltip(tooltip),
+		filament.NewTextEntry("rating").State(filament.When(on, 4, 0)).Tooltip(tooltip),
 	}))
 	condition := map[string]any{"eq": []any{map[string]any{"state": "mode"}, map[string]any{"value": "on"}}}
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.1.props.value", 42).
+		AssertProp("page.schema.0.schema.1.props.state", 42).
 		AssertProp("page.schema.0.schema.1.props.tooltip", "int: 42").
 		AssertProp("page.schema.0.schema.2.props.tooltip", "int: 4").
 		AssertProp("page.schema.0.schema.1.expressions", map[string]any{
-			"value": map[string]any{"entryValue": []any{
+			"state": map[string]any{"entryState": []any{
 				map[string]any{"if": []any{condition, map[string]any{"value": nil}, map[string]any{"value": false}}},
 				map[string]any{"if": []any{condition, map[string]any{"value": 42}, map[string]any{"value": 0}}},
 			}},
@@ -207,7 +207,7 @@ func TestAnEntrySendsValueAndPresentationRulesButKeepsTypedResultsForCallbacks(t
 			"alignment":   map[string]any{"if": []any{condition, map[string]any{"value": "end"}, map[string]any{"value": "start"}}},
 		})
 	client.PostJSON(methodsURL, update("mode", map[string]any{"mode": "off"})).AssertOK().
-		AssertJSONPath("schema.1.props.value", false).
+		AssertJSONPath("schema.1.props.state", false).
 		AssertJSONPath("schema.2.props.tooltip", "int: 0")
 }
 
@@ -217,14 +217,14 @@ func TestEntryExpressionsNormalizeOnlyResultLiteralsAndScopeBothRules(t *testing
 		filament.NewSection("Address").StatePath("address").Schema([]filament.Component{
 			filament.NewTextInput("city").Default("Bath"),
 			filament.NewTextEntry("identifier").
-				Value(filament.When[any](city.Is(""), -9007199254740993, "\u2003")).
+				State(filament.When[any](city.Is(""), -9007199254740993, "\u2003")).
 				Default(filament.Switch[any](city, " ", filament.Case[any]("", ""), filament.Case[any]("Bath", uint64(18446744073709551615)))),
 		}),
 	}))
 	path := map[string]any{"state": "address.city"}
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.0.schema.1.props.value", "18446744073709551615").
-		AssertProp("page.schema.0.schema.0.schema.1.expressions.value.entryValue", []any{
+		AssertProp("page.schema.0.schema.0.schema.1.props.state", "18446744073709551615").
+		AssertProp("page.schema.0.schema.0.schema.1.expressions.state.entryState", []any{
 			map[string]any{"if": []any{
 				map[string]any{"eq": []any{path, map[string]any{"value": ""}}},
 				map[string]any{"value": "-9007199254740993"}, map[string]any{"value": nil},
@@ -246,27 +246,27 @@ func TestEntriesSendAnExpressionDefaultOnlyWhenTheServerSourceIsBlank(t *testing
 	client := newPage(t, filament.NewForm("form").Schema(filament.NewSchema([]filament.Component{
 		filament.NewTextInput("city").Default("Bath"),
 		filament.NewTextEntry("plan").Default(fallback),
-		filament.NewTextEntry("plan").Value(nil).Default(fallback),
-		filament.NewTextEntry("plan").Value(func(*filament.Context) (any, error) {
+		filament.NewTextEntry("plan").State(nil).Default(fallback),
+		filament.NewTextEntry("plan").State(func(*filament.Context) (any, error) {
 			calls++
 
 			return "\t", nil
 		}).Default(fallback),
-		filament.NewTextEntry("plan").Value(false).Default(fallback),
+		filament.NewTextEntry("plan").State(false).Default(fallback),
 		filament.NewTextEntry("owner").Default(fallback),
 	}).Data(map[string]any{"plan": "\u2003", "owner": "Ada"})))
 	response := client.Get(editPage).AssertOK()
 	for _, index := range []int{1, 2, 3} {
 		path := fmt.Sprintf("page.schema.0.schema.%d", index)
-		response.AssertProp(path+".props.value", true).
-			AssertProp(path+".expressions.value.entryValue", []any{
+		response.AssertProp(path+".props.state", true).
+			AssertProp(path+".expressions.state.entryState", []any{
 				map[string]any{"value": nil}, map[string]any{"filled": map[string]any{"state": "city"}},
 			})
 	}
 	response.AssertPropMissing("page.schema.0.schema.4.expressions").
 		AssertPropMissing("page.schema.0.schema.5.expressions")
 	if calls != 1 {
-		t.Fatalf("got %d value calls, want 1", calls)
+		t.Fatalf("got %d state calls, want 1", calls)
 	}
 }
 
@@ -303,18 +303,18 @@ func TestEntryExpressionsDecodeNamedResultsWithoutChangingComparisons(t *testing
 	status := filament.State("status")
 	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
 		filament.NewTextInput("status").Default("Active"),
-		filament.NewTextEntry("current").Value(filament.When(status.Is(membershipStatus(1)), membershipStatus(1), membershipStatus(0))),
+		filament.NewTextEntry("current").State(filament.When(status.Is(membershipStatus(1)), membershipStatus(1), membershipStatus(0))),
 		filament.NewTextEntry("fallback").Default(filament.Switch(status, membershipStatus(0), filament.Case(membershipStatus(1), membershipStatus(1)))),
 	}))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.1.props.value", 1).
-		AssertProp("page.schema.0.schema.1.expressions.value.entryValue.0.if", []any{
+		AssertProp("page.schema.0.schema.1.props.state", 1).
+		AssertProp("page.schema.0.schema.1.expressions.state.entryState.0.if", []any{
 			map[string]any{"eq": []any{map[string]any{"state": "status"}, map[string]any{"value": "Active"}}},
 			map[string]any{"value": 1}, map[string]any{"value": 0},
 		}).
-		AssertProp("page.schema.0.schema.2.props.value", 1).
-		AssertProp("page.schema.0.schema.2.expressions.value.entryValue.1.cases", []any{[]any{"Active", map[string]any{"value": 1}}}).
-		AssertProp("page.schema.0.schema.2.expressions.value.entryValue.1.otherwise.value", 0)
+		AssertProp("page.schema.0.schema.2.props.state", 1).
+		AssertProp("page.schema.0.schema.2.expressions.state.entryState.1.cases", []any{[]any{"Active", map[string]any{"value": 1}}}).
+		AssertProp("page.schema.0.schema.2.expressions.state.entryState.1.otherwise.value", 0)
 }
 
 func TestAnEntryKeepsNamedScalarsForCallbacksButSendsOnlyTheirUnderlyingValues(t *testing.T) {
@@ -322,12 +322,12 @@ func TestAnEntryKeepsNamedScalarsForCallbacksButSendsOnlyTheirUnderlyingValues(t
 	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
 		filament.NewTextInput("mode").Default("on").Live(true),
 		filament.NewTextEntry("customer_id").
-			Value(filament.When(selected, entryCustomerID(9007199254740993), entryCustomerID(0))).
+			State(filament.When(selected, entryCustomerID(9007199254740993), entryCustomerID(0))).
 			Default(1).
 			Tooltip(func(ctx *filament.Context) (string, error) {
-				identifier, ok := ctx.EntryValue().(entryCustomerID)
+				identifier, ok := ctx.EntryState().(entryCustomerID)
 				if !ok {
-					return "", fmt.Errorf("got %T, want entryCustomerID", ctx.EntryValue())
+					return "", fmt.Errorf("got %T, want entryCustomerID", ctx.EntryState())
 				}
 
 				return fmt.Sprintf("Customer %d", uint64(identifier)), nil
@@ -335,26 +335,26 @@ func TestAnEntryKeepsNamedScalarsForCallbacksButSendsOnlyTheirUnderlyingValues(t
 		filament.NewTextEntry("status").Default(entryStatus("Active")),
 	}))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.1.props.value", "9007199254740993").
-		AssertProp("page.schema.0.schema.1.expressions.value.entryValue.0.if.1.value", "9007199254740993").
+		AssertProp("page.schema.0.schema.1.props.state", "9007199254740993").
+		AssertProp("page.schema.0.schema.1.expressions.state.entryState.0.if.1.value", "9007199254740993").
 		AssertProp("page.schema.0.schema.1.props.tooltip", "Customer 9007199254740993").
-		AssertProp("page.schema.0.schema.2.props.value", "Active")
+		AssertProp("page.schema.0.schema.2.props.state", "Active")
 	client.PostJSON(methodsURL, update("mode", map[string]any{"mode": "off"})).AssertOK().
-		AssertJSONPath("schema.1.props.value", 0).
+		AssertJSONPath("schema.1.props.state", 0).
 		AssertJSONPath("schema.1.props.tooltip", "Customer 0")
 }
 
 func TestAnEntryKeepsLargeIntegersNativeForCallbacksAndSendsTheirExactDigits(t *testing.T) {
 	for _, value := range []any{int64(-9007199254740992), uint(9007199254740992), uint64(18446744073709551615), json.Number("-9007199254740993"), json.Number("18446744073709551616")} {
-		entry := filament.NewTextEntry("identifier").Value(value).Tooltip(func(ctx *filament.Context) (string, error) {
-			if got := ctx.EntryValue(); got != value {
+		entry := filament.NewTextEntry("identifier").State(value).Tooltip(func(ctx *filament.Context) (string, error) {
+			if got := ctx.EntryState(); got != value {
 				return "", fmt.Errorf("got %T(%v), want %T(%v)", got, got, value, value)
 			}
 
 			return "Identifier", nil
 		})
 		newPage(t, entry).Get(editPage).AssertOK().
-			AssertProp("page.schema.0.props.value", fmt.Sprint(value)).
+			AssertProp("page.schema.0.props.state", fmt.Sprint(value)).
 			AssertProp("page.schema.0.props.tooltip", "Identifier")
 	}
 }
@@ -368,8 +368,8 @@ func TestEntriesSnapshotSchemaDataWithoutNormalizingNativeScalarsOrSerializingRe
 	data := map[string]any{"contacts": []any{contact}, "unused": make(chan int)}
 	schema := filament.NewSchema([]filament.Component{
 		filament.NewTextEntry("id").Tooltip(func(ctx *filament.Context) (string, error) {
-			if ctx.EntryValue() != entryCustomerID(9007199254740993) {
-				return "", fmt.Errorf("got %T, want entryCustomerID", ctx.EntryValue())
+			if ctx.EntryState() != entryCustomerID(9007199254740993) {
+				return "", fmt.Errorf("got %T, want entryCustomerID", ctx.EntryState())
 			}
 
 			return "Customer", nil
@@ -382,10 +382,10 @@ func TestEntriesSnapshotSchemaDataWithoutNormalizingNativeScalarsOrSerializingRe
 	schema.Data(nil).DataPath("other").InlineLabel(false)
 	contact["id"] = 1
 	newClient(t, filament.NewPanel("admin").Pages(page)).Get(editPage).AssertOK().
-		AssertProp("page.schema.0.props.value", "9007199254740993").
+		AssertProp("page.schema.0.props.state", "9007199254740993").
 		AssertProp("page.schema.0.props.inlineLabel", true).
-		AssertProp("page.schema.1.props.value", "Active").
-		AssertProp("page.schema.2.props.value", nil)
+		AssertProp("page.schema.1.props.state", "Active").
+		AssertProp("page.schema.2.props.state", nil)
 	newPage(t, filament.NewSection("Contact").Schema(filament.NewSchema([]filament.Component{
 		filament.NewTextEntry("record"),
 	}).Data(contact))).Get(editPage).AssertInternalServerError()
@@ -395,13 +395,13 @@ func TestEntriesInSlotsBodiesAndFormsKeepIndependentScopes(t *testing.T) {
 	name := filament.NewTextEntry("name")
 	card := newConformanceSlotCard().
 		Slot("header", func(ctx *filament.Context) (*filament.Schema, error) {
-			value, err := name.ResolveValue(ctx)
+			value, err := name.ResolveState(ctx)
 
 			return filament.NewSchema([]filament.Component{filament.NewText(fmt.Sprint(value)), name}).DataPath("header"), err
 		}).
 		Slot("footer", []filament.Component{name}).
 		Schema(func(ctx *filament.Context) (*filament.Schema, error) {
-			value, err := name.ResolveValue(ctx)
+			value, err := name.ResolveState(ctx)
 
 			return filament.NewSchema([]filament.Component{
 				filament.NewText(fmt.Sprint(value)),
@@ -409,7 +409,7 @@ func TestEntriesInSlotsBodiesAndFormsKeepIndependentScopes(t *testing.T) {
 				filament.NewSection("Other").Schema(filament.NewSchema([]filament.Component{name}).Data(map[string]any{"name": "Other"})),
 				filament.NewSection("Missing").Schema(filament.NewSchema([]filament.Component{name}).DataPath("missing.contact")),
 				filament.NewSection("Cleared").Schema(filament.NewSchema([]filament.Component{name}).Data(nil)),
-				filament.NewTextEntry("name").Value(nil),
+				filament.NewTextEntry("name").State(nil),
 				filament.NewSection("Subject").Schema(filament.NewSchema([]filament.Component{name}).FromState(false)),
 			}).DataPath("body").InlineLabel(false), err
 		})
@@ -423,26 +423,26 @@ func TestEntriesInSlotsBodiesAndFormsKeepIndependentScopes(t *testing.T) {
 	}}).DataPath("account").InlineLabel(true))
 	newClient(t, filament.NewPanel("admin").Pages(page)).Get(editPage).AssertOK().
 		AssertProp("page.schema.0.schema.0.schema.0.props.content", "Root").
-		AssertProp("page.schema.0.schema.0.schema.1.props.value", "Header").
+		AssertProp("page.schema.0.schema.0.schema.1.props.state", "Header").
 		AssertProp("page.schema.0.schema.0.schema.1.props.inlineLabel", true).
-		AssertProp("page.schema.0.schema.1.schema.0.props.value", "Root").
+		AssertProp("page.schema.0.schema.1.schema.0.props.state", "Root").
 		AssertProp("page.schema.0.schema.2.props.content", "Root").
-		AssertProp("page.schema.0.schema.3.schema.0.props.value", "Body").
+		AssertProp("page.schema.0.schema.3.schema.0.props.state", "Body").
 		AssertProp("page.schema.0.schema.3.schema.0.props.inlineLabel", false).
-		AssertProp("page.schema.0.schema.4.schema.0.props.value", "Other").
-		AssertProp("page.schema.0.schema.5.schema.0.props.value", nil).
-		AssertProp("page.schema.0.schema.6.schema.0.props.value", nil).
-		AssertProp("page.schema.0.schema.7.props.value", nil).
-		AssertProp("page.schema.0.schema.8.schema.0.props.value", nil).
+		AssertProp("page.schema.0.schema.4.schema.0.props.state", "Other").
+		AssertProp("page.schema.0.schema.5.schema.0.props.state", nil).
+		AssertProp("page.schema.0.schema.6.schema.0.props.state", nil).
+		AssertProp("page.schema.0.schema.7.props.state", nil).
+		AssertProp("page.schema.0.schema.8.schema.0.props.state", nil).
 		AssertProp("page.schema.1.props.inlineLabel", false).
-		AssertProp("page.schema.2.schema.1.props.value", nil).
+		AssertProp("page.schema.2.schema.1.props.state", nil).
 		AssertProp("page.schema.2.schema.1.props.inlineLabel", false).
-		AssertProp("page.schema.3.props.value", "Root").
+		AssertProp("page.schema.3.props.state", "Root").
 		AssertProp("page.schema.3.props.inlineLabel", true)
 }
 
 func stateEntryRule(path string, fallback any) map[string]any {
-	return map[string]any{"entryValue": []any{map[string]any{"state": path}, map[string]any{"value": fallback}}}
+	return map[string]any{"entryState": []any{map[string]any{"state": path}, map[string]any{"value": fallback}}}
 }
 
 func TestEntriesReplaceTheInheritedSourceAndPrefixButKeepLocalPathsAndInlineLabels(t *testing.T) {
@@ -459,16 +459,16 @@ func TestEntriesReplaceTheInheritedSourceAndPrefixButKeepLocalPathsAndInlineLabe
 		name,
 	}).Data(map[string]any{"account": map[string]any{"name": "Account"}}).DataPath("account").InlineLabel(true)))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.1.schema.0.props.value", "Draft").
-		AssertProp("page.schema.0.schema.1.schema.0.expressions.value", stateEntryRule("contact.name", nil)).
-		AssertProp("page.schema.0.schema.1.schema.1.schema.0.props.value", "Stored").
+		AssertProp("page.schema.0.schema.1.schema.0.props.state", "Draft").
+		AssertProp("page.schema.0.schema.1.schema.0.expressions.state", stateEntryRule("contact.name", nil)).
+		AssertProp("page.schema.0.schema.1.schema.1.schema.0.props.state", "Stored").
 		AssertProp("page.schema.0.schema.1.schema.1.schema.0.props.inlineLabel", true).
 		AssertPropMissing("page.schema.0.schema.1.schema.1.schema.0.expressions").
-		AssertProp("page.schema.0.schema.1.schema.2.schema.0.props.value", nil).
+		AssertProp("page.schema.0.schema.1.schema.2.schema.0.props.state", nil).
 		AssertProp("page.schema.0.schema.1.schema.2.schema.0.props.inlineLabel", true).
 		AssertPropMissing("page.schema.0.schema.1.schema.2.schema.0.expressions").
-		AssertProp("page.schema.0.schema.1.schema.3.schema.0.props.value", "Draft").
-		AssertProp("page.schema.0.schema.2.props.value", "Account")
+		AssertProp("page.schema.0.schema.1.schema.3.schema.0.props.state", "Draft").
+		AssertProp("page.schema.0.schema.2.props.state", "Account")
 }
 
 func TestEntriesReadOnlyScalarFieldsAvailableToBrowserExpressions(t *testing.T) {
@@ -485,13 +485,13 @@ func TestEntriesReadOnlyScalarFieldsAvailableToBrowserExpressions(t *testing.T) 
 	}).Data(map[string]any{"secret": "Stored", "other": "Stored"}).FromState(true)))
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.state", map[string]any{"notes": []string{"0"}, "notes.0.body": "First", "city": "York"}).
-		AssertProp("page.schema.0.schema.3.props.value", false).
-		AssertProp("page.schema.0.schema.3.expressions.value", stateEntryRule("secret", false)).
-		AssertProp("page.schema.0.schema.4.props.value", 0).
+		AssertProp("page.schema.0.schema.3.props.state", false).
+		AssertProp("page.schema.0.schema.3.expressions.state", stateEntryRule("secret", false)).
+		AssertProp("page.schema.0.schema.4.props.state", 0).
 		AssertPropMissing("page.schema.0.schema.4.expressions").
-		AssertProp("page.schema.0.schema.5.props.value", "York").
-		AssertProp("page.schema.0.schema.5.expressions.value", stateEntryRule("city", nil)).
-		AssertProp("page.schema.0.schema.6.props.value", nil).
+		AssertProp("page.schema.0.schema.5.props.state", "York").
+		AssertProp("page.schema.0.schema.5.expressions.state", stateEntryRule("city", nil)).
+		AssertProp("page.schema.0.schema.6.props.state", nil).
 		AssertPropMissing("page.schema.0.schema.6.expressions")
 }
 
@@ -503,12 +503,12 @@ func TestEntryExpressionsReadOnlyRenderedItemSelectorsAndDirectStateReadsStillRe
 		}, nil
 	}).Schema(filament.NewSchema([]filament.Component{
 		filament.NewRepeater("notes").RecordIdentity(true).Schema([]filament.Component{
-			filament.NewTextEntry("status").Value(filament.State("_record").IsFilled()),
+			filament.NewTextEntry("status").State(filament.State("_record").IsFilled()),
 			filament.NewTextEntry("_record").Default("Missing"),
-			filament.NewTextEntry("private").Value(filament.State("private").IsFilled()),
+			filament.NewTextEntry("private").State(filament.State("private").IsFilled()),
 		}),
 		filament.NewRepeater("hidden").RecordIdentity(true).Hidden(true),
-		filament.NewTextEntry("hidden").Value(filament.State("hidden.0._record").IsFilled()),
+		filament.NewTextEntry("hidden").State(filament.State("hidden.0._record").IsFilled()),
 		filament.NewRepeater("hidden").Key("plain"),
 		filament.NewTextInput("trigger").Live(true),
 	}).FromState(true)))
@@ -518,31 +518,31 @@ func TestEntryExpressionsReadOnlyRenderedItemSelectorsAndDirectStateReadsStillRe
 	}
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.state", state).
-		AssertProp("page.schema.0.schema.0.schema.0.schema.0.props.value", true).
-		AssertProp("page.schema.0.schema.0.schema.0.schema.0.expressions.value.entryValue.0.filled.state", "notes.0._record").
-		AssertProp("page.schema.0.schema.0.schema.0.schema.1.props.value", "Missing").
+		AssertProp("page.schema.0.schema.0.schema.0.schema.0.props.state", true).
+		AssertProp("page.schema.0.schema.0.schema.0.schema.0.expressions.state.entryState.0.filled.state", "notes.0._record").
+		AssertProp("page.schema.0.schema.0.schema.0.schema.1.props.state", "Missing").
 		AssertPropMissing("page.schema.0.schema.0.schema.0.schema.1.expressions").
-		AssertProp("page.schema.0.schema.0.schema.0.schema.2.props.value", false).
-		AssertProp("page.schema.0.schema.0.schema.1.schema.0.props.value", false).
-		AssertProp("page.schema.0.schema.2.props.value", false)
+		AssertProp("page.schema.0.schema.0.schema.0.schema.2.props.state", false).
+		AssertProp("page.schema.0.schema.0.schema.1.schema.0.props.state", false).
+		AssertProp("page.schema.0.schema.2.props.state", false)
 	state["trigger"] = "edit"
 	client.PostJSON(methodsURL, update("trigger", state)).AssertOK().
 		AssertJSONMissingPath("state").
-		AssertJSONPath("schema.2.props.value", false)
+		AssertJSONPath("schema.2.props.state", false)
 }
 
 func TestStateEntriesDoNotReadRawValuesWhileResolvingSchemasOrVisibility(t *testing.T) {
 	city := filament.NewTextEntry("city")
 	details := func(ctx *filament.Context) ([]filament.Component, error) {
-		value, err := city.ResolveValue(ctx)
+		value, err := city.ResolveState(ctx)
 		if err != nil {
 			return nil, err
 		}
 
-		return []filament.Component{filament.NewTextEntry("summary").Value(value).Default("Pending")}, nil
+		return []filament.Component{filament.NewTextEntry("summary").State(value).Default("Pending")}, nil
 	}
 	showsCity := func(ctx *filament.Context) (bool, error) {
-		value, err := city.ResolveValue(ctx)
+		value, err := city.ResolveState(ctx)
 
 		return value != nil, err
 	}
@@ -560,16 +560,16 @@ func TestStateEntriesDoNotReadRawValuesWhileResolvingSchemasOrVisibility(t *test
 			filament.NewTextInput("area").Visible(showsCity),
 		}),
 		filament.NewTextInput("region").Visible(func(ctx *filament.Context) (bool, error) {
-			value, err := fallback.ResolveValue(ctx)
+			value, err := fallback.ResolveState(ctx)
 
 			return value == "Known", err
 		}),
 	}).FromState(true)))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.0.schema.0.props.value", "Pending").
-		AssertProp("page.schema.0.schema.3.schema.0.props.value", "Pending").
+		AssertProp("page.schema.0.schema.0.schema.0.props.state", "Pending").
+		AssertProp("page.schema.0.schema.3.schema.0.props.state", "Pending").
 		AssertProp("page.schema.0.schema.4.hidden", true).
-		AssertProp("page.schema.0.schema.5.props.value", "Bath").
+		AssertProp("page.schema.0.schema.5.props.state", "Bath").
 		AssertProp("page.schema.0.schema.6.schema.0.hidden", true).
 		AssertProp("page.schema.0.schema.7.props.name", "region")
 
@@ -581,10 +581,10 @@ func TestStateEntriesDoNotReadRawValuesWhileResolvingSchemasOrVisibility(t *test
 
 func TestEntriesSendFixedAndExpressionDefaultsButResolveCallbackDefaultsLazilyOnTheServer(t *testing.T) {
 	calls := 0
-	tooltip := func(ctx *filament.Context) (string, error) { return fmt.Sprint(ctx.EntryValue()), nil }
+	tooltip := func(ctx *filament.Context) (string, error) { return fmt.Sprint(ctx.EntryState()), nil }
 	client := newRawInputPage(t, filament.NewForm("form").Schema(filament.NewSchema([]filament.Component{
 		filament.NewTextInput("city").Default("York").Live(true),
-		filament.NewTextEntry("city").Value(nil).Default("Explicit"),
+		filament.NewTextEntry("city").State(nil).Default("Explicit"),
 		filament.NewTextEntry("city").Default(func(*filament.Context) (any, error) {
 			calls++
 
@@ -592,32 +592,32 @@ func TestEntriesSendFixedAndExpressionDefaultsButResolveCallbackDefaultsLazilyOn
 		}).Tooltip(tooltip),
 		filament.NewTextEntry("city").Default(filament.When(filament.State("city").IsBlank(), "Blank", "Unused")),
 		filament.NewTextEntry("city").Default(entryCustomerID(9007199254740993)).Tooltip(tooltip),
-		filament.NewTextEntry("delivery").Value(filament.When(filament.State("city").IsFilled(), "Local", "")).
+		filament.NewTextEntry("delivery").State(filament.When(filament.State("city").IsFilled(), "Local", "")).
 			Default(func(*filament.Context) (any, error) { calls++; return "Courier", nil }),
 	}).FromState(true)))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.1.props.value", "Explicit").
+		AssertProp("page.schema.0.schema.1.props.state", "Explicit").
 		AssertPropMissing("page.schema.0.schema.1.expressions").
 		AssertProp("page.schema.0.schema.2.props.tooltip", "York").
 		AssertPropMissing("page.schema.0.schema.2.expressions").
-		AssertProp("page.schema.0.schema.3.props.value", "York").
-		AssertProp("page.schema.0.schema.3.expressions.value.entryValue.0.state", "city").
-		AssertProp("page.schema.0.schema.3.expressions.value.entryValue.1.if.1.value", "Blank").
-		AssertProp("page.schema.0.schema.4.expressions.value", stateEntryRule("city", "9007199254740993")).
-		AssertProp("page.schema.0.schema.5.props.value", "Local").
+		AssertProp("page.schema.0.schema.3.props.state", "York").
+		AssertProp("page.schema.0.schema.3.expressions.state.entryState.0.state", "city").
+		AssertProp("page.schema.0.schema.3.expressions.state.entryState.1.if.1.value", "Blank").
+		AssertProp("page.schema.0.schema.4.expressions.state", stateEntryRule("city", "9007199254740993")).
+		AssertProp("page.schema.0.schema.5.props.state", "Local").
 		AssertPropMissing("page.schema.0.schema.5.expressions")
 	if calls != 0 {
 		t.Fatalf("got %d default calls, want 0", calls)
 	}
 	client.PostJSON(methodsURL, update("city", map[string]any{"city": "\u2003\t"})).AssertOK().
-		AssertJSONPath("schema.2.props.value", "Calculated").
+		AssertJSONPath("schema.2.props.state", "Calculated").
 		AssertJSONPath("schema.2.props.tooltip", "Calculated").
 		AssertJSONMissingPath("schema.2.expressions").
-		AssertJSONPath("schema.3.props.value", "Blank").
-		AssertJSONPath("schema.3.expressions.value.entryValue.1.if.2.value", "Unused").
-		AssertJSONPath("schema.4.props.value", "9007199254740993").
+		AssertJSONPath("schema.3.props.state", "Blank").
+		AssertJSONPath("schema.3.expressions.state.entryState.1.if.2.value", "Unused").
+		AssertJSONPath("schema.4.props.state", "9007199254740993").
 		AssertJSONPath("schema.4.props.tooltip", "formatted identifier").
-		AssertJSONPath("schema.5.props.value", "Courier").
+		AssertJSONPath("schema.5.props.state", "Courier").
 		AssertJSONMissingPath("schema.5.expressions")
 	if calls != 2 {
 		t.Fatalf("got %d default calls, want 2", calls)
@@ -633,7 +633,7 @@ func TestEntriesResolveStatePathsWithinRepeaterItemsAndSlots(t *testing.T) {
 					Header([]filament.Component{filament.NewTextInput("profile.name"), name}).
 					Schema(filament.NewSchema([]filament.Component{
 						filament.NewTextInput("profile.office.name").Live(true), name,
-						filament.NewTextEntry("copy").Value(name.ResolveValue),
+						filament.NewTextEntry("copy").State(name.ResolveState),
 					}).DataPath("office")),
 			}).DataPath("profile"), nil
 		}),
@@ -641,11 +641,11 @@ func TestEntriesResolveStatePathsWithinRepeaterItemsAndSlots(t *testing.T) {
 	client.PostJSON(methodsURL, update("people.a.contact.profile.office.name", map[string]any{
 		"people": []string{"a"}, "people.a.contact.header.profile.name": "Ada", "people.a.contact.profile.office.name": "York",
 	})).AssertOK().
-		AssertJSONPath("schema.0.schema.0.schema.0.schema.0.schema.1.props.value", "Ada").
-		AssertJSONPath("schema.0.schema.0.schema.0.schema.0.schema.1.expressions.value.entryValue.0.state", "people.a.contact.header.profile.name").
-		AssertJSONPath("schema.0.schema.0.schema.0.schema.2.props.value", "York").
-		AssertJSONPath("schema.0.schema.0.schema.0.schema.2.expressions.value.entryValue.0.state", "people.a.contact.profile.office.name").
-		AssertJSONPath("schema.0.schema.0.schema.0.schema.3.props.value", "York").
+		AssertJSONPath("schema.0.schema.0.schema.0.schema.0.schema.1.props.state", "Ada").
+		AssertJSONPath("schema.0.schema.0.schema.0.schema.0.schema.1.expressions.state.entryState.0.state", "people.a.contact.header.profile.name").
+		AssertJSONPath("schema.0.schema.0.schema.0.schema.2.props.state", "York").
+		AssertJSONPath("schema.0.schema.0.schema.0.schema.2.expressions.state.entryState.0.state", "people.a.contact.profile.office.name").
+		AssertJSONPath("schema.0.schema.0.schema.0.schema.3.props.state", "York").
 		AssertJSONMissingPath("schema.0.schema.0.schema.0.schema.3.expressions")
 }
 
@@ -656,10 +656,10 @@ func TestEntriesResolveExplicitReadsInTheCallerWithoutBindingOrCheckingTheOtherE
 			return nil, errors.New("unexpected subject resolver")
 		})).
 		Hidden(func(*filament.Context) (bool, error) { return false, errors.New("unexpected visibility check") }).
-		Value(func(ctx *filament.Context) (any, error) {
+		State(func(ctx *filament.Context) (any, error) {
 			calls++
-			if ctx.EntryValue() != nil {
-				return nil, errors.New("projection inherited the caller's displayed value")
+			if ctx.EntryState() != nil {
+				return nil, errors.New("projection inherited the caller's entry state")
 			}
 			ctx.Set("city", "Changed")
 
@@ -678,41 +678,41 @@ func TestEntriesResolveExplicitReadsInTheCallerWithoutBindingOrCheckingTheOtherE
 			return &subjectPost{Title: "Office"}, nil
 		})).Schema([]filament.Component{
 		filament.NewTextInput("city").Default("York"),
-		filament.NewTextEntry("office").Value(projection.ResolveValue).
+		filament.NewTextEntry("office").State(projection.ResolveState).
 			Visible(func(ctx *filament.Context) (bool, error) {
 				visibilityChecks++
-				value, err := projection.ResolveValue(ctx)
+				value, err := projection.ResolveState(ctx)
 
 				return value == "Office: York", err
 			}).
 			Slot("afterContent", func(ctx *filament.Context) ([]filament.Component, error) {
-				value, err := projection.ResolveValue(ctx)
+				value, err := projection.ResolveState(ctx)
 
 				return []filament.Component{filament.NewText(fmt.Sprint(value))}, err
 			}),
-		filament.NewTextEntry("other").Value(42).Tooltip(func(ctx *filament.Context) (string, error) {
-			value, err := projection.ResolveValue(ctx)
-			return fmt.Sprintf("%v: %v", ctx.EntryValue(), value), err
+		filament.NewTextEntry("other").State(42).Tooltip(func(ctx *filament.Context) (string, error) {
+			value, err := projection.ResolveState(ctx)
+			return fmt.Sprintf("%v: %v", ctx.EntryState(), value), err
 		}),
 	}))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.1.props.value", "Office: York").
+		AssertProp("page.schema.0.schema.1.props.state", "Office: York").
 		AssertProp("page.schema.0.schema.1.schema.0.schema.0.props.content", "Office: York").
 		AssertProp("page.schema.0.schema.2.props.tooltip", "42: Office: York")
-	// Visibility can run again as the form fills. The value, slot and sibling each read once.
+	// Visibility can run again as the form fills. The state, slot and sibling each read once.
 	if want := visibilityChecks + 3; calls != want {
-		t.Fatalf("got %d value calls, want %d explicit reads", calls, want)
+		t.Fatalf("got %d state calls, want %d explicit reads", calls, want)
 	}
 }
 
 func TestEntriesKeepDynamicItemScopesForMethodsAndPartialRenders(t *testing.T) {
 	name := filament.NewTextEntry("name").Key("summary")
 	tool := newConformanceNode("tool", "tool", map[string]filament.Method{
-		"peek": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) { return name.ResolveValue(ctx) }),
+		"peek": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) { return name.ResolveState(ctx) }),
 	})
 	client := newPage(t, filament.NewForm("form").Schema(filament.NewSchema([]filament.Component{
 		filament.NewRepeater("contacts").Schema(func(ctx *filament.Context) (*filament.Schema, error) {
-			value, err := name.ResolveValue(ctx)
+			value, err := name.ResolveState(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -734,14 +734,14 @@ func TestEntriesKeepDynamicItemScopesForMethodsAndPartialRenders(t *testing.T) {
 	nodes := renderedNodes(t, client.PostJSON(methodsURL, update("contacts.b.name", state)).AssertOK().AssertJSONMissingPath("schema"))
 	assertKeys(t, nodes, "form.contacts.b.summary")
 	props := nodes["form.contacts.b.summary"].(map[string]any)["props"].(map[string]any)
-	assertJSONEqual(t, props["value"], "Grace")
+	assertJSONEqual(t, props["state"], "Grace")
 	assertJSONEqual(t, props["inlineLabel"], true)
 }
 
 func TestEntriesSupplyTheSameItemDefaultsWhenRenderingAndCallingRepeaterMethods(t *testing.T) {
 	locked := filament.NewTextEntry("locked")
 	allowed := func(ctx *filament.Context) (bool, error) {
-		value, err := locked.ResolveValue(ctx)
+		value, err := locked.ResolveState(ctx)
 
 		return value == false, err
 	}
@@ -762,7 +762,7 @@ func TestEntriesSupplyTheSameItemDefaultsWhenRenderingAndCallingRepeaterMethods(
 	}
 }
 
-func TestEntriesDoNotEvaluateValuesBeforeRecordAuthorization(t *testing.T) {
+func TestEntriesDoNotEvaluateStateBeforeRecordAuthorization(t *testing.T) {
 	calls := 0
 	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
 		RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &persistedArticle{Title: "Private"}, nil }).
@@ -770,7 +770,7 @@ func TestEntriesDoNotEvaluateValuesBeforeRecordAuthorization(t *testing.T) {
 			return web.Errorf(http.StatusForbidden, "Cannot read this article")
 		})).Schema([]filament.Component{
 		filament.NewTextInput("title").Live(true),
-		filament.NewTextEntry("title").Value(func(*filament.Context) (any, error) {
+		filament.NewTextEntry("title").State(func(*filament.Context) (any, error) {
 			calls++
 			return nil, nil
 		}),
@@ -778,7 +778,7 @@ func TestEntriesDoNotEvaluateValuesBeforeRecordAuthorization(t *testing.T) {
 	client.Get(editPage).AssertForbidden()
 	client.PostJSON(methodsURL, update("title", map[string]any{"title": "Public"})).AssertForbidden()
 	if calls != 0 {
-		t.Fatalf("got %d value calls, want 0", calls)
+		t.Fatalf("got %d state calls, want 0", calls)
 	}
 }
 
@@ -786,7 +786,7 @@ func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t 
 	plan := filament.NewTextEntry("plan")
 	visible := func(want string) func(*filament.Context) (bool, error) {
 		return func(ctx *filament.Context) (bool, error) {
-			value, err := plan.ResolveValue(ctx)
+			value, err := plan.ResolveState(ctx)
 			if err != nil {
 				return false, err
 			}
@@ -856,7 +856,7 @@ func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t 
 func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *testing.T) {
 	article := persistedArticle{Title: "Article", Owner: "Owner"}
 	entry := filament.NewTextEntry("body").
-		Value(func(ctx *filament.Context) (any, error) {
+		State(func(ctx *filament.Context) (any, error) {
 			note, err := ctx.Subject[persistedNote]()
 			if err != nil || note == nil {
 				return nil, err
@@ -870,7 +870,7 @@ func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *te
 				return "", err
 			}
 
-			return fmt.Sprintf("%s: %v", owner.Title, ctx.EntryValue()), nil
+			return fmt.Sprintf("%s: %v", owner.Title, ctx.EntryState()), nil
 		})
 	client := newPage(t, filament.NewForm("form").
 		Persistence(filament.NewModelPersistence[persistedArticle]().
@@ -883,7 +883,7 @@ func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *te
 			filament.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").
 				Schema(filament.NewSchema([]filament.Component{
 					filament.NewTextInput("body"), entry, filament.NewTextEntry("body"),
-					filament.NewTextEntry("summary").Value(entry.ResolveValue),
+					filament.NewTextEntry("summary").State(entry.ResolveState),
 				}).DataPath("missing.note")),
 		}))
 	if err := model.Create(client.Context(), &article); err != nil {
@@ -902,10 +902,10 @@ func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *te
 		"notes.c.body": "New",
 	})).AssertOK().
 		AssertJSONPath("schema.1.schema.0.schema.1.props.tooltip", "Article: Second").
-		AssertJSONPath("schema.1.schema.0.schema.2.props.value", nil).
-		AssertJSONPath("schema.1.schema.0.schema.3.props.value", "Second").
+		AssertJSONPath("schema.1.schema.0.schema.2.props.state", nil).
+		AssertJSONPath("schema.1.schema.0.schema.3.props.state", "Second").
 		AssertJSONPath("schema.1.schema.1.schema.1.props.tooltip", "Article: First").
-		AssertJSONPath("schema.1.schema.1.schema.3.props.value", "First").
-		AssertJSONPath("schema.1.schema.2.schema.1.props.value", nil).
-		AssertJSONPath("schema.1.schema.2.schema.3.props.value", nil)
+		AssertJSONPath("schema.1.schema.1.schema.3.props.state", "First").
+		AssertJSONPath("schema.1.schema.2.schema.1.props.state", nil).
+		AssertJSONPath("schema.1.schema.2.schema.3.props.state", nil)
 }

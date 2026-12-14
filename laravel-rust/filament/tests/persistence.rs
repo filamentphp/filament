@@ -170,7 +170,7 @@ async fn retained_relationships_keep_entry_data_in_slots_and_bodies_during_load_
     let policy =
         ModelPersistence::<Note>::new().authorize_using(|context: Context, _| async move {
             assert_eq!(
-                TextEntry::new("plan").resolve_value(&context).await?,
+                TextEntry::new("plan").resolve_state(&context).await?,
                 "Owner"
             );
             Ok(())
@@ -179,13 +179,13 @@ async fn retained_relationships_keep_entry_data_in_slots_and_bodies_during_load_
         .relationship(Relationship::new(Article::notes).persistence(policy))
         .schema(|context: Context| async move {
             assert_eq!(
-                TextEntry::new("plan").resolve_value(&context).await?,
+                TextEntry::new("plan").resolve_state(&context).await?,
                 "Owner"
             );
             let policy = ModelPersistence::<Annotation>::new().authorize_using(
                 |context: Context, _| async move {
                     assert_eq!(
-                        TextEntry::new("plan").resolve_value(&context).await?,
+                        TextEntry::new("plan").resolve_state(&context).await?,
                         "Item"
                     );
                     Ok(())
@@ -196,26 +196,26 @@ async fn retained_relationships_keep_entry_data_in_slots_and_bodies_during_load_
                 .relationship(Relationship::new(Note::annotation).persistence(policy))
                 .hidden(|context: Context| async move {
                     assert_eq!(
-                        TextEntry::new("plan").resolve_value(&context).await?,
+                        TextEntry::new("plan").resolve_state(&context).await?,
                         "Item"
                     );
                     Ok(false)
                 })
                 .header(|context: Context| async move {
                     assert_eq!(
-                        TextEntry::new("plan").resolve_value(&context).await?,
+                        TextEntry::new("plan").resolve_state(&context).await?,
                         "Item"
                     );
                     Ok(vec![TextEntry::new("plan").into()])
                 })
                 .schema(|context: Context| async move {
                     assert_eq!(
-                        TextEntry::new("plan").resolve_value(&context).await?,
+                        TextEntry::new("plan").resolve_state(&context).await?,
                         "Item"
                     );
                     let editor = Section::new("Editor").schema(|context: Context| async move {
                         assert_eq!(
-                            TextEntry::new("plan").resolve_value(&context).await?,
+                            TextEntry::new("plan").resolve_state(&context).await?,
                             "Body"
                         );
                         Ok(vec![TextInput::new(Annotation::content).into()])

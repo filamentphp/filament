@@ -22,18 +22,20 @@ it('fills selects in browser representation and labels the first enabled option 
                 SelectOption::make('2', 'Later'),
             ]),
             Select::make('tags')->multiple()->options(['1' => 'One', 'true' => 'Yes', 'false' => 'No']),
-            Select::make('single')->options([2 => 'Review']),
+            Select::make('single')->options([2 => 'Review', 3 => 'Pending'])
+                ->disableOptionWhen(static fn (string $value, string $state): bool => $value === '3' && $state === '2'),
             Select::make('empty')->multiple(),
-            Select::make('transformed')->multiple()->fillUsing(static fn (array $value): array => [...$value, '1'])->options([1 => 'One']),
-            Select::make('explicit_null')->multiple()->default(null)->fillUsing(static fn (null $value): array => ['1'])->options([1 => 'One']),
-            Select::make('fallback')->default(42)->fillUsing(static fn (mixed $value): string => 'id-' . $value)->options(['id-42' => 'Answer']),
+            Select::make('transformed')->multiple()->fillUsing(static fn (array $state): array => [...$state, '1'])->options([1 => 'One']),
+            Select::make('explicit_null')->multiple()->default(null)->fillUsing(static fn (null $state): array => ['1'])->options([1 => 'One']),
+            Select::make('fallback')->default(42)->fillUsing(static fn (mixed $state): string => 'id-' . $state)->options(['id-42' => 'Answer']),
         ]),
     ])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.state', ['status' => '2', 'tags' => ['1', 'true', 'false'], 'single' => '2', 'empty' => [], 'transformed' => ['1'], 'explicit_null' => ['1'], 'fallback' => 'id-42'])
         ->assertJsonPath('props.page.schema.0.schema.0.props.optionLabels.2', 'Review')
-        ->assertJsonPath('props.page.schema.0.schema.1.props.options.0', ['value' => '1', 'label' => 'One']);
+        ->assertJsonPath('props.page.schema.0.schema.1.props.options.0', ['value' => '1', 'label' => 'One'])
+        ->assertJsonPath('props.page.schema.0.schema.2.props.options.1.disabled', true);
 });
 
 it('rejects children and schema callbacks on selects without evaluating them', function (): void {
@@ -58,7 +60,7 @@ it('uses current scoped options for submission and preserves native application 
                 TextInput::make('country'),
                 Select::make('city')->required()->options(static fn (Get $get): array => $get('country') === 'fr' ? ['paris' => 'Paris'] : ['london' => 'London'])
                     ->rules(['not_in:london'])->validationMessages(['not_in' => 'Choose another city.'])
-                    ->submitUsing(static fn (string $value): string => strtoupper($value)),
+                    ->submitUsing(static fn (string $state): string => strtoupper($state)),
             ]),
             Select::make('ignored')->options([])->rules(['exclude']),
         ]),

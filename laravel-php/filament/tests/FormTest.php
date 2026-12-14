@@ -309,21 +309,21 @@ it('injects scoped utilities into fills, settings, hooks, transforms and submit 
                 Section::make('Address')->statePath('address')->schema([
                     TextInput::make('city')
                         ->fillUsing(static fn (): never => throw new RuntimeException('Replaced fill ran'))
-                        ->fillUsing(static function (mixed $value, Set $write): string {
+                        ->fillUsing(static function (mixed $state, Set $write): string {
                             $write('../summary', 'Must stay isolated');
 
-                            return '[' . $value . ']';
+                            return '[' . $state . ']';
                         })
                         ->placeholder(static function (Set $write): string {
                             $write('city', 'Must stay isolated');
 
                             return 'Choose a city';
                         })
-                        ->afterStateUpdated(static function ($value, Set $write, $old): void {
-                            $write('../summary', $old . ' to ' . $value);
+                        ->afterStateUpdated(static function ($state, Set $write, $old): void {
+                            $write('../summary', $old . ' to ' . $state);
                         })
                         ->submitUsing(static fn (): never => throw new RuntimeException('Replaced submit ran'))
-                        ->submitUsing(static fn ($value, Get $read): string => strtoupper($value) . ':' . $read('../summary')),
+                        ->submitUsing(static fn ($state, Get $read): string => strtoupper($state) . ':' . $read('../summary')),
                 ]),
                 TextInput::make('summary'),
             ]),
@@ -823,7 +823,7 @@ it('validates shared paths when one field is editable and transforms values only
         })
             ->schema([
                 TextInput::make('name')->key('hidden-name')->hidden()->submittedWhenHidden(),
-                TextInput::make('name')->required()->submitUsing(static fn (Context $context, mixed $value): string => strtoupper($value)),
+                TextInput::make('name')->required()->submitUsing(static fn (Context $context, mixed $state): string => strtoupper($state)),
                 TextInput::make('confirmation')->submitted(false),
             ]),
     ])])->register();

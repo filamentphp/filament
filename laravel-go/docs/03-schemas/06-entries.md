@@ -10,10 +10,10 @@ Use `NewTextEntry()` to display a labelled value as plain text anywhere in a sch
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewTextEntry("account_owner").
-	Value("Ada Lovelace")
+	State("Ada Lovelace")
 ```
 
-The name supplies a label, here `Account owner`, and a path into [structured data](#reading-structured-data) or, if you opt in, [form state](#showing-a-form-summary). An entry has no form state of its own to fill, validate, submit or save. Use `Key()` if you need a [component key](overview#setting-component-keys).
+`State()` sets the value the entry displays. The name supplies a label, here `Account owner`, and a path into [structured data](#reading-structured-data) or, if you opt in, [form state](#showing-a-form-summary). An entry has no form state of its own to fill, validate, submit or save. Use `Key()` if you need a [component key](overview#setting-component-keys).
 
 Authorize access before returning data to the browser, including links, tooltips and children. Use a server callback for `Hidden()` or `Visible()` to withhold content. A [browser expression](expressions) can hide content that the browser has already received. Never use form values as permission to show a record.
 
@@ -35,7 +35,7 @@ filament.NewSchema([]filament.Component{
 	})
 ```
 
-Select a string, number, boolean or `nil`. Selecting a record, map or list fails rendering. A missing path gives `nil`, not a value from a subject or form field. For request-specific data, return a configured schema from a child, slot or repeater item callback, or set `Value()` on an individual entry.
+Select a string, number, boolean or `nil`. Selecting a record, map or list fails rendering. A missing path gives `nil`, not a value from a subject or form field. For request-specific data, return a configured schema from a child, slot or repeater item callback, or set `State()` on an individual entry.
 
 ## Sharing data and labels in a schema
 
@@ -80,27 +80,27 @@ import "github.com/filamentphp/filament-laravel-go"
 filament.NewTextEntry("plan").
 	Default("Standard").
 	Tooltip(func(ctx *filament.Context) (string, error) {
-		plan, _ := ctx.EntryValue().(string)
+		plan, _ := ctx.EntryState().(string)
 
 		return "Plan: " + plan, nil
 	})
 ```
 
-`Value()` overrides the schema's source, even with `Value(nil)`. `Value()` and `Default()` callbacks return `(any, error)`. In presentation callbacks, `ctx.EntryValue()` returns the resolved value including the default, never the placeholder. Reading it does not run the value callback again.
+`State()` overrides the schema's source, even with `State(nil)`. `State()` and `Default()` callbacks return `(any, error)`. In presentation callbacks, `ctx.EntryState()` returns the resolved entry state including the default, never the placeholder. Reading it does not run the `State()` callback again. `ctx.State` holds the whole surrounding `FormState`.
 
-`ctx.EntryValue()` preserves the Go type of the resolved scalar, including a named type such as `type CustomerID uint64` returned by an expression. The `value` prop uses the underlying scalar, not its custom string or JSON representation.
+`ctx.EntryState()` preserves the Go type of the resolved scalar, including a named type such as `type CustomerID uint64` returned by an expression. The `state` prop uses the underlying scalar, not its custom string or JSON representation.
 
-To avoid rounding in the browser, Filament sends integers outside the range `-9007199254740991` to `9007199254740991` as decimal strings in the `value` prop, fixed defaults and expression results. This also applies to integer `json.Number` values. When decoding JSON, use `Decoder.UseNumber()` to preserve large identifiers before passing them to `Data()`.
+To avoid rounding in the browser, Filament sends integers outside the range `-9007199254740991` to `9007199254740991` as decimal strings in the `state` prop, fixed defaults and expression results. This also applies to integer `json.Number` values. When decoding JSON, use `Decoder.UseNumber()` to preserve large identifiers before passing them to `Data()`.
 
-<DynamicSetting language="go" methods="Value() Default()" expressions="browser" />
+<DynamicSetting language="go" methods="State() Default()" expressions="browser" />
 
-In a [form summary](#showing-a-form-summary), the browser can follow both the value and its default. **Every branch of a browser expression and any fixed default in the rule are visible to the user, even when unused.** Use only strings, numbers, booleans or `nil` as results. Passing a callback to `Default()` keeps the entire value calculation on the server. The callback runs only when the value is blank.
+In a [form summary](#showing-a-form-summary), the browser can follow both the entry state and its default. **Every branch of a browser expression and any fixed default in the rule are visible to the user, even when unused.** Use only strings, numbers, booleans or `nil` as results. Passing a callback to `Default()` keeps the entire state calculation on the server. The callback runs only when the entry state is blank.
 
 <DynamicSetting language="go" methods="Placeholder() Tooltip()" expressions="browser" />
 
 ## Reusing a value in callbacks
 
-Call `ResolveValue(ctx)` to use the same calculation in visibility, a slot, a child schema or another component. For example, hide an absent plan and show a renewal note only for an annual plan:
+Call `ResolveState(ctx)` to use the same calculation in visibility, a slot, a child schema or another component. For example, hide an absent plan and show a renewal note only for an annual plan:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -110,13 +110,13 @@ func planDetails() *filament.TextEntry {
 
 	return plan.
 		Visible(func(ctx *filament.Context) (bool, error) {
-			value, err := plan.ResolveValue(ctx)
+			state, err := plan.ResolveState(ctx)
 
-			return value != nil, err
+			return state != nil, err
 		}).
 		Slot("belowContent", func(ctx *filament.Context) ([]filament.Component, error) {
-			value, err := plan.ResolveValue(ctx)
-			if err != nil || value != "Annual" {
+			state, err := plan.ResolveState(ctx)
+			if err != nil || state != "Annual" {
 				return nil, err
 			}
 
@@ -125,11 +125,11 @@ func planDetails() *filament.TextEntry {
 }
 ```
 
-Each explicit read evaluates the value and any needed default again, using the caller's entry source, subject and form scope. It does not render the entry, bind another subject or check the entry's visibility or permissions. Authorize the caller before reading sensitive values. For ordinary presentation settings, use `ctx.EntryValue()` instead.
+Each explicit read evaluates the entry state and any needed default again, using the caller's entry source, subject and form scope. It does not render the entry, bind another subject or check the entry's visibility or permissions. Authorize the caller before reading sensitive values. For ordinary presentation settings, use `ctx.EntryState()` instead.
 
 ## Reading a subject
 
-In the default mode, Filament for Laravel Go does not look up subject attributes by entry name or `DataPath()`. Use a typed `Value()` callback instead. Without one or an explicit source, the entry has no value before its default.
+In the default mode, Filament for Laravel Go does not look up subject attributes by entry name or `DataPath()`. Use a typed `State()` callback instead. Without one or an explicit source, the entry has no state before its default.
 
 Bind a [subject](../forms/subjects) on a section to share an authorized object with its entries. Supply a resolver that scopes the lookup to the current user and authorizes the read on every request. Read the object through `ctx.Subject[T]()` and return only the attribute you intend to display:
 
@@ -146,7 +146,7 @@ func customerDetails(resolveAuthorized func(*filament.Context) (*Customer, error
 			ResolveUsing(resolveAuthorized)).
 		Schema([]filament.Component{
 			filament.NewTextEntry("display_name").
-				Value(func(ctx *filament.Context) (any, error) {
+				State(func(ctx *filament.Context) (any, error) {
 					customer, err := ctx.Subject[Customer]()
 					if err != nil || customer == nil {
 						return nil, err
@@ -162,7 +162,7 @@ You can read related data in the same callback or bind a related `Subject()` on 
 
 ## Showing a form summary
 
-Use `FromState(true)` to preview a field as the user types. To calculate a different value from form state, pass [expressions](expressions) to `Value()` and `Default()`. Neither approach requires a live field:
+Use `FromState(true)` to preview a field as the user types. To calculate a different value from form state, pass [expressions](expressions) to `State()` and `Default()`. Neither approach requires a live field:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -175,7 +175,7 @@ filament.NewForm("edit").
 				filament.NewTextEntry("city").
 					Default("Unknown"),
 				filament.NewTextEntry("delivery").
-					Value(filament.When(filament.State("address.city").Is("York"), "Local", "")).
+					State(filament.When(filament.State("address.city").Is("York"), "Local", "")).
 					Default(filament.When(filament.State("address.city").Is("Bath"), "Courier", "Standard")),
 			}).
 				FromState(true).
@@ -183,17 +183,17 @@ filament.NewForm("edit").
 	})
 ```
 
-The delivery entry shows `Local` for York. For other cities the value is blank, so the browser applies the default: `Courier` for Bath and `Standard` elsewhere. `Value()` expressions work without `FromState(true)` too.
+The delivery entry shows `Local` for York. For other cities the entry state is blank, so the browser applies the default: `Courier` for Bath and `Standard` elsewhere. Expressions passed to `State()` work without `FromState(true)` too.
 
-Filament reads `address.city` relative to the current container. In a repeater, each item reads its own fields. `DataPath()` only prefixes the entry lookup, not the state paths in expressions.
+`filament.State("address.city")` reads the field relative to the current container. In a repeater, each item reads its own fields. `DataPath()` only prefixes the entry lookup, not the state paths in expressions.
 
 `FromState(true)` reads only declared fields sent to the browser. Undeclared paths, withheld fields, lists and objects count as missing. Filament never falls back to schema data or a subject. Record selectors carried as repeater metadata aren't fields either, but an [explicit expression](expressions#building-expressions) can read them.
 
-While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `ResolveValue()` treats a direct `FromState(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `ctx.Get("city")`.
+While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `ResolveState()` treats a direct `FromState(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `ctx.Get("city")`.
 
-The server resolves the initial value and any needed default. If a fixed value, schema data or a `Value()` callback supplies a blank value, the browser can still follow a `Default()` expression. If the value is filled, Filament omits that expression.
+The server resolves the initial entry state and any needed default. If a fixed value, schema data or a `State()` callback supplies blank state, the browser can still follow a `Default()` expression. If the state is filled, Filament omits that expression.
 
-Value and presentation callbacks run only on the server. Make the fields they depend on [live](../forms/live-updates) to recalculate as the user edits them. Here the server calculates the summary while the browser updates its label immediately:
+`State()` and presentation callbacks run only on the server. Make the fields they depend on [live](../forms/live-updates) to recalculate as the user edits them. Here the server calculates the summary while the browser updates its label immediately:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -203,14 +203,14 @@ filament.NewForm("edit").
 		filament.NewTextInput("city").
 			Live(true),
 		filament.NewTextEntry("summary").
-			Value(func(ctx *filament.Context) (any, error) {
+			State(func(ctx *filament.Context) (any, error) {
 				return "City: " + ctx.String("city"), nil
 			}).
 			Label(filament.When(filament.State("city").Is("York"), "Office", "Location")),
 	})
 ```
 
-Only `city` is submitted. A value sent by the browser as `summary` does not become the entry's value.
+Only `city` is submitted. A value sent by the browser as `summary` does not become the entry's state.
 
 ## Presenting a value
 
@@ -218,7 +218,7 @@ Only `city` is submitted. A value sent by the browser as `summary` does not beco
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewTextEntry("contact").
-	Value("Ada").
+	State("Ada").
 	Label("Primary contact").
 	InlineLabel(true).
 	Alignment(filament.AlignmentEnd).
@@ -242,7 +242,7 @@ import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewTextEntry("contact").
 	Key("contact").
-	Value("Ada").
+	State("Ada").
 	Slot("belowLabel", []filament.Component{filament.NewText("Primary contact")}).
 	Schema([]filament.Component{filament.NewText("Available on weekdays")})
 ```
@@ -295,8 +295,8 @@ func (s *Score) Render(ctx *filament.Context) (filament.Node, error) {
 }
 
 NewScore("rating").
-	Value(4).
+	State(4).
 	Maximum(5)
 ```
 
-Custom prop callbacks can read `ctx.EntryValue()` too. You can use the same keys, visibility settings, schemas, slots and [component methods](custom-components#adding-methods) as other components. Register `score` with the [matching React renderer](../../../ui/docs/07-entries.md#creating-a-custom-entry).
+Custom prop callbacks can read `ctx.EntryState()` too. You can use the same keys, visibility settings, schemas, slots and [component methods](custom-components#adding-methods) as other components. Register `score` with the [matching React renderer](../../../ui/docs/07-entries.md#creating-a-custom-entry).

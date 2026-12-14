@@ -17,7 +17,7 @@ type EntryBase[Self any] struct {
 	ComponentBase[Self]
 
 	name            string
-	value           *entrySetting
+	state           *entrySetting
 	fallback        entrySetting
 	label           Prop[string]
 	placeholder     Prop[string]
@@ -41,18 +41,18 @@ func NewEntryBase[Self any](self Self, name string) EntryBase[Self] {
 	return EntryBase[Self]{ComponentBase: NewComponentBase(self), name: name, label: fixed(label), alignment: fixed(AlignmentStart)}
 }
 
-// Value overrides the schema's source with text, a number, a bool, nil, a
+// State overrides the schema's source with text, a number, a bool, nil, a
 // callback returning (any, error), or an [Expression]. The browser follows
 // the expression unless the default is a callback.
-func (e *EntryBase[Self]) Value(value any) Self {
-	setting := entryProp(value)
-	e.value = &setting
+func (e *EntryBase[Self]) State(state any) Self {
+	setting := entryProp(state)
+	e.state = &setting
 
 	return e.self
 }
 
-// Default replaces a missing, nil or blank value and takes the same inputs as Value.
-// The browser receives all branches of a value rule, including unused defaults.
+// Default replaces missing, nil or blank state and takes the same inputs as [EntryBase.State].
+// The browser receives all branches of a state rule, including unused defaults.
 func (e *EntryBase[Self]) Default(value any) Self {
 	e.fallback = entryProp(value)
 
@@ -116,26 +116,26 @@ func (e *EntryBase[Self]) OpenURLInNewTab[V bool | func(ctx *Context) (bool, err
 	return e.self
 }
 
-// ResolveValue evaluates the value and default in the caller's scope, without
+// ResolveState evaluates the state and default in the caller's scope, without
 // binding this entry's subject or checking its visibility. Each call evaluates
-// the projection again. In presentation callbacks, use [Context.EntryValue].
-func (e *EntryBase[Self]) ResolveValue(ctx *Context) (any, error) {
+// the projection again. In presentation callbacks, use [Context.EntryState].
+func (e *EntryBase[Self]) ResolveState(ctx *Context) (any, error) {
 	scope := *ctx
-	scope.where.entryValue = nil
-	resolved, err := e.resolveValue(&scope)
+	scope.where.entryState = nil
+	resolved, err := e.resolveState(&scope)
 
-	return resolved.value, err
+	return resolved.state, err
 }
 
-// EntryProps resolves the value once for this render and returns the common
+// EntryProps resolves the state once for this render and returns the common
 // props. Call it from Render before adding any custom props to the map.
 func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
-	resolved, err := e.resolveValue(ctx)
+	resolved, err := e.resolveState(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ctx.where.entryValue = resolved.value
-	value, err := e.valueProp(resolved)
+	ctx.where.entryState = resolved.state
+	state, err := e.stateProp(resolved)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
 
 	return map[string]any{
 		"label":           e.label,
-		"value":           value,
+		"state":           state,
 		"placeholder":     MapProp(e.placeholder, textOrNull),
 		"hiddenLabel":     e.hiddenLabel,
 		"inlineLabel":     inlineLabel,
@@ -172,7 +172,7 @@ func (e *EntryBase[Self]) entryStatePath(ctx *Context) string {
 	// Schema and visibility callbacks run before the set of shown fields is known.
 	tree := ctx.where.tree
 	scope := ctx.where.entryScope
-	if e.value != nil || !scope.fromState || tree == nil {
+	if e.state != nil || !scope.fromState || tree == nil {
 		return ""
 	}
 
@@ -185,18 +185,18 @@ func (e *EntryBase[Self]) entryStatePath(ctx *Context) string {
 	return path
 }
 
-type resolvedEntryValue struct {
-	value     any
-	wireValue any
+type resolvedEntryState struct {
+	state     any
+	wireState any
 	source    *expressionNode
 }
 
-func (e *EntryBase[Self]) resolveValue(ctx *Context) (resolvedEntryValue, error) {
+func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error) {
 	scope := ctx.where.entryScope
 	var source entrySetting
-	var resolved resolvedEntryValue
-	if e.value != nil {
-		source = *e.value
+	var resolved resolvedEntryState
+	if e.state != nil {
+		source = *e.state
 		resolved.source = source.expr
 	} else if path := e.entryStatePath(ctx); path != "" {
 		resolved.source = State(path).node
@@ -209,16 +209,16 @@ func (e *EntryBase[Self]) resolveValue(ctx *Context) (resolvedEntryValue, error)
 		source.value = entryDataValue(scope.data, e.name)
 	}
 	for _, setting := range []entrySetting{source, e.fallback} {
-		value, err := setting.resolveValue(ctx)
+		state, err := setting.resolveState(ctx)
 		if err != nil {
 			return resolved, err
 		}
-		wireValue, err := e.wireValue(value)
+		wireState, err := e.wireState(state)
 		if err != nil {
 			return resolved, err
 		}
-		if wireValue != nil {
-			resolved.value, resolved.wireValue = value, wireValue
+		if wireState != nil {
+			resolved.state, resolved.wireState = state, wireState
 
 			break
 		}
@@ -231,16 +231,16 @@ func (e *EntryBase[Self]) resolveValue(ctx *Context) (resolvedEntryValue, error)
 	return resolved, nil
 }
 
-func (e *EntryBase[Self]) valueProp(resolved resolvedEntryValue) (any, error) {
+func (e *EntryBase[Self]) stateProp(resolved resolvedEntryState) (any, error) {
 	if resolved.source == nil || e.fallback.using != nil {
-		return resolved.wireValue, nil
+		return resolved.wireState, nil
 	}
 
 	fallback := e.fallback.expr
 	if fallback == nil {
 		fallback = &expressionNode{op: "value", value: e.fallback.value}
 	}
-	source, err := e.wireExpression(resolved.source, e.value)
+	source, err := e.wireExpression(resolved.source, e.state)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +249,7 @@ func (e *EntryBase[Self]) valueProp(resolved resolvedEntryValue) (any, error) {
 		return nil, err
 	}
 
-	return ResolvedProp(resolved.wireValue, Prop[any]{expr: operation[any]("entryValue", source, fallback).node}), nil
+	return ResolvedProp(resolved.wireState, Prop[any]{expr: operation[any]("entryState", source, fallback).node}), nil
 }
 
 // Only copy result branches. Conditions, switch subjects and case keys keep
@@ -265,7 +265,7 @@ func (e *EntryBase[Self]) wireExpression(node *expressionNode, setting *entrySet
 			}
 			value = decoded
 		}
-		value, err := e.wireValue(value)
+		value, err := e.wireState(value)
 
 		return &expressionNode{op: "value", value: value}, err
 	case "if", "switch":
@@ -293,26 +293,26 @@ func (e *EntryBase[Self]) wireExpression(node *expressionNode, setting *entrySet
 	return node, nil
 }
 
-func (e *EntryBase[Self]) wireValue(value any) (any, error) {
-	wireValue, ok := entryWireValue(value)
+func (e *EntryBase[Self]) wireState(state any) (any, error) {
+	wireState, ok := entryWireState(state)
 	if !ok {
-		return nil, fmt.Errorf("filament: entry %q requires a scalar value or nil, got %T", e.name, value)
+		return nil, fmt.Errorf("filament: entry %q requires a scalar value or nil, got %T", e.name, state)
 	}
-	if blank(wireValue) {
+	if blank(wireState) {
 		return nil, nil
 	}
 
-	return wireValue, nil
+	return wireState, nil
 }
 
-// EntryValue returns the value after the default in an entry's presentation
+// EntryState returns the entry's state after applying the default in presentation
 // callbacks, or nil elsewhere. It never includes the placeholder.
-func (c *Context) EntryValue() any { return c.where.entryValue }
+func (c *Context) EntryState() any { return c.where.entryState }
 
 // Read the underlying scalar without invoking custom JSON or string methods.
 // Keep large integers exact when the browser decodes the props.
-func entryWireValue(value any) (any, bool) {
-	if number, ok := value.(json.Number); ok {
+func entryWireState(state any) (any, bool) {
+	if number, ok := state.(json.Number); ok {
 		if !strings.ContainsAny(number.String(), ".eE") {
 			integer, err := number.Int64()
 			if errors.Is(err, strconv.ErrRange) || integer < -maxSafeInteger || integer > maxSafeInteger {
@@ -323,7 +323,7 @@ func entryWireValue(value any) (any, bool) {
 		return number, true
 	}
 
-	scalar := reflect.ValueOf(value)
+	scalar := reflect.ValueOf(state)
 	switch scalar.Kind() {
 	case reflect.Invalid:
 		return nil, true
@@ -359,7 +359,7 @@ type entrySetting struct {
 	decode func(any) (any, error)
 }
 
-func (s entrySetting) resolveValue(ctx *Context) (any, error) {
+func (s entrySetting) resolveState(ctx *Context) (any, error) {
 	if s.expr != nil {
 		return s.decode(s.expr.evaluate(ctx))
 	}

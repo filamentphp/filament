@@ -32,7 +32,7 @@ func Site() *filament.Page {
 						return nil
 					}).
 					Columns(2).
-					Schema([]filament.Component{
+					Schema(filament.NewSchema([]filament.Component{
 						filament.NewTextInput("site_name").Required(true).MaxLength(80).LiveOnBlur().
 							HelperText("The name your customers see.").
 							AfterStateUpdated(func(ctx *filament.Context) error {
@@ -50,20 +50,15 @@ func Site() *filament.Page {
 							Prefix("https://").Suffix(".example.com"),
 						filament.NewTextInput("support_email").Email().Label("Support email").
 							HelperText("Leave empty to use a support phone number."),
-						filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
-							name := ctx.String("site_name")
-							if name == "" || name == "0" {
-								name = "Your site"
-							}
-
-							return "Preview: " + name, nil
-						}),
-						filament.NewText("").Content(filament.When(filament.State("support_email").IsFilled(),
-							"Customers can contact you by email.", "Add a phone number so customers can reach you.",
-						)),
+						filament.NewTextEntry("site_name").Label("Preview").Placeholder("Your site"),
+						filament.NewTextEntry("contact_method").HiddenLabel(true).
+							State(filament.When[any](filament.State("support_email").IsFilled(), "Customers can contact you by email.", nil)).
+							Placeholder(filament.When(filament.State("support_phone").IsFilled(),
+								"Customers can contact you by phone.", "Add a phone number so customers can reach you.",
+							)),
 						filament.NewTextInput("support_phone").Tel().Label("Support phone").Required(true).
 							Visible(filament.State("support_email").IsBlank()),
-					}),
+					}).FromState(true)),
 			}),
 	})
 }

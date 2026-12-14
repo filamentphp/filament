@@ -10,5 +10,5 @@ export function TextEntry(
         slots?: Record<string, ReactNode>
     },
 ) {
-    return <Entry {...props} renderValue={String} />
+    return <Entry {...props} renderState={String} />
 }

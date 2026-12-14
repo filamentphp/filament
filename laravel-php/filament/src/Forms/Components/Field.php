@@ -211,7 +211,7 @@ abstract class Field extends Component
 
     public function fillValue(Context $context, mixed $value): mixed
     {
-        $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['value' => $value]);
+        $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['state' => $value]);
 
         if (($name = $this->getSimpleItem()) !== null) {
             $value = $value instanceof stdClass ? (array) $value : $value;
@@ -290,7 +290,7 @@ abstract class Field extends Component
 
     public function submitValue(Context $context, mixed $value): mixed
     {
-        return $this->submitUsing === null ? $value : $this->evaluate($this->submitUsing, $context, ['value' => $value]);
+        return $this->submitUsing === null ? $value : $this->evaluate($this->submitUsing, $context, ['state' => $value]);
     }
 
     public function toBrowser(Context $context, mixed $value): mixed

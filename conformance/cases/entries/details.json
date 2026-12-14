@@ -21,7 +21,7 @@
                                     "key": "customer",
                                     "props": {
                                         "label": "Display name",
-                                        "value": "Ada",
+                                        "state": "Ada",
                                         "placeholder": null,
                                         "hiddenLabel": false,
                                         "inlineLabel": true,
@@ -48,7 +48,7 @@
                                     "type": "text-entry",
                                     "props": {
                                         "label": "Count",
-                                        "value": 0,
+                                        "state": 0,
                                         "placeholder": "Unknown",
                                         "hiddenLabel": true,
                                         "inlineLabel": false,
@@ -60,32 +60,32 @@
                                 },
                                 {
                                     "type": "text-entry",
-                                    "props": { "$etc": true, "label": "Enabled", "value": false }
+                                    "props": { "$etc": true, "label": "Enabled", "state": false }
                                 },
                                 {
                                     "type": "text-entry",
-                                    "props": { "$etc": true, "value": "Standard", "tooltip": "Plan: Standard" }
+                                    "props": { "$etc": true, "state": "Standard", "tooltip": "Plan: Standard" }
                                 },
                                 {
                                     "type": "text-entry",
-                                    "props": { "$etc": true, "value": null, "placeholder": "Not provided" }
+                                    "props": { "$etc": true, "state": null, "placeholder": "Not provided" }
                                 },
                                 { "type": "text-entry", "key": "secret", "hidden": true, "props": {} },
                                 {
                                     "type": "score",
-                                    "props": { "$etc": true, "label": "Rating", "value": 4, "maximum": 5 }
+                                    "props": { "$etc": true, "label": "Rating", "state": 4, "maximum": 5 }
                                 },
                                 {
                                     "type": "text-entry",
-                                    "props": { "$etc": true, "value": 9007199254740991 }
+                                    "props": { "$etc": true, "state": 9007199254740991 }
                                 },
                                 {
                                     "type": "text-entry",
-                                    "props": { "$etc": true, "value": "9007199254740993" }
+                                    "props": { "$etc": true, "state": "9007199254740993" }
                                 },
                                 {
                                     "type": "text-entry",
-                                    "props": { "$etc": true, "value": "-9007199254740993" }
+                                    "props": { "$etc": true, "state": "-9007199254740993" }
                                 },
                                 {
                                     "type": "form",
@@ -95,7 +95,7 @@
                                         "$any",
                                         {
                                             "type": "text-entry",
-                                            "props": { "$etc": true, "value": "City: Bath", "label": "Location" },
+                                            "props": { "$etc": true, "state": "City: Bath", "label": "Location" },
                                             "expressions": {
                                                 "label": {
                                                     "if": [
@@ -126,25 +126,25 @@
                                             "schema": [
                                                 {
                                                     "type": "text-entry",
-                                                    "props": { "$etc": true, "value": "Bath" },
-                                                    "expressions": { "value": { "entryValue": [{ "state": "city" }, { "value": null }] } }
+                                                    "props": { "$etc": true, "state": "Bath" },
+                                                    "expressions": { "state": { "entryState": [{ "state": "city" }, { "value": null }] } }
                                                 },
                                                 {
                                                     "type": "text-entry",
-                                                    "props": { "$etc": true, "value": "Bath" },
-                                                    "expressions": { "value": { "entryValue": [{ "state": "city" }, { "value": "Unknown" }] } }
+                                                    "props": { "$etc": true, "state": "Bath" },
+                                                    "expressions": { "state": { "entryState": [{ "state": "city" }, { "value": "Unknown" }] } }
                                                 },
-                                                { "type": "text-entry", "props": { "$etc": true, "value": "Original" } },
+                                                { "type": "text-entry", "props": { "$etc": true, "state": "Original" } },
                                                 {
                                                     "type": "text-entry",
-                                                    "props": { "$etc": true, "value": null, "placeholder": "Missing" }
+                                                    "props": { "$etc": true, "state": null, "placeholder": "Missing" }
                                                 },
                                                 {
                                                     "type": "text-entry",
-                                                    "props": { "$etc": true, "value": "Courier" },
+                                                    "props": { "$etc": true, "state": "Courier" },
                                                     "expressions": {
-                                                        "value": {
-                                                            "entryValue": [
+                                                        "state": {
+                                                            "entryState": [
                                                                 { "if": [
                                                                     { "eq": [{ "state": "city" }, { "value": "York" }] },
                                                                     { "value": "Local" },
@@ -177,23 +177,23 @@
                                                 {
                                                     "type": "text-entry",
                                                     "columnSpan": { "default": "full" },
-                                                    "props": { "$etc": true, "value": "Ada", "inlineLabel": true }
+                                                    "props": { "$etc": true, "state": "Ada", "inlineLabel": true }
                                                 },
                                                 {
                                                     "type": "text-entry",
-                                                    "props": { "$etc": true, "value": "Local", "tooltip": "Region: Local", "inlineLabel": true }
+                                                    "props": { "$etc": true, "state": "Local", "tooltip": "Region: Local", "inlineLabel": true }
                                                 },
                                                 {
                                                     "type": "text-entry",
-                                                    "props": { "$etc": true, "value": "Override", "inlineLabel": false }
+                                                    "props": { "$etc": true, "state": "Override", "inlineLabel": false }
                                                 },
                                                 {
                                                     "type": "text-entry",
-                                                    "props": { "$etc": true, "value": null, "placeholder": "Unknown", "inlineLabel": true }
+                                                    "props": { "$etc": true, "state": null, "placeholder": "Unknown", "inlineLabel": true }
                                                 },
                                                 {
                                                     "type": "score",
-                                                    "props": { "$etc": true, "value": 4, "maximum": 5, "inlineLabel": true }
+                                                    "props": { "$etc": true, "state": 4, "maximum": 5, "inlineLabel": true }
                                                 },
                                                 { "type": "text-entry", "hidden": true, "props": {} }
                                             ]
@@ -202,19 +202,19 @@
                                 },
                                 {
                                     "type": "text-entry",
-                                    "props": { "$etc": true, "value": "Root", "inlineLabel": false }
+                                    "props": { "$etc": true, "state": "Root", "inlineLabel": false }
                                 },
                                 {
                                     "type": "text-entry",
-                                    "props": { "$etc": true, "value": null, "placeholder": null, "inlineLabel": false }
+                                    "props": { "$etc": true, "state": null, "placeholder": null, "inlineLabel": false }
                                 },
                                 {
                                     "type": "text-entry",
-                                    "props": { "$etc": true, "value": null, "placeholder": "Unknown", "inlineLabel": false }
+                                    "props": { "$etc": true, "state": null, "placeholder": "Unknown", "inlineLabel": false }
                                 },
                                 {
                                     "type": "text-entry",
-                                    "props": { "$etc": true, "value": "0", "inlineLabel": false }
+                                    "props": { "$etc": true, "state": "0", "inlineLabel": false }
                                 }
                             ]
                         }
@@ -243,16 +243,16 @@
                         {
                             "$etc": true,
                             "type": "text-entry",
-                            "props": { "$etc": true, "value": "City: Leeds", "label": "Location" }
+                            "props": { "$etc": true, "state": "City: Leeds", "label": "Location" }
                         },
                         {
                             "$etc": true,
                             "schema": [
-                                { "$etc": true, "props": { "$etc": true, "value": "Leeds" } },
-                                { "$etc": true, "props": { "$etc": true, "value": "Leeds" } },
-                                { "$etc": true, "props": { "$etc": true, "value": "Original" } },
-                                { "$etc": true, "props": { "$etc": true, "value": null } },
-                                { "$etc": true, "props": { "$etc": true, "value": "Standard" } }
+                                { "$etc": true, "props": { "$etc": true, "state": "Leeds" } },
+                                { "$etc": true, "props": { "$etc": true, "state": "Leeds" } },
+                                { "$etc": true, "props": { "$etc": true, "state": "Original" } },
+                                { "$etc": true, "props": { "$etc": true, "state": null } },
+                                { "$etc": true, "props": { "$etc": true, "state": "Standard" } }
                             ]
                         },
                         "$any"
@@ -281,16 +281,16 @@
                             {
                                 "$etc": true,
                                 "type": "text-entry",
-                                "props": { "$etc": true, "value": "City: York", "label": "Office" }
+                                "props": { "$etc": true, "state": "City: York", "label": "Office" }
                             },
                             {
                                 "$etc": true,
                                 "schema": [
-                                    { "$etc": true, "props": { "$etc": true, "value": "York" } },
+                                    { "$etc": true, "props": { "$etc": true, "state": "York" } },
                                     "$any",
                                     "$any",
-                                    { "$etc": true, "props": { "$etc": true, "value": null } },
-                                    { "$etc": true, "props": { "$etc": true, "value": "Local" } }
+                                    { "$etc": true, "props": { "$etc": true, "state": null } },
+                                    { "$etc": true, "props": { "$etc": true, "state": "Local" } }
                                 ]
                             },
                             {

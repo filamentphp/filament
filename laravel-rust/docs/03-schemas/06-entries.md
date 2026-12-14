@@ -4,13 +4,13 @@ title: Entries
 
 ## Introduction
 
-Use `TextEntry` to display a labelled value as plain text anywhere in a schema, including beside editable fields:
+Use `TextEntry` to display a labelled value as plain text anywhere in a schema, including beside editable fields. Set the entry's state directly with `state()`:
 
 ```rust
 use filament::schema::TextEntry;
 
 TextEntry::new("plan")
-    .value("Standard")
+    .state("Standard")
 ```
 
 An entry doesn't register a field, validate input or add anything to the submitted data. Fields you place inside an entry still belong to the surrounding form. The entry has no key unless you set one with `key()`.
@@ -38,7 +38,7 @@ Names and path prefixes can't contain empty or whitespace-only segments. The las
 
 An entry displays a string, number, boolean or `null`. Selecting an object or list fails the request. Select a scalar property or calculate a value instead.
 
-Integers outside the range `-9007199254740991` to `9007199254740991` reach the browser as decimal strings so JavaScript doesn't round them. Rust callbacks still receive the original integer through `context.entry_value()`.
+Integers outside the range `-9007199254740991` to `9007199254740991` reach the browser as decimal strings so JavaScript doesn't round them. Rust callbacks still receive the original integer through `context.entry_state()`.
 
 ## Sharing data and labels across entries
 
@@ -72,7 +72,7 @@ Child schemas inherit the source, prefix and label setting. Calling `data()`, `f
 
 For request-specific data, return a configured `Schema` from a `schema()` or `slot()` callback. Named slots inherit the surrounding settings, not those on the component's body schema. Each form starts with its own settings, independent of the page.
 
-You can also set a different prefix for each [repeater](../forms/repeater) item in its `schema()` callback. When `deletable()` or `duplicable()` reads an entry with `resolve_value()`, it uses that item's settings both when displaying the buttons and when handling the action.
+You can also set a different prefix for each [repeater](../forms/repeater) item in its `schema()` callback. When `deletable()` or `duplicable()` reads an entry with `resolve_state()`, it uses that item's settings both when displaying the buttons and when handling the action.
 
 ## Setting a default or placeholder
 
@@ -83,18 +83,18 @@ use filament::schema::TextEntry;
 use serde_json::Value;
 
 TextEntry::new("plan")
-    .value(Value::Null)
+    .state(Value::Null)
     .default("Standard");
 
 TextEntry::new("account_manager")
     .placeholder("Unassigned")
 ```
 
-An explicit `value()` overrides the schema's source, even when it returns `Value::Null`. Filament only evaluates `default()` when needed. It preserves spaces around nonblank text and displays `0`, `"0"` and `false` without using the default. The placeholder never becomes the value.
+An explicit `state()` overrides the schema's source, even when it returns `Value::Null`. Filament only evaluates `default()` when needed. It preserves spaces around nonblank text and displays `0`, `"0"` and `false` without using the default. The placeholder never becomes part of the entry's state.
 
-<DynamicSetting language="rust" methods="value() default()" expressions="browser" />
+<DynamicSetting language="rust" methods="state() default()" expressions="browser" />
 
-These callbacks return a `serde_json::Value`. A `default()` callback keeps the whole value calculation on the server, even if `value()` uses an [expression](expressions). If a fixed value, shared data or a `value()` callback supplies a blank value, the browser can still follow a `default()` expression.
+These callbacks return a `serde_json::Value`. A `default()` callback keeps the whole state calculation on the server, even if `state()` uses an [expression](expressions). If a fixed value, shared data or a `state()` callback supplies a blank value, the browser can still follow a `default()` expression.
 
 > [!WARNING]
 > Every branch of a browser expression must return a scalar or `null`. The browser receives **all branches and any fixed default**, even when the current value makes them unnecessary. Never put private information in them.
@@ -103,7 +103,7 @@ These callbacks return a `serde_json::Value`. A `default()` callback keeps the w
 
 ## Reading a subject
 
-Bind a [subject](../forms/subjects#resolving-and-authorizing-an-existing-record) to a section to share an authorized object. Use `from_state(false)` to return to this default mode inside a schema that supplies data or reads form state. In Rust, read typed properties in a `value()` callback. Filament doesn't look up the entry name or `data_path()` on the subject automatically, load a record or follow a relationship.
+Bind a [subject](../forms/subjects#resolving-and-authorizing-an-existing-record) to a section to share an authorized object. Use `from_state(false)` to return to this default mode inside a schema that supplies data or reads form state. In Rust, read typed properties in a `state()` callback. Filament doesn't look up the entry name or `data_path()` on the subject automatically, load a record or follow a relationship.
 
 For example, pass `customer_details()` a `Subject::of::<Customer>()` whose resolver authorizes access to both the customer and its contact before returning them. You can read a related property directly, or bind a child subject to give its callbacks their own scope:
 
@@ -135,14 +135,14 @@ pub fn customer_details(customer: Subject) -> Section {
         .subject(customer)
         .schema([
             TextEntry::new("name")
-                .value(|context: Context| async move {
+                .state(|context: Context| async move {
                     let customer = context.subject::<Customer>()?.or_abort(404)?;
 
                     Ok(json!(customer.name))
                 }),
             TextEntry::new("primary_contact")
                 .subject(contact)
-                .value(|context: Context| async move {
+                .state(|context: Context| async move {
                     let contact = context.subject::<Contact>()?.or_abort(404)?;
 
                     Ok(json!(contact.name))
@@ -162,7 +162,7 @@ The resolver sees the inherited customer. The nested entry sees the contact and 
 
 ## Showing a form summary
 
-Use `from_state(true)` on a schema to preview fields as the user edits them. You can also use `value()` and `default()` expressions without enabling `from_state()`. Both entries below update without a server request. The first shows `address.city` or “Unknown”. The second shows “Local” for York. For other cities its value is blank, so the default picks “Courier” for Bath or “Standard” elsewhere:
+Use `from_state(true)` on a schema to preview fields as the user edits them. You can also use `state()` and `default()` expressions without enabling `from_state()`. Both entries below update without a server request. The first shows `address.city` or “Unknown”. The second shows “Local” for York. For other cities its value is blank, so the default picks “Courier” for Bath or “Standard” elsewhere:
 
 ```rust
 use filament::Schema;
@@ -174,7 +174,7 @@ let preview = Schema::new([
     TextEntry::new("city")
         .default("Unknown"),
     TextEntry::new("delivery")
-        .value(when(state("address.city").is("York"), "Local", ""))
+        .state(when(state("address.city").is("York"), "Local", ""))
         .default(when(state("address.city").is("Bath"), "Courier", "Standard")),
 ])
     .from_state(true)
@@ -189,11 +189,13 @@ Form::new("edit")
     ])
 ```
 
-Filament reads the entry name after any `data_path()` prefix, relative to the current state container. Inside a repeater item, that means the current item. The prefix doesn't apply to `state()` in expressions. Only declared fields sent to the browser can supply a direct preview value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to shared data or a subject.
+Filament reads the entry name after any `data_path()` prefix, relative to the current state container. Inside a repeater item, that means the current item. The prefix doesn't apply to the `state("address.city")` expression, which reads a form field rather than setting the entry's state.
 
-While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `resolve_value()` treats a direct `from_state(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `context.get("city")`.
+Only declared fields sent to the browser can supply a direct preview value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to shared data or a subject.
 
-The browser follows a direct field read or a `value()` expression with no default, a fixed default or a `default()` expression. Callbacks only run on the server. Presentation callbacks see the value, including any default, at render time. Make the fields your callbacks depend on [live](../forms/live-updates) to recalculate as the user edits them.
+While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `resolve_state()` treats a direct `from_state(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `context.get("city")`.
+
+The browser follows a direct field read or a `state()` expression with no default, a fixed default or a `default()` expression. Callbacks only run on the server. Presentation callbacks see the value, including any default, at render time. Make the fields your callbacks depend on [live](../forms/live-updates) to recalculate as the user edits them.
 
 For example, calculate a summary with `context.get_string()`. The browser follows the label expression without waiting for the server:
 
@@ -209,7 +211,7 @@ Form::new("edit")
         Component::from(TextInput::new("city")
             .live(true)),
         TextEntry::new("summary")
-            .value(|context: Context| async move {
+            .state(|context: Context| async move {
                 let city = context.get_string("city").unwrap_or_default();
 
                 Ok(json!(format!("City: {city}")))
@@ -219,7 +221,7 @@ Form::new("edit")
     ])
 ```
 
-Only `city` is submitted. A value sent by the browser as `summary` does not become the entry's value.
+Only `city` is submitted. A value sent by the browser as `summary` does not become the entry's state.
 
 ## Presenting a value
 
@@ -230,7 +232,7 @@ use filament::forms::Alignment;
 use filament::schema::TextEntry;
 
 TextEntry::new("count")
-    .value(12)
+    .state(12)
     .label("Open invoices")
     .inline_label(true)
     .alignment(Alignment::End)
@@ -238,16 +240,16 @@ TextEntry::new("count")
 
 <DynamicSetting language="rust" methods="label() hidden_label() inline_label() alignment()" expressions="browser" />
 
-Use `tooltip()` for supplementary information, not essential instructions. In presentation callbacks, `context.entry_value()` returns a reference to the resolved value, including any default, without calculating it again:
+Use `tooltip()` for supplementary information, not essential instructions. In presentation callbacks, `context.state()` gives you the whole `FormState`. Use `context.entry_state()` to read the entry's resolved state, including any default, without calculating it again:
 
 ```rust
 use filament::Context;
 use filament::schema::TextEntry;
 
 TextEntry::new("invoice_number")
-    .value(42)
+    .state(42)
     .tooltip(|context: Context| async move {
-        Ok(format!("View invoice {}", context.entry_value()))
+        Ok(format!("View invoice {}", context.entry_state()))
     })
     .url("/invoices/42")
     .open_url_in_new_tab(true)
@@ -266,7 +268,7 @@ use filament::schema::{Text, TextEntry};
 
 TextEntry::new("contact")
     .key("customer")
-    .value("Ada")
+    .state("Ada")
     .slot("belowLabel", [Text::new("Primary contact")])
     .schema([Text::new("Available on weekdays.")])
 ```
@@ -277,7 +279,7 @@ Use `aboveLabel`, `beforeLabel`, `afterLabel` and `belowLabel` around the label,
 
 ## Reusing a value in other callbacks
 
-Visibility, slot, body and sibling callbacks don't receive the displayed value through `context.entry_value()`. Instead, call `resolve_value(&context)` on a copy of the entry made before attaching those callbacks. For example, hide an absent plan and show a support note for a premium plan:
+Visibility, slot, body and sibling callbacks don't receive the displayed value through `context.entry_state()`. Instead, call `resolve_state(&context)` on a copy of the entry made before attaching those callbacks. For example, hide an absent plan and show a support note for a premium plan:
 
 ```rust
 use filament::{Context, Schema};
@@ -293,13 +295,13 @@ Schema::new([
         .visible(move |context: Context| {
             let visibility = visibility.clone();
 
-            async move { Ok(!visibility.resolve_value(&context).await?.is_null()) }
+            async move { Ok(!visibility.resolve_state(&context).await?.is_null()) }
         })
         .slot("belowContent", move |context: Context| {
             let note = note.clone();
 
             async move {
-                if note.resolve_value(&context).await? == "Premium" {
+                if note.resolve_state(&context).await? == "Premium" {
                     return Ok(vec![Component::from(Text::new("Priority support included"))]);
                 }
 
@@ -310,7 +312,7 @@ Schema::new([
     .data(json!({ "plan": "Premium" }))
 ```
 
-Each explicit read recalculates the value and any needed default in the caller's context. It doesn't render the entry, bind its subject or check its visibility. Authorize access before reading a value, even if the entry itself is hidden. For presentation callbacks on the entry itself, use `context.entry_value()` to avoid repeating the calculation.
+Each explicit read recalculates the value and any needed default in the caller's context. It doesn't render the entry, bind its subject or check its visibility. Authorize access before reading a value, even if the entry itself is hidden. For presentation callbacks on the entry itself, use `context.entry_state()` to avoid repeating the calculation.
 
 ## Creating a custom entry
 
@@ -323,9 +325,9 @@ use serde_json::json;
 let score = CustomComponent::new("score", json!({ "maximum": 5 }));
 
 Entry::custom("rating", score)
-    .value(4)
+    .state(4)
 ```
 
-The component's props callback can read `context.entry_value()` and return `Props` for extra settings that follow expressions. Don't reuse common entry prop names. Register the [matching React renderer](../../../ui/docs/07-entries.md#creating-a-custom-entry) using `EntryProps` and `Entry`.
+The component's props callback can read `context.entry_state()` and return `Props` for extra settings that follow expressions. Don't reuse common entry prop names such as `state` and `label`. Register the [matching React renderer](../../../ui/docs/07-entries.md#creating-a-custom-entry) using `EntryProps` and `Entry`.
 
 To give `Score` its own builder, store the result of `Entry::custom()` in a `component: Entry` field and call `filament::entry_builders!(Score)` on your type. This adds the same entry and schema methods as `TextEntry`. In `From<Score> for Component`, call `score.component.props(json!({ "maximum": score.maximum })).into()` to apply the final setting. `props()` replaces the custom props while keeping the common entry settings.

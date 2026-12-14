@@ -5,9 +5,9 @@ namespace Filament;
 use ArrayObject;
 use Closure;
 use Filament\Forms\Components\Field;
+use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Forms\State;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Tree;
 use Filament\Subject\SubjectScope;
@@ -58,7 +58,7 @@ class Context
 
     public function __construct(
         public Request $request,
-        public State $state = new State,
+        public FormState $state = new FormState,
         protected string $container = '',
         protected mixed $previous = null,
     ) {
@@ -210,7 +210,7 @@ class Context
 
     public function get(string $path): mixed
     {
-        return $this->state->get(State::relative($this->container, $path));
+        return $this->state->get(FormState::relative($this->container, $path));
     }
 
     public function getString(string $path): string
@@ -222,7 +222,7 @@ class Context
 
     public function set(string $path, mixed $value): void
     {
-        $this->state->set(State::relative($this->container, $path), $value);
+        $this->state->set(FormState::relative($this->container, $path), $value);
     }
 
     public function old(): mixed
@@ -260,7 +260,7 @@ class Context
         $named = [
             'context' => $this,
             'request' => $this->request,
-            'state' => $this->state,
+            'formState' => $this->state,
             'old' => $this->old(),
             'subjectType' => $this->getSubjectType(),
             'subject' => $this->getSubject(),
@@ -277,7 +277,7 @@ class Context
             $objects[] = $component;
 
             if ($component instanceof Field) {
-                $named['value'] = $this->get($component->getName());
+                $named['state'] = $this->get($component->getName());
             }
         }
 
@@ -383,27 +383,28 @@ class Context
     /** @internal */
     public function hasEntryField(string $path): bool
     {
-        return $this->entryFields?->hasEntryField(State::relative($this->container, $path)) ?? false;
+        return $this->entryFields?->hasEntryField(FormState::relative($this->container, $path)) ?? false;
     }
 
     /**
      * @internal
+     *
      * @param  array<string, mixed> | null  $expression
      */
-    public function setEntryValueExpression(?array $expression): void
+    public function setEntryStateExpression(?array $expression): void
     {
         if ($expression === null) {
-            unset($this->expressions['value']);
+            unset($this->expressions['state']);
 
             return;
         }
 
-        $this->expressions['value'] = $expression;
+        $this->expressions['state'] = $expression;
     }
 
     public function getExpressionValue(string $path): mixed
     {
-        $path = State::relative($this->container, $path);
+        $path = FormState::relative($this->container, $path);
 
         return $this->expressionValues === null ? $this->state->get($path) : ($this->expressionValues)($path);
     }
@@ -421,7 +422,7 @@ class Context
     /** The same request with its own copy of the state, for a component in the container at `$container`, relative to this one. */
     public function inside(string $container): static
     {
-        $container = State::relative($this->container, $container);
+        $container = FormState::relative($this->container, $container);
         $context = $this->at(clone $this->state, $container);
         $context->subject = $this->itemSubjects[$container] ?? $this->subject;
         $context->entryScope = $this->itemEntryScopes[$container] ?? $this->entryScope;
@@ -445,7 +446,7 @@ class Context
         return $context;
     }
 
-    public function at(State $state, string $container = '', mixed $old = null): static
+    public function at(FormState $state, string $container = '', mixed $old = null): static
     {
         $context = clone $this;
         $context->state = $state;

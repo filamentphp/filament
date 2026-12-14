@@ -9,9 +9,9 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
-use Filament\Forms\State;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
@@ -161,20 +161,20 @@ class ConformanceFixture
             Form::make('rejecting')->schema([TextInput::make('name')])->submitUsing(static fn (): never => throw ValidationException::withMessages(['name' => 'The name is taken.'])),
             Form::make('lifecycle')->fillUsing(static fn (): array => ['name' => '  Harbor  '])->schema([
                 TextInput::make('name')->default('unused')->disabled()->submittedWhenDisabled()
-                    ->fillUsing(static fn (string $value): string => 'filled:' . strtolower(trim($value)))
-                    ->submitUsing(static fn (string $value): string => 'sent:' . $value),
+                    ->fillUsing(static fn (string $state): string => 'filled:' . strtolower(trim($state)))
+                    ->submitUsing(static fn (string $state): string => 'sent:' . $state),
                 TextInput::make('fallback')->default('  Default  ')->disabled()->submittedWhenDisabled()
-                    ->fillUsing(static fn (string $value): string => 'filled:' . strtolower(trim($value)))
-                    ->submitUsing(static fn (string $value): string => 'sent:' . $value),
+                    ->fillUsing(static fn (string $state): string => 'filled:' . strtolower(trim($state)))
+                    ->submitUsing(static fn (string $state): string => 'sent:' . $state),
                 TextInput::make('editable')->default('  Editable  ')
-                    ->fillUsing(static fn (string $value): string => 'filled:' . strtolower(trim($value)))
+                    ->fillUsing(static fn (string $state): string => 'filled:' . strtolower(trim($state)))
                     ->afterStateUpdated(static function (Context $context): void {
                         $context->set('trace', 'old=' . $context->old() . ',value=' . $context->getString('editable'));
                     })
-                    ->submitUsing(static fn (string $value): string => 'sent:' . $value),
+                    ->submitUsing(static fn (string $state): string => 'sent:' . $state),
                 TextInput::make('trace')->default('  Trace  ')
-                    ->fillUsing(static fn (string $value): string => 'filled:' . strtolower(trim($value)))
-                    ->submitUsing(static fn (string $value): string => 'sent:' . $value),
+                    ->fillUsing(static fn (string $state): string => 'filled:' . strtolower(trim($state)))
+                    ->submitUsing(static fn (string $state): string => 'sent:' . $state),
             ])->submitUsing(static fn (array $data): never => throw ValidationException::withMessages($data)),
             Form::make('partial')->schema([
                 TextInput::make('country')->live()->rendersOnly(['city']),
@@ -292,7 +292,7 @@ class ConformanceFixture
                             ConformanceEmptyList::make('cleared')->default(['fallback']),
                             TextInput::make('confirmation')->required()->default('confirmed'),
                             Repeater::make('rows')->schema([
-                                TextInput::make('name')->default('fallback')->fillUsing(static fn (mixed $value): string => 'filled:' . $value),
+                                TextInput::make('name')->default('fallback')->fillUsing(static fn (mixed $state): string => 'filled:' . $state),
                                 TextInput::make('clear')->default('fallback'),
                                 TextInput::make('derived')->default(static fn (Context $context): mixed => $context->get('../../source')),
                             ]),
@@ -306,7 +306,7 @@ class ConformanceFixture
                         ->inputType(static fn (Context $context): string => $context->get('mode') === 'review' && $context->get('trigger') === 7 ? 'integer' : 'text')
                         ->disabled(static fn (Context $context): bool => $context->get('mode') === 'review')
                         ->submittedWhenDisabled()
-                        ->fillUsing(static fn (mixed $value): int => ((int) $value) + 1),
+                        ->fillUsing(static fn (mixed $state): int => ((int) $state) + 1),
                     Select::make('choices')->options([7 => 'Seven', 8 => 'Eight'])
                         ->multiple(static fn (Context $context): bool => $context->get('mode') !== 'review' || $context->get('trigger') === 7)
                         ->disabled(static fn (Context $context): bool => $context->get('mode') === 'review')
@@ -364,7 +364,7 @@ class ConformanceFixture
                             ->submittedWhenDisabled()->schema([
                                 TextInput::make('body')->disabled(static fn (Context $context): bool => $context->request->header('X-Record-Items-Protected') === 'true')->submittedWhenDisabled(),
                             ]),
-                        TextEntry::make('status')->value(Expression::when(Expression::state('_record')->isFilled(), then: 'Existing', otherwise: 'New')),
+                        TextEntry::make('status')->state(Expression::when(Expression::state('_record')->isFilled(), then: 'Existing', otherwise: 'New')),
                     ]),
             ])->fillUsing(static fn (): array => ['notes' => [
                 ['_record' => 7, 'body' => 'First', 'parts' => [['_record' => 21, 'body' => 'Nested']]],
@@ -436,50 +436,50 @@ class ConformanceFixture
             TextEntry::make('customer.contacts.0.display_name')->key('customer')
                 ->default(static fn (): never => throw new RuntimeException('Unexpected entry default'))
                 ->inlineLabel()->alignment(Alignment::End)
-                ->tooltip(static fn (string $value): string => 'Customer: ' . $value)
+                ->tooltip(static fn (string $state): string => 'Customer: ' . $state)
                 ->url('/customers/42')->openUrlInNewTab()
                 ->slot('belowLabel', [Text::make('Primary contact')]),
-            TextEntry::make('count')->value(0)->default(9)->placeholder('Unknown')->hiddenLabel(),
-            TextEntry::make('enabled')->value(false)->default(true),
-            TextEntry::make('plan')->value(null)->default('Standard')
-                ->tooltip(static fn (string $value): string => 'Plan: ' . $value),
+            TextEntry::make('count')->state(0)->default(9)->placeholder('Unknown')->hiddenLabel(),
+            TextEntry::make('enabled')->state(false)->default(true),
+            TextEntry::make('plan')->state(null)->default('Standard')
+                ->tooltip(static fn (string $state): string => 'Plan: ' . $state),
             TextEntry::make('missing')->placeholder('Not provided'),
             TextEntry::make('secret')->key('secret')->hidden()
-                ->value(static fn (): never => throw new RuntimeException('Hidden entry evaluated'))
+                ->state(static fn (): never => throw new RuntimeException('Hidden entry evaluated'))
                 ->slot('afterContent', static fn (): never => throw new RuntimeException('Hidden slot evaluated')),
-            ConformanceScore::make('rating')->value(4)->maximum(5),
-            TextEntry::make('boundary')->value(9007199254740991),
-            TextEntry::make('identifier')->value(9007199254740993),
+            ConformanceScore::make('rating')->state(4)->maximum(5),
+            TextEntry::make('boundary')->state(9007199254740991),
+            TextEntry::make('identifier')->state(9007199254740993),
             TextEntry::make('negative')->default(-9007199254740993),
             static::recordingForm('edit', [
                 TextInput::make('city'),
-                TextEntry::make('summary')->value(static fn (Context $context): string => 'City: ' . $context->getString('city'))
+                TextEntry::make('summary')->state(static fn (Context $context): string => 'City: ' . $context->getString('city'))
                     ->label(Expression::when(Expression::state('city')->is('York'), then: 'Office', otherwise: 'Location')),
                 Section::make('Preview')->schema(Schema::make()->fromState()->components([
                     TextEntry::make('city'),
                     TextEntry::make('city')->default('Unknown'),
-                    TextEntry::make('city')->value('Original'),
+                    TextEntry::make('city')->state('Original'),
                     TextEntry::make('summary')->placeholder('Missing'),
                     TextEntry::make('delivery')
-                        ->value(Expression::when(Expression::state('city')->is('York'), then: 'Local', otherwise: ''))
+                        ->state(Expression::when(Expression::state('city')->is('York'), then: 'Local', otherwise: ''))
                         ->default(Expression::when(Expression::state('city')->is('Bath'), then: 'Courier', otherwise: 'Standard')),
                 ])),
             ], initial: ['city' => 'Bath']),
             Section::make('Account')->key('account')->schema(Schema::make()->dataPath('account')->inlineLabel()->components([
                 Section::make('Contacts')->schema(Schema::make()->dataPath('contacts.0')->columns(['md' => 2])->gap(Gap::Compact)->components([
                     TextEntry::make('name')->columnSpanFull(),
-                    TextEntry::make('region')->default('Local')->tooltip(static fn (string $value): string => 'Region: ' . $value),
-                    TextEntry::make('name')->value('Override')->inlineLabel(false),
-                    TextEntry::make('name')->value('   ')->placeholder('Unknown'),
-                    ConformanceScore::make('rating')->value(4)->maximum(5),
+                    TextEntry::make('region')->default('Local')->tooltip(static fn (string $state): string => 'Region: ' . $state),
+                    TextEntry::make('name')->state('Override')->inlineLabel(false),
+                    TextEntry::make('name')->state('   ')->placeholder('Unknown'),
+                    ConformanceScore::make('rating')->state(4)->maximum(5),
                     TextEntry::make('secret')->hidden(static fn (): bool => true)
-                        ->value(static fn (): never => throw new RuntimeException('Hidden entry evaluated')),
+                        ->state(static fn (): never => throw new RuntimeException('Hidden entry evaluated')),
                 ])),
             ])),
             TextEntry::make('name'),
             TextEntry::make('account.contacts.00.name'),
-            TextEntry::make('missing')->value('')->default('  ')->placeholder('Unknown'),
-            TextEntry::make('code')->value('0')->default('other'),
+            TextEntry::make('missing')->state('')->default('  ')->placeholder('Unknown'),
+            TextEntry::make('code')->state('0')->default('other'),
         ]));
     }
 
@@ -559,12 +559,12 @@ class ConformanceFixture
             Select::make('fixed')->multiple()->options($options)
                 ->default(static fn (): never => throw new RuntimeException('Replaced default ran'))
                 ->default(['b', 'a', 'b'])
-                ->fillUsing(static function (mixed $value): mixed {
-                    if ($value !== ['b', 'a', 'b']) {
+                ->fillUsing(static function (mixed $state): mixed {
+                    if ($state !== ['b', 'a', 'b']) {
                         throw new RuntimeException('Expected raw default choices');
                     }
 
-                    return $value;
+                    return $state;
                 }),
             Select::make('single')->options($options)->default(['b', 'a']),
             Select::make('derived')->multiple()->default(['b'])
@@ -572,7 +572,7 @@ class ConformanceFixture
                 ->searchOptionsUsing(static fn (): array => [])->resolveOptionsUsing(static fn (): array => $options),
         ]);
 
-        $fillEmptyList = static fn (mixed $value): mixed => $value === [] ? ['b'] : $value;
+        $fillEmptyList = static fn (mixed $state): mixed => $state === [] ? ['b'] : $state;
         $fill = Form::make('fill')->fillUsing(static fn (): array => [
             'null' => null, 'empty' => [], 'filled' => ['a'],
             'rows' => [['tags' => null], [], ['tags' => []]],
@@ -768,7 +768,7 @@ class ConformanceFixture
             TextInput::make('token')->hidden(Expression::value(true)->isTrue())->submittedWhenHidden(),
             TextInput::make('pin')->hidden()->submittedWhenHidden(),
             TextInput::make('plan')->disabled()->submittedWhenDisabled(),
-            TextInput::make('email')->submitUsing(static fn (mixed $value): mixed => is_string($value) ? strtolower($value) : $value),
+            TextInput::make('email')->submitUsing(static fn (mixed $state): mixed => is_string($state) ? strtolower($state) : $state),
         ])->fillUsing(static fn (): array => ['plan' => 'free', 'pin' => '1234']);
         $forms['converted'] = Form::make('converted')->fillUsing(static fn (): array => [
             'count' => 3, 'ids' => [1, 2], 'members' => [['name' => 'Ada'], ['name' => 'Grace']],
@@ -974,7 +974,7 @@ class ConformanceFixture
             TextInput::make('mode')->default('closed')->live(),
             Section::make('Fixed')->key('fixed')->collapsible(true)->collapsed(true)->collapsePersistenceKey('billing')
                 ->header([TextInput::make('note')->default('Header')->required()])
-                ->schema([TextInput::make('name')->default('Ada')->fillUsing(static fn (string $value): string => 'Filled ' . $value)->required()])
+                ->schema([TextInput::make('name')->default('Ada')->fillUsing(static fn (string $state): string => 'Filled ' . $state)->required()])
                 ->footer([TextInput::make('note')->default('Footer')->required()]),
             Section::make('Initial only')->collapsed(true)->collapsible(false),
             Section::make('Toggle only')->collapsible(true)->collapsed(false),
@@ -1090,14 +1090,14 @@ class ConformanceFixture
             ])->fillUsing(static fn (): array => ['picked' => null, 'rows' => [['base' => 'x']]]),
             static::recordingForm('nested_submission', [
                 TextInput::make('show'), Repeater::make('rows')->schema([
-                    TextInput::make('code'), TextInput::make('name')->submitUsing(static fn (Context $context, mixed $value): string => (is_string($value) ? $value : '') . '/' . $context->getString('code')),
+                    TextInput::make('code'), TextInput::make('name')->submitUsing(static fn (Context $context, mixed $state): string => (is_string($state) ? $state : '') . '/' . $context->getString('code')),
                     Section::make('Meta')->statePath('meta')->schema([TextInput::make('note')->submitted(false), TextInput::make('kept')]),
                     Repeater::make('drafts')->submitted(false)->schema([TextInput::make('d')]),
                     TextInput::make('locked')->disabled()->submittedWhenDisabled(static fn (Context $context): bool => $context->getString('code') === 'keep')
-                        ->submitUsing(static fn (mixed $value): string => is_string($value) ? strtoupper($value) : ''),
+                        ->submitUsing(static fn (mixed $state): string => is_string($state) ? strtoupper($state) : ''),
                 ]),
                 Repeater::make('extras')->hidden(Expression::state('show')->isBlank())->submittedWhenHidden()->schema([TextInput::make('e')]),
-                Repeater::make('tags')->submitUsing(static fn (array $value): string => count($value) . ' items')->schema([TextInput::make('t')]),
+                Repeater::make('tags')->submitUsing(static fn (array $state): string => count($state) . ' items')->schema([TextInput::make('t')]),
             ])->fillUsing(static fn (): array => ['rows' => [['code' => 'keep', 'locked' => 'first'], ['code' => 'drop', 'locked' => 'second']]]),
             Form::make('liveness')->schema([
                 TextInput::make('lock'), TextInput::make('hide'), TextInput::make('log'), TextInput::make('fixed_off')->live()->disabled(),
@@ -1180,28 +1180,28 @@ class ConformanceFixture
         return Page::make('fill-callbacks')->schema([
             Form::make('items')->fillUsing(static fn (Context $context): array => ['rows' => $source($context)])->submitUsing($rejectRows)->schema([
                 Repeater::make('rows')->recordIdentity()->fillUsing(static fn (): never => throw new RuntimeException('replaced callback ran'))
-                    ->fillUsing(static function (Context $context, mixed $value) use ($source): array {
-                        expect($value)->toBe($source($context));
+                    ->fillUsing(static function (Context $context, mixed $state) use ($source): array {
+                        expect($state)->toBe($source($context));
                         $context->set('injected', true);
 
                         return ['kept' => ['_record' => 7, 'name' => 42, 'parts' => [['_record' => 9, 'name' => 'Nested']]]];
                     })->schema([
-                        TextInput::make('name')->fillUsing(static function (Context $context, mixed $value): int {
+                        TextInput::make('name')->fillUsing(static function (Context $context, mixed $state): int {
                             expect($context->get('/injected'))->toBeNull();
-                            expect($value)->toBe(42);
+                            expect($state)->toBe(42);
 
                             return 43;
                         }),
                         TextInput::make('removed')->default('Default'),
-                        Repeater::make('parts')->recordIdentity()->fillUsing(static function (mixed $value): array {
-                            expect($value)->toBe([['_record' => 9, 'name' => 'Nested']]);
+                        Repeater::make('parts')->recordIdentity()->fillUsing(static function (mixed $state): array {
+                            expect($state)->toBe([['_record' => 9, 'name' => 'Nested']]);
 
                             return ['child' => ['_record' => 9, 'name' => 'Changed']];
                         })->schema([
-                            TextInput::make('name')->fillUsing(static function (Context $context, string $value): string {
+                            TextInput::make('name')->fillUsing(static function (Context $context, string $state): string {
                                 expect($context->getString('../../name'))->toBe('43');
 
-                                return 'filled:' . $value;
+                                return 'filled:' . $state;
                             }),
                         ]),
                     ]),
@@ -1209,7 +1209,7 @@ class ConformanceFixture
             Form::make('defaults')->submitUsing($rejectRows)->schema([
                 Repeater::make('rows')->schema([
                     Repeater::make('parts')->disabled()->submittedWhenDisabled()->fillUsing(static fn (): array => [['name' => 'Server']])->schema([
-                        TextInput::make('name')->default('Unused')->fillUsing(static fn (string $value): string => 'filled:' . $value),
+                        TextInput::make('name')->default('Unused')->fillUsing(static fn (string $state): string => 'filled:' . $state),
                     ]),
                 ]),
             ]),
@@ -1217,7 +1217,7 @@ class ConformanceFixture
                 ->submitUsing(static fn (array $data): never => throw ValidationException::withMessages(['outer' => json_encode($data['outer'], JSON_THROW_ON_ERROR)]))->schema([
                     TextInput::make('mode')->default('off'), Repeater::make('outer')->disabled()->submittedWhenDisabled()->schema([
                         TextInput::make('name'), Section::make('Details')->schema(static fn (Context $context): array => $context->getString('/mode') === 'on'
-                            ? [TextInput::make('t')->default('D')->fillUsing(static fn (string $value): string => 'filled:' . $value)] : []),
+                            ? [TextInput::make('t')->default('D')->fillUsing(static fn (string $state): string => 'filled:' . $state)] : []),
                     ]),
                 ]),
         ]);
@@ -1596,7 +1596,7 @@ class ConformanceFixture
                     }
                 }
             } else {
-                static::encodeEmptyItems($component->getSchema($context->at(new State($data), $path)), $context, $data, $path);
+                static::encodeEmptyItems($component->getSchema($context->at(new FormState($data), $path)), $context, $data, $path);
             }
         }
     }

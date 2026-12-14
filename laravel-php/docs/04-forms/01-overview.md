@@ -177,12 +177,12 @@ use Filament\Forms\Components\TextInput;
 
 TextInput::make('support_email')
     ->email()
-    ->fillUsing(static fn (?string $value): string => strtolower(trim($value ?? '')));
+    ->fillUsing(static fn (?string $state): string => strtolower(trim($state ?? '')));
 ```
 
 <DynamicSetting language="php" methods="fillUsing()" expressions="none" />
 
-The callback receives the raw loaded value or default as `$value`, including an explicit `null`. This also applies when a schema callback adds a field. It does not run on browser edits, hook-written values or a hook's old value. Keep it free of side effects: protected values and successful submissions can reload the form. Calling it again replaces the previous callback.
+The callback receives the raw loaded value or default as `$state`, including an explicit `null`. This also applies when a schema callback adds a field. It does not run on browser edits, hook-written values or a hook's old value. Keep it free of side effects: protected values and successful submissions can reload the form. Calling it again replaces the previous callback.
 
 Fields fill in schema order. A callback reading a sibling sees its transformed value if that sibling has already filled, otherwise its raw loaded value or no value if it has no loaded value. Place dependencies earlier in the schema, or normalize shared source data in the form's `fillUsing()`.
 
@@ -197,7 +197,7 @@ use Illuminate\Support\Facades\Hash;
 TextInput::make('password')
     ->password()
     ->required()
-    ->submitUsing(static fn (string $value): string => Hash::make($value));
+    ->submitUsing(static fn (string $state): string => Hash::make($state));
 ```
 
 <DynamicSetting language="php" methods="submitted()" expressions="server" />
@@ -214,7 +214,8 @@ Callbacks request only the arguments they need, in any order. Filament resolves 
 - `Get $get` and `Set $set`, from `Filament\Forms`, or the names `$get` and `$set`, provide invokable relative-state utilities.
 - `Request $request` or `$request` provides the native Laravel request.
 - A component class type or `$component` provides the current component instance.
-- `State $state`, from `Filament\Forms`, or `$state` provides the whole form-state object. `$value` provides the current field's value; outside field callbacks it is unavailable.
+- `$state` provides the current field's state. In an [entry's presentation callbacks](../03-schemas/04-entries.md#setting-defaults-and-placeholders), it provides the entry's resolved state.
+- `FormState $formState`, from `Filament\Forms`, or `$formState` provides the whole form. Its `get()` and `set()` methods take paths from the root of the form, even inside a repeater item.
 - `$old` provides the previous field value in a change hook, or `null` when none is available. `$data` is available to form submit handlers; `$arguments` is available to registered method callbacks. Browser argument keys never override contextual injections.
 
 ```php
@@ -225,13 +226,13 @@ use Illuminate\Support\Str;
 
 TextInput::make('title')
     ->live(onBlur: true)
-    ->afterStateUpdated(static function (Set $set, mixed $value): void {
-        $set('slug', Str::slug(is_string($value) ? $value : ''));
+    ->afterStateUpdated(static function (Set $set, mixed $state): void {
+        $set('slug', Str::slug(is_string($state) ? $state : ''));
     })
     ->helperText(static fn (Get $get): string => 'Address: ' . $get('slug'));
 ```
 
-The sibling `slug` field must exist in the same form. In a field's `fillUsing()`, `$value` is the raw loaded value or default. In its `submitUsing()`, it is the converted submitted value; in other field callbacks it is the current browser representation. You may keep using `Context` directly:
+The sibling `slug` field must exist in the same form. In a field's `fillUsing()`, `$state` is the raw loaded value or default. In its `submitUsing()`, it is the converted submitted value; in other field callbacks it is the current browser representation. You may keep using `Context` directly:
 
 - `$context->request` is the native Laravel request.
 - `$context->get()`, `getString()` and `set()` address values relative to the component's container. Each leading `../` leaves one state-path level; a leading `/` starts at the form. `getString()` returns an empty string for non-text values.

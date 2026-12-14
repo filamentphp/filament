@@ -16,7 +16,7 @@ func NewTextEntry(name string) *TextEntry {
 // Node returns the entry's type.
 func (e *TextEntry) Node() Node { return Node{Type: "text-entry"} }
 
-// Render returns the entry with its value and presentation settings.
+// Render returns the entry with its state and presentation settings.
 func (e *TextEntry) Render(ctx *Context) (Node, error) {
 	props, err := e.EntryProps(ctx)
 

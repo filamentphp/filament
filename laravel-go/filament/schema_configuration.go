@@ -106,7 +106,7 @@ func (s *Schema) Data(data map[string]any) *Schema {
 }
 
 // FromState selects the surrounding form's browser-visible fields for entries.
-// Pass false to return to reading subjects through typed value callbacks.
+// Pass false to return to reading subjects through [EntryBase.State] callbacks.
 // Like [Schema.Data], this resets the inherited source and path.
 func (s *Schema) FromState(enabled bool) *Schema {
 	s.source = &entrySource{fromState: enabled}

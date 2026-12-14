@@ -300,10 +300,10 @@
                                                         "$any",
                                                         {
                                                             "type": "text-entry",
-                                                            "props": { "$etc": true, "value": "Existing" },
+                                                            "props": { "$etc": true, "state": "Existing" },
                                                             "expressions": {
-                                                                "value": {
-                                                                    "entryValue": [
+                                                                "state": {
+                                                                    "entryState": [
                                                                         { "if": [
                                                                             { "filled": { "state": "notes.0._record" } },
                                                                             { "value": "Existing" },
@@ -359,8 +359,8 @@
                         {
                             "$etc": true,
                             "schema": [
-                                { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "value": "New" } }] },
-                                { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "value": "Existing" } }] }
+                                { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "state": "New" } }] },
+                                { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "state": "Existing" } }] }
                             ]
                         },
                         "$any"

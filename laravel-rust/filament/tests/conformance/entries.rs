@@ -15,7 +15,7 @@ pub(super) fn page() -> Page {
         vec![
             TextInput::new("city").into(),
             TextEntry::new("summary")
-                .value(|context: Context| async move {
+                .state(|context: Context| async move {
                     let city = context.get_string("city").unwrap_or_default();
                     Ok(json!(format!("City: {city}")))
                 })
@@ -36,7 +36,7 @@ pub(super) fn page() -> Page {
         .inline_label(true)
         .alignment(Alignment::End)
         .tooltip(|context: Context| async move {
-            let name = context.entry_value().as_str().expect("customer");
+            let name = context.entry_state().as_str().expect("customer");
             Ok(format!("Customer: {name}"))
         })
         .url("/customers/42")
@@ -46,17 +46,17 @@ pub(super) fn page() -> Page {
     let schema = Schema::new([
         Component::from(customer),
         TextEntry::new("count")
-            .value(0)
+            .state(0)
             .default(9)
             .placeholder("Unknown")
             .hidden_label(true)
             .into(),
-        TextEntry::new("enabled").value(false).default(true).into(),
+        TextEntry::new("enabled").state(false).default(true).into(),
         TextEntry::new("plan")
-            .value(Value::Null)
+            .state(Value::Null)
             .default("Standard")
             .tooltip(|context: Context| async move {
-                let plan = context.entry_value().as_str().expect("plan");
+                let plan = context.entry_state().as_str().expect("plan");
                 Ok(format!("Plan: {plan}"))
             })
             .into(),
@@ -64,7 +64,7 @@ pub(super) fn page() -> Page {
         TextEntry::new("secret")
             .key("secret")
             .hidden(true)
-            .value(|_| async { Err(laravel::Error::msg("hidden value evaluated")) })
+            .state(|_| async { Err(laravel::Error::msg("hidden state evaluated")) })
             .slot("belowContent", |_| async {
                 Err::<Vec<Component>, _>(laravel::Error::msg("hidden slot evaluated"))
             })
@@ -73,13 +73,13 @@ pub(super) fn page() -> Page {
             "rating",
             CustomComponent::new("score", json!({"maximum": 5})),
         )
-        .value(4)
+        .state(4)
         .into(),
         TextEntry::new("boundary")
-            .value(9_007_199_254_740_991_i64)
+            .state(9_007_199_254_740_991_i64)
             .into(),
         TextEntry::new("identifier")
-            .value(9_007_199_254_740_993_u64)
+            .state(9_007_199_254_740_993_u64)
             .into(),
         TextEntry::new("negative")
             .default(-9_007_199_254_740_993_i64)
@@ -89,11 +89,11 @@ pub(super) fn page() -> Page {
         TextEntry::new("name").into(),
         TextEntry::new("account.contacts.00.name").into(),
         TextEntry::new("missing")
-            .value("")
+            .state("")
             .default("  ")
             .placeholder("Unknown")
             .into(),
-        TextEntry::new("code").value("0").default("other").into(),
+        TextEntry::new("code").state("0").default("other").into(),
     ])
     .data(json!({
         "customer": {"contacts": [{"display_name": "Ada"}], "secret": "Private"},
@@ -110,10 +110,10 @@ fn preview() -> Section {
     let entries = Schema::new([
         TextEntry::new("city"),
         TextEntry::new("city").default("Unknown"),
-        TextEntry::new("city").value("Original"),
+        TextEntry::new("city").state("Original"),
         TextEntry::new("summary").placeholder("Missing"),
         TextEntry::new("delivery")
-            .value(when(state("city").is("York"), "Local", ""))
+            .state(when(state("city").is("York"), "Local", ""))
             .default(when(state("city").is("Bath"), "Courier", "Standard")),
     ])
     .from_state(true);
@@ -127,27 +127,27 @@ fn account() -> Section {
         TextEntry::new("region")
             .default("Local")
             .tooltip(|context: Context| async move {
-                let region = context.entry_value().as_str().expect("region");
+                let region = context.entry_state().as_str().expect("region");
                 Ok(format!("Region: {region}"))
             })
             .into(),
         TextEntry::new("name")
-            .value("Override")
+            .state("Override")
             .inline_label(false)
             .into(),
         TextEntry::new("name")
-            .value("   ")
+            .state("   ")
             .placeholder("Unknown")
             .into(),
         Entry::custom(
             "rating",
             CustomComponent::new("score", json!({"maximum": 5})),
         )
-        .value(4)
+        .state(4)
         .into(),
         TextEntry::new("secret")
             .hidden(|_: Context| async { Ok(true) })
-            .value(|_| async { Err(laravel::Error::msg("hidden value evaluated")) })
+            .state(|_| async { Err(laravel::Error::msg("hidden state evaluated")) })
             .into(),
     ])
     .data_path("contacts.0")

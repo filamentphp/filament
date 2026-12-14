@@ -1,4 +1,4 @@
-//! Entry value resolution, presentation and subject scopes.
+//! Entry state resolution, presentation and subject scopes.
 
 mod common;
 
@@ -55,7 +55,7 @@ async fn entries_read_the_current_and_parent_subjects_of_each_item_without_affec
                     .schema([
                         TextEntry::new("contact")
                             .subject(contact)
-                            .value(|context: Context| async move {
+                            .state(|context: Context| async move {
                                 let contact = context.subject::<Contact>()?.expect("contact");
                                 Ok(json!(contact.0))
                             })
@@ -64,12 +64,12 @@ async fn entries_read_the_current_and_parent_subjects_of_each_item_without_affec
                                     context.parent_subject::<Company>()?.expect("company");
                                 Ok(format!(
                                     "{} at {}",
-                                    context.entry_value().as_str().expect("name"),
+                                    context.entry_state().as_str().expect("name"),
                                     company.name
                                 ))
                             }),
-                        TextEntry::new("name").value(|context: Context| async move {
-                            assert!(context.entry_value().is_null());
+                        TextEntry::new("name").state(|context: Context| async move {
+                            assert!(context.entry_state().is_null());
                             Ok(json!(context.subject::<Company>()?.expect("company").name))
                         }),
                     ])
@@ -86,7 +86,7 @@ async fn entries_read_the_current_and_parent_subjects_of_each_item_without_affec
             "Ada at Acme",
         )
         .equals(
-            "page.schema.0.schema.0.schema.0.schema.1.schema.1.props.value",
+            "page.schema.0.schema.0.schema.0.schema.1.schema.1.props.state",
             "Acme",
         )
         .equals(
@@ -94,7 +94,7 @@ async fn entries_read_the_current_and_parent_subjects_of_each_item_without_affec
             "Bea at Bright",
         )
         .equals(
-            "page.schema.0.schema.0.schema.1.schema.1.schema.1.props.value",
+            "page.schema.0.schema.0.schema.1.schema.1.schema.1.props.state",
             "Bright",
         );
 }
@@ -132,7 +132,7 @@ impl From<Score> for Component {
                 let maximum = score.maximum.clone();
                 async move {
                     Props::new()
-                        .insert("passed", context.entry_value() == 4)
+                        .insert("passed", context.entry_state() == 4)
                         .prop("maximum", &maximum, &context)
                         .await
                 }
@@ -142,7 +142,7 @@ impl From<Score> for Component {
 }
 
 #[laravel::test]
-async fn custom_entries_reuse_one_value_across_settings_and_keep_component_methods_and_children() {
+async fn custom_entries_reuse_resolved_state_and_keep_component_methods_and_children() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counting = Arc::clone(&calls);
     let app = common::form_app(
@@ -151,7 +151,7 @@ async fn custom_entries_reuse_one_value_across_settings_and_keep_component_metho
             Score::new("rating")
                 .key("score")
                 .schema([Text::new("Details")])
-                .value(move |context: Context| {
+                .state(move |context: Context| {
                     counting.fetch_add(1, Ordering::SeqCst);
                     context.set("scale", "large");
                     async { Ok(Value::Null) }
@@ -159,7 +159,7 @@ async fn custom_entries_reuse_one_value_across_settings_and_keep_component_metho
                 .default(when(state("scale").is("large"), 8, 4))
                 .maximum(when(state("scale").is("large"), 10, 5))
                 .tooltip(|context: Context| async move {
-                    Ok(format!("Score: {}", context.entry_value()))
+                    Ok(format!("Score: {}", context.entry_state()))
                 })
                 .slot("afterContent", [Text::new("Verified")])
                 .into(),
@@ -177,7 +177,7 @@ async fn custom_entries_reuse_one_value_across_settings_and_keep_component_metho
         .equals(
             "page.schema.0.schema.1.expressions",
             json!({
-                "value": {"entryValue": [{"value": null}, {"if": [
+                "state": {"entryState": [{"value": null}, {"if": [
                     {"eq": [{"state": "scale"}, {"value": "large"}]}, {"value": 8}, {"value": 4}
                 ]}]},
                 "maximum": {"if": [
@@ -207,11 +207,11 @@ async fn custom_entries_reuse_one_value_across_settings_and_keep_component_metho
 async fn large_integers_remain_numbers_in_callbacks_and_reach_the_browser_without_rounding() {
     let schema = Schema::new([
         TextEntry::new("identifier").tooltip(|context: Context| async move {
-            let number = context.entry_value().as_u64().expect("integer");
+            let number = context.entry_state().as_u64().expect("integer");
             Ok(number.to_string())
         }),
         TextEntry::new("balance").default(i64::MIN),
-        TextEntry::new("boundary").value(-9_007_199_254_740_991_i64),
+        TextEntry::new("boundary").state(-9_007_199_254_740_991_i64),
     ])
     .data(json!({"identifier": u64::MAX}));
     let app = common::form_app(Form::new("settings").schema(schema));
@@ -220,23 +220,23 @@ async fn large_integers_remain_numbers_in_callbacks_and_reach_the_browser_withou
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.value", u64::MAX.to_string())
+        .equals("page.schema.0.schema.0.props.state", u64::MAX.to_string())
         .equals("page.schema.0.schema.0.props.tooltip", u64::MAX.to_string())
-        .equals("page.schema.0.schema.1.props.value", i64::MIN.to_string())
+        .equals("page.schema.0.schema.1.props.state", i64::MIN.to_string())
         .equals(
-            "page.schema.0.schema.2.props.value",
+            "page.schema.0.schema.2.props.state",
             -9_007_199_254_740_991_i64,
         );
 }
 
 #[laravel::test]
-async fn value_and_presentation_expressions_follow_the_form() {
+async fn entry_state_and_presentation_expressions_follow_the_form() {
     let app = common::form_app(
         Form::new("settings").schema([
             Component::from(TextInput::new("mode").default("compact")),
             TextEntry::new("profile.displayName")
-                .value(|_| async { Err(laravel::Error::msg("replaced value evaluated")) })
-                .value(when(state("mode").is("compact"), "", "Customer"))
+                .state(|_| async { Err(laravel::Error::msg("replaced state evaluated")) })
+                .state(when(state("mode").is("compact"), "", "Customer"))
                 .default("No customer")
                 .label("   ")
                 .placeholder("")
@@ -254,11 +254,11 @@ async fn value_and_presentation_expressions_follow_the_form() {
 
     app.get(PAGE).await.assert_ok().assert_inertia()
         .equals("page.schema.0.schema.1.props", json!({
-            "label": "Display name", "value": "No customer", "alignment": "end", "hiddenLabel": false,
+            "label": "Display name", "state": "No customer", "alignment": "end", "hiddenLabel": false,
             "inlineLabel": false, "placeholder": null, "tooltip": null, "url": null, "openUrlInNewTab": false,
         }))
         .equals("page.schema.0.schema.1.expressions", json!({
-            "value": {"entryValue": [{"if": [
+            "state": {"entryState": [{"if": [
                 {"eq": [{"state": "mode"}, {"value": "compact"}]}, {"value": null}, {"value": "Customer"}
             ]}, {"value": "No customer"}]},
             "alignment": {"if": [
@@ -272,7 +272,7 @@ async fn scoped_entry_expressions_normalize_only_result_literals_and_keep_callba
     let preview = Section::new("Preview").state_path("profile").schema([
         Component::from(TextInput::new("code").default("A")),
         TextEntry::new("identifier")
-            .value(when(
+            .state(when(
                 state("code").is(" "),
                 json!(u64::MAX),
                 json!("\u{2003}"),
@@ -287,7 +287,7 @@ async fn scoped_entry_expressions_normalize_only_result_literals_and_keep_callba
                 ],
             ))
             .tooltip(|context: Context| async move {
-                Ok(context.entry_value().as_i64().expect("integer").to_string())
+                Ok(context.entry_state().as_i64().expect("integer").to_string())
             })
             .into(),
     ]);
@@ -297,11 +297,11 @@ async fn scoped_entry_expressions_normalize_only_result_literals_and_keep_callba
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("page.schema.0.schema.0.schema.1.props.value", i64::MIN.to_string())
+        .equals("page.schema.0.schema.0.schema.1.props.state", i64::MIN.to_string())
         .equals("page.schema.0.schema.0.schema.1.props.tooltip", i64::MIN.to_string())
         .equals(
-            "page.schema.0.schema.0.schema.1.expressions.value",
-            json!({"entryValue": [
+            "page.schema.0.schema.0.schema.1.expressions.state",
+            json!({"entryState": [
                 {"if": [
                     {"eq": [{"state": "profile.code"}, {"value": " "}]},
                     {"value": u64::MAX.to_string()}, {"value": null}
@@ -322,22 +322,22 @@ async fn only_blank_static_sources_send_a_default_expression() {
         Component::from(TextInput::new("city").default("Bath")),
         TextEntry::new("region").default(fallback.clone()).into(),
         TextEntry::new("region")
-            .value("\t")
+            .state("\t")
             .default(fallback.clone())
             .into(),
         TextEntry::new("office").default(fallback.clone()).into(),
         TextEntry::new("region")
-            .value(false)
+            .state(false)
             .default(fallback.clone())
             .into(),
         TextEntry::new("region")
-            .value(|_| async { Ok(json!(0)) })
+            .state(|_| async { Ok(json!(0)) })
             .default(fallback)
             .into(),
     ])
     .data(json!({"region": "  ", "office": "London", "secret": "Private"}));
     let app = common::form_app(Form::new("settings").schema(schema));
-    let expression = json!({"entryValue": [{"value": null}, {"if": [
+    let expression = json!({"entryState": [{"value": null}, {"if": [
         {"eq": [{"state": "city"}, {"value": "Bath"}]}, {"value": "West"}, {"value": "Other"}
     ]}]});
 
@@ -345,14 +345,14 @@ async fn only_blank_static_sources_send_a_default_expression() {
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("page.schema.0.schema.1.props.value", "West")
-        .equals("page.schema.0.schema.1.expressions.value", &expression)
-        .equals("page.schema.0.schema.2.expressions.value", &expression)
-        .equals("page.schema.0.schema.3.props.value", "London")
+        .equals("page.schema.0.schema.1.props.state", "West")
+        .equals("page.schema.0.schema.1.expressions.state", &expression)
+        .equals("page.schema.0.schema.2.expressions.state", &expression)
+        .equals("page.schema.0.schema.3.props.state", "London")
         .missing("page.schema.0.schema.3.expressions")
-        .equals("page.schema.0.schema.4.props.value", false)
+        .equals("page.schema.0.schema.4.props.state", false)
         .missing("page.schema.0.schema.4.expressions")
-        .equals("page.schema.0.schema.5.props.value", 0)
+        .equals("page.schema.0.schema.5.props.state", 0)
         .missing("page.schema.0.schema.5.expressions");
 }
 
@@ -366,30 +366,30 @@ async fn slots_and_bodies_inherit_the_owners_data_independently_and_forms_start_
         .clone()
         .visible(move |context: Context| {
             let visibility = visibility.clone();
-            async move { Ok(visibility.resolve_value(&context).await? == "Ada") }
+            async move { Ok(visibility.resolve_state(&context).await? == "Ada") }
         })
         .slot("aboveLabel", [TextEntry::new("name")])
         .slot("belowContent", move |context: Context| {
             let slot = slot.clone();
             async move {
-                assert!(context.entry_value().is_null());
-                assert_eq!(slot.resolve_value(&context).await?, "Ada");
+                assert!(context.entry_state().is_null());
+                assert_eq!(slot.resolve_state(&context).await?, "Ada");
                 Ok(Schema::new([TextEntry::new("name")]).data_path("contact"))
             }
         })
         .schema(move |context: Context| {
             let body = body.clone();
             async move {
-                assert_eq!(body.resolve_value(&context).await?, "Ada");
+                assert_eq!(body.resolve_state(&context).await?, "Ada");
                 Ok(Schema::new([TextEntry::new("name")])
                     .data(json!({"office": {"name": "Bath"}}))
                     .data_path("office")
                     .inline_label(false))
             }
         });
-    let sibling = TextEntry::new("copy").value(move |context: Context| {
+    let sibling = TextEntry::new("copy").state(move |context: Context| {
         let name = name.clone();
-        async move { name.resolve_value(&context).await }
+        async move { name.resolve_state(&context).await }
     });
     let schema = Schema::new([Section::new("Account").schema([
         Component::from(owner),
@@ -397,7 +397,7 @@ async fn slots_and_bodies_inherit_the_owners_data_independently_and_forms_start_
         Form::new("edit").schema([TextEntry::new("name")]).into(),
         Form::new("contact")
             .submit_action_label(|context: Context| async move {
-                let name = TextEntry::new("name").resolve_value(&context).await?;
+                let name = TextEntry::new("name").resolve_state(&context).await?;
                 assert!(name.is_null());
                 Ok("Save contact".to_owned())
             })
@@ -415,29 +415,29 @@ async fn slots_and_bodies_inherit_the_owners_data_independently_and_forms_start_
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.value", "Ada")
+        .equals("page.schema.0.schema.0.props.state", "Ada")
         .equals(
-            "page.schema.0.schema.0.schema.0.schema.0.props.value",
+            "page.schema.0.schema.0.schema.0.schema.0.props.state",
             "Ada",
         )
         .equals(
-            "page.schema.0.schema.0.schema.1.schema.0.props.value",
+            "page.schema.0.schema.0.schema.1.schema.0.props.state",
             "Bea",
         )
         .equals(
             "page.schema.0.schema.0.schema.1.schema.0.props.inlineLabel",
             true,
         )
-        .equals("page.schema.0.schema.0.schema.2.props.value", "Bath")
+        .equals("page.schema.0.schema.0.schema.2.props.state", "Bath")
         .equals("page.schema.0.schema.0.schema.2.props.inlineLabel", false)
-        .equals("page.schema.0.schema.1.props.value", "Ada")
-        .equals("page.schema.0.schema.2.schema.0.props.value", Value::Null)
+        .equals("page.schema.0.schema.1.props.state", "Ada")
+        .equals("page.schema.0.schema.2.schema.0.props.state", Value::Null)
         .equals("page.schema.0.schema.2.schema.0.props.inlineLabel", false)
         .equals(
             "page.schema.0.schema.3.props.submitActionLabel",
             "Save contact",
         )
-        .equals("page.schema.0.schema.3.schema.0.props.value", "Chris");
+        .equals("page.schema.0.schema.3.schema.0.props.state", "Chris");
 }
 
 #[laravel::test]
@@ -448,7 +448,7 @@ async fn switching_sources_replaces_the_inherited_prefix_but_keeps_local_paths_a
         .data(json!({"office": {"city": "York"}}));
     let original = Schema::new([
         TextEntry::new("city"),
-        TextEntry::new("city").value(|context: Context| async move {
+        TextEntry::new("city").state(|context: Context| async move {
             Ok(json!(context.subject::<Contact>()?.expect("contact").0))
         }),
     ])
@@ -480,14 +480,14 @@ async fn switching_sources_replaces_the_inherited_prefix_but_keeps_local_paths_a
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("page.schema.0.schema.1.schema.0.props.value", "Bath")
+        .equals("page.schema.0.schema.1.schema.0.props.state", "Bath")
         .equals("page.schema.0.schema.1.schema.0.props.inlineLabel", true)
         .equals(
-            "page.schema.0.schema.1.schema.0.expressions.value",
-            json!({"entryValue": [{"state": "address.city"}, {"value": null}]}),
+            "page.schema.0.schema.1.schema.0.expressions.state",
+            json!({"entryState": [{"state": "address.city"}, {"value": null}]}),
         )
         .equals(
-            "page.schema.0.schema.1.schema.1.schema.0.props.value",
+            "page.schema.0.schema.1.schema.1.schema.0.props.state",
             "York",
         )
         .equals(
@@ -496,15 +496,15 @@ async fn switching_sources_replaces_the_inherited_prefix_but_keeps_local_paths_a
         )
         .missing("page.schema.0.schema.1.schema.1.schema.0.expressions")
         .equals(
-            "page.schema.0.schema.1.schema.2.schema.0.props.value",
+            "page.schema.0.schema.1.schema.2.schema.0.props.state",
             Value::Null,
         )
         .missing("page.schema.0.schema.1.schema.2.schema.0.expressions")
         .equals(
-            "page.schema.0.schema.1.schema.2.schema.1.props.value",
+            "page.schema.0.schema.1.schema.2.schema.1.props.state",
             "Leeds",
         )
-        .equals("page.schema.0.schema.2.props.value", "London");
+        .equals("page.schema.0.schema.2.props.state", "London");
 }
 
 #[laravel::test]
@@ -521,8 +521,8 @@ async fn state_entries_inherit_prefixes_inside_each_item_and_use_the_slots_own_c
                 TextEntry::new("city")
                     .default("Unknown")
                     .tooltip(|context: Context| async move {
-                        let city = TextEntry::new("city").resolve_value(&context).await?;
-                        assert_eq!(&city, context.entry_value());
+                        let city = TextEntry::new("city").resolve_state(&context).await?;
+                        assert_eq!(&city, context.entry_state());
                         Ok(city.as_str().expect("city").to_owned())
                     })
                     .into(),
@@ -545,12 +545,12 @@ async fn state_entries_inherit_prefixes_inside_each_item_and_use_the_slots_own_c
         .assert_ok()
         .assert_inertia()
         .equals(
-            "page.schema.0.schema.0.schema.0.schema.0.schema.0.schema.1.props.value",
+            "page.schema.0.schema.0.schema.0.schema.0.schema.0.schema.1.props.state",
             "London",
         )
         .equals(
-            "page.schema.0.schema.0.schema.0.schema.0.schema.0.schema.1.expressions.value",
-            json!({"entryValue": [
+            "page.schema.0.schema.0.schema.0.schema.0.schema.0.schema.1.expressions.state",
+            json!({"entryState": [
                 {"state": "contacts.lead.profile.header.address.city"}, {"value": null}
             ]}),
         )
@@ -559,8 +559,8 @@ async fn state_entries_inherit_prefixes_inside_each_item_and_use_the_slots_own_c
             "Bath",
         )
         .equals(
-            "page.schema.0.schema.0.schema.0.schema.0.schema.2.expressions.value",
-            json!({"entryValue": [
+            "page.schema.0.schema.0.schema.0.schema.0.schema.2.expressions.state",
+            json!({"entryState": [
                 {"state": "contacts.lead.profile.address.office.city"}, {"value": "Unknown"}
             ]}),
         );
@@ -576,7 +576,7 @@ async fn state_entries_treat_withheld_undeclared_and_non_scalar_fields_as_absent
         TextEntry::new("secret")
             .default(u64::MAX)
             .tooltip(|context: Context| async move {
-                Ok(context.entry_value().as_u64().expect("integer").to_string())
+                Ok(context.entry_state().as_u64().expect("integer").to_string())
             })
             .into(),
         TextEntry::new("members").default(false).into(),
@@ -599,15 +599,15 @@ async fn state_entries_treat_withheld_undeclared_and_non_scalar_fields_as_absent
             "page.schema.0.props.state",
             json!({"members": ["0"], "members.0.name": "Ada"}),
         )
-        .equals("page.schema.0.schema.2.props.value", u64::MAX.to_string())
+        .equals("page.schema.0.schema.2.props.state", u64::MAX.to_string())
         .equals("page.schema.0.schema.2.props.tooltip", u64::MAX.to_string())
         .equals(
-            "page.schema.0.schema.2.expressions.value",
-            json!({"entryValue": [{"state": "secret"}, {"value": u64::MAX.to_string()}]}),
+            "page.schema.0.schema.2.expressions.state",
+            json!({"entryState": [{"state": "secret"}, {"value": u64::MAX.to_string()}]}),
         )
-        .equals("page.schema.0.schema.3.props.value", false)
+        .equals("page.schema.0.schema.3.props.state", false)
         .missing("page.schema.0.schema.3.expressions")
-        .equals("page.schema.0.schema.4.props.value", Value::Null)
+        .equals("page.schema.0.schema.4.props.state", Value::Null)
         .missing("page.schema.0.schema.4.expressions");
 }
 
@@ -616,18 +616,18 @@ async fn expressions_read_rendered_item_selectors_but_direct_previews_only_read_
     let schema = Schema::new([
         Component::from(Repeater::new("notes").record_identity(true).schema([
             TextEntry::new("_record").default("Missing"),
-            TextEntry::new("status").value(when(state("_record").is(7), "Existing", "New")),
-            TextEntry::new("private").value(state("private").is_filled()),
+            TextEntry::new("status").state(when(state("_record").is(7), "Existing", "New")),
+            TextEntry::new("private").state(state("private").is_filled()),
         ])),
         Repeater::new("private")
             .record_identity(true)
             .hidden(true)
             .into(),
         TextEntry::new("withheld")
-            .value(state("private.0._record").is_filled())
+            .state(state("private.0._record").is_filled())
             .into(),
         TextEntry::new("container")
-            .value(state("notes.lead").is_filled())
+            .state(state("notes.lead").is_filled())
             .into(),
         Repeater::new("private").key("plain").into(),
         TextInput::new("trigger").live(true).into(),
@@ -654,25 +654,25 @@ async fn expressions_read_rendered_item_selectors_but_direct_previews_only_read_
         .assert_inertia()
         .equals("page.schema.0.props.state", &values)
         .equals(
-            "page.schema.0.schema.0.schema.0.schema.0.props.value",
+            "page.schema.0.schema.0.schema.0.schema.0.props.state",
             "Missing",
         )
         .missing("page.schema.0.schema.0.schema.0.schema.0.expressions")
         .equals(
-            "page.schema.0.schema.0.schema.0.schema.1.props.value",
+            "page.schema.0.schema.0.schema.0.schema.1.props.state",
             "Existing",
         )
         .equals(
-            "page.schema.0.schema.0.schema.0.schema.1.expressions.value.entryValue.0.if.0.eq.0.state",
+            "page.schema.0.schema.0.schema.0.schema.1.expressions.state.entryState.0.if.0.eq.0.state",
             "notes.lead._record",
         )
-        .equals("page.schema.0.schema.0.schema.0.schema.2.props.value", false)
+        .equals("page.schema.0.schema.0.schema.0.schema.2.props.state", false)
         .equals(
-            "page.schema.0.schema.0.schema.1.schema.1.props.value",
+            "page.schema.0.schema.0.schema.1.schema.1.props.state",
             "New",
         )
-        .equals("page.schema.0.schema.2.props.value", false)
-        .equals("page.schema.0.schema.3.props.value", false);
+        .equals("page.schema.0.schema.2.props.state", false)
+        .equals("page.schema.0.schema.3.props.state", false);
 
     values["trigger"] = json!("edit");
     let response = app
@@ -682,13 +682,13 @@ async fn expressions_read_rendered_item_selectors_but_direct_previews_only_read_
         .assert_ok()
         .json();
     assert!(response.get("state").is_none(), "{response}");
-    assert_eq!(response["schema"][2]["props"]["value"], false);
+    assert_eq!(response["schema"][2]["props"]["state"], false);
 }
 
 #[laravel::test]
 async fn previews_do_not_read_raw_state_during_schema_or_visibility_resolution() {
     let details = |context: Context| async move {
-        let city = TextEntry::new("city").resolve_value(&context).await?;
+        let city = TextEntry::new("city").resolve_state(&context).await?;
         Ok(Schema::new([Text::new(
             city.as_str().unwrap_or("Pending").to_owned(),
         )]))
@@ -701,7 +701,7 @@ async fn previews_do_not_read_raw_state_during_schema_or_visibility_resolution()
         TextInput::new("district")
             .visible(|context: Context| async move {
                 Ok(!TextEntry::new("secret")
-                    .resolve_value(&context)
+                    .resolve_state(&context)
                     .await?
                     .is_null())
             })
@@ -722,7 +722,7 @@ async fn previews_do_not_read_raw_state_during_schema_or_visibility_resolution()
         .equals("page.schema.0.schema.0.schema.0.props.content", "Pending")
         .equals("page.schema.0.schema.3.schema.0.props.content", "Pending")
         .equals("page.schema.0.schema.4.hidden", true)
-        .equals("page.schema.0.schema.5.props.value", "Bath");
+        .equals("page.schema.0.schema.5.props.state", "Bath");
 }
 
 #[laravel::test]
@@ -731,7 +731,7 @@ async fn state_entries_send_expression_defaults_but_keep_callback_defaults_lazy_
         Component::from(TextInput::new("city").default("Bath")),
         TextInput::new("region").default("\u{2003}").into(),
         TextEntry::new("city")
-            .value(Value::Null)
+            .state(Value::Null)
             .default("Original")
             .into(),
         TextEntry::new("city")
@@ -744,7 +744,7 @@ async fn state_entries_send_expression_defaults_but_keep_callback_defaults_lazy_
             .default(|_| async { Ok(json!("South")) })
             .into(),
         TextEntry::new("region")
-            .value(when(state("city").is("Bath"), "West", ""))
+            .state(when(state("city").is("Bath"), "West", ""))
             .default(|_| async { Err(laravel::Error::msg("unused default evaluated")) })
             .into(),
     ])
@@ -755,20 +755,20 @@ async fn state_entries_send_expression_defaults_but_keep_callback_defaults_lazy_
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("page.schema.0.schema.2.props.value", "Original")
+        .equals("page.schema.0.schema.2.props.state", "Original")
         .missing("page.schema.0.schema.2.expressions")
-        .equals("page.schema.0.schema.3.props.value", "Bath")
+        .equals("page.schema.0.schema.3.props.state", "Bath")
         .missing("page.schema.0.schema.3.expressions")
-        .equals("page.schema.0.schema.4.props.value", "West")
+        .equals("page.schema.0.schema.4.props.state", "West")
         .equals(
-            "page.schema.0.schema.4.expressions.value",
-            json!({"entryValue": [{"state": "region"}, {"if": [
+            "page.schema.0.schema.4.expressions.state",
+            json!({"entryState": [{"state": "region"}, {"if": [
                 {"eq": [{"state": "city"}, {"value": "Bath"}]}, {"value": "West"}, {"value": "Other"}
             ]}]}),
         )
-        .equals("page.schema.0.schema.5.props.value", "South")
+        .equals("page.schema.0.schema.5.props.state", "South")
         .missing("page.schema.0.schema.5.expressions")
-        .equals("page.schema.0.schema.6.props.value", "West")
+        .equals("page.schema.0.schema.6.props.state", "West")
         .missing("page.schema.0.schema.6.expressions");
 }
 
@@ -795,35 +795,35 @@ async fn dynamic_item_schemas_select_their_own_relative_data_without_changing_th
         .assert_ok()
         .assert_inertia()
         .equals(
-            "page.schema.0.schema.0.schema.0.schema.0.schema.0.props.value",
+            "page.schema.0.schema.0.schema.0.schema.0.schema.0.props.state",
             "Ada",
         )
         .equals(
-            "page.schema.0.schema.0.schema.1.schema.0.schema.0.props.value",
+            "page.schema.0.schema.0.schema.1.schema.0.schema.0.props.state",
             "Bea",
         )
-        .equals("page.schema.0.schema.1.props.value", "Acme");
+        .equals("page.schema.0.schema.1.props.state", "Acme");
 }
 
 #[laravel::test]
-async fn explicit_reads_use_the_callers_subject_but_not_its_display_value() {
+async fn explicit_reads_use_the_callers_subject_but_not_its_entry_state() {
     let contact = Subject::of::<Contact>().resolve_using(|_| async { Ok(Contact("Ada")) });
     let projection = TextEntry::new("contact")
         .subject(
             Subject::of::<Company>()
                 .resolve_using(|_| async { Err::<Company, _>(laravel::abort(403)) }),
         )
-        .value(|context: Context| async move {
-            assert!(context.entry_value().is_null());
+        .state(|context: Context| async move {
+            assert!(context.entry_state().is_null());
             Ok(json!(context.subject::<Contact>()?.expect("contact").0))
         });
     let label = TextEntry::new("plan")
-        .value("Premium")
+        .state("Premium")
         .tooltip(move |context: Context| {
             let projection = projection.clone();
             async move {
-                let contact = projection.resolve_value(&context).await?;
-                assert_eq!(context.entry_value(), "Premium");
+                let contact = projection.resolve_state(&context).await?;
+                assert_eq!(context.entry_state(), "Premium");
                 Ok(contact.as_str().expect("name").to_owned())
             }
         });
@@ -838,7 +838,7 @@ async fn explicit_reads_use_the_callers_subject_but_not_its_display_value() {
 #[laravel::test]
 async fn item_guards_use_the_same_entry_data_when_rendering_and_handling_methods() {
     let allowed = |context: Context| async move {
-        Ok(TextEntry::new("allowed").resolve_value(&context).await? == true)
+        Ok(TextEntry::new("allowed").resolve_state(&context).await? == true)
     };
     let members = Repeater::new("members")
         .deletable(allowed)
@@ -883,7 +883,7 @@ async fn methods_and_partial_renders_use_the_current_child_schema_defaults() {
         let card = CustomComponent::new("card", ()).key("profile").method(
             "read",
             |context: Context, _: IgnoredAny| async move {
-                TextEntry::new("name").resolve_value(&context).await
+                TextEntry::new("name").resolve_state(&context).await
             },
         );
         let name = Entry::custom("name", card).inline_label(false);
@@ -920,12 +920,12 @@ async fn methods_and_partial_renders_use_the_current_child_schema_defaults() {
         .assert_ok()
         .json();
     let props = &response["nodes"]["settings.profile"]["props"];
-    assert_eq!(props["value"], "Ada");
+    assert_eq!(props["state"], "Ada");
     assert_eq!(props["inlineLabel"], false);
 }
 
 #[laravel::test]
-async fn missing_paths_never_fall_back_to_the_owner_and_hidden_entries_skip_their_value() {
+async fn missing_paths_never_fall_back_to_the_owner_and_hidden_entries_skip_state_resolution() {
     let company = Subject::of::<Company>().resolve_using(|_| async {
         Ok(Company {
             name: "Private",
@@ -936,7 +936,7 @@ async fn missing_paths_never_fall_back_to_the_owner_and_hidden_entries_skip_thei
         TextEntry::new("name").default("Missing"),
         TextEntry::new("secret")
             .hidden(|context: Context| async move { Ok(context.subject::<Company>()?.is_some()) })
-            .value(|_| async { Err(laravel::Error::msg("hidden value evaluated")) }),
+            .state(|_| async { Err(laravel::Error::msg("hidden state evaluated")) }),
     ])
     .data(json!({"name": "Root", "contact": null}))
     .data_path("contact.address");
@@ -946,7 +946,7 @@ async fn missing_paths_never_fall_back_to_the_owner_and_hidden_entries_skip_thei
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.value", "Missing")
+        .equals("page.schema.0.schema.0.props.state", "Missing")
         .equals("page.schema.0.schema.1.hidden", true);
 }
 
@@ -969,22 +969,22 @@ async fn only_canonical_indices_select_list_items_but_object_keys_are_literal() 
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.value", "second")
-        .equals("page.schema.0.schema.1.props.value", Value::Null)
-        .equals("page.schema.0.schema.2.props.value", Value::Null)
-        .equals("page.schema.0.schema.3.props.value", Value::Null)
-        .equals("page.schema.0.schema.4.props.value", Value::Null)
-        .equals("page.schema.0.schema.5.props.value", Value::Null)
-        .equals("page.schema.0.schema.6.props.value", "padded")
-        .equals("page.schema.0.schema.7.props.value", "signed");
+        .equals("page.schema.0.schema.0.props.state", "second")
+        .equals("page.schema.0.schema.1.props.state", Value::Null)
+        .equals("page.schema.0.schema.2.props.state", Value::Null)
+        .equals("page.schema.0.schema.3.props.state", Value::Null)
+        .equals("page.schema.0.schema.4.props.state", Value::Null)
+        .equals("page.schema.0.schema.5.props.state", Value::Null)
+        .equals("page.schema.0.schema.6.props.state", "padded")
+        .equals("page.schema.0.schema.7.props.state", "signed");
 }
 
 #[laravel::test]
 async fn unicode_whitespace_uses_the_default_without_trimming_nonblank_values() {
     let schema = Schema::new([
         TextEntry::new("name").default(|_| async { Ok(json!(" Ada ")) }),
-        TextEntry::new("name").value("\t").default("\u{a0}"),
-        TextEntry::new("name").value(" Bea ").default("Other"),
+        TextEntry::new("name").state("\t").default("\u{a0}"),
+        TextEntry::new("name").state(" Bea ").default("Other"),
     ])
     .data(json!({"name": "\u{2003}"}));
     let app = common::form_app(Form::new("settings").schema(schema));
@@ -993,9 +993,9 @@ async fn unicode_whitespace_uses_the_default_without_trimming_nonblank_values() 
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.value", " Ada ")
-        .equals("page.schema.0.schema.1.props.value", Value::Null)
-        .equals("page.schema.0.schema.2.props.value", " Bea ");
+        .equals("page.schema.0.schema.0.props.state", " Ada ")
+        .equals("page.schema.0.schema.1.props.state", Value::Null)
+        .equals("page.schema.0.schema.2.props.state", " Bea ");
 }
 
 #[test]
@@ -1015,17 +1015,17 @@ fn names_and_prefixes_reject_blank_segments_and_generated_labels_must_not_be_bla
 }
 
 #[laravel::test]
-async fn entries_reject_containers_and_custom_props_that_replace_the_displayed_value() {
+async fn entries_reject_containers_and_custom_props_that_replace_the_entry_state() {
     for schema in [
         Schema::new([TextEntry::new("customer")]).data(json!({"customer": {"secret": "private"}})),
         Schema::new([TextEntry::new("customer").default(json!(["private"]))]),
-        Schema::new([TextEntry::new("customer").value(when(
+        Schema::new([TextEntry::new("customer").state(when(
             state("show").is_true(),
             json!({"secret": "private"}),
             json!("Guest"),
         ))]),
         Schema::new([TextEntry::new("customer")
-            .value(state("show").is_true())
+            .state(state("show").is_true())
             .default(switch(
                 state("mode"),
                 json!("Guest"),
@@ -1033,7 +1033,7 @@ async fn entries_reject_containers_and_custom_props_that_replace_the_displayed_v
             ))]),
         Schema::new([Entry::custom(
             "customer",
-            CustomComponent::new("card", json!({"value": 1})),
+            CustomComponent::new("card", json!({"state": 1})),
         )]),
     ] {
         let app = common::form_app(Form::new("settings").schema(schema));

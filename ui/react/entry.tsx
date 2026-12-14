@@ -6,7 +6,7 @@ import type { EntryProps } from '../core/contract'
 /** Displays an entry and its contextual schemas without binding a form field. */
 export function Entry({
     label,
-    value,
+    state,
     placeholder,
     hiddenLabel,
     inlineLabel,
@@ -16,14 +16,14 @@ export function Entry({
     openUrlInNewTab,
     children,
     slots = {},
-    renderValue,
+    renderState,
 }: EntryProps & {
     children?: ReactNode
     slots?: Record<string, ReactNode>
     /** Render non-null values. The placeholder stays outside this callback. */
-    renderValue: (value: NonNullable<EntryProps['value']>) => ReactNode
+    renderState: (state: NonNullable<EntryProps['state']>) => ReactNode
 }) {
-    const content = value === null ? placeholder : renderValue(value)
+    const content = state === null ? placeholder : renderState(state)
     const hasContent =
         typeof content === 'string' ? !!content.trim() : content != null
     const hasTooltip = hasContent && tooltip?.trim()
@@ -70,7 +70,7 @@ export function Entry({
                     <div
                         className="fi-entry-value"
                         data-alignment={alignment}
-                        data-placeholder={value === null ? '' : undefined}
+                        data-placeholder={state === null ? '' : undefined}
                     >
                         {hasTooltip ? (
                             <Tooltip type="description">

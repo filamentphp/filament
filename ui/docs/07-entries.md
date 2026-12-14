@@ -15,7 +15,7 @@ export function Details() {
             type: 'text-entry',
             props: {
                 label: 'Account owner',
-                value: 'Ada Lovelace',
+                state: 'Ada Lovelace',
                 placeholder: 'Unassigned',
                 hiddenLabel: false,
                 inlineLabel: true,
@@ -31,9 +31,9 @@ export function Details() {
 
 The server applies the default to missing, `null`, empty or whitespace-only values. If the result is still blank, it sends `null` so the renderer shows the placeholder. Zero, `'0'` and `false` keep their values. When you build the schema in React, pass `null` to show the placeholder.
 
-Entries have no field `name`, never call `useField()` and add nothing to the surrounding form's submission. Fields you deliberately place in their child schemas still belong to the form. The subject and shared data stay on the server. Each entry receives its own resolved value and `inlineLabel` setting.
+An entry's `state` prop holds just the value to display. An entry has no field `name`, never calls `useField()` and adds nothing to the surrounding form's submission. Fields you place in its child schemas still belong to the form. The subject and shared data stay on the server.
 
-In a form, `expressions.value` can carry a pair of expressions, for example `{ entryValue: [{ state: 'address.city' }, { value: 'Unknown' }] }`. The browser follows both the value and its default as the user edits fields. It picks the first nonblank scalar or `null` if neither supplies one. Custom renderers receive the updated `value` automatically.
+In a form, `expressions.state` can carry a pair of expressions, for example `{ entryState: [{ state: 'address.city' }, { value: 'Unknown' }] }`. The browser follows both the value and its default as the user edits fields. It picks the first nonblank scalar or `null` if neither supplies one. Custom renderers receive the updated `state` automatically.
 
 Every branch and fixed fallback in a browser expression is visible to the user. Keep private calculations in server callbacks. A callback default keeps the whole value on the server until the next render.
 
@@ -51,7 +51,7 @@ Pass [named schemas](custom-components#rendering-named-slots) as `slots`. Use `a
 
 ## Creating a custom entry
 
-Register a renderer under the type your backend sends. `TextEntry` uses the shared `Entry` wrapper with `renderValue={String}`. To present the value differently, pass your own `renderValue` to `Entry`. For example, a `score` entry adds a `maximum` prop:
+Register a renderer under the type your backend sends. `TextEntry` uses the shared `Entry` wrapper with `renderState={String}`. To present the value differently, pass your own `renderState` to `Entry`. For example, a `score` entry adds a `maximum` prop:
 
 ```tsx
 import { Entry, type EntryProps, registerComponents } from '@filament-hq/ui/react'
@@ -65,8 +65,8 @@ registerComponents({
         <Entry
             {...props}
             slots={slots}
-            renderValue={(value) => (
-                <strong dir="ltr">{`${value} / ${maximum}`}</strong>
+            renderState={(state) => (
+                <strong dir="ltr">{`${state} / ${maximum}`}</strong>
             )}
         >
             {children}
@@ -75,4 +75,4 @@ registerComponents({
 })
 ```
 
-For panel pages, pass the same renderer in the [page resolver's `components` option](custom-components). Keep `renderValue` non-interactive and give its output a readable text equivalent. React escapes text. Your renderer is responsible for any markup it introduces.
+For panel pages, pass the same renderer in the [page resolver's `components` option](custom-components). Keep `renderState` non-interactive and give its output a readable text equivalent. React escapes text. Your renderer is responsible for any markup it introduces.

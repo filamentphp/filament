@@ -3,7 +3,7 @@
 namespace Filament;
 
 use Filament\Forms\Components\Form;
-use Filament\Forms\State;
+use Filament\Forms\FormState;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Tree;
 use Illuminate\Support\Str;
@@ -63,7 +63,7 @@ class Page
      */
     public function call(Context $context, array $request): array
     {
-        $state = new State;
+        $state = new FormState;
         $tree = new Tree($this->getSchema(), $context, $state);
 
         // Prefer an exact form key. A dotted field key can also start with a sibling form's key.

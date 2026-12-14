@@ -69,23 +69,23 @@ Use `inlineLabel(false)` on a child schema or individual entry to override an in
 
 ## Setting defaults and placeholders
 
-Use `value()` to supply a value directly. A `default()` becomes the actual value if the selected value is missing, `null`, empty or only Unicode whitespace. A blank default resolves to `null`. A `placeholder()` is only a display hint when the value is still `null`:
+Use `state()` to override the schema's source for one entry. This sets what the entry displays without writing to the form. If the state is missing, `null`, empty or only Unicode whitespace, `default()` supplies the entry's state. A blank default resolves to `null`. Use `placeholder()` to display a hint when the state is still `null`:
 
 ```php
 use Filament\Schema\Components\TextEntry;
 
 TextEntry::make('plan')
-    ->value(null)
+    ->state(null)
     ->default('Standard')
-    ->tooltip(static fn (string $value): string => "Current plan: {$value}");
+    ->tooltip(static fn (string $state): string => "Current plan: {$state}");
 
 TextEntry::make('account_manager')
     ->placeholder('Unassigned');
 ```
 
-Even `value(null)` skips the schema lookup. Zero, `'0'` and `false` keep their values and do not trigger the default or placeholder. Nonblank text keeps its surrounding spaces. Filament evaluates a default callback only when needed. Presentation callbacks such as `tooltip()` receive the resolved `$value`, including a default but never a placeholder.
+Even `state(null)` skips the schema lookup. Zero, `'0'` and `false` keep their values and do not trigger the default or placeholder. Nonblank text keeps its surrounding spaces. Filament evaluates a default callback only when needed. Presentation callbacks such as `tooltip()` receive the resolved `$state`, including a default but never a placeholder.
 
-<DynamicSetting language="php" methods="value() default()" expressions="browser" />
+<DynamicSetting language="php" methods="state() default()" expressions="browser" />
 
 <DynamicSetting language="php" methods="placeholder() tooltip()" expressions="browser" />
 
@@ -121,7 +121,7 @@ Section::make('Author')
     ]);
 ```
 
-The nested resolver receives the user. Once it returns, the entry's `$subject` is the post and `$parentSubject` is the user. You can also calculate a value with `value(static fn (Post $subject): string => $subject->title)` or read an authorized relationship in that callback. Load the relationships you need before rendering to avoid a query per entry.
+The nested resolver receives the user. Once it returns, the entry's `$subject` is the post and `$parentSubject` is the user. You can also calculate a value with `state(static fn (Post $subject): string => $subject->title)` or read an authorized relationship in that callback. Load the relationships you need before rendering to avoid a query per entry.
 
 <DynamicSetting language="php" methods="subject()" expressions="none" />
 
@@ -129,7 +129,7 @@ In a [relationship repeater](../04-forms/07-persistence.md), each existing item 
 
 ## Reusing a value in callbacks
 
-Call `getValue($context)` to calculate an entry's value in the current scope, including its default. For example, hide an unassigned plan and add support instructions for a particular plan:
+Call `getState($context)` to calculate an entry's value in the current scope, including its default. For example, hide an unassigned plan and add support instructions for a particular plan:
 
 ```php
 use Filament\Context;
@@ -143,18 +143,18 @@ Schema::make()
     ->data(['plan' => 'Enterprise'])
     ->components([
         $plan
-            ->visible(static fn (Context $context): bool => $plan->getValue($context) !== null)
-            ->slot('belowContent', static fn (Context $context): array => $plan->getValue($context) === 'Enterprise'
+            ->visible(static fn (Context $context): bool => $plan->getState($context) !== null)
+            ->slot('belowContent', static fn (Context $context): array => $plan->getState($context) === 'Enterprise'
                 ? [Text::make('Contact your dedicated support team.')]
                 : []),
         Text::make('Choose a plan to continue.')
-            ->visible(static fn (Context $context): bool => $plan->getValue($context) === null),
+            ->visible(static fn (Context $context): bool => $plan->getState($context) === null),
     ]);
 ```
 
-This works in visibility, body, slot and sibling callbacks without rendering the entry or creating a field. Each explicit call repeats the calculation with the caller's data and subject. It does not resolve another component's subject, check its visibility or authorize access. Keep calculations read-only. In presentation callbacks use `$value` instead to reuse the value already calculated for rendering.
+This works in visibility, body, slot and sibling callbacks without rendering the entry or creating a field. Each explicit call repeats the calculation with the caller's data and subject. It does not resolve another component's subject, check its visibility or authorize access. Keep calculations read-only. In presentation callbacks use `$state` instead to reuse the value already calculated for rendering.
 
-In a repeater's `deletable()` and `duplicable()` callbacks, `getValue($context)` uses the individual item's schema settings both when displaying the controls and when checking a requested operation.
+In a repeater's `deletable()` and `duplicable()` callbacks, `getState($context)` uses the individual item's schema settings both when displaying the controls and when checking a requested operation.
 
 ## Presenting the value
 
@@ -165,7 +165,7 @@ use Filament\Forms\Alignment;
 use Filament\Schema\Components\TextEntry;
 
 TextEntry::make('account_owner')
-    ->value('Ada')
+    ->state('Ada')
     ->label('Owner')
     ->inlineLabel()
     ->alignment(Alignment::End)
@@ -206,16 +206,16 @@ Form::make('edit')
 
 Filament reads the entry name after any `dataPath()` prefix, relative to the current state container. In a repeater, that means the current item. The prefix doesn't apply to `Expression::state()`. Only declared fields sent to the browser can supply a direct preview value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to shared data or a subject.
 
-While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `getValue($context)` treats a direct `fromState()` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `$context->get('city')`.
+While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `getState($context)` treats a direct `fromState()` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `$context->get('city')`.
 
-Use expressions in `value()` and `default()` to calculate a preview without `live()` or `fromState()`. Here the browser shows “Local” for York, “Courier” for Bath and “Standard” for other cities:
+Use expressions in `state()` and `default()` to calculate a preview without `live()` or `fromState()`. Here the browser shows “Local” for York, “Courier” for Bath and “Standard” for other cities:
 
 ```php
 use Filament\Expression;
 use Filament\Schema\Components\TextEntry;
 
 TextEntry::make('delivery')
-    ->value(Expression::when(
+    ->state(Expression::when(
         Expression::state('city')->is('York'),
         then: 'Local',
         otherwise: null,
@@ -229,7 +229,7 @@ TextEntry::make('delivery')
 
 The browser also follows a default expression when a direct state read is blank or the server supplies a blank value. **Every branch of a browser expression and any fixed default it uses reach the browser**, even when the field already has a value. Keep private calculations in callbacks.
 
-A `default()` callback keeps the entire value server-side so Filament calls it only when needed. A `value()` callback also runs only on the server. Here the label follows an expression in the browser, while the summary updates when the [live field](../04-forms/05-live-updates.md) triggers a server render:
+A `default()` callback keeps the entire value server-side so Filament calls it only when needed. A `state()` callback also runs only on the server. Here the label follows an expression in the browser, while the summary updates when the [live field](../04-forms/05-live-updates.md) triggers a server render:
 
 ```php
 use Filament\Context;
@@ -243,7 +243,7 @@ Form::make('edit')
         TextInput::make('city')
             ->live(onBlur: true),
         TextEntry::make('summary')
-            ->value(static fn (Context $context): string => 'City: ' . $context->getString('city'))
+            ->state(static fn (Context $context): string => 'City: ' . $context->getString('city'))
             ->label(Expression::when(
                 Expression::state('city')->is('York'),
                 then: 'Office',
@@ -262,7 +262,7 @@ use Filament\Schema\Components\Text;
 
 TextEntry::make('contact')
     ->key('contact')
-    ->value('Ada')
+    ->state('Ada')
     ->slot('belowLabel', [Text::make('Primary contact')])
     ->schema([Text::make('Available on weekdays')]);
 ```
@@ -273,7 +273,7 @@ Use `aboveLabel`, `beforeLabel`, `afterLabel` and `belowLabel` around the label,
 
 ## Creating a custom entry
 
-Extend `Entry` and add your props to `parent::getProps($context)`. This keeps the resolved value, label and other presentation settings. Use `$props['value']` from the parent result if a new setting needs the value, rather than resolving it again:
+Extend `Entry` and add your props to `parent::getProps($context)`. This keeps the resolved value, label and other presentation settings. Use `$props['state']` from the parent result if a new setting needs the value, rather than resolving it again:
 
 ```php
 use Filament\Context;
@@ -304,10 +304,10 @@ class Score extends Entry
 }
 
 Score::make('rating')
-    ->value(4)
+    ->state(4)
     ->maximum(5);
 ```
 
 Register the matching [React renderer for `score`](../../../ui/docs/07-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](01-overview.md#adding-server-methods) as other schema components.
 
-If you override `getValue()`, Filament uses your result for rendering and presentation callbacks. The browser can't run your PHP code, so the value only updates on a server render.
+If you override `getState()`, Filament uses your result for rendering and presentation callbacks. The browser can't run your PHP code, so the value only updates on a server render.

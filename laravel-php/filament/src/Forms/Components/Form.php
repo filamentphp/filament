@@ -6,9 +6,9 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Concerns\HasItemLimit;
+use Filament\Forms\FormState;
 use Filament\Forms\HookState;
 use Filament\Forms\Items;
-use Filament\Forms\State;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
@@ -136,7 +136,7 @@ class Form extends Component
         return $this;
     }
 
-    protected function tree(Context $context, State $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
+    protected function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
     {
         return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItems($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
     }
@@ -144,7 +144,7 @@ class Form extends Component
     /** @return array{props: array{state: object, submitActionLabel: string}, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string}} */
     public function render(Context $context, string $key, bool $isDisabled = false): array
     {
-        $context = $this->bindSubjectContext($context->at(new State)->withSubjectScope(null), $key);
+        $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $state = $this->initialState($context, $key);
         $tree = $this->tree($context, $state, $key, $isDisabled);
         $label = $this->evaluate($this->submitActionLabel, $context->at(clone $state)
@@ -157,11 +157,11 @@ class Form extends Component
         ];
     }
 
-    protected function initialState(Context $context, string $key): State
+    protected function initialState(Context $context, string $key): FormState
     {
         $persistence = $this->getPersistence($context);
-        $filled = $persistence?->load($context) ?? ($this->fillUsing === null ? [] : ($this->evaluate($this->fillUsing, $context->at(new State)) ?? []));
-        $state = new State;
+        $filled = $persistence?->load($context) ?? ($this->fillUsing === null ? [] : ($this->evaluate($this->fillUsing, $context->at(new FormState)) ?? []));
+        $state = new FormState;
         $this->complete($context, $state, $key, $filled, true);
 
         return $state;
@@ -172,13 +172,13 @@ class Form extends Component
      * @param  array<string, mixed>  $defaults
      * @param  array<string, true>  $restore
      */
-    protected function complete(Context $context, State $state, string $key, array | Closure $source = [], bool $convert = false, bool $isBrowserInput = false, array &$defaults = [], ?Closure $convertProtected = null, array $restore = []): void
+    protected function complete(Context $context, FormState $state, string $key, array | Closure $source = [], bool $convert = false, bool $isBrowserInput = false, array &$defaults = [], ?Closure $convertProtected = null, array $restore = []): void
     {
         $filled = [];
         $filledItems = [];
         $attributeCollections = [];
         $defaultCollections = [];
-        $itemSources = new State;
+        $itemSources = new FormState;
 
         for ($pass = 0; $pass < 32; $pass++) {
             $tree = $this->tree($context, $state, $key, isBrowserInput: $isBrowserInput);
@@ -343,7 +343,7 @@ class Form extends Component
      * @param  array{array<array-key, mixed>, Tree, array<string, list<ResolvedComponent>>} | null  $memo
      * @return array{array<array-key, mixed>, Tree, array<string, list<ResolvedComponent>>}
      */
-    protected function resolved(Context $context, State $state, string $key, ?array &$memo, ?Tree $tree = null): array
+    protected function resolved(Context $context, FormState $state, string $key, ?array &$memo, ?Tree $tree = null): array
     {
         if ($memo === null || $memo[0] !== $state->all()) {
             $tree ??= $this->tree($context, $state, $key);
@@ -359,7 +359,7 @@ class Form extends Component
     }
 
     /** @return list<string> */
-    protected function lockedPaths(Tree $tree, Context $context, State $state): array
+    protected function lockedPaths(Tree $tree, Context $context, FormState $state): array
     {
         $locked = [];
 
@@ -385,19 +385,19 @@ class Form extends Component
         return false;
     }
 
-    /** @param array<string, mixed> | State $input */
-    protected function browserState(Context $context, string $key, array | State $input, ?State &$initial): State
+    /** @param array<string, mixed> | FormState $input */
+    protected function browserState(Context $context, string $key, array | FormState $input, ?FormState &$initial): FormState
     {
         $isBrowserInput = is_array($input) || $input instanceof HookState;
         $locked = [];
-        $restored = new State;
-        $projected = new State;
+        $restored = new FormState;
+        $projected = new FormState;
         $loadedRoots = [];
         $previousPaths = [];
 
         for ($pass = 0; $pass < 32; $pass++) {
             $revealed = [];
-            $state = new State;
+            $state = new FormState;
 
             // Read a field only when the schema declares it. A sibling's default may reveal a field a hook already set.
             $source = function (string $path, ?Field $field = null, bool $onlyWrites = false) use ($input, $locked, $restored, $projected, $loadedRoots, &$revealed, $state): array {
@@ -406,7 +406,7 @@ class Form extends Component
                 $inRevealedList = $revealed !== [] && $this->hasAncestorPath($revealed, $path);
                 $wasWritten = $values instanceof HookState && $values->wasWritten($path, $revealed);
 
-                $items = $values instanceof State && $field?->getItemSchema() !== null ? Items::normalize($values, $path) : null;
+                $items = $values instanceof FormState && $field?->getItemSchema() !== null ? Items::normalize($values, $path) : null;
 
                 if ($values instanceof HookState && $items !== null && $field->getRelationship() !== null && $values->isRevealedRelationship($path, $wasWritten)) {
                     [$has, $value] = $onlyWrites ? [false, null] : $values->retainedValue($path, $state, $revealed);
@@ -450,7 +450,7 @@ class Form extends Component
 
             $passDefaults = [];
             $converted = false;
-            $nextProjected = new State;
+            $nextProjected = new FormState;
             $this->complete(
                 $context,
                 $state,
@@ -510,8 +510,8 @@ class Form extends Component
 
             if ($missing !== []) {
                 // Fill missing protected subtrees together, without their browser descendants.
-                $defaultState = new State;
-                $fallbackSources = new State;
+                $defaultState = new FormState;
+                $fallbackSources = new FormState;
                 $missingSet = array_fill_keys($missing, true);
                 $current = $this->tree($context, $restored, $key);
 
@@ -591,7 +591,7 @@ class Form extends Component
     }
 
     /** @return array{bool, mixed} */
-    protected function initialValue(State $initial, State $state, ResolvedComponent $entry): array
+    protected function initialValue(FormState $initial, FormState $state, ResolvedComponent $entry): array
     {
         $loaded = explode('.', $entry->path);
 
@@ -642,7 +642,7 @@ class Form extends Component
      */
     public function call(Context $context, string $key, array $request, bool $isDisabled = false): array
     {
-        $context = $this->bindSubjectContext($context->at(new State)->withSubjectScope(null), $key);
+        $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $initial = null;
         // Every field of a form that a disabled component encloses holds its initial value, whatever the browser sends.
         $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $request['state'], $initial);
@@ -890,7 +890,7 @@ class Form extends Component
      * @param  list<string>  $updated
      * @param  array{array<array-key, mixed>, Tree, array<string, list<ResolvedComponent>>} | null  $memo
      */
-    protected function bubble(Context $context, State $state, string $key, array $updated, ?string $methodKey, ?array &$memo = null): void
+    protected function bubble(Context $context, FormState $state, string $key, array $updated, ?string $methodKey, ?array &$memo = null): void
     {
         $ran = [];
         $limit = null;
@@ -957,14 +957,14 @@ class Form extends Component
      * @param  array<string, mixed>  $input
      * @return array{errors?: object, formErrors?: list<string>}
      */
-    protected function handleSubmit(Context $context, State $state, string $key, array $input): array
+    protected function handleSubmit(Context $context, FormState $state, string $key, array $input): array
     {
         $tree = $this->tree($context, $state, $key);
         $locked = array_fill_keys($this->lockedPaths($tree, $context, $state), true);
-        $values = new State;
+        $values = new FormState;
         $errors = [];
         $submitted = [];
-        $validationValues = new State;
+        $validationValues = new FormState;
         $fields = [];
         $skipped = [];
         $excluded = [];
@@ -1200,7 +1200,7 @@ class Form extends Component
      * @param  list<string>  $updated
      * @return array<string, mixed>
      */
-    protected function renderAfter(Context $context, State $state, string $key, array $updated, ?string $methodKey, bool $subjectsChanged = false): array
+    protected function renderAfter(Context $context, FormState $state, string $key, array $updated, ?string $methodKey, bool $subjectsChanged = false): array
     {
         if ($updated === [] && $methodKey === null) {
             return [];
@@ -1236,7 +1236,7 @@ class Form extends Component
 
             foreach ($keys as $target) {
                 $relativeParent = substr($entry->parentKey, strlen($key) + 1);
-                $target = $tree->find($key . '.' . State::relative($relativeParent, $target));
+                $target = $tree->find($key . '.' . FormState::relative($relativeParent, $target));
 
                 if ($target === null) {
                     $full = true;

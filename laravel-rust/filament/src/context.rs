@@ -70,7 +70,7 @@ pub struct Context {
     pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
     pub(crate) replacement: Option<Replacement>,
     pub(crate) entry_scope: EntryScope,
-    pub(crate) entry_value: Option<Arc<Value>>,
+    pub(crate) entry_state: Option<Arc<Value>>,
     request: Arc<Request>,
     state: FormState,
     old: Value,
@@ -97,7 +97,7 @@ impl Context {
             item_scopes: Arc::default(),
             replacement: None,
             entry_scope: EntryScope::default(),
-            entry_value: None,
+            entry_state: None,
             request: Arc::new(request),
             state: FormState::default(),
             old: Value::Null,
@@ -138,7 +138,7 @@ impl Context {
             item_scopes: Arc::clone(&self.item_scopes),
             replacement: None,
             entry_scope: self.entry_scope.clone(),
-            entry_value: self.entry_value.clone(),
+            entry_state: self.entry_state.clone(),
             request: Arc::clone(&self.request),
             state: FormState::new(values),
             old: Value::Null,
@@ -222,7 +222,7 @@ impl Context {
 
     // The declared fields aren't known yet in schema and visibility callbacks. A preview
     // must not fall through to raw state or subscribe to an item's identity metadata.
-    pub(crate) fn entry_state(&self, path: &str) -> (Value, Option<String>) {
+    pub(crate) fn entry_state_at(&self, path: &str) -> (Value, Option<String>) {
         let path = relative(&self.container, &[], path);
         let Some(paths) = &self.paths else {
             return (Value::Null, None);
@@ -329,11 +329,11 @@ impl Context {
         self.state.get_string(&relative(&self.container, &[], path))
     }
 
-    /// The displayed value, including any default, in an [`Entry`](crate::schema::Entry)'s
+    /// The resolved state, including any default, in an [`Entry`](crate::schema::Entry)'s
     /// presentation and custom props callbacks. Elsewhere this is `null`.
     #[must_use]
-    pub fn entry_value(&self) -> &Value {
-        self.entry_value.as_deref().unwrap_or(&Value::Null)
+    pub fn entry_state(&self) -> &Value {
+        self.entry_state.as_deref().unwrap_or(&Value::Null)
     }
 
     /// Sets the value at the state path `path` relative to the component's container, as

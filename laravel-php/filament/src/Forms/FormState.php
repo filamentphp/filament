@@ -5,7 +5,7 @@ namespace Filament\Forms;
 use Illuminate\Support\Arr;
 use stdClass;
 
-class State
+class FormState
 {
     /** @param array<array-key, mixed> $values */
     public function __construct(protected array $values = []) {}

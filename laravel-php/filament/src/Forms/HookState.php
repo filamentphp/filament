@@ -5,7 +5,7 @@ namespace Filament\Forms;
 use Filament\Schema\ResolvedComponent;
 
 /** @internal */
-class HookState extends State
+class HookState extends FormState
 {
     /** @var array<string, bool> */
     private array $writes = [];
@@ -108,7 +108,7 @@ class HookState extends State
      * @param  array<string, array<array-key, mixed>>  $revealed
      * @return array{bool, mixed}
      */
-    public function retainedValue(string $path, State $state, array $revealed): array
+    public function retainedValue(string $path, FormState $state, array $revealed): array
     {
         if (! array_key_exists($path, $this->browser)) {
             return [false, null];

@@ -35,8 +35,8 @@ test('state reads only own values, including names inherited by ordinary objects
     }
 })
 
-test('`entryValue` previews only nonblank scalars and preserves zero and false', () => {
-    const preview: Expression = { entryValue: [state('constructor'), value('Missing')] }
+test('`entryState` previews only nonblank scalars and preserves zero and false', () => {
+    const preview: Expression = { entryState: [state('constructor'), value('Missing')] }
     assert.equal(evaluate(preview, {}), 'Missing')
     for (const input of [null, ' \u0085', ['Ada'], { name: 'Ada' }]) {
         assert.equal(evaluate(preview, { constructor: input }), 'Missing')
@@ -44,7 +44,7 @@ test('`entryValue` previews only nonblank scalars and preserves zero and false',
     for (const input of [0, '0', false, ' Ada ']) {
         assert.equal(evaluate(preview, { constructor: input }), input)
     }
-    const fallback: Expression = { entryValue: [value(null), state('fallback')] }
+    const fallback: Expression = { entryState: [value(null), state('fallback')] }
     for (const input of [null, '\u0085', ['Ada'], { name: 'Ada' }]) {
         assert.equal(evaluate(fallback, { fallback: input }), null)
     }

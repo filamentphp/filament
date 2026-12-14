@@ -4,7 +4,7 @@ namespace Filament\Schema;
 
 use Filament\Context;
 use Filament\Forms\Components\Field;
-use Filament\Forms\State;
+use Filament\Forms\FormState;
 use Filament\Schema\Components\Component;
 use Filament\Subject\SubjectScope;
 
@@ -43,7 +43,7 @@ class ResolvedComponent
         protected Tree $tree,
     ) {}
 
-    public function context(Context $context, State $state, bool $writing = false, mixed $old = null, bool $resolvingSchema = false): Context
+    public function context(Context $context, FormState $state, bool $writing = false, mixed $old = null, bool $resolvingSchema = false): Context
     {
         $state = $writing ? $state : clone $state;
 
@@ -64,24 +64,24 @@ class ResolvedComponent
         return $this->component instanceof Field && $this->component->getItemSchema() !== null && $this->component->getRelationship() === null;
     }
 
-    public function isServerHidden(Context $context, State $state): bool
+    public function isServerHidden(Context $context, FormState $state): bool
     {
         return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getHiddenExpression() === null && $entry->component->isHidden($entry->context($context, $state)->withExpressionValues(null)));
     }
 
-    public function isServerDisabled(Context $context, State $state): bool
+    public function isServerDisabled(Context $context, FormState $state): bool
     {
         return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getDisabledExpression() === null && $entry->component->isDisabled($entry->context($context, $state)));
     }
 
-    public function isHidden(Context $context, State $state): bool
+    public function isHidden(Context $context, FormState $state): bool
     {
         return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->isHidden(
             $entry->context($context, $state, resolvingSchema: $entry->component->getHiddenExpression() === null),
         ));
     }
 
-    public function isDisabled(Context $context, State $state): bool
+    public function isDisabled(Context $context, FormState $state): bool
     {
         return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->isDisabled($entry->context($context, $state)));
     }

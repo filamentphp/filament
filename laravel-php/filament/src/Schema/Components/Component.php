@@ -295,7 +295,11 @@ abstract class Component
         $schema = $this->schema;
 
         if ($schema instanceof Closure) {
-            $schema = $context === null ? [] : $this->evaluate($schema, $context);
+            // Item schemas read sibling fields from inside the item, but `$state` belongs to the collection.
+            $parameters = $context?->getItemKey() !== null && $this instanceof Field && $this->getItemSchema() !== null
+                ? ['state' => $context->get('../') ?? []]
+                : [];
+            $schema = $context === null ? [] : $this->evaluate($schema, $context, $parameters);
         }
 
         return Schema::from($schema, $this->columns, $this->gap);

@@ -25,7 +25,7 @@ crate::component_builders!(Entry);
 impl Entry {
     /// Adds the entry settings to a custom component, keeping its type, methods and children.
     /// The path selects a value from the schema's source and supplies the default label.
-    /// Its extra props may read [`Context::entry_value`] but must not replace entry props.
+    /// Its extra props may read [`Context::entry_state`] but must not replace entry props.
     ///
     /// # Panics
     ///
@@ -45,7 +45,7 @@ impl Entry {
             settings: Settings {
                 label: Prop::fixed(label),
                 path,
-                value: None,
+                state: None,
                 default: Prop::fixed(Value::Null),
                 placeholder: Prop::fixed(String::new()),
                 hidden_label: false.into(),
@@ -59,7 +59,7 @@ impl Entry {
     }
 
     /// Replaces the custom props, keeping the shared entry settings. A callback can read
-    /// [`Context::entry_value`]. A prop that replaces a shared setting fails at render time.
+    /// [`Context::entry_state`]. A prop that replaces a shared setting fails at render time.
     ///
     /// # Panics
     ///
@@ -74,29 +74,29 @@ impl Entry {
     /// Callbacks return a [`Value`]. The browser follows expressions unless the default
     /// is a callback. Every branch of a browser expression is visible to the user.
     #[must_use]
-    pub fn value(mut self, value: impl Into<Prop<Value>>) -> Self {
-        self.settings.value = Some(value.into());
+    pub fn state(mut self, state: impl Into<Prop<Value>>) -> Self {
+        self.settings.state = Some(state.into());
         self
     }
 
-    /// Sets a fallback as [`Self::value`] takes it, evaluated only for missing, null or blank values.
-    /// With a callback, the value only updates when the server renders the entry again.
+    /// Accepts the same inputs as [`Self::state`], evaluated only for missing, null or blank state.
+    /// With a callback, the state only updates when the server renders the entry again.
     #[must_use]
     pub fn default(mut self, value: impl Into<Prop<Value>>) -> Self {
         self.settings.default = value.into();
         self
     }
 
-    /// Calculates the value, including its default, in the caller's scope without rendering.
+    /// Calculates the entry's state, including its default, in the caller's scope without rendering.
     /// Each call evaluates the projection anew. It doesn't bind a subject or check visibility.
     ///
     /// # Errors
     ///
-    /// Returns any callback error, or an error if the value isn't a scalar or null.
-    pub async fn resolve_value(&self, context: &Context) -> laravel::Result<Value> {
+    /// Returns any callback error, or an error if the state isn't a scalar or null.
+    pub async fn resolve_state(&self, context: &Context) -> laravel::Result<Value> {
         let mut context = context.clone();
-        context.entry_value = None;
-        Ok(self.settings.resolve_value(&context).await?.value)
+        context.entry_state = None;
+        Ok(self.settings.resolve_state(&context).await?.state)
     }
 
     /// Sets the label. Blank text falls back to the last path segment as a field label.
@@ -221,7 +221,7 @@ impl From<Entry> for Component {
 ///     component: Entry::custom("rating", CustomComponent::new("score", ())),
 ///     maximum: 10,
 /// };
-/// let component = Component::from(score.key("review").value(4).maximum(5));
+/// let component = Component::from(score.key("review").state(4).maximum(5));
 /// ```
 #[macro_export]
 macro_rules! entry_builders {
@@ -229,8 +229,8 @@ macro_rules! entry_builders {
         $crate::component_builders!($type);
         $crate::entry_builders!(@settings $type,
             /// Overrides the schema's source with a scalar or null. The browser follows expressions unless the default is a callback.
-            value: $crate::__private::serde_json::Value,
-            /// Supplies a fallback for missing, null or blank values. A callback keeps value updates server-side.
+            state: $crate::__private::serde_json::Value,
+            /// Supplies a fallback for missing, null or blank state. A callback keeps state updates server-side.
             default: $crate::__private::serde_json::Value,
             /// Sets the label. Blank labels fall back to the last path segment.
             label: ::std::string::String,
@@ -250,16 +250,16 @@ macro_rules! entry_builders {
             open_url_in_new_tab: bool,
         );
         impl $type {
-            /// Calculates the value in the caller's scope without rendering or checking visibility.
+            /// Calculates the entry's state in the caller's scope without rendering or checking visibility.
             ///
             /// # Errors
             ///
-            /// Returns any callback error, or an error if the value isn't a scalar or null.
-            pub async fn resolve_value(
+            /// Returns any callback error, or an error if the state isn't a scalar or null.
+            pub async fn resolve_state(
                 &self,
                 context: &$crate::Context,
             ) -> $crate::__private::laravel::Result<$crate::__private::serde_json::Value> {
-                self.component.resolve_value(context).await
+                self.component.resolve_state(context).await
             }
         }
     };
@@ -280,7 +280,7 @@ macro_rules! entry_builders {
 #[derive(Clone, Debug)]
 struct Settings {
     path: String,
-    value: Option<Prop<Value>>,
+    state: Option<Prop<Value>>,
     default: Prop<Value>,
     label: Prop<String>,
     placeholder: Prop<String>,
@@ -293,10 +293,10 @@ struct Settings {
 }
 
 impl Settings {
-    async fn resolve_value(&self, context: &Context) -> laravel::Result<ResolvedValue> {
+    async fn resolve_state(&self, context: &Context) -> laravel::Result<ResolvedState> {
         let scope = &context.entry_scope;
-        let (mut value, state_path) = match (&self.value, &scope.source) {
-            (Some(value), _) => (value.resolve(context).await?, None),
+        let (mut state, state_path) = match (&self.state, &scope.source) {
+            (Some(state), _) => (state.resolve(context).await?, None),
             (_, Some(EntrySource::Data(data))) => {
                 let branch = scope
                     .path
@@ -306,28 +306,28 @@ impl Settings {
             }
             (_, Some(EntrySource::State)) => {
                 let path = join(scope.path.as_deref().unwrap_or_default(), &self.path);
-                context.entry_state(&path)
+                context.entry_state_at(&path)
             }
             (_, Some(EntrySource::Subject) | None) => (Value::Null, None),
         };
 
-        let used_default = blank(&value);
+        let used_default = blank(&state);
         if used_default {
-            value = self.default.resolve(context).await?;
-            if blank(&value) {
-                value = Value::Null;
+            state = self.default.resolve(context).await?;
+            if blank(&state) {
+                state = Value::Null;
             }
         }
-        ensure_scalar(&value)?;
+        ensure_scalar(&state)?;
 
-        Ok(ResolvedValue {
-            value,
+        Ok(ResolvedState {
+            state,
             state_path,
             used_default,
         })
     }
 
-    fn value_expression(
+    fn state_expression(
         &self,
         container: &[String],
         state_path: Option<String>,
@@ -336,9 +336,9 @@ impl Settings {
         let source = if let Some(path) = state_path {
             Node::State(path)
         } else if let Some(expression) = self
-            .value
+            .state
             .as_ref()
-            .and_then(|value| value.expression_node_at(container))
+            .and_then(|state| state.expression_node_at(container))
         {
             expression
         } else if used_default && self.default.is_expression() {
@@ -355,14 +355,14 @@ impl Settings {
     }
 
     async fn props(&self, context: &mut Context) -> laravel::Result<Props> {
-        let resolved = self.resolve_value(context).await?;
+        let resolved = self.resolve_state(context).await?;
         let mut props = Props::new();
         props
             .values
-            .insert("value".to_owned(), browser_scalar(&resolved.value));
-        context.entry_value = Some(Arc::new(resolved.value));
+            .insert("state".to_owned(), browser_scalar(&resolved.state));
+        context.entry_state = Some(Arc::new(resolved.state));
 
-        if let Some((mut source, mut fallback)) = self.value_expression(
+        if let Some((mut source, mut fallback)) = self.state_expression(
             context.container_levels(),
             resolved.state_path,
             resolved.used_default,
@@ -370,8 +370,8 @@ impl Settings {
             normalize_results(&mut source)?;
             normalize_results(&mut fallback)?;
             props.expressions.insert(
-                "value".to_owned(),
-                json!({"entryValue": [source.to_json(), fallback.to_json()]}),
+                "state".to_owned(),
+                json!({"entryState": [source.to_json(), fallback.to_json()]}),
             );
         }
 
@@ -401,8 +401,8 @@ impl Settings {
     }
 }
 
-struct ResolvedValue {
-    value: Value,
+struct ResolvedState {
+    state: Value,
     state_path: Option<String>,
     used_default: bool,
 }
@@ -410,7 +410,7 @@ struct ResolvedValue {
 fn ensure_scalar(value: &Value) -> laravel::Result<()> {
     if value.is_object() || value.is_array() {
         return Err(laravel::Error::msg(
-            "an entry value must be a string, number, boolean or null",
+            "entry state must be a string, number, boolean or null",
         ));
     }
     Ok(())

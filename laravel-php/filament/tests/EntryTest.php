@@ -6,7 +6,7 @@ use Filament\Forms\Alignment;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\State;
+use Filament\Forms\FormState;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
@@ -19,10 +19,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 
 it('resolves the value and its default once and injects the result into isolated presentation callbacks', function (): void {
-    $context = new Context(Request::create('/'), new State(['currency' => 'USD']));
+    $context = new Context(Request::create('/'), new FormState(['currency' => 'USD']));
     $values = $defaults = 0;
     $entry = TextEntry::make('price')
-        ->value(static function (Context $context) use (&$values): null {
+        ->state(static function (Context $context) use (&$values): null {
             $values++;
             $context->set('currency', 'EUR');
 
@@ -34,38 +34,38 @@ it('resolves the value and its default once and injects the result into isolated
 
             return 4.5;
         })
-        ->label(static fn (float $value, Entry $component): string => $component->getName() . ': ' . $value)
-        ->tooltip(static fn (Context $context, float $value): string => $value . ' ' . $context->getString('currency'))
-        ->inlineLabel(static fn (float $value): bool => $value > 0)
-        ->alignment(static fn (float $value): Alignment => $value > 0 ? Alignment::End : Alignment::Start);
+        ->label(static fn (float $state, Entry $component): string => $component->getName() . ': ' . $state)
+        ->tooltip(static fn (Context $context, float $state): string => $state . ' ' . $context->getString('currency'))
+        ->inlineLabel(static fn (float $state): bool => $state > 0)
+        ->alignment(static fn (float $state): Alignment => $state > 0 ? Alignment::End : Alignment::Start);
 
     expect($entry->getProps($context))->toMatchArray([
-        'label' => 'price: 4.5', 'value' => 4.5, 'tooltip' => '4.5 USD', 'inlineLabel' => true, 'alignment' => 'end',
+        'label' => 'price: 4.5', 'state' => 4.5, 'tooltip' => '4.5 USD', 'inlineLabel' => true, 'alignment' => 'end',
     ])->and($values)->toBe(1)->and($defaults)->toBe(1);
 });
 
 it('replaces settings without running earlier callbacks and preserves surrounding whitespace', function (): void {
     $replaced = static fn (): never => throw new RuntimeException('Replaced setting evaluated');
-    $entry = TextEntry::make('contact.displayName')->value($replaced)->value('  Ada  ')
+    $entry = TextEntry::make('contact.displayName')->state($replaced)->state('  Ada  ')
         ->default($replaced)->label($replaced)->label("\u{00A0}")
         ->placeholder($replaced)->placeholder('')->tooltip($replaced)->tooltip(null)->url($replaced)->url('')
         ->hiddenLabel($replaced)->hiddenLabel(false)->inlineLabel()->inlineLabel(false)
         ->alignment($replaced)->alignment(Alignment::Center)->openUrlInNewTab()->openUrlInNewTab(false);
 
     expect($entry->getProps(new Context(Request::create('/'))))->toBe([
-        'label' => 'Display name', 'value' => '  Ada  ', 'placeholder' => null, 'hiddenLabel' => false,
+        'label' => 'Display name', 'state' => '  Ada  ', 'placeholder' => null, 'hiddenLabel' => false,
         'inlineLabel' => false, 'alignment' => 'center', 'tooltip' => null, 'url' => null, 'openUrlInNewTab' => false,
     ]);
 });
 
 it('treats blank input and blank defaults as absent without dropping zero or false', function (): void {
     $context = new Context(Request::create('/'));
-    $entry = TextEntry::make('profile.name')->value(static fn (): string => "\t\u{0085}\u{3000}")->placeholder('Unknown');
+    $entry = TextEntry::make('profile.name')->state(static fn (): string => "\t\u{0085}\u{3000}")->placeholder('Unknown');
     expect($entry->default(static fn (): string => "\u{00A0}")->getProps($context))
-        ->toMatchArray(['label' => 'Name', 'value' => null, 'placeholder' => 'Unknown']);
+        ->toMatchArray(['label' => 'Name', 'state' => null, 'placeholder' => 'Unknown']);
 
-    foreach ([0, '0', false] as $value) {
-        expect($entry->default($value)->getValue($context))->toBe($value);
+    foreach ([0, '0', false] as $state) {
+        expect($entry->default($state)->getState($context))->toBe($state);
     }
 });
 
@@ -81,12 +81,12 @@ it('rejects entry names that generate blank labels at construction', function (s
 it('uses canonical indices for lists but keeps numeric-looking map keys literal', function (): void {
     $context = new Context(Request::create('/'));
     $list = Schema::make()->data(['first', 'second'])->scopeEntries($context);
-    expect(TextEntry::make('1')->getValue($list))->toBe('second');
+    expect(TextEntry::make('1')->getState($list))->toBe('second');
 
     foreach (['01', '+1', '-0', '-1', '18446744073709551616', '{first}'] as $key) {
         $entry = TextEntry::make($key);
-        expect($entry->getValue($list))->toBeNull()
-            ->and($entry->getValue(Schema::make()->data([$key => 'literal'])->scopeEntries($context)))->toBe('literal');
+        expect($entry->getState($list))->toBeNull()
+            ->and($entry->getState(Schema::make()->data([$key => 'literal'])->scopeEntries($context)))->toBe('literal');
     }
 });
 
@@ -102,15 +102,15 @@ it('reads public properties on an `ArrayAccess` subject only when the offset is 
         TextEntry::make('name')->subject($subject),
     ], new Context(Request::create('/')));
 
-    expect($nodes[0]['props']->value)->toBe('Ada')
-        ->and($nodes[1]['props']->value)->toBe('Offset');
+    expect($nodes[0]['props']->state)->toBe('Ada')
+        ->and($nodes[1]['props']->state)->toBe('Offset');
 });
 
 it('scopes value, default and presentation expressions to the same state container', function (): void {
-    $context = new Context(Request::create('/'), new State(['address' => ['city' => 'York']]), 'address');
+    $context = new Context(Request::create('/'), new FormState(['address' => ['city' => 'York']]), 'address');
     $inYork = Expression::state('city')->is('York');
     $entry = TextEntry::make('local_plan')
-        ->value(Expression::when($inYork, then: null, otherwise: 9007199254740993))
+        ->state(Expression::when($inYork, then: null, otherwise: 9007199254740993))
         ->default(Expression::when($inYork, then: 'Standard', otherwise: 'Other'))
         ->label(Expression::when($inYork, then: '', otherwise: 'Plan'))
         ->placeholder(Expression::when($inYork, then: '', otherwise: 'None'))
@@ -120,11 +120,11 @@ it('scopes value, default and presentation expressions to the same state contain
         ->url(Expression::when($inYork, then: '/plans', otherwise: null))->openUrlInNewTab($inYork);
 
     expect($entry->getProps($context))->toBe([
-        'label' => 'Local plan', 'value' => 'Standard', 'placeholder' => null, 'hiddenLabel' => true,
+        'label' => 'Local plan', 'state' => 'Standard', 'placeholder' => null, 'hiddenLabel' => true,
         'inlineLabel' => false, 'alignment' => 'end', 'tooltip' => 'Local', 'url' => '/plans', 'openUrlInNewTab' => true,
     ])->and($context->getExpressions())->toHaveKeys(['label', 'placeholder', 'hiddenLabel', 'inlineLabel', 'alignment', 'tooltip', 'url', 'openUrlInNewTab'])
         ->toHaveCount(9)
-        ->and($context->getExpressions()['value'])->toBe(['entryValue' => [
+        ->and($context->getExpressions()['state'])->toBe(['entryState' => [
             ['if' => [$inYork->toArray('address'), ['value' => null], ['value' => '9007199254740993']]],
             ['if' => [$inYork->toArray('address'), ['value' => 'Standard'], ['value' => 'Other']]],
         ]])
@@ -135,47 +135,47 @@ it('only sends an expression default for a blank server value and never evaluate
     $calls = 0;
     $context = new Context(Request::create('/'));
     $fallback = Expression::switch(Expression::state('city'), otherwise: false, cases: [['', 9007199254740993], ['York', '  ']]);
-    $entry = TextEntry::make('plan')->value(static function () use (&$calls): ?string {
+    $entry = TextEntry::make('plan')->state(static function () use (&$calls): ?string {
         return ++$calls === 1 ? null : 'Original';
     })->default($fallback);
 
-    expect($entry->getProps($context)['value'])->toBeFalse()
-        ->and($context->getExpressions()['value'])->toBe(['entryValue' => [
+    expect($entry->getProps($context)['state'])->toBeFalse()
+        ->and($context->getExpressions()['state'])->toBe(['entryState' => [
             ['value' => null],
             ['switch' => ['state' => 'city'], 'cases' => [['', ['value' => '9007199254740993']], ['York', ['value' => null]]], 'otherwise' => ['value' => false]],
         ]])
-        ->and($entry->getProps($context)['value'])->toBe('Original')
+        ->and($entry->getProps($context)['state'])->toBe('Original')
         ->and($context->getExpressions())->toBe([])
         ->and($calls)->toBe(2);
 });
 
 it('keeps a value expression on the server when its default needs a callback', function (): void {
     $context = new Context(Request::create('/'));
-    $entry = TextEntry::make('plan')->value(Expression::when(Expression::all(), then: 0, otherwise: null))
+    $entry = TextEntry::make('plan')->state(Expression::when(Expression::all(), then: 0, otherwise: null))
         ->default(static fn (): never => throw new RuntimeException('Unused default'));
 
-    expect($entry->getProps($context)['value'])->toBe(0)
+    expect($entry->getProps($context)['state'])->toBe(0)
         ->and($context->getExpressions())->toBe([]);
 });
 
-it('respects an overridden `getValue()` in the renderer and presentation callbacks', function (): void {
+it('respects an overridden `getState()` in the renderer and presentation callbacks', function (): void {
     $context = new Context(Request::create('/'));
     $entry = new class('contact') extends TextEntry
     {
-        public function getValue(Context $context): string
+        public function getState(Context $context): string
         {
             return 'Redacted';
         }
     };
-    $entry->value(Expression::when(Expression::all(), then: 'Private', otherwise: null))
-        ->tooltip(static fn (string $value): string => $value);
+    $entry->state(Expression::when(Expression::all(), then: 'Private', otherwise: null))
+        ->tooltip(static fn (string $state): string => $state);
 
-    expect($entry->getProps($context))->toMatchArray(['value' => 'Redacted', 'tooltip' => 'Redacted'])
+    expect($entry->getProps($context))->toMatchArray(['state' => 'Redacted', 'tooltip' => 'Redacted'])
         ->and($context->getExpressions())->toBe([]);
 });
 
 it('rejects a non-scalar result before sending an unselected expression branch', function (): void {
-    TextEntry::make('plan')->value(Expression::when(Expression::all(), then: 'Basic', otherwise: ['private']))
+    TextEntry::make('plan')->state(Expression::when(Expression::all(), then: 'Basic', otherwise: ['private']))
         ->getProps(new Context(Request::create('/')));
 })->throws(LogicException::class, 'An entry value must be a string, finite number, boolean or null.');
 
@@ -186,16 +186,16 @@ it('inherits a layout subject and keeps named children and methods on the entry'
                 ->schema([Text::make('Verified')])
                 ->slot('afterContent', static fn (Entry $component): array => [Text::make($component->getName())])
                 ->methods(['preview' => Method::make(static fn (stdClass $subject): string => $subject->profile['name'])]),
-            TextEntry::make('profile.name')->value(null)->placeholder('No name')
-                ->tooltip(static fn (?string $value): ?string => $value),
+            TextEntry::make('profile.name')->state(null)->placeholder('No name')
+                ->tooltip(static fn (?string $state): ?string => $state),
         ]),
     ])])->register();
 
     $this->get('/admin/account', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schema.0.props.value', 'Ada')
+        ->assertJsonPath('props.page.schema.0.schema.0.props.state', 'Ada')
         ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.content', 'profile.name')
         ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.content', 'Verified')
-        ->assertJsonPath('props.page.schema.0.schema.1.props.value', null)
+        ->assertJsonPath('props.page.schema.0.schema.1.props.state', null)
         ->assertJsonPath('props.page.schema.0.schema.1.props.tooltip', null)
         ->assertDontSee('Private');
     $this->postJson('/admin/account', ['component' => 'contact', 'method' => 'preview'])->assertOk()->assertJsonPath('result', 'Ada');
@@ -205,17 +205,17 @@ it('reads the current projection in visibility, slot, body and sibling callbacks
     $name = TextEntry::make('name')->default('Unassigned');
     $schema = Schema::make()->dataPath('profile')->components([
         Section::make('User')->subject((object) ['profile' => ['name' => 'Ada']])->schema([
-            $name->visible(static fn (Context $context, Entry $component): bool => $component->getValue($context) === 'Ada')
-                ->slot('beforeContent', static fn (Entry $component, Context $context): array => [Text::make('For ' . $component->getValue($context))])
-                ->schema(static fn (Context $context): array => [Text::make('By ' . $name->getValue($context))]),
-            Text::make(static fn (Context $context): string => 'Owner: ' . $name->getValue($context))
+            $name->visible(static fn (Context $context, Entry $component): bool => $component->getState($context) === 'Ada')
+                ->slot('beforeContent', static fn (Entry $component, Context $context): array => [Text::make('For ' . $component->getState($context))])
+                ->schema(static fn (Context $context): array => [Text::make('By ' . $name->getState($context))]),
+            Text::make(static fn (Context $context): string => 'Owner: ' . $name->getState($context))
                 ->subject((object) ['profile' => ['name' => 'Grace']]),
-            TextEntry::make('name')->hidden()->value(static fn (): never => throw new RuntimeException('Hidden value evaluated')),
+            TextEntry::make('name')->hidden()->state(static fn (): never => throw new RuntimeException('Hidden value evaluated')),
         ]),
     ]);
 
     $children = Schema::render($schema, new Context(Request::create('/')))[0]['schema'];
-    expect($children[0]['props']->value)->toBe('Ada')
+    expect($children[0]['props']->state)->toBe('Ada')
         ->and($children[0]['schema'][0]['schema'][0]['props']->content)->toBe('For Ada')
         ->and($children[0]['schema'][1]['props']->content)->toBe('By Ada')
         ->and($children[1]['props']->content)->toBe('Owner: Grace')
@@ -241,13 +241,13 @@ it('isolates dynamic body and slot schemas and resets the prefix for new data', 
 
     $nodes = Schema::render($schema, new Context(Request::create('/')));
     $details = $nodes[0]['schema'][0]['schema'];
-    expect($details[0]['schema'][0]['props']->value)->toBe('Contact')
-        ->and($details[1]['schema'][0]['props']->value)->toBe('Owner')
+    expect($details[0]['schema'][0]['props']->state)->toBe('Contact')
+        ->and($details[1]['schema'][0]['props']->state)->toBe('Owner')
         ->and($details[1]['schema'][0]['props']->inlineLabel)->toBeTrue()
-        ->and($details[2]['props']->value)->toBe('New root')
+        ->and($details[2]['props']->state)->toBe('New root')
         ->and($details[2]['props']->inlineLabel)->toBeFalse()
-        ->and($nodes[1]['schema'][0]['props']->value)->toBeNull()
-        ->and($nodes[2]['props']->value)->toBe('Owner');
+        ->and($nodes[1]['schema'][0]['props']->state)->toBeNull()
+        ->and($nodes[2]['props']->state)->toBe('Owner');
 });
 
 it('clears inherited entry settings when rendering a standalone form from a scoped context', function (): void {
@@ -255,9 +255,9 @@ it('clears inherited entry settings when rendering a standalone form from a scop
     $name = TextEntry::make('name');
     $nodes = Schema::render([Form::make('edit')->schema([$name]), $name], $context);
 
-    expect($nodes[0]['schema'][0]['props']->value)->toBeNull()
+    expect($nodes[0]['schema'][0]['props']->state)->toBeNull()
         ->and($nodes[0]['schema'][0]['props']->inlineLabel)->toBeFalse()
-        ->and($nodes[1]['props']->value)->toBe('Outside')
+        ->and($nodes[1]['props']->state)->toBe('Outside')
         ->and($nodes[1]['props']->inlineLabel)->toBeTrue();
 });
 
@@ -273,7 +273,7 @@ it('switches between the subject, schema data and shown state without changing f
                 $name,
                 TextEntry::make('secret')->default('Withheld'),
                 TextEntry::make('name')->default(static fn (): never => throw new RuntimeException('Unused default')),
-                TextEntry::make('name')->value(null)->default('Override'),
+                TextEntry::make('name')->state(null)->default('Override'),
             ]),
             Section::make('Data')->schema(Schema::make()->fromState()->data(['name' => 'Fixed'])->components([$name])),
             Section::make('Subject')->schema(Schema::make()->fromState(false)->components([$name])),
@@ -282,15 +282,15 @@ it('switches between the subject, schema data and shown state without changing f
     $node = Schema::render([$form], new Context(Request::create('/')))[0];
     $preview = $node['schema'][1]['schema'];
     expect((array) $node['props']['state'])->toBe(['profile.name' => 'Draft'])
-        ->and($preview[0]['props']->value)->toBe('Draft')
-        ->and($preview[0]['expressions']->value)->toBe(['entryValue' => [['state' => 'profile.name'], ['value' => null]]])
-        ->and($preview[1]['props']->value)->toBe('Withheld')
-        ->and($preview[2]['props']->value)->toBe('Draft')
+        ->and($preview[0]['props']->state)->toBe('Draft')
+        ->and($preview[0]['expressions']->state)->toBe(['entryState' => [['state' => 'profile.name'], ['value' => null]]])
+        ->and($preview[1]['props']->state)->toBe('Withheld')
+        ->and($preview[2]['props']->state)->toBe('Draft')
         ->and($preview[2])->not->toHaveKey('expressions')
-        ->and($preview[3]['props']->value)->toBe('Override')
+        ->and($preview[3]['props']->state)->toBe('Override')
         ->and($preview[3])->not->toHaveKey('expressions')
-        ->and($node['schema'][2]['schema'][0]['props']->value)->toBe('Fixed')
-        ->and($node['schema'][3]['schema'][0]['props']->value)->toBe('Original')
+        ->and($node['schema'][2]['schema'][0]['props']->state)->toBe('Fixed')
+        ->and($node['schema'][3]['schema'][0]['props']->state)->toBe('Original')
         ->and($node['schema'][3]['schema'][0]['props']->inlineLabel)->toBeTrue();
 });
 
@@ -301,13 +301,13 @@ it('excludes withheld item selectors and undeclared item data from entry express
     ])->schema([
         Repeater::make('notes')->recordIdentity()->schema([TextInput::make('body')]),
         Repeater::make('hidden')->recordIdentity()->hidden()->schema([TextInput::make('body')]),
-        TextEntry::make('owner')->value(Expression::state('notes.0.owner')->isFilled()),
-        TextEntry::make('selector')->value(Expression::state('hidden.0._record')->isFilled()),
+        TextEntry::make('owner')->state(Expression::state('notes.0.owner')->isFilled()),
+        TextEntry::make('selector')->state(Expression::state('hidden.0._record')->isFilled()),
     ]);
 
     $nodes = Schema::render([$form], new Context(Request::create('/')))[0]['schema'];
-    expect($nodes[2]['props']->value)->toBeFalse()
-        ->and($nodes[3]['props']->value)->toBeFalse();
+    expect($nodes[2]['props']->state)->toBeFalse()
+        ->and($nodes[3]['props']->state)->toBeFalse();
 });
 
 it('reads custom item identities as literal keys in browser state and entry expressions', function (): void {
@@ -319,34 +319,34 @@ it('reads custom item identities as literal keys in browser state and entry expr
         }
     };
     $form = Form::make('edit')->fillUsing(static fn (): array => ['tasks' => [['@odata.id' => 'Tasks(7)']]])
-        ->schema([$tasks->schema([TextEntry::make('saved')->value(Expression::state('@odata.id')->is('Tasks(7)'))])]);
+        ->schema([$tasks->schema([TextEntry::make('saved')->state(Expression::state('@odata.id')->is('Tasks(7)'))])]);
 
     $node = Schema::render([$form], new Context(Request::create('/')))[0];
     expect($node['props']['state']->{'tasks.0.@odata.id'})->toBe('Tasks(7)')
-        ->and($node['schema'][0]['schema'][0]['schema'][0]['props']->value)->toBeTrue();
+        ->and($node['schema'][0]['schema'][0]['schema'][0]['props']->state)->toBeTrue();
 });
 
 it('does not read raw or partially resolved fields while building schemas or deciding visibility', function (): void {
     $city = TextEntry::make('city');
     $secret = TextEntry::make('secret');
     $fallback = TextEntry::make('city')->default(Expression::when(Expression::state('secret')->isFilled(), 'Known', 'Missing'));
-    $details = static fn (Context $context): array => [Text::make($city->getValue($context) ?? 'Pending')];
+    $details = static fn (Context $context): array => [Text::make($city->getState($context) ?? 'Pending')];
     $form = Form::make('edit')->fillUsing(static fn (): array => ['city' => 'Bath', 'secret' => 'Private'])
         ->schema(Schema::make()->fromState()->components([
             Section::make('Before')->schema($details),
             TextInput::make('city'),
             TextInput::make('secret')->hidden(),
             Section::make('After')->schema($details),
-            TextInput::make('district')->visible(static fn (Context $context): bool => $secret->getValue($context) !== null),
+            TextInput::make('district')->visible(static fn (Context $context): bool => $secret->getState($context) !== null),
             $city,
-            TextInput::make('region')->visible(static fn (Context $context): bool => $fallback->getValue($context) === 'Known'),
+            TextInput::make('region')->visible(static fn (Context $context): bool => $fallback->getState($context) === 'Known'),
         ]));
 
     $nodes = Schema::render([$form], new Context(Request::create('/')))[0]['schema'];
     expect($nodes[0]['schema'][0]['props']->content)->toBe('Pending')
         ->and($nodes[3]['schema'][0]['props']->content)->toBe('Pending')
         ->and($nodes[4]['hidden'] ?? false)->toBeTrue()
-        ->and($nodes[5]['props']->value)->toBe('Bath')
+        ->and($nodes[5]['props']->state)->toBe('Bath')
         ->and($nodes[6]['props']->name)->toBe('region');
 
     $submitted = null;
@@ -362,7 +362,7 @@ it('does not read raw or partially resolved fields while building schemas or dec
 
 it('starts independent form scopes and keeps item paths separate from state, method keys and partial renders', function (): void {
     $name = TextEntry::make('name')->key('summary')->methods([
-        'read' => Method::make(static fn (Context $context, Entry $component): string => $component->getValue($context)),
+        'read' => Method::make(static fn (Context $context, Entry $component): string => $component->getState($context)),
     ]);
     $items = Repeater::make('rows')->schema(static fn (Context $context): Schema => Schema::make()
         ->dataPath('contacts.' . $context->getItemIndex())->components([
@@ -377,7 +377,7 @@ it('starts independent form scopes and keeps item paths separate from state, met
     ]))])->register();
 
     $this->get('/admin/account', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.value', null)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.state', null)
         ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.inlineLabel', false)
         ->assertDontSee('Private');
 
@@ -386,16 +386,16 @@ it('starts independent form scopes and keeps item paths separate from state, met
         ->assertOk()->assertJsonPath('result', 'Ada');
     $response = $this->postJson('/admin/account', ['component' => 'edit', 'method' => 'afterStateUpdated', 'updated' => ['rows.b.name'], 'state' => $state])
         ->assertOk()->assertJsonMissingPath('schema');
-    expect($response->json('nodes')['edit.rows.b.summary']['props']['value'])->toBe('Grace')
-        ->and($response->json('nodes')['edit.rows.b.preview']['props']['value'])->toBe('Draft')
-        ->and($response->json('nodes')['edit.rows.b.preview']['expressions']['value'])->toBe(['entryValue' => [['state' => 'rows.b.name'], ['value' => null]]]);
+    expect($response->json('nodes')['edit.rows.b.summary']['props']['state'])->toBe('Grace')
+        ->and($response->json('nodes')['edit.rows.b.preview']['props']['state'])->toBe('Draft')
+        ->and($response->json('nodes')['edit.rows.b.preview']['expressions']['state'])->toBe(['entryState' => [['state' => 'rows.b.name'], ['value' => null]]]);
 });
 
 it('uses each item schema for `deletable()` and `duplicable()` when rendering and checking methods', function (): void {
     $locked = TextEntry::make('locked');
     $rows = Repeater::make('rows')
-        ->deletable(static fn (Context $context): bool => $locked->getValue($context) === false)
-        ->duplicable(static fn (Context $context): bool => $locked->getValue($context) === true)
+        ->deletable(static fn (Context $context): bool => $locked->getState($context) === false)
+        ->duplicable(static fn (Context $context): bool => $locked->getState($context) === true)
         ->schema(static fn (Context $context): Schema => Schema::make()->dataPath('permissions.' . $context->getItemIndex())
             ->components([TextInput::make('name'), $locked]));
     Panel::make('admin')->pages([Page::make('account')->schema([
@@ -418,9 +418,9 @@ it('uses each item schema for `deletable()` and `duplicable()` when rendering an
 it('rejects containers, records and non-finite entry values', function (string $source): void {
     $entry = match ($source) {
         'data' => TextEntry::make('profile'),
-        'model' => TextEntry::make('profile')->value(new class extends Model {}),
+        'model' => TextEntry::make('profile')->state(new class extends Model {}),
         'collection' => TextEntry::make('profile')->default(collect(['secret' => 'Private'])),
-        'callback' => TextEntry::make('profile')->value(static fn (): object => (object) ['secret' => 'Private']),
+        'callback' => TextEntry::make('profile')->state(static fn (): object => (object) ['secret' => 'Private']),
         'default' => TextEntry::make('profile')->default(INF),
     };
 

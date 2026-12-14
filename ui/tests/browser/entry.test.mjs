@@ -7,12 +7,12 @@ import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
-function entry(label, value, settings = {}) {
+function entry(label, state, settings = {}) {
     return {
         type: 'text-entry',
         props: {
             label,
-            value,
+            state,
             placeholder: 'Unknown',
             hiddenLabel: false,
             inlineLabel: false,
@@ -225,21 +225,21 @@ test('entries preview the current field without a request or a second submitted 
                 {
                     ...entry('Preview', '3'),
                     expressions: {
-                        value: { entryValue: [rating, { value: null }] },
+                        state: { entryState: [rating, { value: null }] },
                     },
                 },
                 {
                     ...entry('Score', '3', { maximum: 5 }),
                     type: 'score',
                     expressions: {
-                        value: { entryValue: [rating, { value: 0 }] },
+                        state: { entryState: [rating, { value: 0 }] },
                     },
                 },
                 {
                     ...entry('Verdict', 'Review'),
                     expressions: {
-                        value: {
-                            entryValue: [
+                        state: {
+                            entryState: [
                                 {
                                     if: [
                                         { gt: [rating, { value: 3 }] },

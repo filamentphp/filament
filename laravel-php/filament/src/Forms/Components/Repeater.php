@@ -212,7 +212,7 @@ class Repeater extends Field
 
         foreach (['deletable' => $this->isDeletable, 'duplicable' => $this->isDuplicable] as $name => $setting) {
             if ($setting !== true) {
-                $props[$name] = $this->evaluateBoolean($setting, $context, $name, ['value' => $context->get('../')]);
+                $props[$name] = $this->evaluateBoolean($setting, $context, $name, ['state' => $context->get('../')]);
             }
         }
 
@@ -299,8 +299,8 @@ class Repeater extends Field
         return (bool) match ($operation) {
             'add' => $this->evaluateBoolean($this->isAddable, $context->inside('')) && (! $isBetween || $this->evaluateBoolean($this->canAddBetween, $context->inside(''))),
             'reorder' => $this->evaluateBoolean($this->isReorderable, $context->inside('')),
-            'delete' => $itemContext !== null && $this->evaluateBoolean($this->isDeletable, $itemContext, parameters: ['value' => $itemContext->get('../')]),
-            'duplicate' => $itemContext !== null && $this->evaluateBoolean($this->isDuplicable, $itemContext, parameters: ['value' => $itemContext->get('../')]),
+            'delete' => $itemContext !== null && $this->evaluateBoolean($this->isDeletable, $itemContext, parameters: ['state' => $itemContext->get('../')]),
+            'duplicate' => $itemContext !== null && $this->evaluateBoolean($this->isDuplicable, $itemContext, parameters: ['state' => $itemContext->get('../')]),
             default => false,
         };
     }

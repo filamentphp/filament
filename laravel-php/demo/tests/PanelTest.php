@@ -58,7 +58,10 @@ it('runs live hooks, displays native validation errors and reloads session-backe
         'component' => 'settings', 'method' => 'afterStateUpdated', 'updated' => ['site_name'],
         'old' => ['site_name' => 'Acme Studio'],
         'state' => ['site_name' => 'North Studio', 'slug' => 'acme-studio', 'support_email' => 'hello@example.com'],
-    ])->assertOk()->assertJsonPath('state.slug', 'north-studio')->assertJsonPath('schema.3.props.content', 'Preview: North Studio');
+    ])->assertOk()->assertJsonPath('state.slug', 'north-studio')
+        ->assertJsonPath('schema.3.props.state', 'North Studio')
+        ->assertJsonPath('schema.3.expressions.state.entryState.0.state', 'site_name')
+        ->assertJsonPath('schema.4.props.state', 'Customers can contact you by email.');
 
     $this->postJson('/admin/site', [
         'component' => 'settings', 'method' => 'submit',
@@ -86,6 +89,9 @@ it('runs live hooks, displays native validation errors and reloads session-backe
         'component' => 'settings', 'method' => 'submit',
         'state' => ['site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => '', 'support_phone' => '+44 20 7946 0000'],
     ])->assertOk()->assertJsonPath('submitted.state.support_phone', '+44 20 7946 0000')
+        ->assertJsonPath('submitted.schema.4.props.state', null)
+        ->assertJsonPath('submitted.schema.4.props.placeholder', 'Customers can contact you by phone.')
+        ->assertJsonMissingPath('submitted.state.contact_method')
         ->assertSessionHas('site-settings.support_phone', '+44 20 7946 0000');
 });
 
