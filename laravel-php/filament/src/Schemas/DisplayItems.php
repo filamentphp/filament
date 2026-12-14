@@ -19,7 +19,7 @@ class DisplayItems
     /** @var Items */
     public private(set) array $items = [];
 
-    protected ?string $previewPath = null;
+    public protected(set) ?string $previewPath = null;
 
     /** @var array<string, mixed> | null */
     public ?array $props = null;

@@ -16,6 +16,7 @@ export type {
     FormValue,
     HeadingLevel,
     HiddenSchemaComponent,
+    LocalItems,
     MethodResponse,
     NavigationItem,
     Page,
@@ -39,6 +40,7 @@ export type {
 } from '../core/contract'
 export { Select, type SelectProps } from './select'
 export { useComponentMethod, useField } from './component-methods'
+export type { ItemEdit } from './local-items'
 export { useClipboard } from './clipboard'
 export { type ComponentRenderer, registerComponents } from './components'
 export { evaluate } from '../core/expression'

@@ -40,6 +40,11 @@ class Tree
         return $this->itemCount;
     }
 
+    public function hasCollections(): bool
+    {
+        return $this->itemLimits !== [];
+    }
+
     public function exceedsSharedItemLimit(string $path, FormState $state): bool
     {
         return isset($this->itemLimits[$path]) && count($this->byPath[$path]) > 1
@@ -47,7 +52,7 @@ class Tree
     }
 
     /** @param list<Component> | Schema $components */
-    public function __construct(array | Schema $components, Context $context, FormState $state, string $root = '', protected bool $isDisabled = false, protected int $itemLimit = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null)
+    public function __construct(array | Schema $components, Context $context, FormState $state, string $root = '', protected bool $isDisabled = false, protected int $itemLimit = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null, protected bool $isItemTemplate = false)
     {
         $schema = Schema::from($components);
         $container = $entryFields === null ? '' : $context->getContainer();
@@ -75,7 +80,7 @@ class Tree
 
                 if ($owners !== []) {
                     foreach ($owners as $entry) {
-                        if ($entry->component instanceof Field && $entry->component->getItemSchema() !== null) {
+                        if ($entry->isCollectionField()) {
                             continue 2;
                         }
                     }
@@ -255,7 +260,7 @@ class Tree
     public function getEntryItemKeys(Context $context, string $path): array
     {
         foreach ($this->byPath[$path] ?? [] as $entry) {
-            if ($entry->component instanceof Field && $entry->component->getItemSchema() !== null && ! $entry->isServerHidden($context, $context->state)) {
+            if ($entry->isCollectionField() && ! $entry->isServerHidden($context, $context->state)) {
                 return array_map(static fn (ResolvedComponent $child): string => (string) $child->component->getKey(), $this->children[$entry->location] ?? []);
             }
         }
@@ -375,6 +380,10 @@ class Tree
 
         $props = $display->props ?? $component->getProps($here);
         $expressions = $here->getExpressions();
+
+        if (isset($display->previewPath) && ($this->entryFields ?? $this)->isItemTemplate) {
+            $props['itemsFrom'] = $display->previewPath;
+        }
 
         if ($component instanceof Field) {
             $props['name'] = $entry->path;

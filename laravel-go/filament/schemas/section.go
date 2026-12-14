@@ -120,6 +120,16 @@ func (s *Section) Footer[V []filament.Component | *filament.Schema | func(ctx *f
 	return s.Slot("footer", schema)
 }
 
+// LocalItemSupport allows sections whose presentation the browser can resolve.
+func (s *Section) LocalItemSupport() filament.LocalItemSupport {
+	if filament.HasCallbacks(s.heading, s.description, s.headingLevel, s.aside,
+		s.collapsible, s.collapsed, s.collapsePersistenceKey) {
+		return filament.LocalItemSupport{}
+	}
+
+	return filament.LocalItemSupport{Component: s}
+}
+
 // Node returns the section's type.
 func (s *Section) Node() filament.Node {
 	return filament.Node{Type: "section"}

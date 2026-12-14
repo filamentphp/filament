@@ -20,6 +20,8 @@ type tree struct {
 	entries []entry
 	// Display rows resolve separately but preview fields from the original tree.
 	source *tree
+	// Only the synthetic tree annotates previews with their editable source.
+	template *itemTemplate
 	// rootKeys is the levels of the absolute key that the tree's keys start
 	// from, which a relative key with a leading `/` starts from.
 	rootKeys []string

@@ -306,6 +306,34 @@ abstract class Component
         return $this->schema instanceof Closure;
     }
 
+    /** Only opt in when every item can reuse the same render without calling application code. */
+    public function supportsLocalItems(bool $fromState): bool
+    {
+        return false;
+    }
+
+    protected function hasFixedItemSettings(): bool
+    {
+        if ($this->subjectBinding !== null || $this->relationship !== null || $this->slots !== [] || $this->methods !== [] || $this->isHidden === true || $this->isDisabled !== false) {
+            return false;
+        }
+
+        // Reject new callback settings by default. The template never runs hooks, form
+        // loads or submission. Fields check their fill and default settings separately.
+        $settings = get_object_vars($this);
+        unset($settings['afterStateUpdated'], $settings['fillUsing'], $settings['submitUsing']);
+
+        if ($this instanceof Field) {
+            unset(
+                $settings['default'], $settings['rules'], $settings['validationMessages'], $settings['validationAttribute'],
+                $settings['isValidated'], $settings['isSubmitted'], $settings['isSubmittedWhenHidden'], $settings['isSubmittedWhenDisabled'],
+                $settings['rendersOnly'], $settings['rendersOnlyItself'],
+            );
+        }
+
+        return ! array_any($settings, static fn (mixed $setting): bool => $setting instanceof Closure);
+    }
+
     /** @param array<string, mixed> $parameters */
     public function getSchema(?Context $context = null, array $parameters = []): Schema
     {

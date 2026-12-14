@@ -98,6 +98,20 @@ impl<const N: usize> From<[TableColumn; N]> for Prop<Vec<TableColumn>> {
 }
 
 impl Prop<Vec<TableColumn>> {
+    // Headers aren't browser expressions, even when the cells below them are.
+    pub(crate) fn has_fixed_headers(&self) -> bool {
+        self.value().is_some_and(|columns| {
+            columns.iter().all(|column| {
+                column.label.value().is_some()
+                    && column.hidden_header_label.value().is_some()
+                    && column.required.value().is_some()
+                    && column.wrap_header.value().is_some()
+                    && column.alignment.value().is_some()
+                    && column.width.value().is_some()
+            })
+        })
+    }
+
     pub(crate) fn validate_item_schema(
         &self,
         components: usize,

@@ -62,6 +62,12 @@ class TableColumn
         return $this;
     }
 
+    /** @internal */
+    public function supportsLocalItems(): bool
+    {
+        return static::class === self::class && ! array_any(get_object_vars($this), static fn (mixed $setting): bool => $setting instanceof Closure);
+    }
+
     /**
      * @param  array<string, mixed>  $parameters
      * @return array<string, mixed>

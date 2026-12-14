@@ -134,7 +134,9 @@ Form::new("edit")
     ])
 ```
 
-The preview follows the repeater's ordered keys, including nested repeaters. Adding, deleting or reordering rows refreshes the preview on the server. Direct text previews follow edits in the browser. Only declared fields available to the browser supply preview values. The preview doesn't bind submitted rows as subjects or add fields to the submission. Treat form state and item keys as untrusted, never as permission to load a record.
+The preview follows the repeater's ordered keys, including nested repeaters. Direct text previews follow edits in the browser. When [editing items without a request](../forms/repeater#editing-items-without-a-request), the browser also updates the preview's rows. Use a fixed schema with `TextEntry` and nested `RepeatableEntry` components and a fixed item limit large enough for the source repeater. Overriding the collection's `state()` or supplying fallback rows with `default()` keeps list edits on the server.
+
+Only declared fields available to the browser supply preview values. The preview doesn't bind submitted rows as subjects or add fields to the submission. Treat form state and item keys as untrusted, never as permission to load a record.
 
 ## Displaying related records
 

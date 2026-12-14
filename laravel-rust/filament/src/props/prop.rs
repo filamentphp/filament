@@ -68,6 +68,11 @@ impl<T: Clone + Send + 'static> Prop<T> {
         matches!(self.0, Inner::Expression(..))
     }
 
+    /// Whether a browser-facing setting needs no application callback.
+    pub(crate) fn is_local(&self) -> bool {
+        !matches!(self.0, Inner::Using(_))
+    }
+
     /// The setting's [`Expression`] as the browser receives it, with state paths absolute for a
     /// component in the container with the state path levels `container`, or `None`.
     pub(crate) fn expression_at(&self, container: &[String]) -> Option<Value> {

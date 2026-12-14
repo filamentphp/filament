@@ -124,8 +124,10 @@ pub(super) fn repeatable() -> Page {
             Schema::new([
                 Component::from(
                     Repeater::new("teams")
+                        .label(when(state("teams").is_filled(), "Teams", "Groups"))
+                        .renders_only_itself(true)
                         .table([TableColumn::new("Team").mark_as_required(true)])
-                        .schema([TextInput::new("name")]),
+                        .schema([TextInput::new("name").required(true)]),
                 ),
                 RepeatableEntry::new("teams")
                     .table([TableColumn::new("Team")])

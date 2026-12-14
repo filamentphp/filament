@@ -26,6 +26,16 @@ Use [`columns()` and `gap()`](../03-schemas/01-overview.md#configuring-the-layou
 
 Users can add, delete, duplicate and reorder items with buttons. Drag-and-drop ordering is not implemented yet. Use a [repeatable entry](../05-infolists/02-repeatable-entry.md) to display a read-only list, grid or table, including a [preview of the repeater](../05-infolists/02-repeatable-entry.md#previewing-a-repeater).
 
+## Editing items without a request
+
+In a fixed form like the example above, Filament sends the item layout and defaults with the page so the browser can add, insert, duplicate, delete and reorder items without a request. This also works with nested repeaters, `simple()`, fixed tables, sections, text inputs, selects and matching `fromState()` previews. You can use browser [expressions](../03-schemas/02-expressions.md) for settings such as labels, select options and per-item buttons. The initial page includes an example of each item even when the repeater starts empty, so keep defaults and options suitable for the browser.
+
+Local edits follow the same [hook timing](05-live-updates.md#running-a-hook-when-a-field-changes) as other non-live changes. `afterStateUpdated()` waits for the next live update, writing method or submission. Call `live()` on the repeater itself if its buttons should make a request immediately. A live field inside an item doesn't make the repeater live.
+
+Filament checks the whole form. Unsupported [custom fields](01-overview.md#supporting-local-repeater-edits), named slots, shared field paths, server-hidden or disabled fields, bound subjects, record identities, persistence and a repeater's `fillUsing()` keep item changes on the server. So do server searches and callbacks for schemas, labels, button permissions or limits. You can still use the form's `fillUsing()` and `submitUsing()` to load and save data.
+
+If only an item field's default or fill transformation needs the server, the browser can still remove and reorder existing items unless a repeatable preview needs the item layout. [Item limits](#limiting-processed-items) still apply. Validation and saving still run on the server.
+
 ## Choosing each item's fields
 
 Pass a callback to `schema()` to choose fields from the current item's values. Make controlling fields live to show changes immediately:
@@ -235,7 +245,7 @@ Repeater::make('members')
 
 In per-item callbacks, `$subject` and `$parentSubject` refer to the item's bound record and its parent. `$state` still contains the whole repeater's current value; use `$context->get()` to read the current item's fields.
 
-The browser hides the buttons for changes these settings don't allow, and the server evaluates them again for each request, so a request that makes one anyway changes nothing. They control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so validate them there, such as their count, when a rule must hold for the saved data.
+The browser hides the buttons for changes these settings don't allow. When a button sends a request, the server checks the setting again. These settings control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so validate them there, such as their count, when a rule must hold for the saved data.
 
 ## Inserting items between others
 
@@ -249,7 +259,7 @@ Repeater::make('members')
     ->addBetweenActionLabel('Add a member here');
 ```
 
-The new item gets its fields' defaults, and the repeater's `afterStateUpdated()` hook runs, as for an item added at the end. Adding between items needs `addable()` too, and stops at the repeater's item limit.
+The new item gets its fields' defaults, and the repeater's `afterStateUpdated()` hook follows the same [timing](#editing-items-without-a-request) as for an item added at the end. Adding between items needs `addable()` too, and stops at the repeater's item limit.
 
 <DynamicSetting language="php" methods="addBetween() addBetweenActionLabel()" expressions="browser" />
 

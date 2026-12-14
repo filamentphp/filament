@@ -10,7 +10,7 @@ use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasItemLimit;
 use Filament\Schemas\Concerns\HasTable;
-use Filament\Schemas\Contracts\HasDisplayItems;
+use Filament\Schemas\Contracts\PreviewsLocalItems;
 use Filament\Schemas\DisplayItems;
 use Generator;
 use Illuminate\Support\LazyCollection;
@@ -21,7 +21,7 @@ use LogicException;
  *
  * @phpstan-type Source iterable<array-key, object | array<array-key, mixed>>
  */
-class RepeatableEntry extends Component implements HasDisplayItems
+class RepeatableEntry extends Component implements PreviewsLocalItems
 {
     use HasEntryName;
     use HasItemLimit;
@@ -46,6 +46,12 @@ class RepeatableEntry extends Component implements HasDisplayItems
     public function getType(): string
     {
         return 'repeatable-entry';
+    }
+
+    public function supportsLocalItems(bool $fromState): bool
+    {
+        return static::class === self::class && $fromState && ! $this->hasState && $this->default === null
+            && $this->hasFixedItemSettings() && $this->hasFixedTable();
     }
 
     public function getItemType(): string

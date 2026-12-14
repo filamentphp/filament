@@ -1265,6 +1265,10 @@
                 "contained": {
                     "type": "boolean"
                 },
+                "itemsFrom": {
+                    "type": "string",
+                    "description": "In an item template only, the absolute path of the collection being previewed."
+                },
                 "table": {
                     "anyOf": [
                         {
@@ -1359,6 +1363,10 @@
                 },
                 "submitActionLabel": {
                     "type": "string"
+                },
+                "localItems": {
+                    "$ref": "#/definitions/LocalItems",
+                    "description": "Absent when structural edits need a server render."
                 }
             },
             "required": [
@@ -1367,6 +1375,54 @@
             ],
             "additionalProperties": false,
             "description": "The `props` of a `form` component. Its fields are in its `schema`."
+        },
+        "LocalItems": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "number",
+                    "description": "Maximum number of items across the form, including nested items."
+                },
+                "fields": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                            "limit": {
+                                "type": "number"
+                            },
+                            "add": {
+                                "type": "boolean"
+                            }
+                        },
+                        "required": [
+                            "limit",
+                            "add"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "Absolute collection paths, with `__fi__` in place of each enclosing item key."
+                },
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "Without a template only existing rows can be removed or reordered."
+                },
+                "state": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    }
+                }
+            },
+            "required": [
+                "limit",
+                "fields"
+            ],
+            "additionalProperties": false,
+            "description": "A fixed form with one example row per collection. Never part of submitted state."
         },
         "TextInputFieldProps": {
             "type": "object",
@@ -1917,7 +1973,8 @@
                     "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
                 },
                 "addActionLabel": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "An empty string uses “Add to” and the current expression-driven field label."
                 },
                 "addable": {
                     "type": "boolean",
@@ -1967,7 +2024,7 @@
                 "simple"
             ],
             "additionalProperties": false,
-            "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add` with `{}`, or `{ after }` to add an item right after another, `delete` and `duplicate` with `{ item }`, and `reorder` with `{ items }`, which holds every key once. The server checks whether each is allowed again, and changes nothing when it isn't."
+            "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add` with `{}`, or `{ after }` to add an item right after another, `delete` and `duplicate` with `{ item }`, and `reorder` with `{ items }`, which holds every key once. The server checks button permissions when handling these methods. Non-live repeaters can apply equivalent edits locally when the form supplies `localItems`."
         },
         "RepeaterItemProps": {
             "type": "object",

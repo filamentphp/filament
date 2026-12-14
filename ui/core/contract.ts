@@ -290,6 +290,8 @@ export interface EntryProps extends EntryLabelProps {
 /** A collection of keyed `repeatable-item` schemas, without the underlying records. */
 export interface RepeatableEntryProps extends EntryLabelProps {
     contained: boolean
+    /** In an item template only, the absolute path of the collection being previewed. */
+    itemsFrom?: string
     /** One heading per immediate component in the item schema, including hidden cells. */
     table: TableColumn[] | null
 }
@@ -315,6 +317,19 @@ export interface FormProps {
     /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
     submitActionLabel: string
+    /** Absent when structural edits need a server render. */
+    localItems?: LocalItems
+}
+
+/** A fixed form with one example row per collection. Never part of submitted state. */
+export interface LocalItems {
+    /** Maximum number of items across the form, including nested items. */
+    limit: number
+    /** Absolute collection paths, with `__fi__` in place of each enclosing item key. */
+    fields: Record<string, { limit: number; add: boolean }>
+    /** Without a template only existing rows can be removed or reordered. */
+    schema?: SchemaComponent[]
+    state?: Record<string, FormValue>
 }
 
 /**
@@ -506,9 +521,11 @@ export type SelectPluralMessage = Partial<
  * writing methods change the items: `add` with `{}`, or `{ after }` to add an
  * item right after another, `delete` and `duplicate` with `{ item }`, and
  * `reorder` with `{ items }`, which holds every key once. The server checks
- * whether each is allowed again, and changes nothing when it isn't.
+ * button permissions when handling these methods. Non-live repeaters can
+ * apply equivalent edits locally when the form supplies `localItems`.
  */
 export interface RepeaterFieldProps extends FieldProps {
+    /** An empty string uses “Add to” and the current expression-driven field label. */
     addActionLabel: string
     /** Whether the user can add items. */
     addable: boolean

@@ -158,6 +158,8 @@ Section::new("Address")
 
 It runs once in a request, however many fields inside it changed, after their own hooks and before those of the components around it, so the innermost runs first. Its `context.old()` is `null`.
 
+A repeater follows the same rule. If you add an item and edit its fields before the next request, the repeater's hook runs once, after the fields' hooks, with `null` as the old value.
+
 ## Rendering only some components again
 
 A live change renders the whole form again by default. When only some components read the field's value, you may render only those using the `renders_only()` method, passing their keys:
@@ -184,6 +186,8 @@ use filament::schemas::Component;
 Keys are relative to the components around the field, as its own key is, such as `["city"]` for a sibling, or `["address.city"]` for a field inside a sibling section with `key("address")`. Each leading `../` leaves one keyed component, such as a repeater item, and a leading `/` starts from the form. A section needs a [key](../schemas/sections#giving-a-section-a-key) to render again on its own.
 
 Targeting a repeater item normally refreshes only that item. In a [table repeater](repeater#editing-items-in-a-table), targeting a whole row refreshes the repeater so its headers and cells stay in sync. Filament also refreshes the whole collection field if a `schema()` callback builds it, since the callback might have removed the table. Targeting a field inside an item still refreshes just that field.
+
+When you change the list of items in a repeater, Filament refreshes the whole form if the repeater or a component around it has an update hook, or the form contains a repeatable entry. This keeps the rows and previews in sync even when a hook changes the order or removes an item.
 
 When only the field's own settings read its value, you may render only the field by passing `true` to the `renders_only_itself()` method. It combines with `renders_only()`.
 

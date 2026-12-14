@@ -39,6 +39,11 @@ impl Form {
                 let entry = &tree.entries[index];
                 let field = entry.field().expect("the entry is a field");
 
+                // A collection and its children can change together. Run its hook once during bubbling.
+                if field.item_schema().is_some() {
+                    continue;
+                }
+
                 if let Some(hook) = field.after_state_updated() {
                     // Without an old value, a hook gets `null`, even for a multiple select.
                     let here = tree.at(context, index);
@@ -170,13 +175,17 @@ impl Changed {
             Self::Path(path) => {
                 let mut starts = Vec::new();
 
-                for (index, _) in tree.fields_at(path) {
+                for (index, field) in tree.fields_at(path) {
                     let (hidden, disabled) = tree
                         .hidden_disabled(index, context, context.state())
                         .await?;
 
                     if !hidden && !disabled {
-                        starts.push(tree.ancestors(index));
+                        starts.push(if field.item_schema().is_some() {
+                            tree.with_ancestors(index)
+                        } else {
+                            tree.ancestors(index)
+                        });
                     }
                 }
 

@@ -69,6 +69,12 @@ class Schema
         return $this;
     }
 
+    /** @internal */
+    public function supportsLocalItems(): bool
+    {
+        return static::class === self::class && $this->subjectBinding === null;
+    }
+
     public function inlineLabel(?bool $condition = true): static
     {
         $this->isLabelInline = $condition;

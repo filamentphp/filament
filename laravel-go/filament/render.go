@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
@@ -172,6 +173,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		}
 
 		hiddenWhen = flags.hiddenWhen
+		var itemsFrom string
 		if display, ok := component.(DisplayItemComponent); ok {
 			if err := validateFixedItemSchema(display, &display.componentBase().schema); err != nil {
 				return wireNode{}, err
@@ -179,6 +181,13 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 			items, err := display.DisplayItems(here.Clone())
 			if err != nil {
 				return wireNode{}, err
+			}
+			if template := here.where.tree.template; template != nil {
+				itemsFrom = strings.Join(items.preview, ".")
+				source, found := template.Fields[itemsFrom]
+				if !found || items.Len() != 1 || template.previews[display] < min(source.Limit, template.Limit) {
+					return wireNode{}, fmt.Errorf("filament: cannot preview local items from %q", itemsFrom)
+				}
 			}
 			layout.Columns = items.Columns
 			if items.values.IsValid() {
@@ -192,6 +201,13 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 
 		if node, err = renderNode(component, at(here, here.where, copyState(state))); err != nil {
 			return wireNode{}, err
+		}
+		if itemsFrom != "" {
+			props, ok := node.Props.(map[string]any)
+			if !ok {
+				return wireNode{}, fmt.Errorf("filament: expected map props for preview of %q", itemsFrom)
+			}
+			props["itemsFrom"] = itemsFrom
 		}
 		node.ColumnSpan = component.componentBase().columnSpan
 	default:

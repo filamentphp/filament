@@ -147,6 +147,20 @@ func (p Prop[T]) resolve(ctx context.Context, state *FormState) (T, error) {
 // state, rather than being fixed.
 func (p Prop[T]) dynamic() bool { return p.using != nil || p.expr != nil }
 
+func (p Prop[T]) hasCallback() bool { return p.using != nil }
+
+// HasCallbacks reports whether any setting needs the server rather than a
+// fixed value or a browser expression, without evaluating it.
+func HasCallbacks(settings ...anyProp) bool {
+	for _, setting := range settings {
+		if setting.hasCallback() {
+			return true
+		}
+	}
+
+	return false
+}
+
 // exprAt returns the setting's Expression with absolute state paths, for a
 // component in the container with the state path levels container, or nil.
 func (p Prop[T]) exprAt(container []string) *expressionNode {
@@ -175,6 +189,7 @@ func (p Prop[T]) resolveProp(ctx *Context) (any, *expressionNode, error) {
 // anyProp is a [Prop] of any type, as the props a component returns hold
 // it, since a type switch can't name a generic type.
 type anyProp interface {
+	hasCallback() bool
 	resolveProp(ctx *Context) (any, *expressionNode, error)
 }
 

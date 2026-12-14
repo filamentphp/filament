@@ -29,6 +29,16 @@ Use [`Columns()` and `Gap()`](../schemas/overview#setting-columns) to arrange fi
 
 To display a collection without editing it or to preview these items as the user edits them, use a [repeatable entry](../infolists/repeatable-entry).
 
+## Editing items without a request
+
+With a fixed form like the one above, users can add, insert, duplicate, delete and reorder items in the browser. Filament sends one example item per repeater with the initial form, including nested repeaters that start empty. This makes the initial response larger but avoids a request for each edit. The browser respects the [item limits](#limiting-processed-items), and the server checks them again when it receives the form.
+
+Local changes follow the same [hook timing](live-updates#running-a-hook-when-a-field-changes) as other non-live edits. `AfterStateUpdated()` waits for the next live update, writing method or submission. Set `Live(true)` on the repeater itself if a change to its items needs a server response immediately. This doesn't make the fields inside each item live.
+
+You can use simple, nested and table repeaters, sections, text inputs, selects with fixed options or browser expressions, and direct [previews](../infolists/repeatable-entry#previewing-a-repeater). If a scalar field inside an item uses `FillUsing()` or a default that depends on a callback or expression, adding, inserting or duplicating items needs a request. Without a preview, users can still remove and reorder items locally.
+
+Filament uses requests for the whole form when it can't reproduce the item schema safely. Examples include schema or presentation callbacks, callback-based item actions or limits, `FillUsing()` on a repeater, server-hidden or disabled fields, shared or overlapping field paths, named slots, record identities, persistence and unsupported [custom fields](custom-fields). Form-level `FillUsing()` and `SubmitUsing()` still work with local edits.
+
 ## Choosing each item's fields
 
 Pass a callback to `Schema()` to choose fields from the current item's values. Make controlling fields live to show changes immediately:
@@ -193,7 +203,7 @@ forms.NewRepeater("members").
 	})
 ```
 
-The browser hides the buttons for changes these settings don't allow, and the server works them out again for each request, so a request that makes one anyway changes nothing. They control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so check them there, such as their count, when a rule must hold for the saved data.
+The browser hides buttons for changes these settings don't allow. The server checks the settings again when handling a repeater action request. These settings control the buttons, not what the form submits. Validate the submitted items and authorize changes on the server, including when edits happen locally.
 
 ## Inserting items between others
 
@@ -207,7 +217,7 @@ forms.NewRepeater("members").
 	AddBetweenActionLabel("Add a member here")
 ```
 
-The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenActionLabel()` method. Adding between items also requires `Addable(true)` and respects [`ItemLimit()`](#limiting-processed-items).
+The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook follows the [same timing](#editing-items-without-a-request) as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenActionLabel()` method. Adding between items also requires `Addable(true)` and respects [`ItemLimit()`](#limiting-processed-items).
 
 <DynamicSetting language="go" methods="AddBetween() AddBetweenActionLabel()" expressions="browser" />
 
@@ -263,7 +273,7 @@ These limits bound the work a request may cause. They don't validate how many it
 
 ## Item keys and state paths
 
-Each item has a key, which the server makes when the form fills or the user adds the item. It follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
+Each item gets a key when the form fills or the user adds the item. The browser generates keys for local additions. The key follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
 
 Callbacks and expressions inside an item read its fields with `ctx.Get()` or `ctx.String()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
 

@@ -8,6 +8,7 @@ mod repeatable_entry;
 mod text_entry;
 
 use std::any::TypeId;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -25,6 +26,8 @@ pub(crate) struct EntryScope {
     pub(crate) subject_path: Option<Arc<str>>,
     pub(crate) inline_label: bool,
     pub(crate) display_only: bool,
+    /// Collection paths and limits only while rendering a form's item template.
+    pub(crate) local_items: Option<Arc<BTreeMap<String, usize>>>,
 }
 
 #[derive(Clone, Debug)]
@@ -59,6 +62,13 @@ impl Presentation {
 
     fn label(&mut self, label: Prop<String>) {
         self.label = label.or_if_blank(default_label(&self.path));
+    }
+
+    fn supports_local_items(&self) -> bool {
+        self.label.is_local()
+            && self.placeholder.is_local()
+            && self.hidden_label.is_local()
+            && self.inline_label.as_ref().is_none_or(Prop::is_local)
     }
 
     async fn props(&self, props: Props, context: &Context) -> laravel::Result<Props> {

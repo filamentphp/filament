@@ -26,6 +26,6 @@ impl TextEntry {
 
 impl From<TextEntry> for Component {
     fn from(entry: TextEntry) -> Self {
-        entry.component.into()
+        entry.component.into_text_component()
     }
 }

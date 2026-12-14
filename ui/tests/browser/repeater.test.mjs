@@ -83,6 +83,8 @@ async function renderRepeater(
             'members.linus.name': 'Linus',
         },
         component = repeater(state.members),
+        localItems,
+        schema = [component],
     } = {},
 ) {
     const dependencies = resolve('laravel-go/demo/node_modules')
@@ -126,8 +128,8 @@ async function renderRepeater(
             {
                 type: 'form',
                 key: 'settings',
-                props: { submitActionLabel: 'Save', state },
-                schema: [component],
+                props: { submitActionLabel: 'Save', state, localItems },
+                schema,
             },
         ],
     )
@@ -191,13 +193,20 @@ for (const direction of ['ltr', 'rtl']) {
             })
             const forward = direction === 'ltr' ? 'ArrowRight' : 'ArrowLeft'
             const backward = direction === 'ltr' ? 'ArrowLeft' : 'ArrowRight'
+            const tooltip = page.getByRole('tooltip')
 
             await page.getByRole('button', { name: 'Before repeater' }).focus()
             await page.keyboard.press('Tab')
             await expect(moveDown).toBeFocused()
+            await expect(tooltip).toHaveText('Move down')
             await moveDown.press(backward)
             await expect(moveUp).toBeFocused()
             await expect(moveUp).toHaveAttribute('aria-disabled', 'true')
+            await expect(tooltip).toHaveText('Move up')
+            await expect(moveUp).toHaveAccessibleDescription('Move up')
+            await page.keyboard.press('Escape')
+            await expect(tooltip).toBeHidden()
+            await expect(moveUp).toBeFocused()
             await moveUp.press('Enter')
             await expect
                 .poll(() =>
@@ -219,6 +228,7 @@ for (const direction of ['ltr', 'rtl']) {
                     exact: true,
                 }),
             ).toBeFocused()
+            await expect(tooltip).toHaveText('Delete')
             await page.keyboard.press('Tab')
             await expect(page.getByRole('textbox').first()).toBeFocused()
             await page.keyboard.press('Shift+Tab')
@@ -282,6 +292,135 @@ for (const direction of ['ltr', 'rtl']) {
         },
     )
 }
+
+test('`RepeaterField` edits an empty list and its preview locally and submits only surviving changes', async (context) => {
+    const requests = []
+    const members = (items) => ({
+        ...repeater(items, { addBetween: true, addActionLabel: '' }),
+        expressions: {
+            label: {
+                if: [
+                    { filled: { state: 'members' } },
+                    { value: 'API users' },
+                    { value: 'Members' },
+                ],
+            },
+        },
+    })
+    const template = members(['__fi__'])
+    const path = 'members.__fi__.name'
+    const preview = {
+        type: 'repeatable-entry',
+        props: { label: 'Directory', placeholder: 'Nobody', contained: false },
+    }
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            requests.push(route.request().postDataJSON())
+            return route.fulfill({ json: { result: null } })
+        },
+        {
+            state: { members: [] },
+            schema: [members([]), preview],
+            localItems: {
+                limit: 10,
+                fields: { members: { limit: 3, add: true } },
+                state: { [path]: 'New' },
+                schema: [
+                    template,
+                    {
+                        ...preview,
+                        props: { ...preview.props, itemsFrom: 'members' },
+                        schema: [
+                            {
+                                type: 'repeatable-item',
+                                key: 'display-example',
+                                props: {},
+                                schema: [
+                                    {
+                                        type: 'text-entry',
+                                        props: {
+                                            label: 'Person',
+                                            hiddenLabel: true,
+                                        },
+                                        hiddenWhen: {
+                                            eq: [
+                                                { state: path },
+                                                { value: 'Private' },
+                                            ],
+                                        },
+                                        expressions: {
+                                            state: {
+                                                switch: { state: path },
+                                                cases: [
+                                                    [
+                                                        path,
+                                                        { value: 'Literal' },
+                                                    ],
+                                                ],
+                                                otherwise: { state: path },
+                                            },
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        },
+    )
+    const button = (name) => page.getByRole('button', { name })
+    const names = page.getByRole('textbox')
+    const rows = page.getByRole('listitem')
+    await expect(page.getByText('Nobody')).toBeVisible()
+    await button('Add to members').click()
+    await expect(names.first()).toBeFocused()
+    await expect(names.first()).toHaveValue('New')
+    await names.first().fill('Private')
+    await expect(page.getByText('Nobody')).toBeVisible()
+    await names.first().fill('Ada')
+    await button('Duplicate item 1').click()
+    await expect(names.nth(1)).toHaveValue('Ada')
+    await names.nth(1).fill(path)
+    await button(/^Insert between/).click()
+    await expect(names.nth(1)).toBeFocused()
+    await names.nth(1).fill('Grace')
+    await button('Move up item 2').click()
+    await expect(rows).toContainText(['Grace', 'Ada', 'Literal'])
+    await button('Add to API users').click()
+    await expect(names).toHaveCount(3)
+    await button('Delete item 2').click()
+    await expect(rows).toContainText(['Grace', 'Literal'])
+    await expect(names).toHaveCount(2)
+    assert.deepEqual(requests, [])
+    await button('Save').click()
+    await expect(page.getByText('Saved.')).toBeVisible()
+    const [first, second] = requests[0].state.members
+    assert.notEqual(first, second)
+    assert.deepEqual(requests, [
+        {
+            component: 'settings',
+            method: 'submit',
+            arguments: {},
+            state: {
+                members: [first, second],
+                [`members.${first}.name`]: 'Grace',
+                [`members.${second}.name`]: path,
+            },
+            updated: [
+                `members.${second}.name`,
+                `members.${first}.name`,
+                'members',
+            ],
+            old: {
+                [`members.${second}.name`]: null,
+                [`members.${first}.name`]: null,
+                members: [],
+            },
+        },
+    ])
+})
 
 test('`RepeaterField` adds and duplicates items with their current values and focuses the new field', async (context) => {
     const requests = []
@@ -848,14 +987,19 @@ test("`RepeaterField` hides the changes it doesn't allow, keeps fields editable 
     await expect(
         page.getByRole('toolbar', { name: 'Actions for item 1 of members' }),
     ).toHaveCount(0)
-    await expect(
-        page
-            .getByRole('toolbar', {
-                name: 'Actions for item 2 of members',
-                exact: true,
-            })
-            .getByRole('button'),
-    ).toHaveText(['Duplicate', 'Delete'])
+    const actions = page
+        .getByRole('toolbar', {
+            name: 'Actions for item 2 of members',
+            exact: true,
+        })
+        .getByRole('button')
+    await expect(actions).toHaveCount(2)
+    await expect(actions.first()).toHaveAccessibleName(
+        'Duplicate item 2 of members',
+    )
+    await expect(actions.last()).toHaveAccessibleName(
+        'Delete item 2 of members',
+    )
 
     const first = page.getByRole('textbox').first()
     await first.fill('Ada Lovelace')
@@ -1078,6 +1222,8 @@ test('a table repeater keeps its fields, validation and action focus when its co
             document.querySelector('main').style.width = `${width}px`
             document.documentElement.classList.toggle('dark', width < 576)
         }, width)
+        await duplicate.hover()
+        await expect(page.getByRole('tooltip')).toHaveText('Duplicate')
         await expect(heading).toHaveCount(1)
         await expect(names.nth(1)).toBeFocused()
         await expect(names.nth(1)).toHaveValue('Linus')
@@ -1142,15 +1288,22 @@ test('a simple `RepeaterField` puts each field before its actions, keeps its lab
     // The keyboard reaches each field, then the actions for its own item.
     await names.first().focus()
     await page.keyboard.press('Tab')
+    const toolbar = page.getByRole('toolbar', {
+        name: 'Actions for item 1 of members',
+        exact: true,
+    })
     await expect(
-        page.getByRole('toolbar', {
-            name: 'Actions for item 1 of members',
+        toolbar.getByRole('button', {
+            name: 'Duplicate item 1 of members',
             exact: true,
         }),
-    ).toContainText('Duplicate')
-    await expect(page.locator(':focus')).toHaveAccessibleName(
-        /item 1 of members$/,
-    )
+    ).toBeVisible()
+    await expect(
+        toolbar.getByRole('button', {
+            name: 'Move down item 1 of members',
+            exact: true,
+        }),
+    ).toBeFocused()
 
     await page.getByRole('button', { name: 'Add member', exact: true }).click()
     await expect(names).toHaveCount(3)

@@ -58,6 +58,8 @@ Request `$old`, or use `$context->old()`, for the previous value. A missing or `
 
 Sections and custom components accept `afterStateUpdated()` too. Their hooks run after the changed fields' hooks, once per component, innermost first. A container hook's old value is `null`. Dynamic schemas resolve again as hooks change state.
 
+A repeater follows the same rule. If you add an item and edit its fields before the next request, the repeater's hook runs once, after the fields' hooks, with `null` as the old value.
+
 ## Rendering only some components again
 
 `rendersOnly(['preview'])` rerenders only the keyed components named. `rendersOnlyItself()` rerenders the field, and combines with `rendersOnly()`. Both are evaluated after hooks. Relative keys start at the field's keyed container, each leading `../` leaves one keyed level and `/` starts from the form. These are component keys, not state paths.
@@ -67,6 +69,8 @@ Sections and custom components accept `afterStateUpdated()` too. Their hooks run
 Targeting a whole row in a [table repeater](04-repeater.md#editing-items-in-a-table) rerenders the repeater so its headings and cells stay together. The same applies to collections built by a `schema()` callback, even when they switch from a table to cards. A fixed repeater without a table rerenders just the targeted row. Targeting a field inside a row still rerenders just that field. Custom collection fields can return `true` from `shouldRenderWithItem()` to refresh the collection for whole-row targets.
 
 When several fields change, their requested targets combine. If any requests a full render, or a target no longer exists, the whole form renders. Other components' props are not evaluated for a partial render.
+
+When you change the list of items in a repeater, Filament refreshes the whole form if the repeater or a component around it has an update hook, or the form contains a repeatable entry. This keeps the rows and previews in sync even when a hook changes the order or removes an item.
 
 ## Resolving child schemas
 

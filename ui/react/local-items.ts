@@ -1,0 +1,253 @@
+import type {
+    Expression,
+    FormValue,
+    LocalItems,
+    SchemaComponent,
+} from '../core/contract'
+import { ownValue } from '../core/object'
+
+/** A change to an ordered collection at an absolute field path. */
+export type ItemEdit = { name: string } & (
+    { order: string[] } | { remove: string } | { after?: string; copy?: string }
+)
+
+type Values = Record<string, FormValue>
+type Scope = (path: string) => string
+
+// Rebind only addresses. A literal, including a switch case or a JSON object
+// containing a `state` property, is application data.
+function scopedExpression(rule: Expression, scope: Scope): Expression {
+    if ('state' in rule) return { state: scope(rule.state) }
+    if ('value' in rule) return rule
+    const bind = (child: Expression) => scopedExpression(child, scope)
+
+    if ('switch' in rule) {
+        return {
+            switch: bind(rule.switch),
+            cases: rule.cases.map(([value, result]) => [value, bind(result)]),
+            otherwise: bind(rule.otherwise),
+        }
+    }
+
+    const [operator, operands] = Object.entries(rule)[0]
+    return {
+        [operator]: Array.isArray(operands)
+            ? operands.map(bind)
+            : bind(operands),
+    } as Expression
+}
+
+function inside(parent: Scope, from: string, to: string): Scope {
+    return (path) =>
+        path === from || path.startsWith(`${from}.`)
+            ? to + path.slice(from.length)
+            : parent(path)
+}
+
+function keys(values: Values, path: string): string[] {
+    const items = ownValue(values, path)
+    return Array.isArray(items) ? (items as string[]) : []
+}
+
+/** Align the fixed template and rendered schema. Keep surviving rows by key,
+ * including in previews whose opaque row keys differ from the field's. */
+function updateSchema(
+    plan: LocalItems,
+    schema: SchemaComponent[],
+    previous: Values,
+    values: Values,
+    name: string,
+) {
+    const visit = (
+        template: SchemaComponent,
+        current: SchemaComponent | undefined,
+        statePath: Scope,
+        componentKey: Scope,
+    ): SchemaComponent => {
+        if (current?.hidden) return current
+        if (template.hidden) return template
+
+        const node = current ?? { ...template, props: { ...template.props } }
+        if (!current) {
+            if (template.key) node.key = componentKey(template.key)
+            if ('name' in node.props && typeof node.props.name === 'string') {
+                node.props.name = statePath(node.props.name)
+            }
+            if (template.hiddenWhen) {
+                node.hiddenWhen = scopedExpression(
+                    template.hiddenWhen,
+                    statePath,
+                )
+            }
+            if (template.expressions) {
+                node.expressions = Object.fromEntries(
+                    Object.entries(template.expressions).map(([prop, rule]) => [
+                        prop,
+                        scopedExpression(rule, statePath),
+                    ]),
+                )
+            }
+        }
+
+        const props = template.props
+        const preview =
+            'itemsFrom' in props && typeof props.itemsFrom === 'string'
+        const source = preview ? props.itemsFrom : 'name' in props && props.name
+        const children = template.schema ?? []
+        const rendered = current?.schema ?? []
+        if (!plan.schema && source === name) {
+            // Without a template the existing item nodes are the only source.
+            const rows = new Map(
+                rendered.map((child) => [
+                    'item' in child.props && child.props.item,
+                    child,
+                ]),
+            )
+            return {
+                ...node,
+                schema: keys(values, name).map((item) => rows.get(item)!),
+            }
+        }
+        if (
+            !plan.schema ||
+            typeof source !== 'string' ||
+            !Object.hasOwn(plan.fields, source)
+        ) {
+            if (!children.length) return node
+            return {
+                ...node,
+                schema: children.map((child, index) =>
+                    visit(child, rendered[index], statePath, componentKey),
+                ),
+            }
+        }
+
+        const path = statePath(source)
+
+        // Named slots belong to the collection, not each row.
+        const row = children.at(-1)
+        if (!row || !row.key || row.type === 'slot') return node
+        const slots = children
+            .slice(0, -1)
+            .map((child, index) =>
+                visit(child, rendered[index], statePath, componentKey),
+            )
+        const existing = new Map(
+            keys(previous, path).map((item, index) => [
+                item,
+                rendered[slots.length + index],
+            ]),
+        )
+        const rowKey = row.key
+        const rows = keys(values, path).map((item) => {
+            const before = existing.get(item)
+            // Even surviving rows can contain previews of another collection.
+            const key =
+                before?.key ??
+                (preview
+                    ? `${componentKey(rowKey)}-${item}`
+                    : `${node.key}.${item}`)
+            const result = visit(
+                row,
+                before,
+                inside(statePath, `${source}.__fi__`, `${path}.${item}`),
+                inside(componentKey, rowKey, key),
+            )
+            if (!preview && !before && 'item' in result.props)
+                result.props.item = item
+            return result
+        })
+        return { ...node, schema: [...slots, ...rows] }
+    }
+
+    const root = (path: string) => path
+    return (plan.schema ?? schema).map((template, index) =>
+        visit(template, schema[index], root, root),
+    )
+}
+
+/** Return `undefined` to defer to the server or `null` for a no-op at the limit. */
+export function editItems(
+    plan: LocalItems,
+    edit: ItemEdit,
+    schema: SchemaComponent[],
+    previous: Values,
+) {
+    const { name } = edit
+    const templatePath = (path: string) => {
+        let prefix = ''
+        for (const part of path.split('.')) {
+            const segment = Object.hasOwn(plan.fields, prefix) ? '__fi__' : part
+            prefix = prefix ? `${prefix}.${segment}` : segment
+        }
+        return prefix
+    }
+    const source = templatePath(name)
+    const field = ownValue(plan.fields, source)
+    if (!field) return
+
+    if (!Object.hasOwn(previous, name)) return
+    const items = keys(previous, name)
+    let removedItem: string | undefined
+    let values = { ...previous }
+    if ('order' in edit) {
+        const ordered = new Set(edit.order)
+        if (
+            ordered.size !== items.length ||
+            ordered.size !== edit.order.length ||
+            !items.every((item) => ordered.has(item))
+        )
+            return
+        values[name] = edit.order
+    } else if ('remove' in edit) {
+        if (!items.includes(edit.remove)) return
+        removedItem = `${name}.${edit.remove}`
+        const prefix = `${removedItem}.`
+        values = Object.fromEntries(
+            Object.entries(previous).filter(
+                ([path]) => !path.startsWith(prefix),
+            ),
+        )
+        values[name] = items.filter((item) => item !== edit.remove)
+    } else {
+        if (!field.add || !plan.schema || !plan.state) return
+        if (items.length >= field.limit) return null
+        const key = Array.from(
+            crypto.getRandomValues(new Uint8Array(8)),
+            (byte) => byte.toString(16).padStart(2, '0'),
+        ).join('')
+        const after = edit.copy ?? edit.after
+        const index =
+            after === undefined ? items.length : items.indexOf(after) + 1
+        if (after !== undefined && index === 0) return
+        values[name] = [...items.slice(0, index), key, ...items.slice(index)]
+
+        const prefix = edit.copy ? `${name}.${edit.copy}.` : `${source}.__fi__.`
+        for (const [path, value] of Object.entries(
+            edit.copy ? previous : plan.state,
+        )) {
+            if (!path.startsWith(prefix)) continue
+            const suffix = path.slice(prefix.length)
+            // A nested template describes a future add, not an initial child.
+            if (!edit.copy && suffix.split('.').includes('__fi__')) continue
+            values[`${name}.${key}.${suffix}`] =
+                !edit.copy && Object.hasOwn(plan.fields, path) ? [] : value
+        }
+        let count = 0
+        for (const [path, value] of Object.entries(values)) {
+            if (
+                Array.isArray(value) &&
+                Object.hasOwn(plan.fields, templatePath(path))
+            ) {
+                count += value.length
+            }
+        }
+        if (count > plan.limit) return null
+    }
+
+    return {
+        values,
+        schema: updateSchema(plan, schema, previous, values, name),
+        removedItem,
+    }
+}

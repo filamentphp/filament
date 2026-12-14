@@ -27,6 +27,11 @@ trait HasTable
         }
     }
 
+    protected function hasFixedTable(): bool
+    {
+        return ! $this->table instanceof Closure && array_all($this->table ?? [], static fn (TableColumn $column): bool => $column->supportsLocalItems());
+    }
+
     /** @param array<array-key, mixed> $columns */
     protected function validateTableColumns(array $columns): void
     {

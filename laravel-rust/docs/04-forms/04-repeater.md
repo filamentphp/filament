@@ -22,6 +22,18 @@ Repeater::new("members")
 
 Use [`columns()` and `gap()`](../schemas/overview#setting-columns) to arrange the fields inside each item, not the list of items. To display a collection without editing it or to [preview the repeater](../infolists/repeatable-entry#previewing-a-repeater), use `RepeatableEntry`.
 
+## Editing items without a request
+
+When the browser has everything it needs to render a new item, it adds, inserts, duplicates, deletes and reorders items without a request. The initial page includes an example item with its browser-visible defaults for each repeater, even if the list starts empty. Nested lists start empty when you add a parent. The [item limits](#limiting-processed-items) still apply.
+
+These edits work like changes to other non-live fields. The repeater's [`after_state_updated()` hook](live-updates#running-a-hook-when-a-field-changes) waits for the next live update, writing method or submission, so it may see several edits together. Set `live(true)` on the repeater itself if each list change needs the server. This doesn't make the fields inside the items live.
+
+Use fixed schemas, limits and defaults with `TextInput`, `Select`, `Section` and [form previews](../infolists/repeatable-entry#previewing-a-repeater). Simple, nested and table repeaters with fixed headers work too. You can use [browser expressions](../schemas/expressions) for settings such as a field's label, select options or an item's delete button.
+
+Filament checks the whole form. Server callbacks for schemas, rendering or action availability, a repeater's `fill_using()`, protected fields, shared or overlapping field paths, record identity, bound subjects and unsupported components keep list edits on the server. A form's own `fill_using()` and `submit_using()` can still load and save the data.
+
+If only an item field's default or a scalar field's `fill_using()` needs the server, deletion and reordering can stay local unless a collection preview needs the example item. Adding, inserting or duplicating an item then makes a request.
+
 ## Choosing each item's fields
 
 Pass a closure to `schema()` to choose fields from the current item's values. Make controlling fields live to show changes immediately:
@@ -181,7 +193,7 @@ Repeater::new("members")
     ])
 ```
 
-The browser hides the buttons for changes these settings don't allow, and the server works them out again for each request, so a request that makes one anyway changes nothing. They control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so check them there, such as their count, when a rule must hold for the saved data.
+The browser hides buttons for changes these settings don't allow. The server checks the settings again when a request calls a repeater action directly. They don't restrict the list the browser submits. Validate the submitted items and authorize any changes before saving them.
 
 ## Inserting items between others
 
@@ -195,7 +207,7 @@ Repeater::new("members")
     .add_between_action_label("Add a member here")
 ```
 
-The new item gets its fields' defaults, and the repeater's `after_state_updated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `add_between_action_label()` method. Adding between items needs `addable()` too, and stops at the repeater's [item limit](#limiting-processed-items).
+The new item gets its fields' defaults, with the same [hook timing](#editing-items-without-a-request) as an item added at the end. The button is labelled "Insert between" until you set another using the `add_between_action_label()` method. Adding between items needs `addable()` too, and stops at the repeater's [item limit](#limiting-processed-items).
 
 <DynamicSetting language="rust" methods="add_between() add_between_action_label()" expressions="browser" />
 
@@ -249,7 +261,7 @@ These limits bound the work a request may cause. They don't validate how many it
 
 ## Reading item state
 
-Each item has a key, which the server makes when the form fills or the user adds the item. It follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
+Each item gets a key when the form fills or the user adds the item. It follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
 
 Closures and expressions inside an item read its fields with `context.get()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
 

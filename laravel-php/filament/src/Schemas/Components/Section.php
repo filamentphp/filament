@@ -99,6 +99,11 @@ class Section extends Component
         return 'section';
     }
 
+    public function supportsLocalItems(bool $fromState): bool
+    {
+        return static::class === self::class && $this->hasFixedItemSettings();
+    }
+
     /** @param list<Component> | Schema | Closure $components */
     public function header(array | Schema | Closure $components): static
     {

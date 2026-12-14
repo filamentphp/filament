@@ -120,6 +120,20 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// field is hidden, unless an `Expression` hides it.
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props>;
 
+    /// Whether the browser can reuse this field's rendering across collection items.
+    /// Opt in only when rendering (including item settings) needs no application
+    /// callbacks or server data, and all changing settings use browser expressions.
+    /// Filament checks the shared [`FieldBase`] settings separately.
+    fn supports_local_items(&self) -> bool {
+        false
+    }
+
+    /// Whether [`Self::default_state`] always returns the same browser value without
+    /// running application code, so it can be sent as a default for new items.
+    fn has_fixed_default(&self) -> bool {
+        false
+    }
+
     /// The value the field starts with when the form fills none, in its browser representation.
     /// `null` by default. An app's `fill_using()` may transform it, after which
     /// [`Field::browser_state`] normalizes the result.

@@ -147,6 +147,18 @@ func (e *EntryBase[Self]) OpenURLInNewTab[V bool | func(ctx *Context) (bool, err
 	return e.self
 }
 
+// HasEntryCallbacks reports whether the entry's labels need the server.
+func (e *EntryLabelBase[Self]) HasEntryCallbacks() bool {
+	return HasCallbacks(e.label, e.placeholder, e.hiddenLabel) || e.inlineLabel != nil && e.inlineLabel.using != nil
+}
+
+// HasEntryCallbacks includes the state and fallback, even if the current
+// state doesn't need the fallback.
+func (e *EntryBase[Self]) HasEntryCallbacks() bool {
+	return e.EntryLabelBase.HasEntryCallbacks() || e.state != nil && e.state.using != nil ||
+		e.fallback.using != nil || HasCallbacks(e.alignment, e.tooltip, e.url, e.openURLInNewTab)
+}
+
 // ResolveState evaluates the state and default in the caller's scope, without
 // binding this entry's subject or checking its visibility. Each call evaluates
 // the projection again. In presentation callbacks, use [Context.EntryState].
@@ -238,6 +250,9 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 			source.value = nil
 		}
 	} else if !scope.fromState {
+		if ctx.where.tree != nil && ctx.where.tree.template != nil {
+			return resolved, errors.New("filament: an example item cannot read an entry from a subject")
+		}
 		// Select one scalar without copying the whole subject for every entry.
 		if subject, ok := ctx.subjectInstance().(*map[string]any); ok {
 			source.value = entrySubjectState(*subject, join(scope.subjectPath, e.name))

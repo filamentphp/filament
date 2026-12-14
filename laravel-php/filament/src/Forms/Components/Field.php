@@ -205,6 +205,16 @@ abstract class Field extends Component
         return $this->fillValue($context, $this->evaluate($this->default, $context));
     }
 
+    /** Whether a new item can use a constant browser value without running application code. */
+    public function hasLocalItemDefault(): bool
+    {
+        if ($this->fillUsing !== null) {
+            return false;
+        }
+
+        return $this->default === null || (is_scalar($this->default) && (! is_float($this->default) || is_finite($this->default)));
+    }
+
     public function fillUsing(Closure $callback): static
     {
         $this->fillUsing = $callback;

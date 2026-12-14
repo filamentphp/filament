@@ -2527,9 +2527,9 @@ func conformanceBubbling() *forms.Form {
 				forms.NewTextInput("a").AfterStateUpdated(conformanceLog("a")),
 				forms.NewTextInput("b").AfterStateUpdated(conformanceLog("b")),
 			}),
-			forms.NewRepeater("rows").AfterStateUpdated(conformanceLog("rows")).Schema([]filament.Component{
+			forms.NewRepeater("rows").RendersOnly([]string{"/log"}).AfterStateUpdated(conformanceLog("rows")).Schema([]filament.Component{
 				schemas.NewSection("Row").AfterStateUpdated(conformanceLog("row")).Schema([]filament.Component{
-					forms.NewTextInput("x").AfterStateUpdated(conformanceLog("x")),
+					forms.NewTextInput("x").Required(true).AfterStateUpdated(conformanceLog("x")),
 				}),
 			}),
 		}),

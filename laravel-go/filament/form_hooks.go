@@ -38,6 +38,11 @@ func (f *formSettings) runHooks(ctx *Context, key string, updated []string, old 
 
 			field := resolved.entries[index].field
 
+			// A collection and its children can change together. Run its hook once during bubbling.
+			if field.ItemSchema() != nil {
+				continue
+			}
+
 			if hook := field.afterUpdated; hook != nil {
 				here := resolved.contextFor(ctx, index, ctx.State)
 
@@ -103,7 +108,11 @@ func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
 		}
 
 		if !hidden && !disabled {
-			starts = append(starts, resolved.ancestors(index))
+			chain := resolved.ancestors(index)
+			if resolved.entries[index].itemSchema() != nil {
+				chain = append([]int{index}, chain...)
+			}
+			starts = append(starts, chain)
 		}
 	}
 

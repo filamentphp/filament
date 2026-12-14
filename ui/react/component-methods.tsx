@@ -4,6 +4,7 @@ import type { FieldProps, FormValue, MethodResponse } from '../core/contract'
 import { ownValue } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { FormContext, useFormContext } from './form'
+import type { ItemEdit } from './local-items'
 
 /**
  * Returns the functions that run the methods of the component at the
@@ -15,7 +16,9 @@ import { FormContext, useFormContext } from './form'
  * - `write()` runs a writing method, such as a repeater's `add`, in turn with
  *   the form's other requests and with its changes, and resolves to the
  *   response, whose values and render the form applies. The form shows a
- *   failure. It needs a form around the component.
+ *   failure. It needs a form around the component. Pass an equivalent
+ *   `ItemEdit` for a non-live collection to skip the request when the form
+ *   can apply it locally. Local edits resolve to `{ result: null }`.
  */
 export function useComponentMethod(key: string) {
     const methodsUrl = useContext(MethodsUrlContext)
@@ -47,6 +50,7 @@ export function useComponentMethod(key: string) {
         write: (
             method: string,
             methodArguments: Record<string, unknown>,
+            edit?: ItemEdit,
         ): Promise<MethodResponse<unknown>> => {
             if (!form) {
                 return Promise.reject(
@@ -56,7 +60,7 @@ export function useComponentMethod(key: string) {
                 )
             }
 
-            return form.write(key, method, methodArguments)
+            return form.write(key, method, methodArguments, edit)
         },
     }
 }

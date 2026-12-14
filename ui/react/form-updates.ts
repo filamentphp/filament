@@ -1,10 +1,12 @@
 import type {
     FormValue,
+    LocalItems,
     MethodResponse,
     SchemaComponent,
 } from '../core/contract'
 import { sameValue } from '../core/expression'
 import { ownValue } from '../core/object'
+import { editItems, type ItemEdit } from './local-items'
 import { MethodError } from './method-error'
 import { replaceNodes } from './replace-nodes'
 
@@ -37,10 +39,12 @@ export interface FormUpdatesOptions {
     values: () => Record<string, FormValue>
     /** The current schema, including identity metadata omitted by partial renders. */
     schema?: () => SchemaComponent[]
+    localItems?: LocalItems
     /** Sets values against the returned schema at once, before queued requests read them. */
     setValues: (
         values: Record<string, FormValue>,
         schema: SchemaComponent[],
+        removedItem?: string,
     ) => void
     /** Posts a request and resolves to the server's response. */
     send: (
@@ -92,7 +96,9 @@ export class FormUpdates {
     private readonly options: FormUpdatesOptions
     // The values the server last saw, which tell what changed since.
     private serverValues: Record<string, FormValue>
-    // Only set while rendering a response, before the next write can run.
+    // Undo compares against the new row, but its fields have no server old value yet.
+    private readonly initialValues = new Map<string, FormValue>()
+    // Set while applying a response or local edit, before the next write can run.
     private applying?: {
         sent: Record<string, FormValue>
         current: Record<string, FormValue>
@@ -159,12 +165,17 @@ export class FormUpdates {
         component: string,
         method: string,
         methodArguments: Record<string, unknown>,
+        edit?: ItemEdit,
     ): Promise<MethodResponse<unknown>> {
-        return this.enqueue({
-            component,
-            method,
-            arguments: methodArguments,
-        }) as Promise<MethodResponse<unknown>>
+        return this.enqueue(
+            {
+                component,
+                method,
+                arguments: methodArguments,
+            },
+            undefined,
+            edit,
+        ) as Promise<MethodResponse<unknown>>
     }
 
     /** Stops the request in flight and those waiting, when the form unmounts. */
@@ -175,6 +186,7 @@ export class FormUpdates {
     private enqueue(
         call: Call,
         batch?: number,
+        edit?: ItemEdit,
     ): Promise<MethodResponse<unknown> | null> {
         const schema = call.component && this.options.schema?.()
         const values = schema && this.options.values()
@@ -201,6 +213,54 @@ export class FormUpdates {
                     this.options.failed(failure)
                     throw failure
                 }
+
+                // A preceding write may have changed the controls since the click.
+                // In that case have the server check the operation again.
+                if (
+                    edit &&
+                    this.options.localItems &&
+                    current === values &&
+                    rendered === schema
+                ) {
+                    const next = editItems(
+                        this.options.localItems,
+                        edit,
+                        schema,
+                        values,
+                    )
+                    if (next === undefined) return this.send(call)
+                    if (next === null) return { result: null }
+
+                    this.applying = {
+                        sent: values,
+                        current,
+                        component: call.component,
+                    }
+                    try {
+                        this.options.setValues(
+                            next.values,
+                            next.schema,
+                            next.removedItem,
+                        )
+                        this.changes = this.changes.filter((name) =>
+                            Object.hasOwn(next.values, name),
+                        )
+                        for (const name of this.initialValues.keys()) {
+                            if (!Object.hasOwn(next.values, name))
+                                this.initialValues.delete(name)
+                        }
+                        for (const [name, value] of Object.entries(
+                            next.values,
+                        )) {
+                            if (!Object.hasOwn(values, name))
+                                this.initialValues.set(name, value)
+                        }
+                        this.changed(edit.name)
+                        return { result: null }
+                    } finally {
+                        this.applying = undefined
+                    }
+                }
             }
 
             return this.send(call)
@@ -223,7 +283,9 @@ export class FormUpdates {
             (name) =>
                 !sameValue(
                     ownValue(sent, name),
-                    ownValue(this.serverValues, name),
+                    this.initialValues.has(name)
+                        ? this.initialValues.get(name)
+                        : ownValue(this.serverValues, name),
                 ),
         )
 
@@ -299,6 +361,7 @@ export class FormUpdates {
 
             if (this.showsRefusal) {
                 this.serverValues = sent
+                this.initialValues.clear()
             }
 
             throw error
@@ -365,6 +428,7 @@ export class FormUpdates {
                 }
             }
 
+            this.initialValues.clear()
             this.showsRefusal = false
             this.options.succeeded()
 

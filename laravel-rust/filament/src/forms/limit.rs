@@ -22,6 +22,10 @@ use crate::props::Prop;
 pub struct Limit(Prop<usize>);
 
 impl Limit {
+    pub(crate) fn fixed(&self) -> Option<usize> {
+        self.0.value().copied()
+    }
+
     /// The limit for the request in `context`, which a closure gets without the form's state.
     pub(crate) async fn resolve(&self, context: &Context) -> laravel::Result<usize> {
         self.0.resolve_in(context, &FormState::default()).await

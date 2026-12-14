@@ -286,6 +286,26 @@ impl Field for TextInput {
         &mut self.field
     }
 
+    fn supports_local_items(&self) -> bool {
+        self.input_type.is_local()
+            && self.placeholder.is_local()
+            && self.prefix.is_local()
+            && self.suffix.is_local()
+            && self.max_length.is_local()
+            && self.datalist.is_local()
+            && self.revealable.is_local()
+            && self.copyable.is_local()
+            && self.copy_message.is_local()
+            && self.copy_message_duration.is_local()
+            && self.min_value.is_local()
+            && self.max_value.is_local()
+            && self.step.is_local()
+    }
+
+    fn has_fixed_default(&self) -> bool {
+        self.default.value().is_some() && self.input_type.value().is_some()
+    }
+
     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             Props::new()

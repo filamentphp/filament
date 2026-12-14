@@ -59,9 +59,14 @@ class ResolvedComponent
         return $here->withExpressionValues(fn (string $path): mixed => $this->tree->expressionValue($context, $state, $path), $this->tree);
     }
 
+    public function isCollectionField(): bool
+    {
+        return $this->component instanceof Field && $this->component->getItemSchema() !== null;
+    }
+
     public function isAttributeCollection(): bool
     {
-        return $this->component instanceof Field && $this->component->getItemSchema() !== null && $this->component->getRelationship() === null;
+        return $this->isCollectionField() && $this->component->getRelationship() === null;
     }
 
     public function isFromDynamicSchema(): bool

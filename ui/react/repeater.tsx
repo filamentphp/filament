@@ -1,4 +1,5 @@
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import {
     createContext,
     type ReactNode,
@@ -40,9 +41,11 @@ interface RepeaterContextValue {
     table: RepeaterFieldProps['table']
     /** Runs one of the repeater's writing methods through the form. */
     run: (
-        method: string,
-        methodArguments: Record<string, unknown>,
-        focusAfter?: FocusAfter,
+        ...operation:
+            | ['add', { after?: string }, 'added']
+            | ['duplicate', { item: string }, 'added']
+            | ['delete', { item: string }, { deleted: string }]
+            | ['reorder', { items: string[] }]
     ) => void
     /** Each item's element by key, to move focus into after a change. */
     elements: Map<string, HTMLElement>
@@ -55,10 +58,8 @@ const focusable =
     ':is(input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"])):not(.fi-fo-repeater-item-actions *)'
 
 /**
- * A list of items that each hold the same fields. Its value is its item keys
- * in order, and each change to them is a writing method that the form sends
- * in turn with its other changes, so the server makes new items' keys and
- * defaults and runs the hooks around the repeater.
+ * The value holds item keys in order. The form queues structural edits with
+ * writes, using its template when the change needs no server render.
  */
 export function RepeaterField({
     componentKey,
@@ -160,10 +161,8 @@ export function RepeaterField({
         }
     }, [itemKeys])
 
-    const run = (
-        method: string,
-        methodArguments: Record<string, unknown>,
-        focus?: FocusAfter,
+    const run: RepeaterContextValue['run'] = (
+        ...[method, methodArguments, focus]
     ) => {
         if (busy) {
             return
@@ -172,8 +171,20 @@ export function RepeaterField({
         setRunning(true)
         const from = fieldset.current?.ownerDocument.activeElement
         focusAfter.current = focus && from ? { target: focus, from } : null
+        const edit =
+            method === 'reorder'
+                ? { order: methodArguments.items }
+                : method === 'delete'
+                  ? { remove: methodArguments.item }
+                  : method === 'duplicate'
+                    ? { copy: methodArguments.item }
+                    : methodArguments
         // The form shows a failure, and focus stays where it is.
-        void write(method, methodArguments)
+        void write(
+            method,
+            methodArguments,
+            live ? undefined : { name, ...edit },
+        )
             .catch(() => {})
             .finally(() => {
                 focusAfter.current = null
@@ -270,7 +281,8 @@ export function RepeaterField({
                         aria-describedby={describedBy || undefined}
                         onClick={() => run('add', {}, 'added')}
                     >
-                        {addActionLabel}
+                        {addActionLabel ||
+                            `Add to ${label.replace(/^.(?!\p{Uppercase})/u, (first) => first.toLowerCase())}`}
                     </Button>
                 </div>
             )}
@@ -325,11 +337,15 @@ export function RepeaterItem({
             ? [
                   {
                       text: 'Move up',
+                      iconPath: 'M10 17V3m-6 6 6-6 6 6',
+                      color: 'gray',
                       unavailable: index <= 0,
                       onClick: () => move(-1),
                   },
                   {
                       text: 'Move down',
+                      iconPath: 'M10 3v14m-6-6 6 6 6-6',
+                      color: 'gray',
                       unavailable: index === items.length - 1,
                       onClick: () => move(1),
                   },
@@ -339,6 +355,9 @@ export function RepeaterItem({
             ? [
                   {
                       text: 'Duplicate',
+                      iconPath:
+                          'M6.5 4A1.5 1.5 0 0 1 8 2.5h8A1.5 1.5 0 0 1 17.5 4v8a1.5 1.5 0 0 1-1.5 1.5M4 6.5h8A1.5 1.5 0 0 1 13.5 8v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V8A1.5 1.5 0 0 1 4 6.5Z',
+                      color: 'gray',
                       unavailable: false,
                       onClick: () => run('duplicate', { item }, 'added'),
                   },
@@ -348,6 +367,9 @@ export function RepeaterItem({
             ? [
                   {
                       text: 'Delete',
+                      iconPath:
+                          'M3 5h14M7 5V3.5A1.5 1.5 0 0 1 8.5 2h3A1.5 1.5 0 0 1 13 3.5V5M4.5 5l.8 11A1.6 1.6 0 0 0 7 17.5h6a1.6 1.6 0 0 0 1.7-1.5l.8-11M8 8.5l.25 5.5M12 8.5l-.25 5.5',
+                      color: 'danger',
                       unavailable: false,
                       onClick: () => run('delete', { item }, { deleted: item }),
                   },
@@ -360,20 +382,37 @@ export function RepeaterItem({
             className="fi-fo-repeater-item-actions"
             aria-label={`Actions for ${position}`}
         >
-            {/* The move buttons stay at the ends, so focus stays on one when
-            its item reaches the end. */}
-            {actions.map((action) => (
-                <ToolbarButton
-                    key={action.text}
-                    type="button"
-                    className="fi-fo-repeater-item-action"
-                    aria-label={`${action.text} ${position}`}
-                    disabled={busy || action.unavailable}
-                    onClick={action.onClick}
-                >
-                    {action.text}
-                </ToolbarButton>
-            ))}
+            <Tooltip type="description">
+                {/* The move buttons stay at the ends, so focus stays on one when
+                its item reaches the end. */}
+                {actions.map((action) => (
+                    <ToolbarButton
+                        key={action.text}
+                        type="button"
+                        render={<TooltipTrigger payload={action.text} />}
+                        className="fi-fo-repeater-item-action"
+                        data-color={action.color}
+                        aria-label={`${action.text} ${position}`}
+                        disabled={busy || action.unavailable}
+                        onClick={action.onClick}
+                    >
+                        <svg
+                            viewBox="0 0 20 20"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                        >
+                            <path d={action.iconPath} />
+                        </svg>
+                    </ToolbarButton>
+                ))}
+                <TooltipContent<string> className="fi-tooltip">
+                    {(state) => state.payload}
+                </TooltipContent>
+            </Tooltip>
         </Toolbar>
     )
 

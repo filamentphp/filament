@@ -8,6 +8,7 @@ use Filament\Expression;
 use Filament\Forms\FormState;
 use Filament\Forms\HookState;
 use Filament\Forms\Items;
+use Filament\Forms\LocalItems;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
@@ -145,7 +146,7 @@ class Form extends Component
         return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getItemLimit($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
     }
 
-    /** @return array{props: array{state: object, submitActionLabel: string}, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string}} */
+    /** @return array{props: array{state: object, submitActionLabel: string, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string}} */
     public function render(Context $context, string $key, bool $isDisabled = false): array
     {
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
@@ -153,9 +154,15 @@ class Form extends Component
         $tree = $this->tree($context, $state, $key, $isDisabled);
         $label = $this->evaluate($this->submitActionLabel, $context->at(clone $state)
             ->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
+        $props = ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label];
+
+        if ($tree->hasCollections() && $context->request->isMethod('GET') && ! $isDisabled
+            && static::class === self::class && $this->persistence === null && $this->hasFixedItemSettings()) {
+            $props += LocalItems::props($this->getSchema(), $context, $key, $this->getItemLimit($context));
+        }
 
         return [
-            'props' => ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label],
+            'props' => $props,
             'schema' => $tree->render($context, $state),
             ...$this->getSchema()->getLayoutProps(),
         ];
@@ -241,7 +248,7 @@ class Form extends Component
 
                     if ($hasRecordScope || isset($restore[$entry->path])) {
                         foreach (array_reverse($entry->ancestors) as $ancestor) {
-                            if ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null) {
+                            if ($ancestor->isCollectionField()) {
                                 $hasRecordScope = $ancestor->component->getRelationship() !== null;
 
                                 break;
@@ -677,12 +684,17 @@ class Form extends Component
         [, , $fields] = $this->resolved($context, $state, $key, $memo, $tree);
         $updated = array_values(array_filter($updated, static fn (string $path): bool => isset($fields[$path])));
         $hooked = 0;
+        $collectionUpdated = false;
+        $collectionHooked = false;
 
         foreach ($updated as $path) {
             foreach ($fields[$path] as $field) {
+                $collectionUpdated = $collectionUpdated || $field->isCollectionField();
+
                 foreach ([...$field->ancestors, $field] as $ancestor) {
                     if ($ancestor->component->getAfterStateUpdated() !== null) {
                         $hooked++;
+                        $collectionHooked = $collectionHooked || $field->isCollectionField();
 
                         continue 3;
                     }
@@ -701,7 +713,8 @@ class Form extends Component
         foreach ($hooked > 0 ? $updated : [] as $path) {
             // Resolve again only after a hook changed the values, as a hook may attach hooks to later paths.
             foreach ($this->resolved($context, $state, $key, $memo)[2][$path] ?? [] as $field) {
-                if ($field->isHidden($context, $state) || $field->isDisabled($context, $state)) {
+                // A collection and its children can change together. Run its hook once during bubbling.
+                if ($field->isCollectionField() || $field->isHidden($context, $state) || $field->isDisabled($context, $state)) {
                     continue;
                 }
 
@@ -887,7 +900,8 @@ class Form extends Component
             $response += $errors;
         }
 
-        $forceFullRender = $subjectsChanged || ($method !== null && $tree->hasDisplayItems());
+        $forceFullRender = $subjectsChanged || $collectionHooked || ($method !== null && $tree->hasDisplayItems())
+            || ($collectionUpdated && ($tree->hasDisplayItems() || $afterTree->hasDisplayItems()));
 
         return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $forceFullRender)];
     }
@@ -910,7 +924,9 @@ class Form extends Component
 
                 foreach ($fields[$path] ?? [] as $field) {
                     if (! $field->isHidden($context, $state) && ! $field->isDisabled($context, $state)) {
-                        $chains[$path . ':' . $start++] = $field->ancestors;
+                        $chains[$path . ':' . $start++] = $field->isCollectionField()
+                            ? [...$field->ancestors, $field]
+                            : $field->ancestors;
                     }
                 }
             }
@@ -1214,10 +1230,10 @@ class Form extends Component
 
         $tree = $this->tree($context, $state, $key);
         $targets = [];
-        $full = $methodKey !== null;
+        $full = $forceFullRender || $methodKey !== null;
         $methodEntry = $methodKey === null ? null : $tree->find($methodKey);
 
-        if (! $forceFullRender && $methodEntry?->component instanceof Field && $methodEntry->component->getItemSchema() !== null) {
+        if (! $forceFullRender && $methodEntry?->isCollectionField()) {
             // A dynamic schema can introduce a preview that wasn't present before the write.
             $full = $tree->hasDisplayItems();
             $targets[$methodEntry->key] = $methodEntry;

@@ -131,16 +131,23 @@ An empty map, `null` or an omitted message keeps English text with English plura
 
 ## Changing a repeater's items
 
+With a fixed schema, a non-live repeater can add, insert, duplicate, move and delete items without a request. These edits update expressions and [read-only previews](infolists#repeating-a-schema) immediately. They count as a change to the repeater, so its hooks run on the next write or submission. Removing a row also drops its pending field changes and validation messages.
+
+The form's optional `localItems` prop describes which edits it can apply. A template contains one example row per collection, regardless of the loaded items. Only use browser-safe defaults: users can inspect the template before adding a row. When a default needs server code, the form may still move and remove existing rows. Live repeaters, record-backed collections and forms with server-dependent rendering use writing methods instead.
+
 A repeater exposes these settings to custom renderers:
 
 - `addable` and `reorderable` control changes to the list.
+- `addActionLabel` labels the add button. When it's empty, use “Add to” followed by the current field label so the button follows label expressions.
 - `deletable` and `duplicable` on each `repeater-item` control changes to that item. Omitted values allow the change.
 - `addBetween` shows a button between items, labelled with `addBetweenActionLabel`. It calls `add` with `{ after: itemKey }`.
 - `addActionAlignment` (`start`, `center` or `end`) places the add button.
 - `simple` gives each item one field. Render it beside its buttons where space allows, keeping its label as an accessible name without showing it.
 - `table` supplies the [responsive columns](infolists#repeating-a-schema) instead of a card per item. Include one column per immediate component, without a column for the actions. A column's `required` mark only affects the heading. Configure validation on the field itself.
 
-Hide unavailable controls without disabling the fields inside the items. The backend also checks whether each operation is allowed.
+Hide unavailable controls without disabling the fields inside the items. The backend checks the controls when handling a writing method. These controls do not authorize changes to submitted state. Validate and authorize the final list on the server.
+
+To use the same queue in a custom renderer, pass an optional `ItemEdit` as the third argument of `write()`. For example, `write('delete', { item }, { name, remove: item })` removes a row at the field's absolute path `name`. Use `{ name }` to append, `{ name, after: item }` to insert, `{ name, copy: item }` to duplicate, or `{ name, order: items }` with the full new order. Omit the edit for a live field or when the method has other effects. A local edit returns `{ result: null }` without running the method. If the form can't apply it locally, `write()` runs the method on the server.
 
 ## Rendering a custom collection
 

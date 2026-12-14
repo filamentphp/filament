@@ -70,6 +70,12 @@ class Repeater extends Field
         return 'repeater';
     }
 
+    public function supportsLocalItems(bool $fromState): bool
+    {
+        return static::class === self::class && $this->hasFixedItemSettings() && $this->hasFixedTable()
+            && $this->getItemIdentity() === null && $this->fillUsing === null && $this->default === null;
+    }
+
     public function getItemType(): string
     {
         return 'repeater-item';
@@ -222,10 +228,11 @@ class Repeater extends Field
     {
         $props = parent::getProps($context);
         $table = $this->getTableProps($context);
+        $fallback = $this->label instanceof Expression ? '' : 'Add to ' . static::formatLabelForSentence($props['label']);
 
         return [
             ...$props,
-            'addActionLabel' => $this->getLabelProp($context, 'addActionLabel', $this->addActionLabel, 'Add to ' . static::formatLabelForSentence($props['label'])),
+            'addActionLabel' => $this->getLabelProp($context, 'addActionLabel', $this->addActionLabel, $fallback),
             'addable' => $this->evaluateBoolean($this->isAddable, $context, 'addable'),
             'reorderable' => $this->evaluateBoolean($this->isReorderable, $context, 'reorderable'),
             'addBetween' => $this->evaluateBoolean($this->canAddBetween, $context, 'addBetween'),

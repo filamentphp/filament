@@ -140,6 +140,18 @@ impl Entry {
         self.settings.open_url_in_new_tab = open.into();
         self
     }
+
+    pub(super) fn into_text_component(mut self) -> Component {
+        let settings = &self.settings;
+        self.component.supports_local_items = settings.presentation.supports_local_items()
+            && settings.state.as_ref().is_none_or(Prop::is_local)
+            && settings.default.is_local()
+            && settings.alignment.is_local()
+            && settings.tooltip.is_local()
+            && settings.url.is_local()
+            && settings.open_url_in_new_tab.is_local();
+        self.into()
+    }
 }
 
 impl From<Entry> for Component {
@@ -282,6 +294,10 @@ impl Settings {
             (state.resolve(context).await?, None)
         } else if context.entry_scope.from_state {
             context.entry_state_at(path)
+        } else if context.entry_scope.local_items.is_some() {
+            return Err(laravel::Error::msg(
+                "an example item cannot read an entry from a subject",
+            ));
         } else {
             (
                 subject_value(context, path, |value| Ok(value.clone()))?,

@@ -182,6 +182,8 @@ forms.NewForm("directory").
 		FromState(true))
 ```
 
-The preview follows the repeater's item keys and order, including nested repeaters. Inside a section with `StatePath("account")`, use `NewRepeatableEntry("/members")` to preview the form's root `members` repeater instead of `account.members`. The browser updates the text as you type, without `Live()`. Adding, removing or reordering rows refreshes the preview on the server.
+The preview follows the repeater's item keys and order, including nested repeaters. Inside a section with `StatePath("account")`, use `NewRepeatableEntry("/members")` to preview the form's root `members` repeater instead of `account.members`. The browser updates the text as you type, without `Live()`.
+
+When the repeater supports [local edits](../forms/repeater#editing-items-without-a-request), adding, removing or reordering rows updates the preview without a request. Use a fixed item schema with text entries, browser expressions or nested previews. Keep the preview's item limit high enough for every row the repeater can hold. Overriding the collection with `State()` or `Default()`, using a callback to render the preview or requiring server-side defaults for new items makes structural edits use requests instead.
 
 The preview adds no fields to the submission. It reads only declared fields sent to the browser, never arbitrary submitted paths or withheld fields. Form state and item keys are untrusted: don't use them to authorize a lookup.

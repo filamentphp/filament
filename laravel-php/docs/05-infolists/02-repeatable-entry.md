@@ -167,7 +167,7 @@ Form::make('directory')
     ]);
 ```
 
-The preview follows the repeater's item keys, including nested repeaters. Adding, removing or reordering rows refreshes the preview on the server. Direct [text previews](01-overview.md#showing-entries-alongside-fields) follow edits in the browser without `live()`. Only declared fields sent to the browser provide preview values. The preview adds nothing to the submission.
+The preview follows the repeater's item keys, including nested repeaters. When you [edit items without a request](../04-forms/04-repeater.md#editing-items-without-a-request), the browser updates the preview rows too. Keep the preview schema fixed and its item limit high enough for the repeater. Otherwise, changing the rows refreshes the preview on the server. Direct [text previews](01-overview.md#showing-entries-alongside-fields) follow edits in the browser without `live()`. Only declared fields sent to the browser provide preview values. The preview adds nothing to the submission.
 
 Form input does not become an item subject. A child schema with `fromState(false)` reads the inherited subject at the surrounding layout's path. The collection's `$state` contains empty arrays keyed by the previewed rows. Use the item key only as a selector, never as proof of access. Explicit `state()` or fallback items come from your application instead of the repeater.
 

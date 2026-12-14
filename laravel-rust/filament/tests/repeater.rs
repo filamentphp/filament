@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::expression::state;
 use filament::forms::{Form, Repeater, Select, TextInput};
-use filament::schemas::{Component, Section, TableColumn};
+use filament::schemas::{Component, CustomComponent, Section, TableColumn};
 use filament::{Alignment, Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde_json::{Map, Value};
@@ -357,6 +357,148 @@ async fn simple_and_table_replace_each_other_but_an_empty_list_only_clears_heade
             "tags":["News"], "teams":[{"name":"Design"}], "cities":["Bath"], "members":[{"name":"Ada"}]
         }))
     );
+}
+
+#[laravel::test]
+async fn mixed_collections_share_limits_and_defer_local_hooks() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let scores = Repeater::new("scores")
+        .live(true)
+        .item_limit(3)
+        .simple(TextInput::new("score").integer().default("4"));
+    let members = Repeater::new("members")
+        .item_limit(7)
+        .after_state_updated(move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            async { Ok(()) }
+        })
+        .schema([scores]);
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async {
+                Ok(json!({
+                    "title": "Existing",
+                    "data": {"teams": [{"members": [{"scores": [8]}]}]}
+                }))
+            })
+            .schema([
+                Component::from(TextInput::new("title")),
+                Section::new("Teams")
+                    .state_path("data")
+                    .schema([Repeater::new("teams").live(true).schema([members])])
+                    .into(),
+            ]),
+    );
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.props.localItems.limit", 500)
+        .equals(
+            "page.schema.0.props.localItems.fields",
+            json!({
+                "data.teams": {"limit": 100, "add": true},
+                "data.teams.__fi__.members": {"limit": 7, "add": true},
+                "data.teams.__fi__.members.__fi__.scores": {"limit": 3, "add": true}
+            }),
+        )
+        .equals(
+            "page.schema.0.props.localItems.state",
+            json!({
+                "data.teams.__fi__.members": ["__fi__"],
+                "data.teams.__fi__.members.__fi__.scores": ["__fi__"],
+                "data.teams.__fi__.members.__fi__.scores.__fi__.score": 4
+            }),
+        );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let state = json!({
+        "data.teams": ["0"], "data.teams.0.members": ["new"], "data.teams.0.members.new.scores": []
+    });
+    app.post(METHODS)
+        .json(common::update("data.teams.0.members", &state))
+        .await
+        .assert_ok();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn callback_defaults_allow_local_removal_and_reordering_without_a_template() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({"members": [{"name": "Ada"}]})) })
+            .schema([
+                Repeater::new("members").schema([TextInput::new("name").default(move |_| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    async { Ok("New member".to_owned()) }
+                })]),
+            ]),
+    );
+    app.get(PAGE).await.assert_ok().assert_inertia().equals(
+        "page.schema.0.props.localItems",
+        json!({
+            "limit": 500, "fields": {"members": {"limit": 100, "add": false}}
+        }),
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    app.post(METHODS)
+        .json(common::call(
+            "settings.members",
+            "add",
+            json!({}),
+            json!({"members": []}),
+        ))
+        .await
+        .assert_ok();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn a_child_fill_transform_only_needs_a_request_for_new_rows() {
+    let app = common::form_app(
+        Form::new("settings").schema([Repeater::new("members").simple(
+            TextInput::new("name").fill_using(|_, _| async { panic!("no real rows to transform") }),
+        )]),
+    );
+    app.get(PAGE).await.assert_ok().assert_inertia().equals(
+        "page.schema.0.props.localItems",
+        json!({
+            "limit": 500, "fields": {"members": {"limit": 100, "add": false}}
+        }),
+    );
+}
+
+#[laravel::test]
+async fn unsupported_item_settings_keep_server_edits_without_probing_empty_rows() {
+    for field in vec![
+        Repeater::new("members").live(true),
+        Repeater::new("members").item_limit(0),
+        Repeater::new("members").record_identity(true),
+        Repeater::new("members").deletable(|_: Context| async { panic!("guard") }),
+        Repeater::new("members").schema(|_: Context| async { Ok(Schema::default()) }),
+        Repeater::new("members").schema([TextInput::new("secret").hidden(true).default("private")]),
+        Repeater::new("members").schema([
+            TextInput::new("name").placeholder(|_: Context| async { panic!("placeholder") })
+        ]),
+        Repeater::new("members")
+            .schema([TextInput::new("name"), TextInput::new("name").key("again")]),
+        Repeater::new("teams").schema([
+            Component::from(Repeater::new("members")),
+            TextInput::new("members.name").into(),
+        ]),
+        Repeater::new("members")
+            .schema([Select::new("role").options(|_: Context| async { panic!("options") })]),
+        Repeater::new("members").schema([CustomComponent::new("section", ())]),
+    ] {
+        let app = common::form_app(Form::new("settings").schema([field]));
+        app.get(PAGE)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .missing("page.schema.0.props.localItems");
+    }
 }
 
 fn members_app() -> (Application, Value) {

@@ -34,6 +34,7 @@ type Select struct {
 	filament.FieldBase[*Select]
 
 	value          func(*filament.Context) (any, error)
+	dynamicDefault bool
 	placeholder    filament.Prop[string]
 	multiple       filament.Prop[bool]
 	searchable     filament.Prop[bool]
@@ -232,11 +233,11 @@ func (s *Select) MaxItems[V int | func(ctx *filament.Context) (int, error) | fil
 func (s *Select) Default[V string | []string | func(ctx *filament.Context) (string, error) | func(ctx *filament.Context) ([]string, error) | filament.Expression[string] | filament.Expression[[]string]](value V) *Select {
 	switch value := any(value).(type) {
 	case []string:
-		s.value = defaultChoice[[]string](slices.Clone(value))
+		s.value, s.dynamicDefault = defaultChoice[[]string](slices.Clone(value))
 	case func(*filament.Context) ([]string, error), filament.Expression[[]string]:
-		s.value = defaultChoice[[]string](value)
+		s.value, s.dynamicDefault = defaultChoice[[]string](value)
 	default:
-		s.value = defaultChoice[string](value)
+		s.value, s.dynamicDefault = defaultChoice[string](value)
 	}
 
 	return s
@@ -445,6 +446,23 @@ func (s *Select) SubmittedState(ctx *filament.Context, value any) (any, error) {
 	}
 
 	return []any{}, nil
+}
+
+// LocalItemSupport excludes server searches and option callbacks. The mode
+// must be fixed to convert a new item's default to its browser representation.
+func (s *Select) LocalItemSupport() filament.LocalItemSupport {
+	messages := &s.messages
+	if s.search != nil || s.resolveOptions != nil || s.disableOption != nil ||
+		filament.HasCallbacks(s.options, s.placeholder, s.multiple, s.searchable, s.searchDebounce,
+			s.optionsLimit, s.caseSensitive, s.clearable, s.itemCount.min, s.itemCount.max,
+			messages.noOptions, messages.noSearchResults, messages.searchPrompt, messages.searching,
+			messages.searchFailed, messages.searchResults, messages.searchPlaceholder, messages.searchInputLabel,
+			messages.removeOptionActionLabel, messages.clearActionLabel, messages.maxItems) {
+		return filament.LocalItemSupport{}
+	}
+	_, fixedMode := s.multiple.Value()
+
+	return filament.LocalItemSupport{Component: s, FixedDefault: !s.dynamicDefault && fixedMode}
 }
 
 // DefaultState returns Default's value, or nothing chosen.
@@ -745,10 +763,11 @@ func (s *Select) selectedOptions(ctx *filament.Context, values []string) ([]Sele
 	return s.applyOptionDisabling(ctx, ordered)
 }
 
-func defaultChoice[T string | []string](value any) func(*filament.Context) (any, error) {
+func defaultChoice[T string | []string](value any) (func(*filament.Context) (any, error), bool) {
 	setting := filament.NewProp[T](value)
+	_, fixed := setting.Value()
 
-	return func(ctx *filament.Context) (any, error) { return setting.Resolve(ctx) }
+	return func(ctx *filament.Context) (any, error) { return setting.Resolve(ctx) }, !fixed
 }
 
 // formsOrNull returns a plural message's forms, or nil when it has none, as

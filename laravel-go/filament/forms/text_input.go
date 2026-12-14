@@ -292,6 +292,18 @@ func (t *TextInput) Datalist[V []string | func(ctx *filament.Context) ([]string,
 	return t
 }
 
+// LocalItemSupport requires a fixed conversion and default for new items.
+func (t *TextInput) LocalItemSupport() filament.LocalItemSupport {
+	if filament.HasCallbacks(t.inputType, t.placeholder, t.prefix, t.suffix, t.maxLength, t.datalist,
+		t.revealable, t.copyable, t.copyMessage, t.copyMessageDuration, t.minValue, t.maxValue, t.step) {
+		return filament.LocalItemSupport{}
+	}
+	_, fixedType := t.inputType.Value()
+	_, fixedDefault := t.value.Value()
+
+	return filament.LocalItemSupport{Component: t, FixedDefault: fixedType && fixedDefault}
+}
+
 // DefaultState returns the value Default sets, as a number for a numeric
 // or integer input.
 func (t *TextInput) DefaultState(ctx *filament.Context) (any, error) {

@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::{Presentation, subject_value};
 use crate::Context;
-use crate::forms::{DEFAULT_ITEM_LIMIT, Limit};
+use crate::forms::{DEFAULT_ITEM_LIMIT, Limit, relative};
 use crate::props::{Prop, Props};
 use crate::schemas::{
     Component, CustomComponent, DisplayItem, DisplayItems, Responsive, TableColumn,
@@ -128,6 +128,15 @@ impl RepeatableEntry {
 
 impl From<RepeatableEntry> for Component {
     fn from(entry: RepeatableEntry) -> Self {
+        let mut component = entry.component;
+        let limit = entry.source.item_limit.fixed();
+        component.supports_local_items = limit.is_some()
+            && entry.source.state.is_none()
+            && matches!(entry.source.default.value(), Some(Items::Json(value)) if value.is_null())
+            && entry.presentation.supports_local_items()
+            && entry.contained.is_local()
+            && entry.table.has_fixed_headers();
+
         let source = Arc::new(entry.source);
         let presentation = Arc::new(entry.presentation);
         let path = presentation.path.clone();
@@ -141,19 +150,31 @@ impl From<RepeatableEntry> for Component {
         .grid(entry.grid)
         .validate_schema_using(move |count, props| validator.validate_item_schema(count, props));
 
-        entry
-            .component
+        component
             .display_items(items)
             .props(move |context: Context| {
                 let presentation = Arc::clone(&presentation);
                 let table = Arc::clone(&table);
                 let contained = entry.contained.clone();
                 async move {
-                    let props = presentation
+                    let mut props = presentation
                         .props(Props::new(), &context)
                         .await?
                         .prop("contained", &contained, &context)
                         .await?;
+                    if let Some(fields) = &context.entry_scope.local_items {
+                        let path = relative(context.container_levels(), &[], &presentation.path);
+                        if !context.entry_scope.from_state
+                            || fields
+                                .get(&path)
+                                .is_none_or(|max| *max > limit.unwrap_or_default())
+                        {
+                            return Err(laravel::Error::msg(
+                                "a local preview needs a matching collection and item limit",
+                            ));
+                        }
+                        props = props.insert("itemsFrom", path);
+                    }
                     Ok(props.insert("table", table.headers(&context).await?))
                 }
             })

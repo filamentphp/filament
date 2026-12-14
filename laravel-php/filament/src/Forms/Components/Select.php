@@ -90,6 +90,22 @@ class Select extends Field
         return 'select';
     }
 
+    public function supportsLocalItems(bool $fromState): bool
+    {
+        return static::class === self::class && $this->hasFixedItemSettings() && ($this->options instanceof Expression
+            || (is_array($this->options) && array_all($this->options, static fn (mixed $option): bool => ! $option instanceof SelectOption || $option::class === SelectOption::class)));
+    }
+
+    public function hasLocalItemDefault(): bool
+    {
+        if (! is_bool($this->isMultiple) || $this->fillUsing !== null) {
+            return false;
+        }
+
+        return parent::hasLocalItemDefault()
+            || (is_array($this->default) && array_is_list($this->default) && array_all($this->default, static fn (mixed $value): bool => is_scalar($value)));
+    }
+
     /** @param array<array-key, string | SelectOption> | Expression<mixed> | Closure $options */
     public function options(array | Expression | Closure $options): static
     {

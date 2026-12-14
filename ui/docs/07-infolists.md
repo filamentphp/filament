@@ -51,7 +51,7 @@ Pass [named schemas](custom-components#rendering-named-slots) as `slots`. Use `a
 
 ## Repeating a schema
 
-Use `RepeatableEntry` to display a collection as a list or table. The server sends a keyed `repeatable-item` with a child schema for each row, so you can show selected attributes without sending entire records. Keep fields in the editable repeater. When you preview it, each text entry can follow unsaved edits through its own expression. The server supplies updated rows when you add, move or delete items.
+Use `RepeatableEntry` to display a collection as a list or table. The server sends a keyed `repeatable-item` with a child schema for each row, so you can show selected attributes without sending entire records. Keep fields in the editable repeater. When you preview it, each text entry can follow unsaved edits through its own expression. The preview follows [local changes to the rows](forms#changing-a-repeaters-items) without waiting for a request. For server-dependent schemas, the server supplies the updated rows.
 
 Set `table` to `null` for a list. The entry's `schemaLayout.columns` arranges the items, while each item's `schemaLayout.columns` arranges its contents. Set `contained` to `false` to remove the individual cards. Named slots surround the collection once. With no items, the `placeholder` replaces the list or table.
 

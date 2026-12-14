@@ -590,6 +590,40 @@ impl Field for Select {
         &mut self.field
     }
 
+    fn supports_local_items(&self) -> bool {
+        self.search.is_none()
+            && self.resolve_options.is_none()
+            && self.disable_option.is_none()
+            && self.options.is_local()
+            && self.multiple.is_local()
+            && self.placeholder.is_local()
+            && self.searchable.is_local()
+            && self.search_debounce.value().is_some()
+            && self.options_limit.is_local()
+            && self.case_sensitive_search.is_local()
+            && self.clearable.is_local()
+            && self.item_count.min.is_local()
+            && self.item_count.max.is_local()
+            && self.messages.no_options.is_local()
+            && self.messages.no_search_results.is_local()
+            && self.messages.search_prompt.is_local()
+            && self.messages.searching.is_local()
+            && self.messages.search_failed.is_local()
+            && self.messages.search_results.is_local()
+            && self.messages.search_placeholder.is_local()
+            && self.messages.search_input_label.is_local()
+            && self.messages.remove_option_action_label.is_local()
+            && self.messages.clear_action_label.is_local()
+            && self.messages.max_items.is_local()
+    }
+
+    fn has_fixed_default(&self) -> bool {
+        self.default
+            .as_ref()
+            .is_none_or(|value| value.value().is_some())
+            && self.multiple.value().is_some()
+    }
+
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             let debounce = self.search_debounce.resolve(context).await?;

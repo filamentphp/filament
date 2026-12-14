@@ -3907,10 +3907,15 @@ fn bubbling() -> Form {
                             ]),
                     ),
                     Repeater::new("rows")
+                        .renders_only(["/log"])
                         .after_state_updated(log("rows"))
-                        .schema([Section::new("Row")
-                            .after_state_updated(log("row"))
-                            .schema([TextInput::new("x").after_state_updated(log("x"))])])
+                        .schema(
+                            [Section::new("Row").after_state_updated(log("row")).schema([
+                                TextInput::new("x")
+                                    .required(true)
+                                    .after_state_updated(log("x")),
+                            ])],
+                        )
                         .into(),
                 ])
                 .into(),

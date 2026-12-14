@@ -109,6 +109,7 @@ impl Schema {
             },
             inline_label: self.inline_label.unwrap_or(parent.inline_label),
             display_only: parent.display_only,
+            local_items: parent.local_items.clone(),
         }
     }
 }
@@ -392,6 +393,8 @@ pub struct CustomComponent {
     /// The state path the components inside it nest their state under.
     pub(crate) state_path: Option<String>,
     pub(crate) props: NodeProps,
+    /// Whether the component can render an example item without application callbacks.
+    pub(crate) supports_local_items: bool,
     pub(crate) schema: Prop<Schema>,
     pub(crate) display_items: Option<Arc<DisplayItems>>,
     pub(crate) columns: Option<Responsive<usize>>,
@@ -440,6 +443,7 @@ impl CustomComponent {
             column_span: Responsive::default(),
             state_path: None,
             props: props.into().0,
+            supports_local_items: false,
             schema: Prop::fixed(Schema::default()),
             display_items: None,
             columns: None,

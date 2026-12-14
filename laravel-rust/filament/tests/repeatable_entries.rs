@@ -6,7 +6,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::forms::{Form, Repeater, TextInput};
+use filament::expression::{case, state, switch};
+use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::schemas::{Breakpoint, Component, Gap, Section, TableColumn, Text};
 use filament::{Alignment, Context, Page, Panel, Schema};
@@ -178,6 +179,117 @@ async fn nested_previews_follow_visible_fields_by_key_without_submitting_display
         submitted.get(),
         Some(json!({"teams": [{"members": [{"name": "Ada"}, {"name": "Bea"}]}]}))
     );
+}
+
+#[laravel::test]
+async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
+    let members = Repeater::new("members")
+        .item_limit(8)
+        .table([TableColumn::new("Member"), TableColumn::new("Role")])
+        .schema([
+            Component::from(TextInput::new("name").required(state("role").is("lead"))),
+            Select::new("role")
+                .options([("lead", "Team lead"), ("member", "Member")])
+                .default("member")
+                .into(),
+        ]);
+    let preview = RepeatableEntry::new("teams").schema([RepeatableEntry::new("members")
+        .table([TableColumn::new("Member"), TableColumn::new("Role")])
+        .schema([
+            TextEntry::new("name"),
+            TextEntry::new("role").state(switch(
+                state("role"),
+                "Team lead",
+                [case("member", "Member")],
+            )),
+        ])]);
+    let app = common::form_app(
+        Form::new("settings").item_limit(25).schema([
+            Component::from(Repeater::new("teams").schema([members])),
+            Section::new("Directory")
+                .schema(Schema::new([preview]).from_state(true))
+                .into(),
+        ]),
+    );
+    let response = app
+        .get(PAGE)
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json();
+    let form = &response["props"]["page"]["schema"][0];
+    assert_eq!(form["props"]["state"], json!({"teams": []}));
+    let empty = &form["schema"][1]["schema"][0];
+    assert!(empty["props"].get("itemsFrom").is_none());
+    assert!(empty.get("schema").is_none());
+
+    let local = &form["props"]["localItems"];
+    assert_eq!(local["limit"], 25);
+    assert_eq!(
+        local["fields"],
+        json!({
+            "teams": {"limit": 100, "add": true},
+            "teams.__fi__.members": {"limit": 8, "add": true}
+        })
+    );
+    assert_eq!(
+        local["state"],
+        json!({
+            "teams.__fi__.members": ["__fi__"],
+            "teams.__fi__.members.__fi__.name": "",
+            "teams.__fi__.members.__fi__.role": "member"
+        })
+    );
+    let fields = &local["schema"][0]["schema"][0]["schema"][0];
+    assert_eq!(fields["props"]["table"][0]["label"], "Member");
+    let inputs = &fields["schema"][0]["schema"];
+    assert_eq!(
+        inputs[0]["expressions"]["required"]["eq"][0]["state"],
+        "teams.__fi__.members.__fi__.role"
+    );
+    assert_eq!(inputs[1]["props"]["optionLabels"]["member"], "Member");
+
+    let teams = &local["schema"][1]["schema"][0];
+    assert_eq!(teams["props"]["itemsFrom"], "teams");
+    let members = &teams["schema"][0]["schema"][0];
+    assert_eq!(members["props"]["itemsFrom"], "teams.__fi__.members");
+    let entries = &members["schema"][0]["schema"];
+    assert_eq!(
+        entries[0]["expressions"]["state"]["entryState"][0]["state"],
+        "teams.__fi__.members.__fi__.name"
+    );
+    assert_eq!(
+        entries[1]["expressions"]["state"]["entryState"][0]["switch"]["state"],
+        "teams.__fi__.members.__fi__.role"
+    );
+    assert_eq!(entries[1]["props"]["state"], "Member");
+}
+
+#[laravel::test]
+async fn unsupported_previews_keep_structural_edits_on_the_server() {
+    for preview in [
+        RepeatableEntry::new("other"),
+        RepeatableEntry::new("teams").state(json!([])),
+        RepeatableEntry::new("teams").item_limit(2),
+        RepeatableEntry::new("teams").schema([TextEntry::new("name").state(|_: Context| async {
+            panic!("a preview callback must not run for a synthetic row")
+        })]),
+    ] {
+        let app = common::form_app(
+            Form::new("settings").schema(
+                Schema::new([
+                    Component::from(Repeater::new("teams").schema([TextInput::new("name")])),
+                    preview.into(),
+                ])
+                .from_state(true),
+            ),
+        );
+        app.get(PAGE)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .missing("page.schema.0.props.localItems");
+    }
 }
 
 #[laravel::test]

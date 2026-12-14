@@ -202,6 +202,7 @@ func (f *FormBase[Self]) Node() Node {
 type formProps struct {
 	State             map[string]any `json:"state"`
 	SubmitActionLabel string         `json:"submitActionLabel"`
+	LocalItems        *localItems    `json:"localItems,omitempty"`
 }
 
 // tree returns the form's components resolved for state, the values of the
@@ -271,7 +272,7 @@ func (f *formSettings) render(ctx context.Context, key string) (wireNode, error)
 		Type:         "form",
 		Key:          key,
 		ColumnSpan:   f.columnSpan,
-		Props:        formProps{State: held, SubmitActionLabel: submitActionLabel},
+		Props:        formProps{State: held, SubmitActionLabel: submitActionLabel, LocalItems: f.localItems(ctx, resolved)},
 		Schema:       children,
 		SchemaLayout: f.childLayout.apply(f.schema.wireLayout()),
 	}, nil
@@ -786,6 +787,13 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 
 	for _, path := range updated {
 		for _, index := range resolved.fieldsAt(path) {
+			if resolved.entries[index].itemSchema() != nil {
+				render.collectionWrite = true
+				if resolved.hasHooks(index) {
+					render.add(nil)
+				}
+			}
+
 			keys, err := resolved.entries[index].field.rendersOnly(resolved.contextFor(called, index, called.State))
 			if err != nil {
 				return applied{}, true, err
@@ -812,16 +820,16 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 			return applied{}, ok, err
 		}
 
-		// A dynamic schema can remove or introduce a preview, so check both trees.
-		if render.collectionWrite && resolved.hasDisplayItems() {
-			render.add(nil)
-		}
-
 		// A method that changed nothing, such as deleting an item another
 		// request already deleted, runs no hooks.
 		if changed {
 			bubbling = append(bubbling, change{component: request.Component})
 		}
+	}
+
+	// A dynamic schema can remove or introduce a preview, so check both trees.
+	if render.collectionWrite && resolved.hasDisplayItems() {
+		render.add(nil)
 	}
 
 	if err := f.runBubbled(called, key, bubbling); err != nil {
@@ -1041,7 +1049,7 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 		subjectsChanged = rollback != nil
 	}
 
-	render.collectionWrite = after.entries[index].itemSchema() != nil
+	render.collectionWrite = render.collectionWrite || after.entries[index].itemSchema() != nil
 	if !subjectsChanged && after.entries[index].field != nil && !after.hasHooks(index) {
 		render.add([]string{request.Component})
 	} else {

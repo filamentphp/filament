@@ -18,6 +18,7 @@ import type {
 import { Button } from './button'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { failureMessage, FormUpdates } from './form-updates'
+import type { ItemEdit } from './local-items'
 import { Schema } from './schema'
 import { fieldNames, reconcileValues, shownValues } from './schema-values'
 
@@ -54,6 +55,7 @@ interface FormContextValue {
         key: string,
         method: string,
         methodArguments: Record<string, unknown>,
+        edit?: ItemEdit,
     ) => Promise<MethodResponse<unknown>>
 }
 
@@ -78,6 +80,7 @@ export function useFormContext(): FormContextValue {
 export function Form({
     componentKey,
     state,
+    localItems,
     submitActionLabel,
     schema: initialSchema,
     layout,
@@ -137,10 +140,24 @@ export function Form({
             {
                 values: () => latestValues.current,
                 schema: () => latestSchema.current,
+                localItems,
                 // Apply field corrections, such as clearing removed options,
                 // before a queued submit reads the values.
-                setValues: (next, schema) =>
-                    flushSync(() => setValues(next, schema)),
+                setValues: (next, schema, removedItem) =>
+                    flushSync(() => {
+                        setValues(next, schema)
+                        if (removedItem) {
+                            setErrors((errors) =>
+                                Object.fromEntries(
+                                    Object.entries(errors).filter(
+                                        ([name]) =>
+                                            name !== removedItem &&
+                                            !name.startsWith(`${removedItem}.`),
+                                    ),
+                                ),
+                            )
+                        }
+                    }),
                 send: (request, signal) =>
                     callMethod(
                         methodsUrl,
@@ -253,7 +270,7 @@ export function Form({
                         pending.update(batch).catch(() => {})
                     }
                 },
-                write: (key, method, methodArguments) => {
+                write: (key, method, methodArguments, edit) => {
                     const pending = updates.current
 
                     if (!pending) {
@@ -262,7 +279,7 @@ export function Form({
                         )
                     }
 
-                    return pending.write(key, method, methodArguments)
+                    return pending.write(key, method, methodArguments, edit)
                 },
                 call: async <Result,>(
                     key: string,

@@ -1,4 +1,5 @@
 mod hooks;
+mod local_items;
 mod values;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -297,26 +298,33 @@ impl Form {
         let state = self.initial_state(context, key).await?;
         let tree = self.tree(context, key, &state).await?;
 
+        let mut props = Map::from_iter([
+            (
+                "state".to_owned(),
+                Value::Object(Self::browser_flat(&tree, context, &state).await?),
+            ),
+            (
+                "submitActionLabel".to_owned(),
+                Value::String(
+                    self.submit_action_label
+                        .resolve_in(&tree.root(context), &state)
+                        .await?,
+                ),
+            ),
+        ]);
+        if tree.has_collections()
+            && let Some(items) = self.local_items(context, key).await
+        {
+            props.insert("localItems".to_owned(), items);
+        }
+
         Ok(Node {
             kind: "form".to_owned(),
             key: Some(key.to_owned()).filter(|key| !key.is_empty()),
             hidden: false,
             hidden_when: None,
             expressions: Map::new(),
-            props: Map::from_iter([
-                (
-                    "state".to_owned(),
-                    Value::Object(Self::browser_flat(&tree, context, &state).await?),
-                ),
-                (
-                    "submitActionLabel".to_owned(),
-                    Value::String(
-                        self.submit_action_label
-                            .resolve_in(&tree.root(context), &state)
-                            .await?,
-                    ),
-                ),
-            ]),
+            props,
             schema: tree.render_all(&tree.roots, context, &state).await?,
             schema_layout: self
                 .schema
@@ -731,7 +739,10 @@ impl Form {
         self.check_collection_keys(&tree, &input)?;
 
         let submitting = component == key && name == SUBMIT;
-        let mut collection_write = false;
+        let mut collection_write = updated.iter().flatten().any(|path| {
+            tree.fields_at(path)
+                .any(|(_, field)| field.item_schema().is_some())
+        });
         let write = if component == key {
             if name != AFTER_STATE_UPDATED && name != SUBMIT {
                 return Ok(None);
@@ -764,7 +775,7 @@ impl Form {
                     .map(Some);
             }
 
-            collection_write = tree.entries[index]
+            collection_write |= tree.entries[index]
                 .field()
                 .and_then(Field::item_schema)
                 .is_some();
@@ -1259,6 +1270,11 @@ impl Render {
                 let here = tree.at(context, index);
                 let renders_only = field.renders_only().resolve(&here).await?;
                 let itself = field.base().renders_only_itself.resolve(&here).await?;
+                // A deferred hook can replace the collection's rows outside the requested keys.
+                if field.item_schema().is_some() && tree.has_hooks(index) {
+                    render = Self::Form;
+                    continue;
+                }
                 render = render.and(field.renders_only_keys(renders_only, itself).map(|names| {
                     names
                         .iter()

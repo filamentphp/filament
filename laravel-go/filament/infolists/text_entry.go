@@ -19,6 +19,15 @@ func NewTextEntry(name string) *TextEntry {
 // Node returns the entry's type.
 func (e *TextEntry) Node() filament.Node { return filament.Node{Type: "text-entry"} }
 
+// LocalItemSupport allows text and expressions the browser can resolve.
+func (e *TextEntry) LocalItemSupport() filament.LocalItemSupport {
+	if e.HasEntryCallbacks() {
+		return filament.LocalItemSupport{}
+	}
+
+	return filament.LocalItemSupport{Component: e}
+}
+
 // Render returns the entry with its state and presentation settings.
 func (e *TextEntry) Render(ctx *filament.Context) (filament.Node, error) {
 	props, err := e.EntryProps(ctx)

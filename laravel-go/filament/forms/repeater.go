@@ -13,9 +13,9 @@ import (
 // [Repeater.Deletable], [Repeater.Duplicable] or [Repeater.Reorderable]
 // prevent it. Their fields stay editable either way.
 //
-// Each item has a key, which the server makes when the form fills or the
-// user adds the item, and which follows the repeater's key and state path: a
-// `name` field in the item `k3f9` of a `members` repeater has the state path
+// Each item gets a key when the form fills or the user adds it. The key follows
+// the repeater's key and state path: a `name` field in the item `k3f9` of a
+// `members` repeater has the state path
 // `members.k3f9.name`. Callbacks inside an item read its fields with
 // [filament.Context.Get], such as ctx.Get("name"), and the fields beside the repeater
 // with `../../`. In ctx.State, the repeater's value is its [filament.Items]. The submit
@@ -179,6 +179,16 @@ func (r *Repeater) ItemIdentity() string {
 	return r.FieldBase.ItemIdentity()
 }
 
+// LocalItemSupport allows local edits when the browser can follow all actions.
+func (r *Repeater) LocalItemSupport() filament.LocalItemSupport {
+	if filament.HasCallbacks(r.addActionLabel, r.addBetweenActionLabel, r.addActionAlignment,
+		r.addable, r.addBetween, r.deletable, r.duplicable, r.reorderable) {
+		return filament.LocalItemSupport{}
+	}
+
+	return filament.LocalItemSupport{Component: r}
+}
+
 // Methods returns the methods that change the repeater's items, which the
 // browser sends in turn with the form's other changes: add with `{}`, or
 // `{ "after": key }` to add the item after that one, delete and duplicate
@@ -314,8 +324,12 @@ func (r *Repeater) Props(ctx *filament.Context, field filament.ResolvedField) (a
 		return nil, err
 	}
 
+	fallback := ""
+	if !r.HasLabelExpression() {
+		fallback = "Add to " + field.ValidationLabel()
+	}
 	props := map[string]any{
-		"addActionLabel":        filament.OrIfBlank(r.addActionLabel, "Add to "+field.ValidationLabel()),
+		"addActionLabel":        filament.OrIfBlank(r.addActionLabel, fallback),
 		"addable":               r.addable,
 		"reorderable":           r.reorderable,
 		"addBetween":            r.addBetween,

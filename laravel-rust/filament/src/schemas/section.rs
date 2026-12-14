@@ -133,7 +133,7 @@ impl Section {
 impl From<Section> for Component {
     fn from(section: Section) -> Self {
         let Section {
-            component,
+            mut component,
             heading,
             description,
             heading_level,
@@ -142,6 +142,14 @@ impl From<Section> for Component {
             collapsed,
             collapse_persistence_key,
         } = section;
+
+        component.supports_local_items = heading.is_local()
+            && description.is_local()
+            && heading_level.is_local()
+            && aside.is_local()
+            && collapsible.is_local()
+            && collapsed.is_local()
+            && collapse_persistence_key.is_local();
 
         let component = if let (
             Some(heading),

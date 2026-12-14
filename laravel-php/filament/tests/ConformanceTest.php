@@ -442,7 +442,8 @@ class ConformanceFixture
             ]),
             Form::make('edit')->fillUsing(static fn (): array => ['teams' => [['name' => 'Marketing']]])
                 ->schema(Schema::make()->fromState()->components([
-                    Repeater::make('teams')->table([TableColumn::make('Team')->markAsRequired()])->schema([TextInput::make('name')]),
+                    Repeater::make('teams')->label(Expression::when(Expression::state('teams')->isFilled(), then: 'Teams', otherwise: 'Groups'))
+                        ->rendersOnlyItself()->table([TableColumn::make('Team')->markAsRequired()])->schema([TextInput::make('name')->required()]),
                     RepeatableEntry::make('teams')->table([TableColumn::make('Team')])->placeholder('Empty')->schema([TextEntry::make('name')]),
                 ])),
             Form::make('conditional')->schema(Schema::make()->fromState()->components([
@@ -1258,7 +1259,7 @@ class ConformanceFixture
                     Section::make('Inner')->afterStateUpdated($log('inner'))->schema([
                         TextInput::make('a')->afterStateUpdated($log('a')), TextInput::make('b')->afterStateUpdated($log('b')),
                     ]),
-                    Repeater::make('rows')->afterStateUpdated($log('rows'))->schema([Section::make('Row')->afterStateUpdated($log('row'))->schema([TextInput::make('x')->afterStateUpdated($log('x'))])]),
+                    Repeater::make('rows')->rendersOnly(['/log'])->afterStateUpdated($log('rows'))->schema([Section::make('Row')->afterStateUpdated($log('row'))->schema([TextInput::make('x')->required()->afterStateUpdated($log('x'))])]),
                 ]),
                 $node('wrap', 'wrap')->afterStateUpdated($log('wrap'))->schema([Repeater::make('list')->afterStateUpdated($log('list'))->schema([TextInput::make('y')])]),
             ]),

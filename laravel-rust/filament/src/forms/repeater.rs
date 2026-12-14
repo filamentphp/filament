@@ -13,8 +13,11 @@ use crate::{Alignment, Context, Schema};
 /// reorders, unless [`Repeater::addable`], [`Repeater::deletable`], [`Repeater::duplicable`] or
 /// [`Repeater::reorderable`] prevent it. Their fields stay editable either way.
 ///
-/// Each item has a key, which the server makes when the form fills or the user adds the item,
-/// and which follows the repeater's key and state path: a `name` field in the item `k3f9` of a
+/// Fixed forms can edit items in the browser and defer hooks until the next write. Use
+/// [`Self::live`] to send each list change to the server.
+///
+/// Each item gets a key when the form fills or the user adds it. The key follows
+/// the repeater's key and state path: a `name` field in the item `k3f9` of a
 /// `members` repeater has the state path `members.k3f9.name`. Callbacks inside an item read its
 /// fields with [`Context::get`], such as `context.get("name")`, and the fields beside the
 /// repeater with `../../`. The submit handler receives the items as a list in order, without
@@ -148,7 +151,7 @@ impl Repeater {
     /// Sets whether the user can add items, `true` until it's set: a `bool`, a closure that
     /// works it out from the [`Context`] each time, such as from how many items there are, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows. The server checks
-    /// it again before adding, so a request that adds anyway changes nothing.
+    /// it again for an `add` request, not when submitting the list.
     #[must_use]
     pub fn addable(mut self, addable: impl Into<Prop<bool>>) -> Self {
         self.addable = addable.into();
@@ -176,7 +179,7 @@ impl Repeater {
     /// Sets whether the user can delete an item, `true` until it's set: a `bool`, a closure, or
     /// an [`Expression`](crate::expression::Expression) that the browser follows. It's worked out
     /// for each item, inside it, so `context.get("status")` reads the item's `status`. The
-    /// server checks it again before deleting.
+    /// server checks it again for a `delete` request, not when submitting the list.
     #[must_use]
     pub fn deletable(mut self, deletable: impl Into<Prop<bool>>) -> Self {
         self.deletable = deletable.into();
@@ -194,7 +197,7 @@ impl Repeater {
 
     /// Sets whether the user can reorder the items, `true` until it's set: a `bool`, a closure,
     /// or an [`Expression`](crate::expression::Expression) that the browser follows. The server
-    /// checks it again before reordering.
+    /// checks it again for a `reorder` request, not when submitting the list.
     #[must_use]
     pub fn reorderable(mut self, reorderable: impl Into<Prop<bool>>) -> Self {
         self.reorderable = reorderable.into();
@@ -219,11 +222,25 @@ impl Field for Repeater {
         &mut self.field
     }
 
+    fn supports_local_items(&self) -> bool {
+        self.table.has_fixed_headers()
+            && self.add_action_label.is_local()
+            && self.add_between_action_label.is_local()
+            && self.add_action_alignment.is_local()
+            && self.addable.is_local()
+            && self.add_between.is_local()
+            && self.deletable.is_local()
+            && self.duplicable.is_local()
+            && self.reorderable.is_local()
+    }
+
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
-        let label = self
-            .add_action_label
-            .clone()
-            .or_if_blank(format!("Add to {}", field.validation_label()));
+        let fallback = if self.field.label.is_expression() {
+            String::new()
+        } else {
+            format!("Add to {}", field.validation_label())
+        };
+        let label = self.add_action_label.clone().or_if_blank(fallback);
 
         let add_between_action_label = self
             .add_between_action_label

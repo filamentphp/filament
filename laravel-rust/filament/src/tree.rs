@@ -781,6 +781,10 @@ impl Tree {
             .any(|index| self.entries[index].hook().is_some())
     }
 
+    pub(crate) fn has_collections(&self) -> bool {
+        !self.items.is_empty()
+    }
+
     pub(crate) fn has_display_items(&self) -> bool {
         // A subject-backed item can contain a preview that only resolves at render time.
         self.entries.iter().any(|entry| {

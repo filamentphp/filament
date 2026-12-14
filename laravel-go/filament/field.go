@@ -309,6 +309,9 @@ func (f *FieldBase[Self]) Label[V string | func(ctx *Context) (string, error) | 
 	return f.self
 }
 
+// HasLabelExpression reports whether the browser can change the field's label.
+func (f *FieldBase[Self]) HasLabelExpression() bool { return f.label.expr != nil }
+
 // HelperText sets the text shown under the field, as Label takes
 // it. An empty text shows none.
 func (f *FieldBase[Self]) HelperText[V string | func(ctx *Context) (string, error) | Expression[string]](text V) Self {

@@ -31,7 +31,6 @@ func NewRepeatableEntry(name string) *RepeatableEntry {
 		contained: filament.NewProp[bool](true),
 	}
 	entry.EntryLabelBase = filament.NewEntryLabelBase(entry, name)
-	entry.state = entry.EntryDisplayItems
 
 	return entry
 }
@@ -86,9 +85,23 @@ func (e *RepeatableEntry) ValidateItemSchema(componentCount int) error {
 	return e.table.ValidateItemSchema(componentCount)
 }
 
+// LocalItemSupport requires a direct preview without replacement rows.
+func (e *RepeatableEntry) LocalItemSupport() filament.LocalItemSupport {
+	limit, fixed := e.itemLimit.Value()
+	if !fixed || e.state != nil || e.fallback != nil || e.HasEntryCallbacks() || filament.HasCallbacks(e.contained) {
+		return filament.LocalItemSupport{}
+	}
+
+	return filament.LocalItemSupport{Component: e, PreviewLimit: limit}
+}
+
 // DisplayItems resolves the collection once for the item schemas and entry props.
 func (e *RepeatableEntry) DisplayItems(ctx *filament.Context) (filament.DisplayItems, error) {
-	items, err := e.state(ctx)
+	source := e.state
+	if source == nil {
+		source = e.EntryDisplayItems
+	}
+	items, err := source(ctx)
 	if err != nil {
 		return filament.DisplayItems{}, err
 	}
