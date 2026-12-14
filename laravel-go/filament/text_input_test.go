@@ -35,14 +35,14 @@ func TestATextInputSendsItsProps(t *testing.T) {
 			"name": "siteName", "live": nil, "label": "Site name", "type": "text",
 			"placeholder": nil, "helperText": nil, "prefix": nil, "suffix": nil,
 			"prefixIcon": nil, "suffixIcon": nil, "prefixIconColor": "gray", "suffixIconColor": "gray", "inlinePrefix": false, "inlineSuffix": false,
-			"required": false, "disabled": false, "maxLength": nil, "datalist": []any{}, "revealable": false, "minValue": nil, "maxValue": nil, "step": 1.0,
+			"required": false, "disabled": false, "minLength": nil, "maxLength": nil, "datalist": []any{}, "revealable": false, "minValue": nil, "maxValue": nil, "step": 1.0,
 			"copyable": false, "copyMessage": nil, "copyMessageDuration": 2000.0,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "website", "live": nil, "label": "Website", "type": "text",
 			"placeholder": "example.com", "helperText": "Your public site.", "prefix": "https://", "suffix": ".com",
 			"prefixIcon": nil, "suffixIcon": "heroicon-globe-alt", "prefixIconColor": "gray", "suffixIconColor": "success", "inlinePrefix": false, "inlineSuffix": true,
-			"required": true, "disabled": true, "maxLength": 100, "datalist": []any{"example.com", "example.org"}, "revealable": false, "minValue": nil, "maxValue": nil, "step": 1.0,
+			"required": true, "disabled": true, "minLength": nil, "maxLength": 100, "datalist": []any{"example.com", "example.org"}, "revealable": false, "minValue": nil, "maxValue": nil, "step": 1.0,
 			"copyable": false, "copyMessage": nil, "copyMessageDuration": 2000.0,
 		}).
 		AssertProp("page.schema.0.schema.2.props.label", "Email address").

@@ -596,6 +596,12 @@ export type LiveDebounce = number
  * @minimum 1
  * @asType integer
  */
+export type TextInputMinLength = number
+
+/**
+ * @minimum 1
+ * @asType integer
+ */
 export type TextInputMaxLength = number
 
 /**
@@ -698,6 +704,7 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
      */
     type: 'email' | 'integer' | 'numeric' | 'password' | 'tel' | 'text' | 'url'
     placeholder: string | null
+    minLength: TextInputMinLength | null
     maxLength: TextInputMaxLength | null
     /**
      * Values the browser suggests as the user types, through a `<datalist>`.

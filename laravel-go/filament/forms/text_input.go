@@ -71,6 +71,7 @@ type TextInput struct {
 	inputType           filament.Prop[InputType]
 	value               filament.Prop[string]
 	placeholder         filament.Prop[string]
+	minLength           filament.Prop[int]
 	maxLength           filament.Prop[int]
 	datalist            filament.Prop[[]string]
 	revealable          filament.Prop[bool]
@@ -264,6 +265,15 @@ func (t *TextInput) MaxLength[V int | func(ctx *filament.Context) (int, error) |
 	return t
 }
 
+// MinLength sets the fewest characters a filled value may have: an int, a
+// callback, or an [filament.Expression] the browser follows. An empty value is only
+// rejected when the field is required. 0 means no minimum.
+func (t *TextInput) MinLength[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](length V) *TextInput {
+	t.minLength = filament.NewProp[int](length)
+
+	return t
+}
+
 // Datalist suggests values as the user types, such as
 // []string{"BMW", "Ford", "Toyota"}: a list, a callback that works it out
 // from ctx each time the form renders, or an [filament.Expression] the browser follows. The
@@ -280,7 +290,7 @@ func (t *TextInput) Datalist[V []string | func(ctx *filament.Context) ([]string,
 
 // LocalItemSupport requires a fixed conversion and default for new items.
 func (t *TextInput) LocalItemSupport() filament.LocalItemSupport {
-	if filament.HasCallbacks(t.inputType, t.placeholder, t.maxLength, t.datalist,
+	if filament.HasCallbacks(t.inputType, t.placeholder, t.minLength, t.maxLength, t.datalist,
 		t.revealable, t.copyable, t.copyMessage, t.copyMessageDuration, t.minValue, t.maxValue, t.step) || t.HasAffixCallbacks() {
 		return filament.LocalItemSupport{}
 	}
@@ -365,6 +375,17 @@ func (t *TextInput) ValidateState(ctx *filament.Context, value any, field filame
 		return field.RequiredError(nil), nil
 	}
 
+	minLength, err := t.minLength.Resolve(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	if minLength > 0 && len([]rune(text)) < minLength {
+		message := field.ValidationMessage("min_length", "The :attribute field must be at least :min characters.")
+
+		return strings.ReplaceAll(message, ":min", strconv.Itoa(minLength)), nil
+	}
+
 	maxLength, err := t.maxLength.Resolve(ctx)
 	if err != nil {
 		return "", err
@@ -407,6 +428,7 @@ func (t *TextInput) Props(*filament.Context, filament.ResolvedField) (any, error
 	props := map[string]any{
 		"type":                filament.MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
 		"placeholder":         filament.MapProp(t.placeholder, wire.TextOrNull),
+		"minLength":           filament.MapProp(t.minLength, positiveOrNull),
 		"maxLength":           filament.MapProp(t.maxLength, positiveOrNull),
 		"datalist":            filament.MapProp(t.datalist, listOrEmpty),
 		"revealable":          t.revealable,

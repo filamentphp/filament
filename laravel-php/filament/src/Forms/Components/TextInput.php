@@ -26,6 +26,9 @@ class TextInput extends Field
     /** @var int | Expression<int> | Closure(mixed ...): int */
     protected int | Expression | Closure $maxLength = 0;
 
+    /** @var int | Expression<int> | Closure(mixed ...): int */
+    protected int | Expression | Closure $minLength = 0;
+
     /** @var array<string> | Expression<list<string>> | Closure(mixed ...): ?array<string> | null */
     protected array | Expression | Closure | null $datalist = null;
 
@@ -181,6 +184,14 @@ class TextInput extends Field
         return $this;
     }
 
+    /** @param int | Expression<int> | Closure $length */
+    public function minLength(int | Expression | Closure $length): static
+    {
+        $this->minLength = $length;
+
+        return $this;
+    }
+
     /** @param array<string> | Expression<list<string>> | Closure(mixed ...): ?array<string> | null $values */
     public function datalist(array | Expression | Closure | null $values): static
     {
@@ -260,6 +271,12 @@ class TextInput extends Field
             return $rules;
         }
 
+        $minLength = $this->evaluate($this->minLength, $context);
+
+        if ($minLength > 0) {
+            $rules[] = 'min:' . $minLength;
+        }
+
         $length = $this->evaluate($this->maxLength, $context);
 
         if ($length > 0) {
@@ -293,6 +310,7 @@ class TextInput extends Field
             'type' => $this->getInputType($context),
             'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder'),
             ...$this->getAffixProps($context),
+            'minLength' => max(0, $context->prop('minLength', $this->minLength, $this)) ?: null,
             'maxLength' => max(0, $context->prop('maxLength', $this->maxLength, $this)) ?: null,
             'datalist' => array_map(strval(...), array_values($context->prop('datalist', $this->datalist, $this) ?? [])),
             'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),

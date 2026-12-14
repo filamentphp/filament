@@ -442,6 +442,14 @@ class ConformanceFixture
                 ['_record' => 13, 'body' => 'Second', 'parts' => []],
             ]])]),
             static::regressionsPage(), static::validationPage(),
+            Page::make('text-lengths')->schema([
+                Form::make('lengths')->schema([
+                    TextInput::make('code')->minLength(3),
+                    TextInput::make('bounded')->minLength(2)->maxLength(4),
+                    TextInput::make('needed')->required()->minLength(3),
+                    TextInput::make('amount')->numeric()->minLength(3),
+                ]),
+            ]),
             Page::make('text-inputs')->schema([
                 Form::make('clipboard')->schema([
                     TextInput::make('mode')->live(),
@@ -1325,6 +1333,7 @@ class ConformanceFixture
                 TextInput::make('mode'), TextInput::make('text')->helperText(Expression::when($on, then: 'Help on', otherwise: 'Help off'))
                     ->placeholder(Expression::when($on, then: 'Place on', otherwise: ''))->prefix(Expression::when($on, then: 'pre', otherwise: ''))
                     ->suffix(Expression::when($on, then: 'suf', otherwise: ''))->maxLength(Expression::when($on, then: 2, otherwise: 0))
+                    ->minLength(Expression::when($on, then: 1, otherwise: 0))
                     ->datalist(Expression::when($on, then: ['On'], otherwise: ['Off']))->revealable(Expression::when($on, then: true, otherwise: false)),
                 Select::make('pick')->options(Expression::when($on, then: [SelectOption::make('on', 'On')], otherwise: [SelectOption::make('off', 'Off')])),
                 Select::make('flex')->options(['a' => 'A'])->multiple(Expression::when($on, then: true, otherwise: false))->searchable(Expression::when($on, then: true, otherwise: false)),

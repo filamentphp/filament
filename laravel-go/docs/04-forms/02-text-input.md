@@ -254,6 +254,22 @@ Filament counts characters, not bytes, so `"café"` is 4 characters long. Passin
 
 <DynamicSetting language="go" methods="MaxLength()" expressions="browser" />
 
+### Requiring a minimum length
+
+You may require a filled value to have at least a number of characters using the `MinLength()` method. Filament validates it when the form submits:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("password").
+	Password().
+	MinLength(8)
+```
+
+Filament counts characters, not bytes. An empty value passes unless the field is required. Passing `0` removes the minimum, and numeric and integer inputs ignore it.
+
+<DynamicSetting language="go" methods="MinLength()" expressions="browser" />
+
 For example, vary the limit by plan:
 
 ```go
@@ -293,6 +309,7 @@ As well as [the validation every field has](overview#validating-fields), such as
 
 - The value must be text, or a number for a numeric or integer input.
 - A required text input fails when its value is empty or only whitespace.
+- With `MinLength()`, a filled value must not have fewer characters than the minimum.
 - With `MaxLength()`, the value must not have more characters than the limit.
 - With `Email()`, the value must be a valid email address, with `URL()` a valid `http` or `https` URL, and with `Tel()` a valid phone number.
 - With `Numeric()` or `Integer()`, the value must be within `MinValue()` and `MaxValue()` and land on a `Step()`, an integer must be whole, and a numeric value must have no more than 15 significant digits.

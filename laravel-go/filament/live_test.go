@@ -411,7 +411,7 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "contact", "label": "Email address", "type": "email", "placeholder": "email", "helperText": nil,
 			"prefix": nil, "suffix": nil, "prefixIcon": nil, "suffixIcon": nil, "prefixIconColor": "gray", "suffixIconColor": "gray", "inlinePrefix": false, "inlineSuffix": false,
-			"required": true, "disabled": false, "maxLength": nil, "datalist": []any{}, "revealable": false, "minValue": nil, "maxValue": nil, "step": 1.0,
+			"required": true, "disabled": false, "minLength": nil, "maxLength": nil, "datalist": []any{}, "revealable": false, "minValue": nil, "maxValue": nil, "step": 1.0,
 			"copyable": false, "copyMessage": nil, "copyMessageDuration": 2000.0,
 			"live": map[string]any{"onBlur": true, "debounce": nil},
 		}).

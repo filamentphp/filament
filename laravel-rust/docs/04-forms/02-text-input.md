@@ -249,6 +249,22 @@ Filament counts characters, not bytes, so `"café"` is 4 characters long. Passin
 
 <DynamicSetting language="rust" methods="max_length()" expressions="browser" />
 
+### Requiring a minimum length
+
+You may require a filled value to have at least a number of characters using the `min_length()` method. Filament validates it when the form submits:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("password")
+    .password()
+    .min_length(8)
+```
+
+Filament counts characters, not bytes. An empty value passes unless the field is required. Passing `0` removes the minimum, and numeric and integer inputs ignore it.
+
+<DynamicSetting language="rust" methods="min_length()" expressions="browser" />
+
 For example, vary the limit by plan:
 
 ```rust
@@ -288,6 +304,7 @@ As well as [the validation every field has](overview#validating-fields), such as
 
 - The value must be text, or a number for a numeric or integer input.
 - A required text input fails when its value is empty or only whitespace.
+- With `min_length()`, a filled value must not have fewer characters than the minimum.
 - With `max_length()`, the value must not have more characters than the limit.
 - With `email()`, the value must be a valid email address, with `url()` a valid `http` or `https` URL, and with `tel()` a valid phone number.
 - With `numeric()` or `integer()`, the value must be within `min_value()` and `max_value()` and land on a `step()`, an integer must be whole, and a numeric value must have no more than 15 significant digits.

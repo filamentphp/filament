@@ -65,6 +65,7 @@ export interface TextInputProps extends Partial<AffixProps> {
     disabled?: boolean
     readOnly?: boolean
     autocomplete?: string
+    minLength?: number
     maxLength?: number
     /** Whether a password input has a button that reveals and hides what the user types. */
     revealable?: boolean
@@ -154,6 +155,7 @@ export function TextInput({
     disabled,
     readOnly,
     autocomplete,
+    minLength,
     maxLength,
     revealable,
     datalist,
@@ -264,6 +266,7 @@ export function TextInput({
                         onBlur={onBlur}
                         onKeyDown={onKeyDown}
                         placeholder={placeholder}
+                        minLength={minLength}
                         maxLength={maxLength}
                         render={renderInput}
                     />
@@ -292,6 +295,7 @@ export function TextInput({
                         required={required}
                         readOnly={readOnly}
                         autoComplete={autocomplete}
+                        minLength={minLength}
                         maxLength={maxLength}
                         list={hasDatalist ? datalistId : undefined}
                         render={renderInput}
@@ -502,6 +506,7 @@ function PlainTextInputField({
     name,
     placeholder,
     helperText,
+    minLength,
     maxLength,
     minValue: _minValue,
     maxValue: _maxValue,
@@ -532,6 +537,7 @@ function PlainTextInputField({
             errorId={field.errorId}
             placeholder={placeholder || undefined}
             helperText={helperText ?? undefined}
+            minLength={minLength || undefined}
             maxLength={maxLength || undefined}
             value={typeof field.value === 'string' ? field.value : ''}
             onValueChange={field.setValue}

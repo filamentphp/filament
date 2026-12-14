@@ -501,6 +501,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 "suffixIconColor": "gray", "inlinePrefix": false, "inlineSuffix": false,
                 "required": true,
                 "disabled": false,
+                "minLength": null,
                 "maxLength": null,
                 "datalist": [],
                 "revealable": false,

@@ -64,6 +64,7 @@
                                                 "helperText": null,
                                                 "label": "Mode",
                                                 "live": null,
+                                                "minLength": null,
                                                 "maxLength": null,
                                                 "minValue": null,
                                                 "maxValue": null,
@@ -123,6 +124,26 @@
                                                         },
                                                         {
                                                             "value": "Help off"
+                                                        }
+                                                    ]
+                                                },
+                                                "minLength": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": 1
+                                                        },
+                                                        {
+                                                            "value": 0
                                                         }
                                                     ]
                                                 },
@@ -237,6 +258,7 @@
                                                 "helperText": "Help off",
                                                 "label": "Text",
                                                 "live": null,
+                                                "minLength": null,
                                                 "maxLength": null,
                                                 "minValue": null,
                                                 "maxValue": null,
@@ -542,6 +564,7 @@
                                                 "helperText": null,
                                                 "label": "Quiet",
                                                 "live": null,
+                                                "minLength": null,
                                                 "maxLength": null,
                                                 "minValue": null,
                                                 "maxValue": null,
@@ -583,6 +606,7 @@
                                                 "helperText": null,
                                                 "label": "Ghost",
                                                 "live": null,
+                                                "minLength": null,
                                                 "maxLength": null,
                                                 "minValue": null,
                                                 "maxValue": null,
@@ -617,6 +641,7 @@
                                                     "debounce": null,
                                                     "onBlur": false
                                                 },
+                                                "minLength": null,
                                                 "maxLength": null,
                                                 "minValue": null,
                                                 "maxValue": null,
@@ -660,6 +685,7 @@
                                                 "helperText": null,
                                                 "label": "Seen",
                                                 "live": null,
+                                                "minLength": null,
                                                 "maxLength": null,
                                                 "minValue": null,
                                                 "maxValue": null,

@@ -1,0 +1,201 @@
+{
+    "description": "A text input's minimum length rejects a shorter filled value, counting characters rather than bytes or UTF-16 units, and leaves an empty value to `required`. A numeric input ignores it.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-lengths",
+                "json": {
+                    "component": "lengths",
+                    "method": "submit",
+                    "state": {
+                        "code": "ab",
+                        "bounded": "",
+                        "needed": "abc",
+                        "amount": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "code": "The code field must be at least 3 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-lengths",
+                "json": {
+                    "component": "lengths",
+                    "method": "submit",
+                    "state": {
+                        "code": "😀😀",
+                        "bounded": "",
+                        "needed": "abc",
+                        "amount": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "code": "The code field must be at least 3 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-lengths",
+                "json": {
+                    "component": "lengths",
+                    "method": "submit",
+                    "state": {
+                        "code": "ééé",
+                        "bounded": "ab",
+                        "needed": "abc",
+                        "amount": 5
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-lengths",
+                "json": {
+                    "component": "lengths",
+                    "method": "submit",
+                    "state": {
+                        "code": "",
+                        "bounded": "a",
+                        "needed": "abc",
+                        "amount": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "bounded": "The bounded field must be at least 2 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-lengths",
+                "json": {
+                    "component": "lengths",
+                    "method": "submit",
+                    "state": {
+                        "code": "",
+                        "bounded": "abcde",
+                        "needed": "abc",
+                        "amount": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "bounded": "The bounded field must not be greater than 4 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-lengths",
+                "json": {
+                    "component": "lengths",
+                    "method": "submit",
+                    "state": {
+                        "code": "",
+                        "bounded": "",
+                        "needed": "",
+                        "amount": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "needed": "The needed field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-lengths",
+                "json": {
+                    "component": "lengths",
+                    "method": "submit",
+                    "state": {
+                        "code": "",
+                        "bounded": "",
+                        "needed": "ab",
+                        "amount": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "needed": "The needed field must be at least 3 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-lengths",
+                "json": {
+                    "component": "lengths",
+                    "method": "submit",
+                    "state": {
+                        "code": "  ",
+                        "bounded": "ab",
+                        "needed": "abc",
+                        "amount": 5
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": "$any"
+                }
+            }
+        }
+    ]
+}

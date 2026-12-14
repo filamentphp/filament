@@ -210,6 +210,7 @@ fn fixture() -> Panel {
         select_counts(),
         option_predicates(),
         text_inputs(),
+        text_lengths(),
         field_bases(),
         Page::new("upload-access").schema([
             Form::new("files").schema([
@@ -1284,6 +1285,18 @@ fn affixes_form() -> Component {
 
 /// The page for the `text-input` cases, whose models' datalist follows the manufacturer beside
 /// them.
+fn text_lengths() -> Page {
+    Page::new("text-lengths").schema([accepting(
+        "lengths",
+        vec![
+            Component::from(TextInput::new("code").min_length(3)),
+            TextInput::new("bounded").min_length(2).max_length(4).into(),
+            TextInput::new("needed").required(true).min_length(3).into(),
+            TextInput::new("amount").numeric().min_length(3).into(),
+        ],
+    )])
+}
+
 fn text_inputs() -> Page {
     let models = || {
         TextInput::new("model").datalist(|context: Context| async move {
@@ -3839,6 +3852,7 @@ fn everything() -> Form {
                 .prefix(when(on(), "pre", ""))
                 .suffix(when(on(), "suf", ""))
                 .max_length(when(on(), 2_usize, 0))
+                .min_length(when(on(), 1_usize, 0))
                 .datalist(when(on(), vec!["On".to_owned()], vec!["Off".to_owned()]))
                 .revealable(when(on(), true, false))
                 .into(),

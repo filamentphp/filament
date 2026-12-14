@@ -2523,6 +2523,16 @@
                         "null"
                     ]
                 },
+                "minLength": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextInputMinLength"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
                 "maxLength": {
                     "anyOf": [
                         {
@@ -2589,6 +2599,7 @@
                 "live",
                 "maxLength",
                 "maxValue",
+                "minLength",
                 "minValue",
                 "name",
                 "placeholder",
@@ -2609,6 +2620,10 @@
         "LiveDebounce": {
             "type": "integer",
             "description": "Milliseconds. A configured delay of zero is sent as `null`.",
+            "minimum": 1
+        },
+        "TextInputMinLength": {
+            "type": "integer",
             "minimum": 1
         },
         "TextInputMaxLength": {

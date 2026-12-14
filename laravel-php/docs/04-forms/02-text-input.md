@@ -134,6 +134,22 @@ TextInput::make('domain')
 
 <DynamicSetting language="php" methods="maxLength()" expressions="browser" />
 
+### Requiring a minimum length
+
+You may require a filled value to have at least a number of characters using the `minLength()` method. Filament validates it when the form submits:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('password')
+    ->password()
+    ->minLength(8);
+```
+
+Filament counts characters, not bytes. An empty value passes unless the field is required. Passing `0` removes the minimum, and numeric and integer inputs ignore it.
+
+<DynamicSetting language="php" methods="minLength()" expressions="browser" />
+
 ## Suggesting values with a datalist
 
 `datalist()` suggests values as the user types, such as manufacturers or recently used tags. An empty array or `null` suggests nothing:

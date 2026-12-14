@@ -843,6 +843,7 @@ func conformanceFixture() *filament.Panel {
 			schemas.NewText("").Content(filament.When(filament.State("address.city").Is("Paris"), "Paris", "other")).Key("city-report"),
 		})}),
 		textInputsConformancePage(),
+		textLengthsConformancePage(),
 		fieldBasesConformancePage(),
 		repeaterOperationsConformancePage(),
 		repeaterSimpleConformancePage(),
@@ -1202,6 +1203,17 @@ func conformanceValidation() *forms.Form {
 
 // textInputsConformancePage is the page for the text-input cases, whose
 // models' datalist follows the manufacturer beside them.
+func textLengthsConformancePage() *filament.Page {
+	return filament.NewPage("text-lengths").Schema([]filament.Component{
+		acceptingConformanceForm("lengths",
+			forms.NewTextInput("code").MinLength(3),
+			forms.NewTextInput("bounded").MinLength(2).MaxLength(4),
+			forms.NewTextInput("needed").Required(true).MinLength(3),
+			forms.NewTextInput("amount").Numeric().MinLength(3),
+		),
+	})
+}
+
 func textInputsConformancePage() *filament.Page {
 	models := func() *forms.TextInput {
 		return forms.NewTextInput("model").Datalist(func(ctx *filament.Context) ([]string, error) {
@@ -2455,6 +2467,7 @@ func conformanceEverything() *forms.Form {
 			Prefix(filament.When(on(), "pre", "")).
 			Suffix(filament.When(on(), "suf", "")).
 			MaxLength(filament.When(on(), 2, 0)).
+			MinLength(filament.When(on(), 1, 0)).
 			Datalist(filament.When(on(), []string{"On"}, []string{"Off"})).
 			Revealable(filament.When(on(), true, false)),
 		forms.NewSelect("pick").Options(filament.When(on(),

@@ -65,6 +65,7 @@ pub struct TextInput {
     pub(super) default: Prop<String>,
     pub(super) placeholder: Prop<String>,
     pub(super) affixes: Affixes,
+    pub(super) min_length: Prop<usize>,
     pub(super) max_length: Prop<usize>,
     pub(super) datalist: Prop<Vec<String>>,
     pub(super) revealable: Prop<bool>,
@@ -90,6 +91,7 @@ impl TextInput {
             default: Prop::fixed(String::new()),
             placeholder: Prop::fixed(String::new()),
             affixes: Affixes::default(),
+            min_length: Prop::fixed(0),
             max_length: Prop::fixed(0),
             datalist: Prop::fixed(Vec::new()),
             revealable: Prop::fixed(false),
@@ -250,6 +252,15 @@ impl TextInput {
         self
     }
 
+    /// Requires a filled value to have at least this many characters: a number, a closure, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows. An empty value is
+    /// only rejected when the field is required. `0` means no minimum.
+    #[must_use]
+    pub fn min_length(mut self, length: impl Into<Prop<usize>>) -> Self {
+        self.min_length = length.into();
+        self
+    }
+
     /// Suggests values as the user types, such as `["BMW", "Ford", "Toyota"]`: a list, a
     /// closure that works it out from the [`Context`] each time the form renders, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows. The user can still type any other
@@ -275,6 +286,7 @@ impl Field for TextInput {
         self.input_type.is_local()
             && self.placeholder.is_local()
             && self.affixes.is_local()
+            && self.min_length.is_local()
             && self.max_length.is_local()
             && self.datalist.is_local()
             && self.revealable.is_local()
@@ -298,6 +310,8 @@ impl Field for TextInput {
                 .prop_map("type", &self.input_type, context, InputType::html)
                 .await?
                 .prop_map("placeholder", &self.placeholder, context, non_empty)
+                .await?
+                .prop_map("minLength", &self.min_length, context, positive)
                 .await?
                 .prop_map("maxLength", &self.max_length, context, positive)
                 .await?
@@ -391,6 +405,23 @@ impl Field for TextInput {
 
             if text.trim().is_empty() {
                 return Ok(field.required_error(&Value::Null));
+            }
+
+            if let Some(min) = self
+                .min_length
+                .resolve(context)
+                .await
+                .map(positive)?
+                .filter(|min| text.chars().count() < *min)
+            {
+                return Ok(Some(
+                    field
+                        .validation_message(
+                            "min_length",
+                            "The :attribute field must be at least :min characters.",
+                        )
+                        .replace(":min", &min.to_string()),
+                ));
             }
 
             if let Some(max) = self
