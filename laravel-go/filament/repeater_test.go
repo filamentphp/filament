@@ -86,6 +86,12 @@ func TestARepeaterFillsFromAListAndNestsItsItemsKeysAndStatePaths(t *testing.T) 
 	}), "members.0.name")
 }
 
+func TestARepeaterRejectsAnInvalidAddActionAlignmentInAnInactiveBranch(t *testing.T) {
+	alignment := filament.When(filament.State("mode").IsFilled(), "left", filament.AlignmentEnd)
+	form := filament.NewForm("form").Schema([]filament.Component{members().AddActionAlignment(alignment)})
+	newPage(t, form).Get(editPage).AssertInternalServerError()
+}
+
 func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
 	var submitted map[string]any
 

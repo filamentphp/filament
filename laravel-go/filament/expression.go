@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -229,6 +230,39 @@ func (n *expressionNode) MarshalJSON() ([]byte, error) {
 	}
 
 	return json.Marshal(map[string]any{n.op: n.args})
+}
+
+// Only map result literals, including branches the browser may select later.
+// Conditions, switch subjects and case keys keep their original JSON values.
+func (n *expressionNode) mapResults(convert func(any) (any, error)) (*expressionNode, error) {
+	switch n.op {
+	case "value":
+		value, err := convert(n.value)
+
+		return &expressionNode{op: "value", value: value}, err
+	case "if", "switch":
+		copied := *n
+		copied.args = slices.Clone(n.args)
+		for index := 1; index < len(n.args); index++ {
+			branch, err := n.args[index].mapResults(convert)
+			if err != nil {
+				return nil, err
+			}
+			copied.args[index] = branch
+		}
+		copied.cases = slices.Clone(n.cases)
+		for index, entry := range n.cases {
+			branch, err := entry.then.mapResults(convert)
+			if err != nil {
+				return nil, err
+			}
+			copied.cases[index].then = branch
+		}
+
+		return &copied, nil
+	}
+
+	return n, nil
 }
 
 // absolute returns a copy whose state paths are absolute in the form, for

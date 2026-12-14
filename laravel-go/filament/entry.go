@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -145,14 +146,9 @@ func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
 		inlineLabel = *e.inlineLabel
 	}
 
-	alignment, err := e.alignment.Resolve(ctx)
+	alignment, err := alignmentProp(ctx, e.alignment)
 	if err != nil {
 		return nil, err
-	}
-	switch alignment {
-	case AlignmentStart, AlignmentCenter, AlignmentEnd:
-	default:
-		return nil, fmt.Errorf("filament: unsupported entry alignment [%q]", alignment)
 	}
 
 	return map[string]any{
@@ -161,7 +157,7 @@ func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
 		"placeholder":     MapProp(e.placeholder, textOrNull),
 		"hiddenLabel":     e.hiddenLabel,
 		"inlineLabel":     inlineLabel,
-		"alignment":       ResolvedProp(alignment, e.alignment),
+		"alignment":       alignment,
 		"tooltip":         MapProp(e.tooltip, textOrNull),
 		"url":             MapProp(e.url, textOrNull),
 		"openUrlInNewTab": e.openURLInNewTab,
@@ -207,7 +203,7 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 	} else if !scope.fromState {
 		// Select one scalar without copying the whole subject for every entry.
 		if subject, ok := ctx.subjectInstance().(*map[string]any); ok {
-			source.value = entryDataValue(*subject, join(scope.subjectPath, e.name))
+			source.value = entrySubjectState(*subject, join(scope.subjectPath, e.name))
 		}
 	}
 	for _, setting := range []entrySetting{source, e.fallback} {
@@ -254,12 +250,8 @@ func (e *EntryBase[Self]) stateProp(resolved resolvedEntryState) (any, error) {
 	return ResolvedProp(resolved.wireState, Prop[any]{expr: operation[any]("entryState", source, fallback).node}), nil
 }
 
-// Only copy result branches. Conditions, switch subjects and case keys keep
-// their original JSON values, even when a literal would display as blank.
 func (e *EntryBase[Self]) wireExpression(node *expressionNode, setting *entrySetting) (*expressionNode, error) {
-	switch node.op {
-	case "value":
-		value := node.value
+	return node.mapResults(func(value any) (any, error) {
 		if setting != nil && setting.decode != nil {
 			decoded, err := setting.decode(value)
 			if err != nil {
@@ -267,32 +259,9 @@ func (e *EntryBase[Self]) wireExpression(node *expressionNode, setting *entrySet
 			}
 			value = decoded
 		}
-		value, err := e.wireState(value)
 
-		return &expressionNode{op: "value", value: value}, err
-	case "if", "switch":
-		copied := *node
-		copied.args = slices.Clone(node.args)
-		for index := 1; index < len(node.args); index++ {
-			branch, err := e.wireExpression(node.args[index], setting)
-			if err != nil {
-				return nil, err
-			}
-			copied.args[index] = branch
-		}
-		copied.cases = slices.Clone(node.cases)
-		for index, entry := range node.cases {
-			branch, err := e.wireExpression(entry.then, setting)
-			if err != nil {
-				return nil, err
-			}
-			copied.cases[index].then = branch
-		}
-
-		return &copied, nil
-	}
-
-	return node, nil
+		return e.wireState(value)
+	})
 }
 
 func (e *EntryBase[Self]) wireState(state any) (any, error) {
@@ -315,14 +284,21 @@ func (c *Context) EntryState() any { return c.where.entryState }
 // Keep large integers exact when the browser decodes the props.
 func entryWireState(state any) (any, bool) {
 	if number, ok := state.(json.Number); ok {
-		if !strings.ContainsAny(number.String(), ".eE") {
-			integer, err := number.Int64()
-			if errors.Is(err, strconv.ErrRange) || integer < -maxSafeInteger || integer > maxSafeInteger {
-				return number.String(), true
-			}
+		if !json.Valid([]byte(number)) {
+			return nil, false
+		}
+		if strings.ContainsAny(number.String(), ".eE") {
+			_, err := number.Float64()
+
+			return number, err == nil
 		}
 
-		return number, true
+		integer, err := number.Int64()
+		if errors.Is(err, strconv.ErrRange) || integer < -maxSafeInteger || integer > maxSafeInteger {
+			return number.String(), true
+		}
+
+		return number, err == nil
 	}
 
 	scalar := reflect.ValueOf(state)
@@ -347,10 +323,16 @@ func entryWireState(state any) (any, bool) {
 		}
 
 		return integer, true
-	case reflect.Float32:
-		return float32(scalar.Float()), true
-	case reflect.Float64:
-		return scalar.Float(), true
+	case reflect.Float32, reflect.Float64:
+		value := scalar.Float()
+		if math.IsInf(value, 0) || math.IsNaN(value) {
+			return nil, false
+		}
+		if scalar.Kind() == reflect.Float32 {
+			return float32(value), true
+		}
+
+		return value, true
 	}
 
 	return nil, false
@@ -388,7 +370,7 @@ func validateEntryPath(path string) {
 	}
 }
 
-func entryDataValue(current any, name string) any {
+func entrySubjectState(current any, name string) any {
 	for segment := range strings.SplitSeq(name, ".") {
 		switch container := current.(type) {
 		case map[string]any:

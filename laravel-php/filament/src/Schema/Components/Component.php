@@ -3,6 +3,7 @@
 namespace Filament\Schema\Components;
 
 use Closure;
+use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
@@ -363,6 +364,31 @@ abstract class Component
         }
 
         return (bool) $result;
+    }
+
+    /**
+     * @param  Alignment | Expression<Alignment | string> | Closure(mixed ...): (Alignment | string)  $value
+     * @param  array<string, mixed>  $parameters
+     */
+    protected function evaluateAlignment(Alignment | Expression | Closure $value, Context $context, string $prop, array $parameters = []): string
+    {
+        $normalize = static function (mixed $alignment): string {
+            if ($alignment instanceof Alignment) {
+                return $alignment->value;
+            }
+
+            if (! is_string($alignment) || Alignment::tryFrom($alignment) === null) {
+                throw new LogicException('An alignment must be start, center or end.');
+            }
+
+            return $alignment;
+        };
+
+        if ($value instanceof Expression) {
+            $value = $value->mapResults($normalize);
+        }
+
+        return $normalize($context->prop($prop, $value, $this, $parameters));
     }
 
     abstract public function getType(): string;

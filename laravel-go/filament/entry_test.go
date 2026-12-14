@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"testing"
 
@@ -154,6 +155,17 @@ func TestEntriesApplyDefaultsOnlyToBlankScalarsAndExposeTheEffectiveState(t *tes
 		AssertProp("page.schema.2.props.state", " Active ")
 }
 
+func TestEntriesRejectInvalidNumbersBeforeResolvingPresentation(t *testing.T) {
+	for _, value := range []any{math.Inf(1), float32(math.NaN()), json.Number("1e999"), json.Number("01"), json.Number("")} {
+		entry := filament.NewTextEntry("amount").State(value).Tooltip(func(*filament.Context) (string, error) {
+			t.Errorf("got a presentation callback for %v, want invalid state rejected first", value)
+
+			return "Amount", nil
+		})
+		newPage(t, entry).Get(editPage).AssertInternalServerError()
+	}
+}
+
 func TestEntriesRejectRecordsAndContainersInsteadOfSerializingThem(t *testing.T) {
 	for _, component := range []filament.Component{
 		filament.NewTextEntry("owner").State([]any{}).Default("Not a list"),
@@ -167,6 +179,15 @@ func TestEntriesRejectRecordsAndContainersInsteadOfSerializingThem(t *testing.T)
 			filament.Switch[any](filament.State("mode"), "Public", filament.Case[any]("private", []any{"secret"}))),
 	} {
 		newPage(t, component).Get(editPage).AssertInternalServerError()
+	}
+}
+
+func TestEntriesRejectUnsupportedAlignmentInInactiveBranches(t *testing.T) {
+	for _, alignment := range []filament.Expression[filament.Alignment]{
+		filament.When(filament.State("mode").IsFilled(), "left", filament.AlignmentEnd),
+		filament.Switch(filament.State("mode"), filament.AlignmentEnd, filament.Case[filament.Alignment]("large", "left")),
+	} {
+		newPage(t, filament.NewTextEntry("owner").Alignment(alignment)).Get(editPage).AssertInternalServerError()
 	}
 }
 

@@ -43,7 +43,7 @@ class Repeater extends Field
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $addBetweenActionLabel = null;
 
-    /** @var Alignment | Expression<string> | Closure(mixed ...): (Alignment | string) */
+    /** @var Alignment | Expression<Alignment | string> | Closure(mixed ...): (Alignment | string) */
     protected Alignment | Expression | Closure $addActionAlignment = Alignment::Start;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
@@ -115,7 +115,7 @@ class Repeater extends Field
         return $this;
     }
 
-    /** @param Alignment | Expression<string> | Closure $alignment */
+    /** @param Alignment | Expression<Alignment | string> | Closure $alignment */
     public function addActionAlignment(Alignment | Expression | Closure $alignment): static
     {
         $this->addActionAlignment = $alignment;
@@ -191,7 +191,6 @@ class Repeater extends Field
 
     public function getProps(Context $context): array
     {
-        $alignment = $context->prop('addActionAlignment', $this->addActionAlignment, $this);
         $props = parent::getProps($context);
 
         return [
@@ -201,7 +200,7 @@ class Repeater extends Field
             'reorderable' => $this->evaluateBoolean($this->isReorderable, $context, 'reorderable'),
             'addBetween' => $this->evaluateBoolean($this->canAddBetween, $context, 'addBetween'),
             'addBetweenActionLabel' => $this->getLabelProp($context, 'addBetweenActionLabel', $this->addBetweenActionLabel, 'Insert between'),
-            'addActionAlignment' => $alignment instanceof Alignment ? $alignment->value : $alignment,
+            'addActionAlignment' => $this->evaluateAlignment($this->addActionAlignment, $context, 'addActionAlignment'),
             'simple' => $this->simpleItem !== null,
         ];
     }

@@ -248,12 +248,6 @@ abstract class Entry extends Component
         $parameters = ['state' => $state];
         $label = $this->label instanceof Expression ? $this->label->orIfBlank($this->defaultLabel) : $this->label;
         $label = $context->prop('label', $label, $this, $parameters);
-        $alignment = $context->prop('alignment', $this->alignment, $this, $parameters);
-        $alignment = $alignment instanceof Alignment ? $alignment->value : $alignment;
-
-        if (Alignment::tryFrom($alignment) === null) {
-            throw new LogicException('An entry alignment must be start, center or end.');
-        }
 
         return [
             'label' => is_string($label) && ! static::isBlank($label) ? $label : $this->defaultLabel,
@@ -261,7 +255,7 @@ abstract class Entry extends Component
             'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder', $parameters),
             'hiddenLabel' => $this->evaluateBoolean($this->isLabelHidden, $context, 'hiddenLabel', $parameters),
             'inlineLabel' => $this->evaluateBoolean($this->isLabelInline ?? $context->getEntryScope()['inlineLabel'] ?? false, $context, 'inlineLabel', $parameters),
-            'alignment' => $alignment,
+            'alignment' => $this->evaluateAlignment($this->alignment, $context, 'alignment', $parameters),
             'tooltip' => $this->evaluateText($this->tooltip, $context, 'tooltip', $parameters),
             'url' => $this->evaluateText($this->url, $context, 'url', $parameters),
             'openUrlInNewTab' => $this->evaluateBoolean($this->shouldOpenUrlInNewTab, $context, 'openUrlInNewTab', $parameters),

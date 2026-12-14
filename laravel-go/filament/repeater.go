@@ -343,14 +343,19 @@ func (r *Repeater) Methods() map[string]Method {
 
 // Props returns the label of the button that adds an item and which changes
 // to the items the user can make.
-func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
+func (r *Repeater) Props(ctx *Context, field ResolvedField) (any, error) {
+	alignment, err := alignmentProp(ctx, r.addActionAlignment)
+	if err != nil {
+		return nil, err
+	}
+
 	return map[string]any{
 		"addActionLabel":        OrIfBlank(r.addActionLabel, "Add to "+field.ValidationLabel()),
 		"addable":               r.addable,
 		"reorderable":           r.reorderable,
 		"addBetween":            r.addBetween,
 		"addBetweenActionLabel": OrIfBlank(r.addBetweenActionLabel, "Insert between"),
-		"addActionAlignment":    r.addActionAlignment,
+		"addActionAlignment":    alignment,
 		"simple":                r.simpleItem != "",
 	}, nil
 }

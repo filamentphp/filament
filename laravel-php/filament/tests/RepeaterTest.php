@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
@@ -12,6 +13,7 @@ use Filament\Panel;
 use Filament\Schema;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
 it('fills transformed item sources and submits nested ordered data through field callbacks', function (): void {
@@ -108,6 +110,12 @@ it('uses the repeater label for the add action and `validationAttribute()` for e
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['keys' => []]])
         ->assertOk()->assertJsonPath('errors.keys', 'The credentials field is required.');
 });
+
+it('validates inactive `addActionAlignment()` branches before sending them to the browser', function (): void {
+    Repeater::make('members')
+        ->addActionAlignment(Expression::when(Expression::all(), then: Alignment::End, otherwise: 'left'))
+        ->getProps(new Context(Request::create('/')));
+})->throws(LogicException::class, 'An alignment');
 
 it('validates descendants of unsubmitted collections but skips descendants of omitted parents', function (): void {
     $submitted = null;
