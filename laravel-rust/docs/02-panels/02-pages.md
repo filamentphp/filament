@@ -33,7 +33,7 @@ You may set the components that make up the page's content using the `schema()` 
 
 ```rust
 use filament::Page;
-use filament::schema::{Section, Text};
+use filament::schemas::{Section, Text};
 
 Page::new("dashboard")
     .title("Dashboard")
@@ -47,7 +47,7 @@ A page can hold any [schema components](../schemas/overview), including [forms](
 ```rust
 use filament::Page;
 use filament::forms::{Form, TextInput};
-use filament::schema::{Component, Text};
+use filament::schemas::{Component, Text};
 
 Page::new("settings")
     .schema([

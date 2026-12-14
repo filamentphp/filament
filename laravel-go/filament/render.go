@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"slices"
 	"time"
+
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // wireNode is one component of a schema as the frontend receives it, as
@@ -163,8 +165,8 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 			return wireNode{}, err
 		}
 		node.ColumnSpan = component.componentBase().columnSpan
-		if props, ok := node.Props.(map[string]any); ok {
-			if _, hasDisabled := props["disabled"]; hasDisabled {
+		if _, action := component.(FooterAction); action {
+			if props, ok := node.Props.(map[string]any); ok && props["disabled"] != nil {
 				// A custom Node can return the same props on every request.
 				props = maps.Clone(props)
 				node.Props = props
@@ -271,7 +273,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	// Its own settings, apart from those of the components around it.
 	ownHidden, ownDisabled := resolved.hidden, resolved.disabled
 	if where.hidden {
-		if ownHidden, err = f.hidden.resolve(ctx, ctx.State); err != nil {
+		if ownHidden, err = f.ownHidden(ctx, ctx.State); err != nil {
 			return wireNode{}, err
 		}
 	}
@@ -304,7 +306,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		}
 	}
 
-	props, err := jsonValues(own)
+	props, err := wire.Object(own)
 	if err != nil {
 		return wireNode{}, fmt.Errorf("filament: the props of the field %q aren't a JSON object: %w", resolved.path, err)
 	}
@@ -340,7 +342,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 
 	props["name"] = resolved.path
 	props["label"] = resolved.label
-	props["helperText"] = textOrNull(resolved.helperText)
+	props["helperText"] = wire.TextOrNull(resolved.helperText)
 	props["required"] = resolved.required
 	props["disabled"] = resolved.disabled
 	props["live"] = live

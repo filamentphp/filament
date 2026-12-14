@@ -6,38 +6,45 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/web"
 )
 
+// Surface is separately mounted content built with schemas.NewModal().
+type Surface interface {
+	modalBase() *modalSettings
+}
+
 // A surface is owned by one component. Its forms have local keys, not paths
 // in the owner's schema, and their caches must not be shared with the owner.
-type surfaceSet map[string]*Modal
+type surfaceSet map[string]*modalSettings
 
 var surfaceName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
 
-func (s *surfaceSet) set(name string, modal *Modal) {
+func (s *surfaceSet) set(name string, modal Surface) {
 	if !surfaceName.MatchString(name) {
 		panic("filament: invalid surface name")
 	}
-	if modal == nil {
+	if modal == nil || reflect.ValueOf(modal).IsNil() {
 		delete(*s, name)
 		return
 	}
 	if *s == nil {
 		*s = surfaceSet{}
 	}
-	(*s)[name] = modal
+	(*s)[name] = modal.modalBase()
 }
 
 func surfacesOf(component Component) (surfaceSet, error) {
 	switch owner := component.(type) {
-	case interface{ configuredSurfaces() (surfaceSet, error) }:
+	case actionComponent:
 		return owner.configuredSurfaces()
-	case *Form:
-		return owner.surfaces, nil
+	case formComponent:
+		return owner.formBase().surfaces, nil
 	case Field:
 		return owner.base().surfaces, nil
 	case baseComponent:
@@ -78,16 +85,25 @@ func (r *footerActionReference) Node() Node {
 	return Node{Type: "footer-action", Props: map[string]any{"form": r.form, "action": r.form + ".modalFooter." + r.key}}
 }
 
-func (m *Modal) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree, error) {
-	components := schema.children()
-	if action := m.actionForm; action != nil {
-		form := NewForm("form").Schema(action.actionSchema).SubmitActionLabel("")
-		if action.fillUsing != nil && owner != nil {
+type modalForm struct{ FormBase[*modalForm] }
+
+func newModalForm(key string) *modalForm {
+	form := &modalForm{}
+	form.FormBase = NewFormBase(form, key)
+
+	return form
+}
+
+func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree, error) {
+	body := schema.snapshot()
+	if m.actionForm != nil {
+		form := newModalForm("form").Schema(m.actionForm).SubmitActionLabel("")
+		if m.fillUsing != nil && owner != nil {
 			form.FillUsing(func(*Context) (any, error) {
-				return action.fillUsing(newContext(owner, owner.State))
+				return m.fillUsing(owner.Clone())
 			})
 		}
-		components = []Component{form}
+		body.components = []Component{form}
 	}
 
 	// Leave only references in the footer so each action is resolved, rendered
@@ -109,8 +125,8 @@ func (m *Modal) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree
 		reference.columnSpan = action.componentBase().columnSpan
 		footer.components[index] = reference.Key(action.componentBase().key)
 	}
-	components = append(slices.Clip(components), modalSlot("footer", footer))
-	resolved, err := resolveTree(components, nil, mode)
+	body.components = append(body.components, modalSlot("footer", footer))
+	resolved, err := resolveTree(body, nil, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -119,18 +135,20 @@ func (m *Modal) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree
 		index := resolved.indexOf(key)
 		if index < 0 && !mode.live && (m.schema.dynamic() || resolved.mayBeDynamic(key)) {
 			// Check the fixed actions at startup without calling a dynamic body.
-			index = resolved.push(entry{component: NewForm(key), key: key, parent: -1})
+			index = resolved.push(entry{component: newModalForm(key), key: key, parent: -1})
 		}
 		if index < 0 || resolved.entries[index].form() == nil {
 			return nil, fmt.Errorf("filament: ParentForm must address a local form: %q", key)
 		}
 		projected := modalSlot("modalFooter", NewSchema(bound[key]))
-		form := *resolved.entries[index].form()
-		form.schema = append(slices.Clip(form.schema), projected)
-		resolved.entries[index].component = &form
+		form := newModalForm(key)
+		form.formSettings = *resolved.entries[index].form()
+		form.schema = form.schema.snapshot()
+		form.schema.components = append(form.schema.components, projected)
+		resolved.entries[index].component = form
 		// Live trees enter each form separately, but startup has already walked it.
 		if !mode.live {
-			if err := resolved.walk([]Component{projected}, levels(key), nil, index, mode); err != nil {
+			if err := resolved.walk(NewSchema([]Component{projected}), levels(key), nil, index, mode); err != nil {
 				return nil, err
 			}
 		}
@@ -150,7 +168,7 @@ func modalSlot(name string, schema *Schema) *slot {
 	return child.Key(name).Schema(schema)
 }
 
-func (m *Modal) mount(ctx *Context, mount map[string]any) (*Context, *tree, schemaLayout, error) {
+func (m *modalSettings) mount(ctx *Context, mount map[string]any) (*Context, *tree, schemaLayout, error) {
 	owner := *ctx
 	owner.mount = mount
 	schema, err := m.schema.Resolve(&owner)
@@ -171,15 +189,11 @@ func (m *Modal) mount(ctx *Context, mount map[string]any) (*Context, *tree, sche
 	if index := resolved.indexOf(m.applyForm); m.apply != nil && (index < 0 || resolved.entries[index].form() == nil) {
 		return nil, nil, schemaLayout{}, errors.New("filament: ApplyUsing must address a local form")
 	}
-	var layout schemaLayout
-	if schema != nil {
-		layout = schema.layout
-	}
 
-	return local, resolved, layout, nil
+	return local, resolved, schema.wireLayout(), nil
 }
 
-func (m *Modal) prepare(ctx *Context, mount map[string]any) (*surfaceContent, error) {
+func (m *modalSettings) prepare(ctx *Context, mount map[string]any) (*surfaceContent, error) {
 	local, resolved, layout, err := m.mount(ctx, mount)
 	if err != nil {
 		return nil, err
@@ -241,7 +255,7 @@ func (t *tree) checkFill(ctx *Context, fields map[string]any) error {
 }
 
 type surfaceCall struct {
-	modal              *Modal
+	modal              *modalSettings
 	owner              *Context
 	readOnly, applying bool
 }
@@ -307,7 +321,9 @@ func (s surfaceSet) method(method string) (Method, bool) {
 	}}, true
 }
 
-func badSurfaceArguments() error { return invalidArguments("arguments", "The arguments are invalid.") }
+func badSurfaceArguments() error {
+	return wire.InvalidArguments("arguments", "The arguments are invalid.")
+}
 
 // Decode directly from the bounded request, preserving number precision and
 // rejecting nulls and case-folded aliases in protocol fields.

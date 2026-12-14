@@ -9,7 +9,7 @@ An `Expression` describes a rule over form state. Supported settings follow the 
 ```php
 use Filament\Expression;
 use Filament\Forms\Components\TextInput;
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 
 Section::make('Support')
     ->schema([
@@ -29,7 +29,9 @@ Neither field needs `live()`. The phone field appears when the email is blank, a
 
 ## Building expressions
 
-`Expression::state('path')` reads a field's value relative to the component's container, like `Get`. Each leading `../` leaves one state-path level; a leading `/` starts at the current form. Only declared field paths are readable: container paths and undeclared paths within field values read as `null` on both server and browser. A server-hidden field also reads as `null` unless a non-server-hidden field shares its path.
+`Expression::state('path')` reads a field's value relative to the component's container, like `Get`. Each leading `../` leaves one state-path level; a leading `/` starts at the current form. Container paths and undeclared paths within field values read as `null` on both server and browser. A server-hidden field also reads as `null` unless a non-server-hidden field shares its path.
+
+Expressions can also read a rendered repeater item's record selector. For example, `Expression::state('_record')->isFilled()` distinguishes an item with a selector from a new one. The browser can change this value. Never use it to authorize access.
 
 `Expression::state()` and `Expression::value($value)`, which embeds a JSON-serializable literal, return operands for comparisons. They are not settings by themselves. Use a comparison such as `Expression::state('enabled')->isTrue()` to produce an expression. The following methods return boolean expressions:
 
@@ -83,7 +85,7 @@ TextInput::make('contact')
 
 An expression updates in the browser only when the component sends the rule with its props. A server callback sends its resolved result, not executable PHP. Fields read by a callback need [live updates](../04-forms/05-live-updates.md) when their changes should trigger a new server result.
 
-Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the expression's declared-field state view: server-hidden fields read as `null`. Use a callback when you need protected values or server services.
+Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A field default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the same state as the browser: server-hidden fields read as `null`. Use a callback when you need protected values or server services.
 
 The support note beside each method states whether expressions update in the browser, run only on the server, or are unsupported. It also links to callback injection. Fixed values, callbacks and expressions share a setter where supported; the last call replaces the previous setting.
 
@@ -96,7 +98,7 @@ Use `Context::prop()` in `getProps()` to resolve a setting and register its expr
 ```php
 use Filament\Context;
 use Filament\Expression;
-use Filament\Schema\Components\Component;
+use Filament\Schemas\Components\Component;
 
 class ContactStatus extends Component
 {

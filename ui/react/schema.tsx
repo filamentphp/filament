@@ -25,6 +25,7 @@ import {
 import { Form, FormContext } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
+import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
@@ -56,6 +57,18 @@ registerBuiltIns({
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
     'footer-action': (props: SchemaComponentProps['footer-action']) => (
         <FooterAction {...props} />
+    ),
+    'text-entry': (
+        props: SchemaComponentProps['text-entry'],
+        children,
+        _schema,
+        _key,
+        _layout,
+        slots,
+    ) => (
+        <TextEntry {...props} slots={slots}>
+            {children}
+        </TextEntry>
     ),
     'unordered-list': Object.assign(
         (

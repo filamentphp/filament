@@ -1,6 +1,6 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
-use filament::schema::{
+use filament::schemas::{
     Action, ActionGroup, ActionGroupItem, ActionSize, Component, IconPosition, Method, Modal,
     ModalWidth, Section, Text,
 };

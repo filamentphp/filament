@@ -4,12 +4,12 @@ namespace Filament\Forms\Components;
 
 use Filament\Context;
 use Filament\Schema;
-use Filament\Schema\Components\Component;
+use Filament\Schemas\Components\Component;
 
 /** @internal */
 class Item extends Component
 {
-    public function __construct(string $key, protected Field $field, protected int $index)
+    public function __construct(string $key, protected Field $field, public int $index)
     {
         $this->key = $key;
         $this->statePath = $key;

@@ -7,12 +7,27 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/rate"
 )
 
-// Action is a keyed button. Its presentation, operation and modal are independent.
-type Action struct {
-	ComponentBase[*Action]
+type actionComponent interface {
+	FooterAction
+	authorizer() func(*Context) error
+	validatesParent() bool
+	configuredSurfaces() (surfaceSet, error)
+}
+
+type actionBuilder[Self any] interface {
+	comparable
+	actionComponent
+	actionBase() *ActionBase[Self]
+}
+
+// ActionBase shares button presentation, execution and modal behaviour.
+type ActionBase[Self any] struct {
+	ComponentBase[Self]
+	newFooter                                       footerBuilder[Self]
 	options                                         actionOptions
 	authorize, before, after                        func(*Context) error
 	limits                                          []rate.Limit
@@ -34,39 +49,39 @@ type Action struct {
 	fillUsing                                       func(*Context) (any, error)
 }
 
-// NewAction uses its local key as the source of its default label.
-func NewAction(key string) *Action {
-	action := &Action{label: fixed(defaultLabel(key))}
-	action.ComponentBase = NewComponentBase(action)
+// NewActionBase binds an action to its key and the builder for its modal controls.
+func NewActionBase[Self actionBuilder[Self]](self Self, key string, newAction func(string) Self) ActionBase[Self] {
+	action := ActionBase[Self]{ComponentBase: NewComponentBase(self), label: fixed(defaultLabel(key)), newFooter: footerActions(newAction)}
+	action.key = key
 
-	return action.Key(key)
+	return action
 }
 
 // Label also supplies the accessible name of an icon button.
-func (a *Action) Label[V string | func(*Context) (string, error) | Expression[string]](label V) *Action {
+func (a *ActionBase[Self]) Label[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
 	a.label = NewProp[string](label)
 	a.modalLabel = ""
 
-	return a
+	return a.self
 }
 
 // Icon names the icon shown alongside or instead of the label.
-func (a *Action) Icon[V string | func(*Context) (string, error) | Expression[string]](icon V) *Action {
+func (a *ActionBase[Self]) Icon[V string | func(*Context) (string, error) | Expression[string]](icon V) Self {
 	a.icon = NewProp[string](icon)
 
-	return a
+	return a.self
 }
 
 // Color sets the action color using a [Color], a callback or a browser expression.
-func (a *Action) Color[V Color | func(*Context) (Color, error) | Expression[Color]](color V) *Action {
+func (a *ActionBase[Self]) Color[V Color | func(*Context) (Color, error) | Expression[Color]](color V) Self {
 	setting := NewProp[Color](color)
 	a.color = &setting
 
-	return a
+	return a.self
 }
 
 // WithoutColor restores the default color for this action's context.
-func (a *Action) WithoutColor() *Action { a.color = nil; return a }
+func (a *ActionBase[Self]) WithoutColor() Self { a.color = nil; return a.self }
 
 type actionOptions map[string]any
 
@@ -110,157 +125,157 @@ func (c actionChoice[T]) resolveProp(ctx *Context) (any, *expressionNode, error)
 }
 
 // Arguments supplies untrusted defaults to the browser, not server-side overrides.
-func (a *Action) Arguments(arguments map[string]any) *Action {
+func (a *ActionBase[Self]) Arguments(arguments map[string]any) Self {
 	a.options.set("arguments", maps.Clone(arguments))
 	if arguments == nil {
 		delete(a.options, "arguments")
 	}
 
-	return a
+	return a.self
 }
 
 // Size selects sm, md or lg.
-func (a *Action) Size[V textSetting](size V) *Action {
+func (a *ActionBase[Self]) Size[V textSetting](size V) Self {
 	a.options.set("size", actionChoice[string]{NewProp[string](size), []string{"sm", "md", "lg"}})
-	return a
+	return a.self
 }
 
 // Outlined uses a border instead of a solid background.
-func (a *Action) Outlined[V flagSetting](outlined V) *Action {
+func (a *ActionBase[Self]) Outlined[V flagSetting](outlined V) Self {
 	a.options.set("outlined", NewProp[bool](outlined))
-	return a
+	return a.self
 }
 
 // IconPosition places the icon before or after the label.
-func (a *Action) IconPosition[V textSetting](position V) *Action {
+func (a *ActionBase[Self]) IconPosition[V textSetting](position V) Self {
 	a.options.set("iconPosition", actionChoice[string]{NewProp[string](position), []string{"before", "after"}})
-	return a
+	return a.self
 }
 
 // LabeledFrom shows the label from the specified breakpoint upwards.
-func (a *Action) LabeledFrom[V textSetting](breakpoint V) *Action {
+func (a *ActionBase[Self]) LabeledFrom[V textSetting](breakpoint V) Self {
 	a.options.set("labeledFrom", actionChoice[string]{NewProp[string](breakpoint), []string{"sm", "md", "lg"}})
-	return a
+	return a.self
 }
 
 // Tooltip supplements the accessible label with a hint.
-func (a *Action) Tooltip[V textSetting](tooltip V) *Action {
-	a.options.set("tooltip", MapProp(NewProp[string](tooltip), textOrNull))
-	return a
+func (a *ActionBase[Self]) Tooltip[V textSetting](tooltip V) Self {
+	a.options.set("tooltip", MapProp(NewProp[string](tooltip), wire.TextOrNull))
+	return a.self
 }
 
 // Badge displays short status text alongside the label.
-func (a *Action) Badge[V textSetting](badge V) *Action {
-	a.options.set("badge", MapProp(NewProp[string](badge), textOrNull))
-	return a
+func (a *ActionBase[Self]) Badge[V textSetting](badge V) Self {
+	a.options.set("badge", MapProp(NewProp[string](badge), wire.TextOrNull))
+	return a.self
 }
 
 // KeyBindings replaces the keyboard shortcuts for the action.
-func (a *Action) KeyBindings(bindings ...string) *Action {
+func (a *ActionBase[Self]) KeyBindings(bindings ...string) Self {
 	a.options.set("keyBindings", slices.Clone(bindings))
 	if bindings == nil {
 		delete(a.options, "keyBindings")
 	}
 
-	return a
+	return a.self
 }
 
 // ExtraAttributes supplies additional attributes from the UI's allowlist.
-func (a *Action) ExtraAttributes(attributes map[string]string) *Action {
+func (a *ActionBase[Self]) ExtraAttributes(attributes map[string]string) Self {
 	a.options.set("extraAttributes", maps.Clone(attributes))
 	if attributes == nil {
 		delete(a.options, "extraAttributes")
 	}
 
-	return a
+	return a.self
 }
 
 // OpenURLInNewTab targets a new browsing context for URL navigation.
-func (a *Action) OpenURLInNewTab[V flagSetting](open V) *Action {
+func (a *ActionBase[Self]) OpenURLInNewTab[V flagSetting](open V) Self {
 	a.options.set("openUrlInNewTab", NewProp[bool](open))
-	return a
+	return a.self
 }
 
 // PostToURL submits a POST to the same-origin URL instead of following a link.
-func (a *Action) PostToURL[V flagSetting](post V) *Action {
+func (a *ActionBase[Self]) PostToURL[V flagSetting](post V) Self {
 	a.options.set("postToUrl", NewProp[bool](post))
-	return a
+	return a.self
 }
 
 // CreateAnother resets the submitted editor except for the listed paths. Pass nil to clear.
-func (a *Action) CreateAnother(retain []string) *Action {
+func (a *ActionBase[Self]) CreateAnother(retain []string) Self {
 	a.options.set("createAnother", slices.Clone(retain))
 	if retain == nil {
 		delete(a.options, "createAnother")
 	}
 
-	return a
+	return a.self
 }
 
 // Trigger controls whether a dialog action renders its own button. Unlike
 // Hidden, disabling the trigger leaves the dialog available to other actions.
-func (a *Action) Trigger(enabled bool) *Action {
+func (a *ActionBase[Self]) Trigger(enabled bool) Self {
 	a.withoutTrigger = !enabled
-	return a
+	return a.self
 }
 
 // OpenFromURL permits opening the dialog by its absolute key in the action query parameter.
-func (a *Action) OpenFromURL[V flagSetting](open V) *Action {
+func (a *ActionBase[Self]) OpenFromURL[V flagSetting](open V) Self {
 	a.options.set("openFromUrl", NewProp[bool](open))
-	return a
+	return a.self
 }
 
 // SuccessNotificationTitle displays a notification after successful execution.
-func (a *Action) SuccessNotificationTitle[V textSetting](title V) *Action {
-	a.options.set("successNotificationTitle", MapProp(NewProp[string](title), textOrNull))
-	return a
+func (a *ActionBase[Self]) SuccessNotificationTitle[V textSetting](title V) Self {
+	a.options.set("successNotificationTitle", MapProp(NewProp[string](title), wire.TextOrNull))
+	return a.self
 }
 
 // FailureNotificationTitle displays a notification when execution fails.
-func (a *Action) FailureNotificationTitle[V textSetting](title V) *Action {
-	a.options.set("failureNotificationTitle", MapProp(NewProp[string](title), textOrNull))
-	return a
+func (a *ActionBase[Self]) FailureNotificationTitle[V textSetting](title V) Self {
+	a.options.set("failureNotificationTitle", MapProp(NewProp[string](title), wire.TextOrNull))
+	return a.self
 }
 
 // SuccessRedirectURL navigates to a trusted URL after success.
-func (a *Action) SuccessRedirectURL[V textSetting](url V) *Action {
-	a.options.set("successRedirectUrl", MapProp(NewProp[string](url), textOrNull))
-	return a
+func (a *ActionBase[Self]) SuccessRedirectURL[V textSetting](url V) Self {
+	a.options.set("successRedirectUrl", MapProp(NewProp[string](url), wire.TextOrNull))
+	return a.self
 }
 
 // Dispatch sends a browser event with the action result after success.
-func (a *Action) Dispatch[V textSetting](event V) *Action {
-	a.options.set("dispatch", MapProp(NewProp[string](event), textOrNull))
-	return a
+func (a *ActionBase[Self]) Dispatch[V textSetting](event V) Self {
+	a.options.set("dispatch", MapProp(NewProp[string](event), wire.TextOrNull))
+	return a.self
 }
 
 // Button restores the default presentation without changing the operation.
-func (a *Action) Button() *Action { a.presentation = "button"; return a }
+func (a *ActionBase[Self]) Button() Self { a.presentation = "button"; return a.self }
 
 // Link styles the action as a text link, even for server operations.
-func (a *Action) Link() *Action { a.presentation = "link"; return a }
+func (a *ActionBase[Self]) Link() Self { a.presentation = "link"; return a.self }
 
 // IconButton shows only the icon and requires Icon.
-func (a *Action) IconButton() *Action { a.presentation = "icon"; return a }
+func (a *ActionBase[Self]) IconButton() Self { a.presentation = "icon"; return a.self }
 
 // Action replaces the operation. Use NewWriteMethod for a draft edit, NewMethod
 // for a read, or the zero Method to clear it. A form requires a write.
-func (a *Action) Action(handler Method) *Action {
+func (a *ActionBase[Self]) Action(handler Method) Self {
 	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
 
-	return a
+	return a.self
 }
 
 // URL replaces the operation with navigation to a trusted destination.
-func (a *Action) URL[V string | func(*Context) (string, error) | Expression[string]](url V) *Action {
+func (a *ActionBase[Self]) URL[V string | func(*Context) (string, error) | Expression[string]](url V) Self {
 	a.Action(Method{})
 	a.url = NewProp[string](url)
 
-	return a
+	return a.self
 }
 
 // Submit targets a local form, or the enclosing surface's primary operation.
-func (a *Action) Submit(form ...string) *Action {
+func (a *ActionBase[Self]) Submit(form ...string) Self {
 	if len(form) > 1 {
 		panic("filament: Submit takes at most one local form key")
 	}
@@ -270,105 +285,105 @@ func (a *Action) Submit(form ...string) *Action {
 		a.submit = form[0]
 	}
 
-	return a
+	return a.self
 }
 
 // Close dismisses the enclosing surface, subject to its discard guard.
-func (a *Action) Close() *Action {
+func (a *ActionBase[Self]) Close() Self {
 	a.Action(Method{})
 	a.close = true
 
-	return a
+	return a.self
 }
 
 // ParentForm selects a local form for a modal footer action. Pass false for
 // an independent action or true to inherit the primary form again.
-func (a *Action) ParentForm[V bool | string](target V) *Action {
+func (a *ActionBase[Self]) ParentForm[V bool | string](target V) Self {
 	a.parentForm = parentFormTarget(target)
-	return a
+	return a.self
 }
 
 // RequiresConfirmation controls whether a simple operation opens its modal.
 // It never bypasses a schema or removes presentation settings.
-func (a *Action) RequiresConfirmation[V bool | func(*Context) (bool, error) | Expression[bool]](required V) *Action {
+func (a *ActionBase[Self]) RequiresConfirmation[V bool | func(*Context) (bool, error) | Expression[bool]](required V) Self {
 	condition := NewProp[bool](required)
 	a.requiresConfirmation = &condition
 
-	return a
+	return a.self
 }
 
 // Modal replaces the opening surface without changing the schema or confirmation condition.
-func (a *Action) Modal(modal *Modal) *Action { return a.Surface("modal", modal) }
+func (a *ActionBase[Self]) Modal(modal Surface) Self { return a.Surface("modal", modal) }
 
 // ModalHeading sets the dialog title in the opening action's scope.
-func (a *Action) ModalHeading[V string | func(*Context) (string, error) | Expression[string]](heading V) *Action {
-	return a.Modal(a.modalCopy().Heading(heading))
+func (a *ActionBase[Self]) ModalHeading[V string | func(*Context) (string, error) | Expression[string]](heading V) Self {
+	return a.updateModal().Heading(heading)
 }
 
 // ModalDescription adds supporting text below the heading.
-func (a *Action) ModalDescription[V string | func(*Context) (string, error) | Expression[string]](description V) *Action {
-	return a.Modal(a.modalCopy().Description(description))
+func (a *ActionBase[Self]) ModalDescription[V string | func(*Context) (string, error) | Expression[string]](description V) Self {
+	return a.updateModal().Description(description)
 }
 
 // ModalSubmitActionLabel sets the default submit button's label.
-func (a *Action) ModalSubmitActionLabel[V string | func(*Context) (string, error) | Expression[string]](label V) *Action {
-	return a.Modal(a.modalCopy().SubmitActionLabel(label))
+func (a *ActionBase[Self]) ModalSubmitActionLabel[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
+	return a.updateModal().SubmitActionLabel(label)
 }
 
 // ModalCancelActionLabel sets the default cancel button's label.
-func (a *Action) ModalCancelActionLabel[V string | func(*Context) (string, error) | Expression[string]](label V) *Action {
-	return a.Modal(a.modalCopy().CancelActionLabel(label))
+func (a *ActionBase[Self]) ModalCancelActionLabel[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
+	return a.updateModal().CancelActionLabel(label)
 }
 
 // ExtraModalFooterActions replaces the actions between the default controls.
-func (a *Action) ExtraModalFooterActions(actions ...FooterAction) *Action {
-	return a.Modal(a.modalCopy().ExtraFooterActions(actions...))
+func (a *ActionBase[Self]) ExtraModalFooterActions(actions ...FooterAction) Self {
+	return a.updateModal().ExtraFooterActions(actions...)
 }
 
 // ModalSubmitActionUsing customizes or removes the default submit action.
-func (a *Action) ModalSubmitActionUsing(configure func(*Action) *Action) *Action {
-	return a.Modal(a.modalCopy().SubmitActionUsing(configure))
+func (a *ActionBase[Self]) ModalSubmitActionUsing(configure func(Self) Self) Self {
+	return a.updateModal().SubmitActionUsing(configure)
 }
 
 // ModalCancelActionUsing customizes or removes the default cancel action.
-func (a *Action) ModalCancelActionUsing(configure func(*Action) *Action) *Action {
-	return a.Modal(a.modalCopy().CancelActionUsing(configure))
+func (a *ActionBase[Self]) ModalCancelActionUsing(configure func(Self) Self) Self {
+	return a.updateModal().CancelActionUsing(configure)
 }
 
 // SlideOver presents the modal at the end edge of the screen.
-func (a *Action) SlideOver[V bool | func(*Context) (bool, error) | Expression[bool]](slideOver V) *Action {
-	return a.Modal(a.modalCopy().SlideOver(slideOver))
+func (a *ActionBase[Self]) SlideOver[V bool | func(*Context) (bool, error) | Expression[bool]](slideOver V) Self {
+	return a.updateModal().SlideOver(slideOver)
 }
 
 // CancelParentActions discards ancestor drafts on success, through the named
 // local action or all ancestors for true. Pass false to clear it.
-func (a *Action) CancelParentActions[V bool | string](target V) *Action {
+func (a *ActionBase[Self]) CancelParentActions[V bool | string](target V) Self {
 	a.cancelParentActions = parentActionTarget(target)
 
-	return a
+	return a.self
 }
 
 // CancelParentActionsOnClose applies the same targeting on explicit dismissal instead.
-func (a *Action) CancelParentActionsOnClose[V bool | string](target V) *Action {
+func (a *ActionBase[Self]) CancelParentActionsOnClose[V bool | string](target V) Self {
 	a.cancelParentActionsOnClose = parentActionTarget(target)
 
-	return a
+	return a.self
 }
 
 // Schema sets read-only modal content or a required form for a writing action.
 // A typed nil removes the schema without changing FillForm.
-func (a *Action) Schema[V []Component | *Schema](schema V) *Action {
+func (a *ActionBase[Self]) Schema[V []Component | *Schema](schema V) Self {
 	a.actionSchema = nil
 	if schema != nil {
 		a.actionSchema = fixedSchema(schema)
 	}
 
-	return a
+	return a.self
 }
 
 // FillForm replaces browser bindings or loads initial values through the normal
 // form fill pipeline. The callback reads the opening owner's draft.
-func (a *Action) FillForm[V map[string]any | func(*Context) (any, error) | func(*Context) (map[string]any, error)](fill V) *Action {
+func (a *ActionBase[Self]) FillForm[V map[string]any | func(*Context) (any, error) | func(*Context) (map[string]any, error)](fill V) Self {
 	a.fill, a.fillUsing = nil, nil
 	switch fill := any(fill).(type) {
 	case map[string]any:
@@ -381,14 +396,14 @@ func (a *Action) FillForm[V map[string]any | func(*Context) (any, error) | func(
 		}
 	}
 
-	return a
+	return a.self
 }
 
 // Node selects the shared button renderer.
-func (a *Action) Node() Node { return Node{Type: "button"} }
+func (a *ActionBase[Self]) Node() Node { return Node{Type: "button"} }
 
 // Methods never exposes a direct route around validation of a required form.
-func (a *Action) Methods() map[string]Method {
+func (a *ActionBase[Self]) Methods() map[string]Method {
 	methods := map[string]Method{}
 	if a.validateParent && a.handler.writes && a.opensModal() {
 		// The form runs validation before invoking the method, without executing the action.
@@ -408,7 +423,7 @@ func (a *Action) Methods() map[string]Method {
 }
 
 // Render prepares presentation separately from the operation descriptor.
-func (a *Action) Render(ctx *Context) (Node, error) {
+func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 	icon, err := a.icon.Resolve(ctx)
 	if err != nil {
 		return Node{}, err
@@ -421,13 +436,13 @@ func (a *Action) Render(ctx *Context) (Node, error) {
 		props["presentation"] = a.presentation
 	}
 	if a.icon.dynamic() || icon != "" {
-		props["icon"] = MapProp(Prop[string]{value: icon, expr: a.icon.expr, resolved: true}, textOrNull)
+		props["icon"] = MapProp(Prop[string]{value: icon, expr: a.icon.expr, resolved: true}, wire.TextOrNull)
 	}
 	if a.url.dynamic() || a.url.value != "" {
-		props["url"] = MapProp(a.url, textOrNull)
+		props["url"] = MapProp(a.url, wire.TextOrNull)
 	}
 	if a.color != nil {
-		color, err := resolveColor(ctx, *a.color, "action")
+		color, err := ColorProp(ctx, *a.color, "action")
 		if err != nil {
 			return Node{}, err
 		}
@@ -478,7 +493,7 @@ func (a *Action) Render(ctx *Context) (Node, error) {
 	return Node{Type: "button", Props: props}, nil
 }
 
-func (a *Action) footerForm(primary string) string {
+func (a *ActionBase[Self]) footerForm(primary string) string {
 	if a.submit != nil || a.close {
 		return ""
 	}
@@ -500,27 +515,39 @@ func parentActionTarget[V bool | string](target V) any {
 	return target
 }
 
-func (a *Action) hasOperation() bool {
+func (a *ActionBase[Self]) hasOperation() bool {
 	return a.handler.call != nil || a.url.dynamic() || a.url.value != "" || a.submit != nil || a.close
 }
 
-func (a *Action) opensModal() bool {
+func (a *ActionBase[Self]) opensModal() bool {
 	return a.actionSchema != nil || a.surfaces["modal"] != nil || (a.requiresConfirmation != nil && (a.requiresConfirmation.dynamic() || a.requiresConfirmation.value))
 }
 
-// A modal can be shared by several actions and concurrent requests.
-func (a *Action) modalCopy() *Modal {
-	if original := a.surfaces["modal"]; original != nil {
-		modal := *original
-		modal.options = maps.Clone(original.options)
+func (a *ActionBase[Self]) actionBase() *ActionBase[Self] { return a }
 
-		return &modal
-	}
+func (a *ActionBase[Self]) authorizer() func(*Context) error { return a.authorize }
 
-	return NewModal()
+func (a *ActionBase[Self]) validatesParent() bool { return a.validateParent }
+
+func (a *ActionBase[Self]) updateModal() *ModalBase[Self, Self] {
+	modal := a.modalCopy()
+	a.Modal(modal)
+
+	return modal
 }
 
-func (a *Action) configuredSurfaces() (surfaceSet, error) {
+// A modal can be shared by several actions and concurrent requests.
+func (a *ActionBase[Self]) modalCopy() *ModalBase[Self, Self] {
+	modal := newModalBase(a.self, a.newFooter)
+	if original := a.surfaces["modal"]; original != nil {
+		modal.modalSettings = *original
+		modal.options = maps.Clone(original.options)
+	}
+
+	return &modal
+}
+
+func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	if a.key == "" {
 		return nil, errors.New("filament: an action needs a key")
 	}
@@ -542,7 +569,7 @@ func (a *Action) configuredSurfaces() (surfaceSet, error) {
 	if !a.opensModal() {
 		return a.surfaces, nil
 	}
-	modal := a.modalCopy()
+	modal := a.modalCopy().modalBase()
 	if a.actionSchema != nil {
 		if a.hasOperation() && !a.handler.writes {
 			return nil, errors.New("filament: an action form requires a writing action")
@@ -555,7 +582,8 @@ func (a *Action) configuredSurfaces() (surfaceSet, error) {
 		}
 		if a.handler.writes {
 			modal.schema = Prop[*Schema]{}
-			modal.actionForm = a
+			modal.actionForm = a.actionSchema
+			modal.fillUsing = a.fillUsing
 			modal.applyForm = "form"
 			modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {
 				return a.execute(ctx, data.All())

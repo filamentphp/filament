@@ -13,14 +13,17 @@ For opt-in native root and owned relationship writes, use [persistence](persiste
 Use `NewSubject()` to identify a type without constructing an object, such as for a creation form:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
 type Post struct {
 	ID    int64  `json:"id"`
 	Title string `json:"title"`
 }
 
-filament.NewForm("post").
+forms.NewForm("post").
 	Subject(filament.NewSubject[Post]())
 ```
 
@@ -35,14 +38,15 @@ Add `ResolveUsing()` to resolve an existing object. For records, perform a scope
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/auth"
 	"go.laravel.com/model"
 
 	"app/models"
 )
 
-func editForm(selected int64) *filament.Form {
-	return filament.NewForm("post").
+func editForm(selected int64) *forms.Form {
+	return forms.NewForm("post").
 		Subject(filament.NewSubject[models.Post]().
 			ResolveUsing(func(ctx *filament.Context) (*models.Post, error) {
 				post, err := model.Query[models.Post]().
@@ -71,7 +75,10 @@ The resolver runs before callbacks that need its subject on each request, includ
 Use the existing `FillUsing()` callback to project only attributes the form needs, renaming or nesting them as necessary:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
 type Post struct {
 	ID    int64   `json:"id"`
@@ -79,7 +86,7 @@ type Post struct {
 	Body  *string `json:"body"`
 }
 
-filament.NewForm("post").
+forms.NewForm("post").
 	Subject(filament.NewSubject[Post]()).
 	FillUsing(func(ctx *filament.Context) (any, error) {
 		post, err := ctx.Subject[Post]()
@@ -90,9 +97,9 @@ filament.NewForm("post").
 		return map[string]any{"headline": post.Title, "body": post.Body}, nil
 	}).
 	Schema([]filament.Component{
-		filament.NewTextInput("headline").
+		forms.NewTextInput("headline").
 			Required(true),
-		filament.NewTextInput("body"),
+		forms.NewTextInput("body"),
 	})
 ```
 
@@ -100,9 +107,11 @@ With a type-only subject this fill returns `nil`, leaving fields to their defaul
 
 ## Inheriting and overriding context
 
-Ordinary containers and repeater items inherit their nearest subject. A state path only nests values; it never selects a related record. The same `Subject()` setting is available on layout components, custom components and fields.
+Ordinary containers and repeater items inherit their nearest subject. You can set `Subject()` on a schema to share it across its children, or on a component or field to include its own callbacks. A subject on a form's schema does not change the form's fill or submit context. A state path nests values but never selects a related record.
 
-An explicit child subject replaces both type and object. `NewSubject[Post]()` clears the inherited object even when the type matches; `Subject(nil)` clears both. A child resolver receives the parent's context for scoped lookup and authorization, while the child's callbacks and descendants receive its resolved context. `ctx.ParentSubject[Post]()` reads the immediate parent's object. Siblings remain independent, and every `Form` starts a fresh subject boundary.
+For [entries that read values by name](../infolists/overview#reading-structured-data), pass `filament.NewMapSubject(values)` to snapshot a `map[string]any`. `ctx.Subject[map[string]any]()` returns a pointer to a copy of the map, including when entries preview form state. Read the full map through this method, even inside a nested state path.
+
+An explicit child subject replaces both type and object. `NewSubject[Post]()` clears the inherited object even when the type matches; `Subject(nil)` clears both. A child resolver receives the parent's context for scoped lookup and authorization, while the child's callbacks and descendants receive its resolved context. `ctx.ParentSubject[Post]()` reads the immediate parent's object. Siblings remain independent, and every `forms.Form` starts a fresh subject boundary.
 
 Give dynamic scopes distinct component keys when they represent distinct records or roles, including when a selector changes the logical parent. Filament does not infer record identity from ORM keys. Repeater keys address items, never authorize records.
 

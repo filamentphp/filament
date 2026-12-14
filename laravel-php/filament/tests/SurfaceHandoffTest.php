@@ -8,9 +8,9 @@ use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
-use Filament\Schema\Components\Action;
-use Filament\Schema\Components\Text;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Modal;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Validation\ValidationException;
 

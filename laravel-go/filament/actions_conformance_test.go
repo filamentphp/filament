@@ -5,6 +5,9 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
@@ -22,39 +25,47 @@ func actionsConformancePage() *filament.Page {
 
 		return false, nil
 	})
-	editor := filament.NewAction("editTitle").
+	editor := schemas.NewAction("editTitle").
 		Color(filament.When(filament.State("title").Is("Draft"), filament.ColorSuccess, filament.ColorWarning)).
-		Modal(filament.NewModal().SlideOver(true).Lazy(false).UnsavedChangesAlert(true).CloseAfterSubmit(false).
+		Modal(schemas.NewModal().SlideOver(true).Lazy(false).UnsavedChangesAlert(true).CloseAfterSubmit(false).
 			Width("lg").Alignment(filament.AlignmentCenter).SlideOverPosition("start").
 			StickyHeader(true).StickyFooter(true).CloseButton(false).CloseByClickingAway(false).
 			CloseByEscaping(false).Autofocus(false).Icon("pencil").Eyebrow("Settings").
 			Footer([]filament.Component{
-				filament.NewAction("apply").Submit(), filament.NewAction("cancel").Close(),
-				filament.NewAction("review").RequiresConfirmation(true).ValidateParentForm(true).
+				schemas.NewAction("apply").Submit(), schemas.NewAction("cancel").Close(),
+				schemas.NewAction("review").RequiresConfirmation(true).ValidateParentForm(true).
 					Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
 						previous, _ := ctx.ParentData()["title"].(string)
 						ctx.Set("title", "Reviewed")
 
 						return previous, nil
 					})),
-				filament.NewAction("independent").ParentForm(false).
+				schemas.NewAction("independent").ParentForm(false).
 					Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })),
 			})).
 		Schema([]filament.Component{
-			filament.NewSection("Details").Schema([]filament.Component{
-				filament.NewTextInput("title").Required(true).Label(func(ctx *filament.Context) (string, error) {
+			schemas.NewSection("Details").Schema(filament.NewSchema([]filament.Component{
+				forms.NewTextInput("title").Required(true).Label(func(ctx *filament.Context) (string, error) {
 					if ctx.Get("title") == "Unrenderable" {
 						return "", web.Errorf(http.StatusForbidden, "Cannot render title")
 					}
 
 					return "Title", nil
 				}),
-			}).AfterStateUpdated(func(ctx *filament.Context) error {
+				infolists.NewTextEntry("title"),
+				schemas.NewSection("Organization").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+					if ctx.String("title") != "Business" {
+						return nil, nil
+					}
+
+					return []filament.Component{forms.NewTextInput("company").Required(true).Default("Acme")}, nil
+				}),
+			}).FromState(true)).AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.Set("title", strings.TrimLeft(ctx.String("title"), "#"))
 
 				return nil
 			}),
-			filament.NewAction("rename").Schema([]filament.Component{filament.NewTextInput("title").Required(true)}).
+			schemas.NewAction("rename").Schema([]filament.Component{forms.NewTextInput("title").Required(true)}).
 				Action(filament.NewWriteMethod(func(context *filament.Context, data renameInput) (map[string]any, error) {
 					previous := context.Get("title")
 					context.Set("title", data.Title)
@@ -68,13 +79,13 @@ func actionsConformancePage() *filament.Page {
 					return map[string]any{"previous": previous, "mount": context.MountArguments()}, nil
 				})),
 		}).FillForm(map[string]any{"title": filament.State("title")}).Action(rename)
-	settings := filament.NewForm("settings").Schema([]filament.Component{
-		filament.NewTextInput("title"),
-		filament.NewTextInput("other").Required(true),
-		filament.NewAction("reset").IconButton().Icon("trash").Color(filament.ColorDanger).
-			Modal(filament.NewModal().
-				SubmitActionUsing(func(action *filament.Action) *filament.Action { return action.Link() }).
-				ExtraFooterActions(filament.NewAction("delete").RequiresConfirmation(true).
+	settings := forms.NewForm("settings").Schema([]filament.Component{
+		forms.NewTextInput("title"),
+		forms.NewTextInput("other").Required(true),
+		schemas.NewAction("reset").IconButton().Icon("trash").Color(filament.ColorDanger).
+			Modal(schemas.NewModal().
+				SubmitActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() }).
+				ExtraFooterActions(schemas.NewAction("delete").RequiresConfirmation(true).
 					CancelParentActions("reset").CancelParentActionsOnClose(true).
 					Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })))).
 			RequiresConfirmation(filament.State("title").Is("Draft")).ModalHeading("Reset title?").
@@ -84,7 +95,7 @@ func actionsConformancePage() *filament.Page {
 				return true, nil
 			})),
 		editor,
-		filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name")}).
+		forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}).
 			AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.Set("other", "Changed")
 
@@ -92,19 +103,19 @@ func actionsConformancePage() *filament.Page {
 			}).
 			Deletable(func(ctx *filament.Context) (bool, error) { return ctx.ItemIndex() != 0, nil }).
 			Duplicable(func(ctx *filament.Context) (bool, error) { return ctx.ItemKey() != "first", nil }).
-			AddActionUsing(func(action *filament.Action) *filament.Action { return action.RequiresConfirmation(true) }).
-			DeleteActionUsing(func(action *filament.Action) *filament.Action {
+			AddActionUsing(func(action *schemas.Action) *schemas.Action { return action.RequiresConfirmation(true) }).
+			DeleteActionUsing(func(action *schemas.Action) *schemas.Action {
 				return action.Label("Remove").RequiresConfirmation(true)
 			}),
-		filament.NewSection("Locked").Disabled(true).Schema([]filament.Component{
-			filament.NewAction("visit").URL("/admin").Disabled(filament.State("title").Is("locked")),
+		schemas.NewSection("Locked").Disabled(true).Schema([]filament.Component{
+			schemas.NewAction("visit").URL("/admin").Disabled(filament.State("title").Is("locked")),
 		}),
-		filament.NewSection("Draft").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+		schemas.NewSection("Draft").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			if ctx.Get("title") == "Done" {
 				return nil, nil
 			}
 
-			return []filament.Component{filament.NewAction("finish").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			return []filament.Component{schemas.NewAction("finish").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 				ctx.Set("title", "Done")
 
 				return nil, nil
@@ -114,10 +125,10 @@ func actionsConformancePage() *filament.Page {
 
 			return nil
 		}),
-		filament.NewActionGroup("tools").Icon("plus").Color(filament.ColorWarning).
+		schemas.NewActionGroup("tools").Icon("plus").Color(filament.ColorWarning).
 			Disabled(filament.State("title").Is("Locked")).Schema([]filament.Component{
-			filament.NewActionGroup("reports").ButtonGroup(true).Schema([]filament.Component{
-				filament.NewAction("export").Arguments(map[string]any{"format": "csv"}).
+			schemas.NewActionGroup("reports").ButtonGroup(true).Schema([]filament.Component{
+				schemas.NewAction("export").Arguments(map[string]any{"format": "csv"}).
 					Action(filament.NewWriteMethod(func(context *filament.Context, _ struct{}) (any, error) {
 						format, present := context.MountArguments()["format"]
 						if !present {
@@ -134,22 +145,23 @@ func actionsConformancePage() *filament.Page {
 			}),
 		}),
 	})
-	history := filament.NewSection("History").Key("history").Surface("details", filament.NewModal().Key("v2").
-		Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+	history := schemas.NewSection("History").Key("history").Surface("details", schemas.NewModal().Key("v2").
+		Schema(func(ctx *filament.Context) (*filament.Schema, error) {
 			title, ok := ctx.MountArguments()["title"].(string)
 			if !ok {
 				title = "Unknown"
 			}
 
-			return []filament.Component{
-				filament.NewText(title),
-				filament.NewAction("peek").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Read", nil })),
-				filament.NewAction("archive").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) { return "Archived", nil })),
-			}, nil
+			return filament.NewSchema([]filament.Component{
+				schemas.NewText(title),
+				infolists.NewTextEntry("title"),
+				schemas.NewAction("peek").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Read", nil })),
+				schemas.NewAction("archive").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) { return "Archived", nil })),
+			}).Subject(filament.NewMapSubject(map[string]any{"title": title})).InlineLabel(true), nil
 		}))
 
 	return filament.NewPage("actions").Schema([]filament.Component{
-		filament.NewAction("viewProjects").Link().Color(func(*filament.Context) (filament.Color, error) { return "navy", nil }).URL("/admin/projects"), settings, history,
-		filament.NewAction("settings.preview").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Preview", nil })),
+		schemas.NewAction("viewProjects").Link().Color(func(*filament.Context) (filament.Color, error) { return "navy", nil }).URL("/admin/projects"), settings, history,
+		schemas.NewAction("settings.preview").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Preview", nil })),
 	})
 }

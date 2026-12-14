@@ -10,7 +10,7 @@ Choose how to present the action independently of what it does. These alternativ
 
 ```php
 use Filament\Heroicon;
-use Filament\Schema\Components\Action;
+use Filament\Schemas\Components\Action;
 
 Action::make('viewProjects')
     ->url('/admin/projects');
@@ -41,8 +41,8 @@ Use a keyed `ActionGroup` for a dropdown, or call `buttonGroup()` to display the
 
 ```php
 use Filament\Heroicon;
-use Filament\Schema\Components\Action;
-use Filament\Schema\Components\ActionGroup;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\ActionGroup;
 
 ActionGroup::make('tools')
     ->label('Team tools')
@@ -75,7 +75,7 @@ A closure passed to `action()` is a writing method. Inside a form, it runs with 
 
 ```php
 use Filament\Forms\Set;
-use Filament\Schema\Components\Action;
+use Filament\Schemas\Components\Action;
 
 Action::make('reset-title')
     ->action(static function (Set $set): void {
@@ -94,7 +94,7 @@ The button prevents repeated execution while a request is pending. A failed writ
 Pass a Laravel Gate ability to `authorize()` to check the bound subject, or supply a boolean or callback returning a boolean or Laravel authorization response. Filament hides denied actions and checks again on requests, including preparation. Check any specific record selected by browser input in your handler, too.
 
 ```php
-use Filament\Schema\Components\Action;
+use Filament\Schemas\Components\Action;
 use Illuminate\Http\Request;
 
 Action::make('clearDraft')
@@ -127,7 +127,7 @@ Call `requiresConfirmation()` to ask for confirmation before execution. Customiz
 
 ```php
 use Filament\Forms\Set;
-use Filament\Schema\Components\Action;
+use Filament\Schemas\Components\Action;
 
 Action::make('reset-title')
     ->color('danger')
@@ -155,19 +155,20 @@ Use `modal()` for more control. Passing a `Modal` replaces the previous modal co
 
 With no body schema, the default modal opens without a preparation request; `lazy(true)` explicitly requests preparation. A body schema or schema callback defaults to lazy preparation; use `lazy(false)` for request-free opening when its content can be prepared during rendering.
 
-On `Modal`, use `width()` (`sm`, `md`, `lg`, `xl`, `2xl`, `4xl` or `full`), `alignment()` (`start`, `center` or `end`), `icon()` and `eyebrow()` to customize the presentation. `slideOverPosition('start')` changes the edge of a slideover. Use `stickyHeader()` or `stickyFooter()` for long content. `closeButton()`, `closeByClickingAway(false)`, `closeByEscaping(false)` and `autofocus(false)` control dismissal and initial focus. Always provide a keyboard-accessible way to dismiss the dialog.
+On `Modal`, use `width()` (`sm`, `md`, `lg`, `xl`, `2xl`, `4xl` or `full`), `alignment()` (`Alignment::Start`, `Alignment::Center` or `Alignment::End`), `icon()` and `eyebrow()` to customize the presentation. `slideOverPosition('start')` changes the edge of a slideover. Use `stickyHeader()` or `stickyFooter()` for long content. `closeButton()`, `closeByClickingAway(false)`, `closeByEscaping(false)` and `autofocus(false)` control dismissal and initial focus. Always provide a keyboard-accessible way to dismiss the dialog.
 
-<DynamicSetting language="php" methods="icon() eyebrow() stickyHeader() stickyFooter() closeButton() closeByClickingAway() closeByEscaping() autofocus()" expressions="browser" />
+<DynamicSetting language="php" methods="alignment() icon() eyebrow() stickyHeader() stickyFooter() closeButton() closeByClickingAway() closeByEscaping() autofocus()" expressions="browser" />
 
 Call `openFromUrl()` on the opening action to allow a query such as `?action=tools.invite` to open its dialog by absolute key. This does not run the action. Never put draft values or sensitive data in the URL.
 
 You can add read-only content and replace the confirmation footer without replacing the button's action:
 
 ```php
+use Filament\Alignment;
 use Filament\Forms\Set;
-use Filament\Schema\Components\Action;
-use Filament\Schema\Components\Text;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Modal;
 
 Action::make('reset-title')
     ->action(static function (Set $set): void {
@@ -175,6 +176,7 @@ Action::make('reset-title')
     })
     ->modal(Modal::make()
         ->heading('Reset the title?')
+        ->alignment(Alignment::Center)
         ->lazy(false)
         ->schema([Text::make('Your other unsaved fields will remain unchanged.')])
         ->footer([
@@ -193,8 +195,8 @@ Add `schema()` to a writing action when the operation needs input. Filament open
 use Filament\Expression;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
-use Filament\Schema\Components\Action;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
 
 Action::make('editTitle')
     ->fillForm(['title' => Expression::state('title')])
@@ -217,7 +219,7 @@ To prepare values in PHP instead, pass a callback to `fillForm()`. Its result go
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Schema\Components\Action;
+use Filament\Schemas\Components\Action;
 
 Action::make('editTitle')
     ->fillForm(static fn (Get $get): array => ['title' => trim((string) $get('title'))])
@@ -246,10 +248,10 @@ Call `$action->replace()` with a sibling action's local key and optional opening
 ```php
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
-use Filament\Schema\Components\Action;
-use Filament\Schema\Components\ActionGroup;
-use Filament\Schema\Components\Text;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\ActionGroup;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Modal;
 
 ActionGroup::make('tools')
     ->schema([
@@ -288,8 +290,8 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Schema\Components\Action;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
 
 Action::make('edit-title')
     ->modal(Modal::make()
@@ -336,8 +338,8 @@ The default footer contains Cancel and Confirm for a confirmation, Cancel and Ap
 Use `modalCancelActionUsing()` and `modalSubmitActionUsing()` to customize the default actions. `extraModalFooterActions()` inserts actions after Cancel or Close and before any submit action. On an explicit `Modal`, use `cancelActionUsing()`, `submitActionUsing()` and `extraFooterActions()`:
 
 ```php
-use Filament\Schema\Components\Action;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
 
 Modal::make()
     ->cancelActionUsing(static fn (Action $action): Action => $action->link())
@@ -353,7 +355,7 @@ Use this example with a primary form and a separate `previewForm` in the same mo
 To keep an editor open for another entry, add a submitter with `createAnother()`. On success the browser resets the form to opening values. Pass a list of field paths to retain particular values or `null` to restore ordinary submission.
 
 ```php
-use Filament\Schema\Components\Action;
+use Filament\Schemas\Components\Action;
 
 Action::make('another')
     ->label('Invite and add another')
@@ -365,8 +367,8 @@ Action::make('another')
 To replace the whole footer, pass an array or `Schema` to `footer()`. This skips the default action callbacks and ignores extra footer actions, regardless of call order:
 
 ```php
-use Filament\Schema\Components\Action;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
 
 Modal::make()
     ->footer([
@@ -390,7 +392,7 @@ An action or group placed directly in the footer uses the modal's primary form. 
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Schema\Components\Action;
+use Filament\Schemas\Components\Action;
 
 Action::make('editTitle')
     ->schema([TextInput::make('title')->required()])
@@ -420,8 +422,8 @@ Call `cancelParentActions()` on a nested action to close all ancestor action mod
 For example, add a Delete button to an editor for a draft stored in the session. Cancelling the confirmation leaves the editor untouched. Deleting the draft closes both dialogs without running the editor's save handler:
 
 ```php
-use Filament\Schema\Components\Action;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
 use Illuminate\Http\Request;
 
 Modal::make()
@@ -447,9 +449,9 @@ Both methods accept `true` (the default) for all ancestors, `false` to disable t
 With no operation, `schema()` opens a read-only modal without a submit action:
 
 ```php
-use Filament\Schema\Components\Action;
-use Filament\Schema\Components\Text;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Modal;
 
 Action::make('view-terms')
     ->modal(Modal::make()->lazy(false))
@@ -468,8 +470,8 @@ use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
-use Filament\Schema\Components\Action;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
 
 Action::make('edit-title')
     ->modal(Modal::make()
@@ -495,8 +497,8 @@ Bindings overlay **browser representations** after normal PHP preparation. They 
 Call `slideOver()` on the action or modal to present it at the screen's end edge, on the right in left-to-right layouts and on the left in right-to-left layouts:
 
 ```php
-use Filament\Schema\Components\Action;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\Text;
 
 Action::make('delivery-details')
     ->label('View delivery details')
@@ -519,8 +521,8 @@ Each customization callback receives a fresh `Action` with the repeater operatio
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
-use Filament\Schema\Components\Action;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
 
 Repeater::make('members')
     ->addActionUsing(static fn (Action $action): Action => $action

@@ -10,8 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"go.laravel.com/validation"
-	"go.laravel.com/web"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // Node is what a component returns to render: the Type that selects its
@@ -23,8 +22,8 @@ type Node struct {
 	Props any
 }
 
-// Component is anything that can appear in a schema, such as a [Section] or
-// [Text]. A custom component returns a [Node] with its own Type.
+// Component is anything that can appear in a schema, such as schemas.Section or
+// schemas.Text. A custom component returns a [Node] with its own Type.
 type Component interface {
 	Node() Node
 }
@@ -87,7 +86,7 @@ func NewMethod[Arguments, Result any](method func(ctx *Context, arguments Argume
 			// Decoder errors and map keys can contain browser values.
 			slog.DebugContext(ctx, "A component method's arguments are invalid.")
 
-			return nil, invalidArguments("arguments", "The arguments are invalid.")
+			return nil, wire.InvalidArguments("arguments", "The arguments are invalid.")
 		}
 
 		return method(ctx, arguments)
@@ -298,12 +297,4 @@ func fits(value any, typ reflect.Type) bool {
 	}
 
 	return true
-}
-
-// invalidArguments is the 422 for a method's arguments that don't fit it.
-func invalidArguments(path, message string) error {
-	var invalid validation.Errors
-	invalid.Add(path, message)
-
-	return &web.InputError{Fields: invalid}
 }

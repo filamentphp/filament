@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::expression::{Expression, Node};
 use crate::forms::{CallbackFuture, FormState, relative};
-use crate::schema::Component;
+use crate::schemas::Component;
 use crate::{Context, Heroicon};
 
 type UsingFn<T> = Arc<dyn Fn(Context) -> CallbackFuture<T> + Send + Sync>;
@@ -71,8 +71,13 @@ impl<T: Clone + Send + 'static> Prop<T> {
     /// The setting's [`Expression`] as the browser receives it, with state paths absolute for a
     /// component in the container with the state path levels `container`, or `None`.
     pub(crate) fn expression_at(&self, container: &[String]) -> Option<Value> {
+        self.expression_node_at(container)
+            .map(|node| node.to_json())
+    }
+
+    pub(crate) fn expression_node_at(&self, container: &[String]) -> Option<Node> {
         match &self.0 {
-            Inner::Expression(node, _) => Some(node.absolute(container).to_json()),
+            Inner::Expression(node, _) => Some(node.absolute(container)),
             _ => None,
         }
     }
@@ -201,6 +206,22 @@ macro_rules! fixed_props {
 fixed_props!(
     bool, char, String, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64,
     Value
+);
+
+macro_rules! scalar_props {
+    ($($type:ty),*) => {
+        $(
+            impl From<$type> for Prop<Value> {
+                fn from(value: $type) -> Self {
+                    Self::fixed(value.into())
+                }
+            }
+        )*
+    };
+}
+
+scalar_props!(
+    bool, &str, String, u8, u16, u32, u64, usize, i8, i16, i32, i64, isize, f32, f64
 );
 
 macro_rules! number_props {

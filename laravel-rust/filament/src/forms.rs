@@ -25,15 +25,15 @@ macro_rules! field_builders {
         impl $field {
             /// Replaces or removes a named modal owned by the field.
             #[must_use]
-            pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<$crate::schema::Modal>>) -> Self {
+            pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<$crate::schemas::Modal>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).surface(name.into(), modal.into());
                 self
             }
 
-            /// Replaces the inherited model and record for this field and its item schema.
+            /// Replaces the inherited subject for this field and its item schema.
             #[must_use]
-            pub fn subject(mut self, subject: $crate::Subject) -> Self {
-                $crate::forms::Field::base_mut(&mut self).subject = Some(subject);
+            pub fn subject(mut self, subject: impl Into<$crate::Subject>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).subject = Some(subject.into());
                 self
             }
 
@@ -56,7 +56,7 @@ macro_rules! field_builders {
             #[must_use]
             pub fn column_span(
                 mut self,
-                span: impl Into<$crate::schema::Responsive<$crate::schema::Span>>,
+                span: impl Into<$crate::schemas::Responsive<$crate::schemas::Span>>,
             ) -> Self {
                 $crate::forms::Field::base_mut(&mut self).column_span = span.into();
                 self
@@ -65,7 +65,7 @@ macro_rules! field_builders {
             /// Spans the whole row at every width.
             #[must_use]
             pub fn column_span_full(self) -> Self {
-                self.column_span([($crate::schema::Breakpoint::Default, $crate::schema::Span::Full)])
+                self.column_span([($crate::schemas::Breakpoint::Default, $crate::schemas::Span::Full)])
             }
 
             /// Sets the label shown above the field: text, a closure that works it out from the
@@ -386,7 +386,6 @@ mod text_input;
 use std::future::Future;
 use std::pin::Pin;
 
-use laravel::str::Str;
 use serde_json::Value;
 
 pub use after_state_updated::AfterStateUpdated;
@@ -401,7 +400,7 @@ pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_ITEM_LIMIT, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
-pub use repeater::{Alignment, Repeater, RepeaterAction};
+pub use repeater::{Repeater, RepeaterAction};
 pub use select::{Select, SelectDefault, SelectOption};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
@@ -443,19 +442,4 @@ fn float_text(float: f64) -> String {
     }
 
     float.to_string()
-}
-
-/// `text`, or `None` when it's empty, so the frontend gets `null` as it does for an unset text.
-#[must_use]
-pub(crate) fn non_empty(text: String) -> Option<String> {
-    Some(text).filter(|text| !text.is_empty())
-}
-
-/// The label of a field without one: the name after its last `.`, in kebab case as
-/// `Str::kebab()` makes it, with `-` and `_` as spaces and the first letter uppercased. So
-/// `owner_id` becomes "Owner id" and `siteName` becomes "Site name".
-pub(crate) fn default_label(name: &str) -> String {
-    let name = name.rsplit('.').next().unwrap_or(name);
-
-    name.kebab().replace(['-', '_'], " ").upper_first()
 }

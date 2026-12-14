@@ -3,16 +3,16 @@
 namespace Filament\Forms\Components;
 
 use Closure;
+use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Alignment;
 use Filament\Forms\Items;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
-use Filament\Schema\Components\Action;
-use Filament\Schema\Components\Component;
-use Filament\Schema\Method;
-use Filament\Schema\Slot;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Method;
+use Filament\Schemas\Slot;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
@@ -46,7 +46,7 @@ class Repeater extends Field
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $addBetweenActionLabel = null;
 
-    /** @var Alignment | Expression<string> | Closure(mixed ...): (Alignment | string) */
+    /** @var Alignment | Expression<Alignment | string> | Closure(mixed ...): (Alignment | string) */
     protected Alignment | Expression | Closure $addActionAlignment = Alignment::Start;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
@@ -182,6 +182,10 @@ class Repeater extends Field
                     });
 
                 if (($callback = $this->actionCallbacks[$operation] ?? null) !== null) {
+                    if ($item !== null && $index !== null) {
+                        $context = $context->withItem($item, $index);
+                    }
+
                     $configured = $context->evaluate($callback, $action, ['action' => $action]);
 
                     if ($configured !== null) {
@@ -250,7 +254,7 @@ class Repeater extends Field
         return $this;
     }
 
-    /** @param Alignment | Expression<string> | Closure $alignment */
+    /** @param Alignment | Expression<Alignment | string> | Closure $alignment */
     public function addActionAlignment(Alignment | Expression | Closure $alignment): static
     {
         $this->addActionAlignment = $alignment;
@@ -326,7 +330,6 @@ class Repeater extends Field
 
     public function getProps(Context $context): array
     {
-        $alignment = $context->prop('addActionAlignment', $this->addActionAlignment, $this);
         $props = parent::getProps($context);
 
         return [
@@ -336,7 +339,7 @@ class Repeater extends Field
             'reorderable' => $this->evaluateBoolean($this->isReorderable, $context, 'reorderable'),
             'addBetween' => $this->evaluateBoolean($this->canAddBetween, $context, 'addBetween'),
             'addBetweenActionLabel' => $this->getLabelProp($context, 'addBetweenActionLabel', $this->addBetweenActionLabel, 'Insert between'),
-            'addActionAlignment' => $alignment instanceof Alignment ? $alignment->value : $alignment,
+            'addActionAlignment' => Alignment::resolve($this->addActionAlignment, $context, 'addActionAlignment', $this),
             'simple' => $this->simpleItem !== null,
         ];
     }
@@ -348,7 +351,7 @@ class Repeater extends Field
 
         foreach (['deletable' => $this->isDeletable, 'duplicable' => $this->isDuplicable] as $name => $setting) {
             if ($setting !== true) {
-                $props[$name] = $this->evaluateBoolean($setting, $context, $name, ['value' => $context->get('../')]);
+                $props[$name] = $this->evaluateBoolean($setting, $context, $name, ['state' => $context->get('../')]);
             }
         }
 
@@ -446,8 +449,8 @@ class Repeater extends Field
         return (bool) match ($operation) {
             'add' => $this->evaluateBoolean($this->isAddable, $context->inside('')) && (! $isBetween || $this->evaluateBoolean($this->canAddBetween, $context->inside(''))),
             'reorder' => $this->evaluateBoolean($this->isReorderable, $context->inside('')),
-            'delete' => $itemContext !== null && $this->evaluateBoolean($this->isDeletable, $itemContext, parameters: ['value' => $itemContext->get('../')]),
-            'duplicate' => $itemContext !== null && $this->evaluateBoolean($this->isDuplicable, $itemContext, parameters: ['value' => $itemContext->get('../')]),
+            'delete' => $itemContext !== null && $this->evaluateBoolean($this->isDeletable, $itemContext, parameters: ['state' => $itemContext->get('../')]),
+            'duplicate' => $itemContext !== null && $this->evaluateBoolean($this->isDuplicable, $itemContext, parameters: ['state' => $itemContext->get('../')]),
             default => false,
         };
     }

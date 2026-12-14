@@ -1,0 +1,1067 @@
+//! Schemas: trees of components that make up a page's content.
+
+mod action;
+mod action_group;
+mod layout;
+mod modal;
+mod section;
+mod surface;
+mod text;
+mod unordered_list;
+
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt;
+use std::future::Future;
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use laravel::validation::InvalidInput;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+
+use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
+use crate::infolists::EntryScope;
+use crate::props::{IntoProps, Prop, Props};
+use crate::{Context, Subject};
+
+pub use action::{Action, ActionSize, IconPosition, ParentActions, ParentForm};
+pub use action_group::{ActionGroup, ActionGroupItem};
+pub(crate) use layout::SchemaLayout;
+pub use layout::{Breakpoint, Gap, Responsive, Span};
+pub use modal::{Modal, ModalWidth, SlideOverPosition};
+pub use section::{HeadingLevel, Section};
+pub(crate) use surface::{Dispatch, Surfaces};
+pub use text::{Text, TextSize, TextWeight};
+pub use unordered_list::UnorderedList;
+
+// Optional settings must preserve explicit false values without sending defaults.
+macro_rules! optional_settings {
+    ($owner:ident, $settings:ident, $($(#[$documentation:meta])* $field:ident: $kind:ty => $name:literal),+ $(,)?) => {
+        #[derive(Clone, Debug, Default)]
+        struct $settings {
+            $($field: Option<Prop<$kind>>,)+
+        }
+
+        impl $settings {
+            async fn render(&self, mut props: Props, context: &Context) -> laravel::Result<Props> {
+                $(if let Some(value) = &self.$field {
+                    props = props.prop($name, value, context).await?;
+                })+
+                Ok(props)
+            }
+        }
+
+        impl $owner {
+            $($(#[$documentation])*
+            #[must_use]
+            pub fn $field(mut self, value: impl Into<Prop<$kind>>) -> Self {
+                self.settings.$field = Some(value.into());
+                self
+            })+
+        }
+    };
+}
+use optional_settings;
+
+/// A reusable collection of components and its presentation, without a key or state scope.
+#[derive(Clone, Debug)]
+pub struct Schema {
+    pub(crate) components: Arc<Vec<Component>>,
+    pub(crate) layout: SchemaLayout,
+    pub(crate) subject: Option<Subject>,
+    from_state: Option<bool>,
+    inline_label: Option<bool>,
+}
+
+impl Schema {
+    /// Creates a one-column schema. Components of different types need `.into()`.
+    #[must_use]
+    pub fn new(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
+        Self {
+            components: Arc::new(components.into_iter().map(Into::into).collect()),
+            layout: SchemaLayout::default(),
+            subject: None,
+            from_state: None,
+            inline_label: None,
+        }
+    }
+
+    /// Replaces the column counts with a number for [`Breakpoint::Lg`] or an array of
+    /// `(Breakpoint, usize)` pairs. Before the first breakpoint the schema has one column.
+    ///
+    /// # Panics
+    ///
+    /// Panics for a zero count or an empty array.
+    #[must_use]
+    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+        self.layout.columns = columns.into();
+        self
+    }
+
+    /// Sets the spacing between the immediate children, independent of the column counts.
+    #[must_use]
+    pub fn gap(mut self, gap: Gap) -> Self {
+        self.layout.gap = gap.non_default();
+        self
+    }
+
+    /// Binds a subject for the components in this schema. Entries read a JSON subject by
+    /// name, starting here, unless this schema explicitly enables [`Self::from_state`].
+    #[must_use]
+    pub fn subject(mut self, subject: impl Into<Subject>) -> Self {
+        self.subject = Some(subject.into());
+        self
+    }
+
+    /// Reads entries from the form's browser-visible fields, or from the subject when
+    /// `false`. Neither choice changes the subject.
+    /// Direct reads with a fixed default send that default to the browser, even when unused.
+    #[must_use]
+    pub fn from_state(mut self, enabled: bool) -> Self {
+        self.from_state = Some(enabled);
+        self
+    }
+
+    /// Sets whether entries show their label beside the value unless they override it.
+    #[must_use]
+    pub fn inline_label(mut self, inline: bool) -> Self {
+        self.inline_label = Some(inline);
+        self
+    }
+
+    pub(crate) fn entry_scope(&self, parent: &EntryScope) -> EntryScope {
+        EntryScope {
+            from_state: self
+                .from_state
+                .unwrap_or(self.subject.is_none() && parent.from_state),
+            subject_path: if self.subject.is_some() {
+                None
+            } else {
+                parent.subject_path.clone()
+            },
+            inline_label: self.inline_label.unwrap_or(parent.inline_label),
+        }
+    }
+}
+
+impl Default for Schema {
+    fn default() -> Self {
+        Self::new(Vec::<Component>::new())
+    }
+}
+
+impl<ComponentType: Into<Component>> From<Vec<ComponentType>> for Schema {
+    fn from(components: Vec<ComponentType>) -> Self {
+        Self::new(components)
+    }
+}
+
+impl<ComponentType: Into<Component>, const N: usize> From<[ComponentType; N]> for Schema {
+    fn from(components: [ComponentType; N]) -> Self {
+        Self::new(components)
+    }
+}
+
+/// A fixed schema or a server callback accepted by component `schema()` builders.
+/// `Kind` is inferred; browser expressions aren't accepted.
+#[derive(Clone, Debug)]
+pub struct ComponentSchema<Kind>(pub(crate) Prop<Schema>, PhantomData<fn() -> Kind>);
+
+impl<Components: Into<Schema>> From<Components> for ComponentSchema<()> {
+    fn from(components: Components) -> Self {
+        Self(Prop::fixed(components.into()), PhantomData)
+    }
+}
+
+impl<Callback, CallbackFuture> From<Callback> for ComponentSchema<(CallbackFuture, Vec<Component>)>
+where
+    Callback: Fn(Context) -> CallbackFuture + Send + Sync + 'static,
+    CallbackFuture: Future<Output = laravel::Result<Vec<Component>>> + Send + 'static,
+{
+    fn from(callback: Callback) -> Self {
+        Self(
+            Prop::from(move |context| {
+                let future = callback(context);
+                async move { future.await.map(Into::into) }
+            }),
+            PhantomData,
+        )
+    }
+}
+
+impl<Callback, CallbackFuture> From<Callback> for ComponentSchema<(CallbackFuture, Schema)>
+where
+    Callback: Fn(Context) -> CallbackFuture + Send + Sync + 'static,
+    CallbackFuture: Future<Output = laravel::Result<Schema>> + Send + 'static,
+{
+    fn from(callback: Callback) -> Self {
+        Self(Prop::from(callback), PhantomData)
+    }
+}
+
+/// Adds the builders that every component shares, which
+/// [`CustomComponent`](crate::schemas::CustomComponent) has, to `$type`: `key()`, `state_path()`,
+/// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
+/// `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
+/// its props with [`CustomComponent::props`](crate::schemas::CustomComponent::props) when it
+/// converts into a [`Component`](crate::schemas::Component). They're inherent methods, so apps
+/// call them without importing a trait. Filament's [`Section`](crate::schemas::Section) and
+/// [`Text`](crate::schemas::Text) use it, and so do custom components:
+///
+/// ```no_run
+/// use filament::props::{Prop, Props};
+/// use filament::schemas::{Component, CustomComponent};
+/// use filament::{Context, component_builders};
+///
+/// #[derive(Clone, Debug)]
+/// pub struct Callout {
+///     component: CustomComponent,
+///     tone: Prop<String>,
+/// }
+///
+/// impl Callout {
+///     pub fn new() -> Self {
+///         Self {
+///             component: CustomComponent::new("callout", ()),
+///             tone: Prop::fixed("info".to_owned()),
+///         }
+///     }
+///
+///     /// Sets the tone: text, a closure, or an [`Expression`](filament::expression::Expression) that the browser
+///     /// follows.
+///     pub fn tone(mut self, tone: impl Into<Prop<String>>) -> Self {
+///         self.tone = tone.into();
+///         self
+///     }
+/// }
+///
+/// impl From<Callout> for Component {
+///     fn from(callout: Callout) -> Self {
+///         let tone = callout.tone;
+///
+///         callout
+///             .component
+///             .props(move |context: Context| {
+///                 let tone = tone.clone();
+///
+///                 async move {
+///                     Props::new()
+///                         .prop("tone", &tone, &context)
+///                         .await
+///                 }
+///             })
+///             .into()
+///     }
+/// }
+///
+/// component_builders!(Callout);
+/// ```
+#[macro_export]
+macro_rules! component_builders {
+    ($type:ty) => {
+        $crate::__persistence_component_builders!($type);
+        impl $type {
+            /// Replaces or removes a named modal owned by this component.
+            #[must_use]
+            pub fn surface(
+                mut self,
+                name: impl Into<String>,
+                modal: impl Into<Option<$crate::schemas::Modal>>,
+            ) -> Self {
+                self.component = self.component.surface(name, modal);
+                self
+            }
+
+            /// Replaces the inherited subject for this component and its children.
+            #[must_use]
+            pub fn subject(mut self, subject: impl Into<$crate::Subject>) -> Self {
+                self.component = self.component.subject(subject);
+                self
+            }
+
+            /// Sets the key that addresses the component on its page and nests the keys of the
+            /// components inside it, as [`CustomComponent::key`]($crate::schemas::CustomComponent::key)
+            /// does.
+            #[must_use]
+            pub fn key(mut self, key: impl Into<String>) -> Self {
+                self.component = self.component.key(key);
+                self
+            }
+
+            /// Replaces the span in the parent schema, as
+            /// [`CustomComponent::column_span`]($crate::schemas::CustomComponent::column_span) does.
+            #[must_use]
+            pub fn column_span(
+                mut self,
+                span: impl Into<$crate::schemas::Responsive<$crate::schemas::Span>>,
+            ) -> Self {
+                self.component = self.component.column_span(span);
+                self
+            }
+
+            /// Spans the whole row at every width.
+            #[must_use]
+            pub fn column_span_full(mut self) -> Self {
+                self.component = self.component.column_span_full();
+                self
+            }
+
+            /// Nests fields and entries inside the component under `path`, as
+            /// [`CustomComponent::state_path`]($crate::schemas::CustomComponent::state_path) does.
+            #[must_use]
+            pub fn state_path(mut self, path: impl Into<String>) -> Self {
+                self.component = self.component.state_path(path);
+                self
+            }
+
+            /// Sets the components inside this one: an array, a vector, or a closure that
+            /// works them out from the [`Context`]($crate::Context), as
+            /// [`CustomComponent::schema`]($crate::schemas::CustomComponent::schema) describes.
+            #[must_use]
+            pub fn schema<Kind>(
+                mut self,
+                components: impl Into<$crate::schemas::ComponentSchema<Kind>>,
+            ) -> Self {
+                self.component = self.component.schema(components);
+                self
+            }
+
+            /// Overrides the body schema's column counts, as
+            /// [`CustomComponent::columns`]($crate::schemas::CustomComponent::columns) does.
+            #[must_use]
+            pub fn columns(
+                mut self,
+                columns: impl Into<$crate::schemas::Responsive<usize>>,
+            ) -> Self {
+                self.component = self.component.columns(columns);
+                self
+            }
+
+            /// Overrides the spacing between the body schema's immediate children.
+            #[must_use]
+            pub fn gap(mut self, gap: $crate::schemas::Gap) -> Self {
+                self.component = self.component.gap(gap);
+                self
+            }
+
+            /// Replaces a named child schema. The renderer receives it separately from the body.
+            #[must_use]
+            pub fn slot<Kind>(
+                mut self,
+                name: impl Into<String>,
+                components: impl Into<$crate::schemas::ComponentSchema<Kind>>,
+            ) -> Self {
+                self.component = self.component.slot(name, components);
+                self
+            }
+
+            /// Runs `hook` after a field inside the component changes, as
+            /// [`CustomComponent::after_state_updated`]($crate::schemas::CustomComponent::after_state_updated)
+            /// does.
+            #[must_use]
+            pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<()>>
+                    + Send
+                    + 'static,
+            {
+                self.component = self.component.after_state_updated(hook);
+                self
+            }
+
+            /// Sets whether the component and everything inside it are hidden: a `bool`, a
+            /// closure, or an [`Expression`]($crate::expression::Expression) that the browser follows as the user
+            /// changes the form, such as `!state("has_company").is_true()`, as
+            /// [`CustomComponent::hidden`]($crate::schemas::CustomComponent::hidden) describes.
+            #[must_use]
+            pub fn hidden(mut self, hidden: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.component = self.component.hidden(hidden);
+                self
+            }
+
+            /// Sets whether the component shows, the opposite of `hidden()`.
+            #[must_use]
+            pub fn visible(mut self, visible: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.component = self.component.visible(visible);
+                self
+            }
+
+            /// Sets whether every field inside the component is disabled, as
+            /// [`CustomComponent::disabled`]($crate::schemas::CustomComponent::disabled) takes it.
+            #[must_use]
+            pub fn disabled(mut self, disabled: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.component = self.component.disabled(disabled);
+                self
+            }
+        }
+    };
+}
+
+/// One component of a schema: a layout component such as [`Section`], content such as [`Text`],
+/// a [`CustomComponent`], a [`Form`], or a field inside one. Each converts into it with `From`,
+/// so a schema of components of different types takes `.into()`.
+#[derive(Clone, Debug)]
+pub struct Component(pub(crate) Arc<Inner>);
+
+#[derive(Clone, Debug)]
+pub(crate) enum Inner {
+    Node(CustomComponent),
+    Form(Form),
+    Field(Arc<dyn Field>),
+}
+
+/// A component of the frontend's own type, rendered by the React component registered under it,
+/// which [`Section`] and [`Text`] are built on too.
+///
+/// Build one with [`CustomComponent::new`], passing fixed props or a callback when they depend
+/// on the request or the form's state. Give it methods that its React component calls on the
+/// server with [`CustomComponent::method`].
+#[derive(Clone, Debug)]
+pub struct CustomComponent {
+    #[cfg(feature = "database")]
+    pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
+    #[cfg(feature = "database")]
+    pub(crate) relationship_condition: Option<Arc<Prop<bool>>>,
+    pub(crate) subject: Option<Subject>,
+    pub(crate) kind: String,
+    pub(crate) key: Option<String>,
+    pub(crate) column_span: Responsive<Span>,
+    /// The state path the components inside it nest their state under.
+    pub(crate) state_path: Option<String>,
+    pub(crate) props: NodeProps,
+    pub(crate) schema: Prop<Schema>,
+    pub(crate) columns: Option<Responsive<usize>>,
+    pub(crate) gap: Option<Gap>,
+    pub(crate) slots: Vec<Component>,
+    pub(crate) methods: BTreeMap<String, Method>,
+    pub(crate) surfaces: Surfaces,
+    pub(crate) uses_item_context: bool,
+    pub(crate) renders_disabled: bool,
+    parent_form: Option<ParentForm>,
+    pub(crate) after_state_updated: Option<AfterStateUpdated>,
+    pub(crate) authorized: Option<Arc<Prop<bool>>>,
+    /// Whether it's hidden, with everything inside it.
+    pub(crate) hidden: Prop<bool>,
+    /// Whether it's disabled, with every field inside it.
+    pub(crate) disabled: Prop<bool>,
+}
+
+impl CustomComponent {
+    /// Creates a component of the frontend `kind`, such as `rating-summary`, with fixed props
+    /// or a callback. Fixed props serialize to a JSON object, such as a struct, or `()` for none.
+    /// A callback returns [`Props`] or a serializable value each time the page renders, from
+    /// its [`Context`]: the request and the values of the form around it, which are empty
+    /// outside a form. Send a [`Prop`] with [`Props::prop`] so the browser follows its
+    /// [`Expression`](crate::expression::Expression), as [`Section`] does:
+    ///
+    /// ```no_run
+    /// use filament::Context;
+    /// use filament::schemas::CustomComponent;
+    /// use serde_json::json;
+    ///
+    /// CustomComponent::new("greeting", |context: Context| async move {
+    ///     Ok(json!({ "path": context.request().path() }))
+    /// });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Panics when fixed props don't serialize to a JSON object or `null`. Invalid callback
+    /// results fail the request instead.
+    #[must_use]
+    pub fn new<Kind>(kind: impl Into<String>, props: impl Into<ComponentProps<Kind>>) -> Self {
+        Self {
+            #[cfg(feature = "database")]
+            relationship: None,
+            #[cfg(feature = "database")]
+            relationship_condition: None,
+            subject: None,
+            kind: kind.into(),
+            key: None,
+            column_span: Responsive::default(),
+            state_path: None,
+            props: props.into().0,
+            schema: Prop::fixed(Schema::default()),
+            columns: None,
+            gap: None,
+            slots: Vec::new(),
+            methods: BTreeMap::new(),
+            surfaces: Surfaces::default(),
+            uses_item_context: false,
+            renders_disabled: false,
+            parent_form: None,
+            after_state_updated: None,
+            authorized: None,
+            hidden: Prop::fixed(false),
+            disabled: Prop::fixed(false),
+        }
+    }
+
+    pub(crate) fn with_item_context(mut self) -> Self {
+        self.uses_item_context = true;
+        self
+    }
+
+    fn with_disabled_prop(mut self) -> Self {
+        self.renders_disabled = true;
+        self
+    }
+
+    /// Replaces or removes a named modal owned by this keyed component.
+    #[must_use]
+    pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<Modal>>) -> Self {
+        self.surfaces.set(name.into(), modal.into());
+        self
+    }
+
+    /// Connects this component's state path and descendants to an owned singular relationship.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn relationship<M: laravel::model::Model, N: laravel::model::Model>(
+        mut self,
+        relationship: impl Into<crate::persistence::Relationship<M, N>>,
+    ) -> Self {
+        self.relationship = Some(relationship.into().into_subject(false));
+        self
+    }
+
+    /// Whether submitted singular relationship data creates or updates its owned record.
+    /// Defaults to `true`. When `false`, an existing record is recursively deleted with
+    /// authorization. Absent or excluded data stays unchanged; reads never evaluate this.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn relationship_condition(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.relationship_condition = Some(Arc::new(condition.into()));
+        self
+    }
+
+    /// Replaces the component's props with fixed values or a callback, as
+    /// [`CustomComponent::new`] takes them, such as once a type built on it with
+    /// [`component_builders!`](crate::component_builders) knows its settings.
+    ///
+    /// # Panics
+    ///
+    /// Panics when fixed props don't serialize to a JSON object or `null`.
+    #[must_use]
+    pub fn props<Kind>(mut self, props: impl Into<ComponentProps<Kind>>) -> Self {
+        self.props = props.into().0;
+        self
+    }
+
+    /// Sets whether the component and everything inside it are hidden: a `bool`, a closure that
+    /// works it out from the [`Context`] each time the form renders, submits or runs a method, or
+    /// an [`Expression`](crate::expression::Expression) that the browser follows as the user changes the form.
+    /// Hidden components don't render, their fields aren't validated or submitted, and their
+    /// methods can't be called. They keep their place, so they show there again.
+    #[must_use]
+    pub fn hidden(mut self, hidden: impl Into<Prop<bool>>) -> Self {
+        self.hidden = hidden.into();
+        self
+    }
+
+    /// Replaces the inherited subject and starts a fresh lookup root. Use [`Subject::none`]
+    /// to stop inheritance. State paths never select records.
+    #[must_use]
+    pub fn subject(mut self, subject: impl Into<Subject>) -> Self {
+        self.subject = Some(subject.into());
+        self
+    }
+
+    pub(crate) fn subject_binding(&self) -> Option<&Subject> {
+        #[cfg(feature = "database")]
+        if let Some(relationship) = &self.relationship {
+            return Some(&relationship.subject);
+        }
+        self.subject.as_ref()
+    }
+
+    /// Sets whether the component shows, the opposite of [`CustomComponent::hidden`].
+    #[must_use]
+    pub fn visible(mut self, visible: impl Into<Prop<bool>>) -> Self {
+        self.hidden = !visible.into();
+        self
+    }
+
+    /// Sets whether every field inside the component, and its writing methods, are disabled, as
+    /// a field's `disabled()` does, and takes what [`CustomComponent::hidden`] takes. The form's
+    /// state comes from the browser, so decide from [`Context::request`], such as the user's
+    /// permissions, when it protects values.
+    #[must_use]
+    pub fn disabled(mut self, disabled: impl Into<Prop<bool>>) -> Self {
+        self.disabled = disabled.into();
+        self
+    }
+
+    /// Sets the key that addresses the component on its page, for its methods and for partial
+    /// renders. Keys nest: a component's absolute key is the keys of the keyed components around it,
+    /// such as a form or a section with a key, each followed by a `.`, and then its own, such as
+    /// `settings.preview`. Components without a key, such as most sections, add nothing to the
+    /// keys inside them. The frontend receives the absolute key as the node's `key`.
+    #[must_use]
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    /// Replaces the span in the parent schema with a number for [`Breakpoint::Lg`]
+    /// or an array of `(Breakpoint, Span)` pairs.
+    ///
+    /// # Panics
+    ///
+    /// Panics for a zero count or an empty array.
+    #[must_use]
+    pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
+        self.column_span = span.into();
+        self
+    }
+
+    /// Spans the whole row at every width.
+    #[must_use]
+    pub fn column_span_full(self) -> Self {
+        self.column_span([(Breakpoint::Default, Span::Full)])
+    }
+
+    /// Nests fields and entries inside the component under `path`. With `state_path("address")`,
+    /// a `city` field or entry reads `address.city`. Entries read an inherited JSON subject
+    /// relative to where it was bound, and form previews always use the full field path.
+    #[must_use]
+    pub fn state_path(mut self, path: impl Into<String>) -> Self {
+        self.state_path = Some(path.into());
+        self
+    }
+
+    /// Adds a method that the component's React component calls on the server after the page
+    /// renders, such as to load data as the user types. It needs [`CustomComponent::key`]. The
+    /// method receives a [`Context`], with the request and the values of the form around the
+    /// component (empty outside a form), and the JSON arguments the browser sent, decoded into
+    /// `A`, such as a struct with a field for each one; arguments that don't fit `A` fail with a
+    /// `422`. A method without arguments takes `serde::de::IgnoredAny`. The browser receives the
+    /// result as JSON. Methods only read: they may run alongside the form's other requests, so
+    /// changes to [`Context::state`] are dropped, the user's pending changes stay pending, and
+    /// nothing renders again.
+    ///
+    /// The state and the arguments come from the browser unvalidated, so authorize with
+    /// [`Context::request`] before querying with them:
+    ///
+    /// ```no_run
+    /// use filament::Context;
+    /// use filament::schemas::CustomComponent;
+    /// use serde::Deserialize;
+    /// use serde_json::json;
+    ///
+    /// #[derive(Deserialize)]
+    /// struct TransformText {
+    ///     text: String,
+    /// }
+    ///
+    /// CustomComponent::new("text-transform", ())
+    ///     .key("transform")
+    ///     .method("uppercase", |_: Context, arguments: TransformText| async move {
+    ///         Ok(json!({ "text": arguments.text.to_uppercase() }))
+    ///     });
+    /// ```
+    #[must_use]
+    pub fn method<A, R, F, Fut>(mut self, name: impl Into<String>, method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        self.methods.insert(name.into(), Method::new(method));
+        self
+    }
+
+    /// Adds a method that changes the form's state, such as to fill fields from a template.
+    /// Like [`CustomComponent::method`], it needs [`CustomComponent::key`] and takes the JSON
+    /// arguments the browser sent. It runs in turn with the form's other changes: the hooks of
+    /// the user's pending changes run first, then the method, which sets values through
+    /// [`Context::set`] or [`Context::state`], then the hooks of the components around it.
+    /// The browser receives the values that changed and the form rendered again.
+    ///
+    /// Outside a form it has no values to change.
+    #[must_use]
+    pub fn write_method<A, R, F, Fut>(mut self, name: impl Into<String>, method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        self.methods.insert(name.into(), Method::write(method));
+        self
+    }
+
+    /// Runs `hook` after a field inside the component changes, once that field's own hooks ran. It
+    /// reads and sets values as a field's `after_state_updated()` does, relative to where the
+    /// component is, and its [`Context::old`] is `null`. It runs once in a request, however many
+    /// fields inside it changed, after their own hooks and before those of the components around
+    /// it.
+    #[must_use]
+    pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        self.after_state_updated = Some(AfterStateUpdated::new(hook));
+        self
+    }
+
+    /// Sets the components inside this one: an array, a vector, a [`Schema`], or a closure that returns
+    /// `Vec<Component>` or [`Schema`] from the [`Context`] each time the form renders, submits or runs a
+    /// method, such as different fields for each type of account. Components of different
+    /// types need `.into()`. Make the fields the closure reads `live()` to show the change at once.
+    ///
+    /// A field that appears starts with its default, and one that disappears leaves the form's
+    /// state, validation and submission. A closure's components' keys can't be checked when the
+    /// app starts, so two with the same key fail the request instead.
+    ///
+    /// The values it reads come from the browser, so a user can make any of its branches appear,
+    /// submit the values of its fields and call their methods. Decide what the user may change from
+    /// [`Context::request`], such as their permissions, never from the form's state alone.
+    #[must_use]
+    pub fn schema<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.schema = components.into().0;
+        self
+    }
+
+    /// Overrides the body schema's column counts, even when [`Self::schema`] is called later
+    /// or returns a schema from a callback. Accepts the same values as [`Schema::columns`].
+    ///
+    /// # Panics
+    ///
+    /// Panics for a zero count or an empty array.
+    #[must_use]
+    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+        self.columns = Some(columns.into());
+        self
+    }
+
+    /// Overrides the spacing between the body schema's immediate children, not its slots.
+    #[must_use]
+    pub fn gap(mut self, gap: Gap) -> Self {
+        self.gap = Some(gap);
+        self
+    }
+
+    /// Replaces a named child schema, accepting the same inputs as [`Self::schema`].
+    /// The slot name adds a level to child keys and state paths. Slot callbacks read the
+    /// owner's child state scope; components inside read the slot's nested scope.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless the name starts with an ASCII letter and contains only ASCII letters,
+    /// digits, underscores or hyphens.
+    #[must_use]
+    pub fn slot<Kind>(
+        mut self,
+        name: impl Into<String>,
+        components: impl Into<ComponentSchema<Kind>>,
+    ) -> Self {
+        let name = name.into();
+        assert!(
+            name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                && name
+                    .bytes()
+                    .all(|character| character.is_ascii_alphanumeric()
+                        || character == b'_'
+                        || character == b'-'),
+            "invalid slot name"
+        );
+        let mut slot = CustomComponent::new("slot", serde_json::json!({ "slot": name }))
+            .key(&name)
+            .state_path(&name);
+        slot.schema = components.into().0;
+        let component = slot.into();
+        if let Some(existing) = self
+            .slots
+            .iter_mut()
+            .find(|component| matches!(&*component.0, Inner::Node(node) if node.key.as_deref() == Some(&name)))
+        {
+            *existing = component;
+        } else {
+            self.slots.push(component);
+        }
+        self
+    }
+}
+
+impl From<CustomComponent> for Component {
+    fn from(component: CustomComponent) -> Self {
+        Self(Arc::new(Inner::Node(component)))
+    }
+}
+
+pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Props> + Send + Sync>;
+
+pub(crate) type MethodFn =
+    Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<MethodResponse> + Send + Sync>;
+
+pub(crate) struct MethodResponse {
+    pub(crate) result: Value,
+    replacement: Option<Value>,
+}
+
+impl MethodResponse {
+    pub(crate) fn write_to(self, response: &mut Value) {
+        response["result"] = self.result;
+        if let Some(replacement) = self.replacement {
+            response["replacement"] = replacement;
+        }
+    }
+}
+
+impl From<Value> for MethodResponse {
+    fn from(result: Value) -> Self {
+        Self {
+            result,
+            replacement: None,
+        }
+    }
+}
+
+impl From<MethodResponse> for Value {
+    fn from(method: MethodResponse) -> Self {
+        let mut response = Self::Object(Map::new());
+        method.write_to(&mut response);
+        response
+    }
+}
+
+/// Distinguishes a successful write with an unusable result from a failed callback.
+#[derive(Debug)]
+pub(crate) struct ResultSerializationError(pub(crate) serde_json::Error);
+
+impl fmt::Display for ResultSerializationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the callback's result doesn't serialize to JSON: {}",
+            self.0
+        )
+    }
+}
+
+impl Error for ResultSerializationError {}
+
+/// A method of a component that its React component calls on the server, which takes its JSON
+/// arguments and returns its JSON result: one that reads, made with [`Method::new`], or one
+/// that changes the form's state, made with [`Method::write`]. Custom fields return theirs
+/// from [`Field::methods`](crate::forms::Field::methods()).
+#[derive(Clone)]
+pub struct Method {
+    function: MethodFn,
+    pub(crate) mode: MethodMode,
+    pub(crate) validate_parent: bool,
+}
+
+impl Method {
+    /// A method that only reads, as [`CustomComponent::method`] describes: it receives the
+    /// [`Context`] and the JSON arguments decoded into `A`, failing with a `422` when they
+    /// don't fit it, and returns a result the browser receives as JSON.
+    pub fn new<A, R, F, Fut>(method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        Self::decoding(MethodMode::Read, method)
+    }
+
+    /// A method that changes the form's state, as [`CustomComponent::write_method`] describes,
+    /// such as a repeater's `add`. A disabled field's writing methods fail with a `403`.
+    pub fn write<A, R, F, Fut>(method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        Self::decoding(MethodMode::Write, method)
+    }
+
+    fn decoding<A, R, F, Fut>(mode: MethodMode, method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        let function: MethodFn = Arc::new(move |context, arguments| {
+            let arguments = match serde_json::from_value::<A>(Value::Object(arguments)) {
+                Ok(arguments) => arguments,
+                Err(error) => {
+                    // Where they didn't fit stays in the log, but not serde's message, which
+                    // may quote what the user sent, such as a password.
+                    tracing::debug!(
+                        category = ?error.classify(),
+                        line = error.line(),
+                        column = error.column(),
+                        "A component method's arguments are invalid."
+                    );
+                    let invalid =
+                        InvalidInput::new().with("arguments", "The arguments are invalid.");
+                    return Box::pin(async move { Err(invalid.into()) });
+                }
+            };
+            let future = method(context, arguments);
+
+            Box::pin(async move {
+                Ok(serde_json::to_value(future.await?)
+                    .map_err(ResultSerializationError)?
+                    .into())
+            })
+        });
+
+        Self {
+            function,
+            mode,
+            validate_parent: false,
+        }
+    }
+
+    pub(crate) fn call(
+        &self,
+        context: Context,
+        arguments: Map<String, Value>,
+    ) -> CallbackFuture<MethodResponse> {
+        if self.validate_parent && context.parent_data().is_none() {
+            return Box::pin(async {
+                Err(laravel::Error::msg(
+                    "validate_parent_form() requires a surrounding form",
+                ))
+            });
+        }
+        (self.function)(context, arguments)
+    }
+}
+
+impl fmt::Debug for Method {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Method").finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MethodMode {
+    Read,
+    Write,
+    Isolated,
+    Apply,
+}
+
+impl MethodMode {
+    pub(crate) fn writes(self) -> bool {
+        matches!(self, Self::Write | Self::Apply)
+    }
+}
+
+/// Fixed props or a callback accepted by [`CustomComponent::new`] and [`CustomComponent::props`].
+///
+/// Pass a serializable value or a callback directly; `Kind` is inferred to distinguish them.
+pub struct ComponentProps<Kind>(NodeProps, PhantomData<fn() -> Kind>);
+
+impl<Kind> fmt::Debug for ComponentProps<Kind> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl<T: Serialize> From<T> for ComponentProps<()> {
+    fn from(props: T) -> Self {
+        Self(NodeProps::fixed(props), PhantomData)
+    }
+}
+
+impl<F, Fut, P> From<F> for ComponentProps<(Fut, P)>
+where
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<P>> + Send + 'static,
+    P: IntoProps,
+{
+    fn from(render: F) -> Self {
+        Self(NodeProps::render(render), PhantomData)
+    }
+}
+
+/// A custom component's props: fixed, or rendered for each request.
+#[derive(Clone)]
+pub(crate) enum NodeProps {
+    Invalid(&'static str),
+    Static(Map<String, Value>),
+    Render(RenderFn),
+}
+
+impl NodeProps {
+    /// Fixed props, from a value that serializes to a JSON object.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `props` doesn't serialize to a JSON object.
+    pub(crate) fn fixed(props: impl Serialize) -> Self {
+        Self::Static(
+            props
+                .into_props()
+                .expect("a component's props serialize to a JSON object")
+                .values,
+        )
+    }
+
+    /// Props that `render` returns from the [`Context`] each time the component renders.
+    pub(crate) fn render<F, Fut, P>(render: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<P>> + Send + 'static,
+        P: IntoProps,
+    {
+        Self::Render(Arc::new(move |context| {
+            let future = render(context);
+            Box::pin(async move { future.await?.into_props() })
+        }))
+    }
+}
+
+impl fmt::Debug for NodeProps {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NodeProps::Invalid(error) => formatter.debug_tuple("Invalid").field(error).finish(),
+            NodeProps::Static(props) => formatter.debug_tuple("Static").field(props).finish(),
+            NodeProps::Render(_) => formatter.debug_struct("Render").finish_non_exhaustive(),
+        }
+    }
+}
+
+/// A component as the frontend receives it: the `type` that selects its React component, that
+/// component's props, and any child components.
+#[derive(Default, Serialize)]
+pub(crate) struct Node {
+    #[serde(rename = "type")]
+    pub(crate) kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) key: Option<String>,
+    /// Whether the component is hidden, so the frontend keeps its place for when it shows.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) hidden: bool,
+    /// The expression that hides the component in the browser as the user changes the form.
+    #[serde(rename = "hiddenWhen", skip_serializing_if = "Option::is_none")]
+    pub(crate) hidden_when: Option<Value>,
+    pub(crate) props: Map<String, Value>,
+    /// The expressions of its props, by name, which the browser follows.
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub(crate) expressions: Map<String, Value>,
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub(crate) surfaces: Map<String, Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) schema: Vec<Node>,
+    #[serde(
+        rename = "schemaLayout",
+        skip_serializing_if = "SchemaLayout::is_default"
+    )]
+    pub(crate) schema_layout: SchemaLayout,
+    #[serde(rename = "columnSpan", skip_serializing_if = "Responsive::is_default")]
+    pub(crate) column_span: Responsive<Span>,
+}

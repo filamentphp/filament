@@ -65,7 +65,7 @@ rating.New("satisfaction").
 	Stars(filament.When(filament.State("detailed").IsTrue(), 10, 5))
 ```
 
-Where you need the value yourself, such as to validate, `Resolve()` works it out from the `Context`.
+Where you need the value yourself, such as to validate, `Resolve()` works it out from the `Context`. It isolates the callback's form state for you. If you call an application callback directly, pass `ctx.Clone()` to give it the same isolation.
 
 ### Converting a setting's value
 
@@ -162,15 +162,25 @@ func (r *Rating) Problems() []string {
 
 ## Holding a list of items
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, implements `ItemSchema() *filament.Prop[*filament.Schema]`. Store a setting made with `filament.NewProp[*filament.Schema](schema)` or a callback returning `(*filament.Schema, error)` and return its address. The callback resolves inside each item with its current values, subject, stable `ItemKey()` and zero-based `ItemIndex()`. Startup checks inspect only fixed schemas. Return `nil` for a scalar field, or a non-nil setting with an empty schema for a collection with no child components. You may configure [columns](../schemas/overview#setting-columns) on the returned schema; they arrange each item's children, not the item list. Filament snapshots the configuration when resolving it, without cloning its components or attaching request state to it.
+For a field with a schema per item, embed `filament.CollectionBase` instead of `filament.FieldBase`, as the [repeater](repeater) does. Initialize it with `filament.NewCollectionBase(field, "tasks", name)`. It includes `FieldBase` and adds `Schema()`, `Simple()`, `Columns()` and `Gap()`. The layout applies to each item's children.
 
-The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultItemLimit` items. You may change that using the `ItemLimit()` method every field has, such as in its constructor. It accepts a fixed number too. Its callback doesn't receive the form's state, so the user can't raise the limit.
+When filling from a list, the form assigns each item a key. In a write method, `items := field.Items(ctx)` returns a copy with those keys. Preserve them when reordering. For an item present when the method started, pass `field.ItemContext(ctx, key)` to a setting's `Resolve()` method to read that item's fields and subject.
+
+Before adding an item, check `field.ItemsFull(ctx, items)` and handle any error. Give each new `filament.Item` a unique `Key` with `items.NewKey()`, append it, then call `field.SetItems(ctx, items)` to publish your changes. `SetItems()` uses the keys you supply. The new item's subject resolves when Filament next resolves the schema.
+
+If you need different schema settings, you may implement `ItemSchema() *filament.Prop[*filament.Schema]` directly on a field that embeds `FieldBase`. Store a setting made with `filament.NewProp[*filament.Schema](schema)` or a callback returning `(*filament.Schema, error)` and return its address. The callback resolves inside each item with its current values, subject, stable `ItemKey()` and zero-based `ItemIndex()`. Startup checks inspect only fixed schemas. Return `nil` for a scalar field, or a non-nil setting with an empty schema for a collection with no child components. Filament snapshots the configuration when resolving it, without cloning its components or attaching request state to it.
+
+The form submits the items as an ordered list without their keys. Each collection holds at most `filament.DefaultItemLimit` items by default. You may change that using `ItemLimit()` in the field's constructor. Its callback doesn't receive the form's state, so the user can't raise the limit.
 
 <DynamicSetting language="go" methods="ItemLimit()" expressions="none" />
 
-Each item renders as a `repeater-item` node. To send props with each, such as whether the user may delete it, return them from `ItemProps()`, which works them out inside the item, so `ctx.Get()` reads its fields. Settings among them follow their expressions in the browser, as a field's own props do. The repeater sends its `deletable` and `duplicable` settings this way. Items with a record identity always send `duplicable: false`.
+Each item renders as a `repeater-item` node. Return its props from `ItemProps()`, where `ctx.Get()` reads the item's fields. The repeater sends its `deletable` and `duplicable` settings this way. Items with a record identity always send `duplicable: false`.
 
-When each item holds one field and the field's value should be a flat list of that field's values, as a [simple repeater](repeater#repeating-one-field)'s is, return the field's name from `SimpleItem()` too. The form then fills each item from one value, held under that name, and submits each item as its value.
+The built-in `repeater-item` renderer requires the built-in repeater. In a custom [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component), use the raw `schema` argument instead of rendering `children` directly. For each visible item, render its child `schema` with its `schemaLayout` and use its item key to preserve its identity when reordering.
+
+Raw item props contain the values the server resolved. Your renderer must handle the item's own expressions if those props need to change as the user types. Fields you render through `Schema` still follow their own expressions automatically.
+
+For a flat list of values, use `Simple()` on `CollectionBase` or return the single field's name from `SimpleItem()` on a custom `FieldBase`. As with a [simple repeater](repeater#repeating-one-field), the form fills each item from one value, held under that name, and submits each item as its value. A flat list can't carry record identities or map a relationship.
 
 ## Shipping a custom field in a package
 

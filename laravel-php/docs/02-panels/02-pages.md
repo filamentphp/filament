@@ -10,8 +10,8 @@ Use `schema()` to compose a page from [schema components](../03-schemas/01-overv
 
 ```php
 use Filament\Page;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 
 Page::make('dashboard')
     ->title('Dashboard')
@@ -35,8 +35,8 @@ namespace App\Filament\Pages;
 
 use Filament\Page;
 use Filament\Schema;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 
 class Settings extends Page
 {

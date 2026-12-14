@@ -7,13 +7,16 @@ title: Overview
 A schema is a list of components that make up a page or part of another component:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 filament.NewPage("dashboard").
 	Schema([]filament.Component{
-		filament.NewSection("Welcome").
+		schemas.NewSection("Welcome").
 			Schema([]filament.Component{
-				filament.NewText("Choose a page from the navigation to get started."),
+				schemas.NewText("Choose a page from the navigation to get started."),
 			}),
 	})
 ```
@@ -22,9 +25,10 @@ Filament provides these components:
 
 - [Sections](sections) group components under a heading.
 - [Actions](actions) navigate, run server methods or open modal editors.
-- Text shows a paragraph, with `NewText("...")`. Change it with `Content()`. It has the `Key()`, `Hidden()` and `Visible()` methods a section has.
+- Text shows a paragraph, with `schemas.NewText("...")`. Change it with `Content()`. It has the `Key()`, `Hidden()` and `Visible()` methods a section has.
 - [Unordered lists](#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
+- [Infolist entries](../infolists/overview) display labelled, read-only values.
 
 You may also build your own [custom components](custom-components).
 
@@ -35,14 +39,18 @@ You may also build your own [custom components](custom-components).
 Every component implements the `Component` interface, which `Schema()` methods accept. Use a `[]filament.Component` slice to mix component types without conversions:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("General").
+schemas.NewSection("General").
 	Schema([]filament.Component{
-		filament.NewTextInput("site_name"),
-		filament.NewSelect("country").
-			Options([]filament.SelectOption{
-				filament.NewSelectOption("gb", "United Kingdom"),
+		forms.NewTextInput("site_name"),
+		forms.NewSelect("country").
+			Options([]forms.SelectOption{
+				forms.NewSelectOption("gb", "United Kingdom"),
 			}),
 	})
 ```
@@ -52,27 +60,34 @@ filament.NewSection("General").
 By default, components stack in one column. Call `Columns()` directly on a section, unordered list, form, repeater or custom container that embeds `ComponentBase`. `Columns(2)` places these fields side by side at viewport widths of 64rem and above, and stacks them on narrower screens:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("Contact").
+schemas.NewSection("Contact").
 	Columns(2).
 	Schema([]filament.Component{
-		filament.NewTextInput("first_name"),
-		filament.NewTextInput("last_name"),
+		forms.NewTextInput("first_name"),
+		forms.NewTextInput("last_name"),
 	})
 ```
 
-Columns and gaps apply only to immediate children. Nested schemas and named slots have their own layout. On a repeater, the schema arranges the fields inside each item, not the list of items. `Text` has no children and rejects `Columns()` and `Gap()`. Layout does not change component keys, state paths or subjects. Each form still owns its state and persistence independently.
+Columns and gaps apply only to immediate children. Nested schemas and named slots have their own layout. On a repeater, the schema arranges the fields inside each item, not the list of items. `schemas.Text` has no children and rejects `Columns()` and `Gap()`. Layout does not change component keys, state paths or subjects. Each form still owns its state and persistence independently.
 
-You can also pass a `*Schema` with its own layout to `Schema()`. Use this approach for a page, which has no `Columns()` or `Gap()` methods:
+You can also pass a `*filament.Schema` with its own layout to `Schema()`. Use this approach for a page, which has no `Columns()` or `Gap()` methods:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 filament.NewPage("dashboard").
 	Schema(filament.NewSchema([]filament.Component{
-		filament.NewSection("Orders"),
-		filament.NewSection("Customers"),
+		schemas.NewSection("Orders"),
+		schemas.NewSection("Customers"),
 	}).
 		Columns(2))
 ```
@@ -82,16 +97,19 @@ filament.NewPage("dashboard").
 Use `filament.Columns` to set the column count at different breakpoints. Use `ColumnSpan()` on a component to choose how many of its parent's columns it occupies. In this contact form, the email field takes a full row from 48rem. From 80rem it takes two of the four columns, fitting alongside both name fields:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewForm("contact").
+forms.NewForm("contact").
 	ColumnSpanFull().
 	Columns(filament.Columns{"md": 2, "xl": 4}).
 	Gap(filament.GapCompact).
 	Schema([]filament.Component{
-		filament.NewTextInput("first_name"),
-		filament.NewTextInput("last_name"),
-		filament.NewTextInput("email").
+		forms.NewTextInput("first_name"),
+		forms.NewTextInput("last_name"),
+		forms.NewTextInput("email").
 			Email().
 			ColumnSpan(filament.ColumnSpans{
 				"md": {Full: true},
@@ -121,9 +139,12 @@ Layout settings take fixed values, not callbacks or expressions. To vary the lay
 You may set a text's semantic color using `Color()`:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewText("Published").
+schemas.NewText("Published").
 	Color(filament.ColorSuccess)
 ```
 
@@ -138,9 +159,12 @@ Invalid color names and unsupported sizes or weights fail rendering with an erro
 For example, you may change the color when a field's value changes:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewText("Publication status").
+schemas.NewText("Publication status").
 	Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning))
 ```
 
@@ -151,11 +175,14 @@ An application that overrides the theme's palettes must preserve readable contra
 [Define your color in your stylesheet](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces), then use its name as a `filament.Color` constant. You don't need to register it on the server:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 const ColorBrand filament.Color = "brand"
 
-var plan = filament.NewText("Enterprise").
+var plan = schemas.NewText("Enterprise").
 	Color(ColorBrand).
 	Badge(true)
 ```
@@ -167,14 +194,14 @@ Use the same constant in expressions and callbacks returning `(filament.Color, e
 You may set the font size and weight independently:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/schemas"
 
-filament.NewText("Publication summary").
-	Size(filament.TextSizeLg).
-	Weight(filament.TextWeightSemibold)
+schemas.NewText("Publication summary").
+	Size(schemas.TextSizeLg).
+	Weight(schemas.TextWeightSemibold)
 ```
 
-Sizes are `filament.TextSizeXs`, `TextSizeSm`, `TextSizeMd`, `TextSizeLg`, and `TextSizeXl`. Weights are `filament.TextWeightNormal`, `TextWeightMedium`, `TextWeightSemibold`, and `TextWeightBold`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+Sizes are `schemas.TextSizeXs`, `schemas.TextSizeSm`, `schemas.TextSizeMd`, `schemas.TextSizeLg`, and `schemas.TextSizeXl`. Weights are `schemas.TextWeightNormal`, `schemas.TextWeightMedium`, `schemas.TextWeightSemibold`, and `schemas.TextWeightBold`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
 
 <DynamicSetting language="go" methods="Size() Weight()" expressions="browser" />
 
@@ -183,9 +210,12 @@ Sizes are `filament.TextSizeXs`, `TextSizeSm`, `TextSizeMd`, `TextSizeLg`, and `
 You may present text as a noninteractive badge:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewText("Published").
+schemas.NewText("Published").
 	Color(filament.ColorSuccess).
 	Badge(true)
 ```
@@ -198,17 +228,20 @@ The `Badge()` setting defaults to `false`. Pass `false` to return to ordinary te
 
 ## Showing an unordered list
 
-Use `UnorderedList` to show one bullet for each visible component in its `Schema()`. Use `Text` for plain, escaped strings. A section or a custom component with its own children still counts as one item:
+Use `schemas.UnorderedList` to show one bullet for each visible component in its `Schema()`. Use `schemas.Text` for plain, escaped strings. A section or a custom component with its own children still counts as one item:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewUnorderedList().
-	Size(filament.TextSizeMd).
+schemas.NewUnorderedList().
+	Size(schemas.TextSizeMd).
 	Schema([]filament.Component{
-		filament.NewText("Daily backups"),
-		filament.NewText("Priority support").
-			Size(filament.TextSizeLg),
+		schemas.NewText("Daily backups"),
+		schemas.NewText("Priority support").
+			Size(schemas.TextSizeLg),
 	})
 ```
 
@@ -231,18 +264,22 @@ Only include data the user may see. Give custom content meaningful text and acce
 A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components#adding-methods) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 // The text input's absolute key is `settings.billing.city`.
-filament.NewForm("settings").
+forms.NewForm("settings").
 	Schema([]filament.Component{
-		filament.NewSection("Billing").
+		schemas.NewSection("Billing").
 			Key("billing").
-			Schema([]filament.Component{filament.NewTextInput("city")}),
+			Schema([]filament.Component{forms.NewTextInput("city")}),
 	})
 ```
 
-- A form's key is the one you pass to `NewForm()`.
+- A form's key is the one you pass to `forms.NewForm()`.
 - A field's key is its name, unless you set another with `Key()`.
 - Components without a key, such as most sections, add nothing to the keys inside them.
 - The page is the root, with no key.
@@ -256,18 +293,24 @@ Keys and state paths are fixed configuration, not callbacks or expressions.
 A field's state path says where its value lives in its form's state. It's the field's name, after the state paths of the components around it, and starts again at each form:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 // The text input's state path is `address.city`.
-filament.NewForm("settings").
+forms.NewForm("settings").
 	Schema([]filament.Component{
-		filament.NewSection("Address").
+		schemas.NewSection("Address").
 			StatePath("address").
-			Schema([]filament.Component{filament.NewTextInput("city")}),
+			Schema([]filament.Component{forms.NewTextInput("city")}),
 	})
 ```
 
 The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `StatePath("address")`, the submit handler receives `{ "address": { "city": "York" } }`.
+
+An [entry](../infolists/overview#sharing-a-subject-and-nesting-entries) named `city` inside the same section also reads `address.city` from an inherited map subject. Binding a subject on the section or its schema starts entry lookups at that subject's root without changing field paths.
 
 Keys and state paths are separate on purpose: a section can nest the state of its fields without changing their keys, or have a key without nesting their state.
 
@@ -276,18 +319,21 @@ Keys and state paths are separate on purpose: a section can nest the state of it
 Two fields may share a state path when their keys differ, such as variants of a field shown one at a time:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
 []filament.Component{
-	filament.NewTextInput("contact").
+	forms.NewTextInput("contact").
 		Key("contact_email").
 		Email().
 		Visible(filament.State("method").Is("email")),
-	filament.NewSelect("contact").
+	forms.NewSelect("contact").
 		Key("contact_team").
-		Options([]filament.SelectOption{
-			filament.NewSelectOption("sales", "Sales"),
-			filament.NewSelectOption("support", "Support"),
+		Options([]forms.SelectOption{
+			forms.NewSelectOption("sales", "Sales"),
+			forms.NewSelectOption("support", "Support"),
 		}).
 		Visible(filament.State("method").Is("team")),
 }
@@ -300,22 +346,27 @@ Each field runs its own hook. A field whose state path holds another's, such as 
 You may hide a section, text or a custom component using the `Hidden()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/schemas"
 
-filament.NewSection("Advanced").
+schemas.NewSection("Advanced").
 	Hidden(true)
 ```
 
-A hidden component and everything inside it don't render: their fields aren't validated or submitted, and their methods can't be called. It keeps its place, so it shows there again when it stops being hidden.
+A hidden component keeps its place in the schema. Filament skips its content and child-schema callbacks when rendering, and you can't call its methods while it's hidden.
+
+By default, hidden fields don't submit. A [repeater](../forms/repeater) that opts in with `SubmittedWhenHidden(true)` is an exception: Filament resolves its item schemas even while hidden, including nested items. This lets server callbacks read the same protected values when filling, editing and submitting the form. A conditional opt-in also needs these values to evaluate the condition. Filament still withholds the hidden items from the browser.
 
 <DynamicSetting language="go" methods="Hidden() Visible()" expressions="browser" />
 
 For example, choose visibility from the current account type:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("Company").
+schemas.NewSection("Company").
 	Visible(func(ctx *filament.Context) (bool, error) {
 		return ctx.String("billing_type") == "company", nil
 	})
@@ -331,9 +382,9 @@ A custom component has the same methods by embedding [`ComponentBase`](custom-co
 You may disable every field inside a section, or a custom component, using the `Disabled()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/schemas"
 
-filament.NewSection("Billing").
+schemas.NewSection("Billing").
 	Disabled(true)
 ```
 
@@ -348,22 +399,26 @@ A form nested inside an expression-disabled section does not follow that outer e
 The same `Schema()` method accepts a component slice or a callback. Use a callback to work out the components inside a section, unordered list or custom component from the form's state, such as different fields for each type of account:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("Billing").
+schemas.NewSection("Billing").
 	Key("billing").
 	Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 		fields := []filament.Component{
-			filament.NewSelect("billing_type").
-				Options([]filament.SelectOption{
-					filament.NewSelectOption("person", "Person"),
-					filament.NewSelectOption("company", "Company"),
+			forms.NewSelect("billing_type").
+				Options([]forms.SelectOption{
+					forms.NewSelectOption("person", "Person"),
+					forms.NewSelectOption("company", "Company"),
 				}).
 				Live(true),
 		}
 
 		if ctx.String("billing_type") == "company" {
-			fields = append(fields, filament.NewTextInput("company_name").
+			fields = append(fields, forms.NewTextInput("company_name").
 				Required(true))
 		}
 
@@ -373,9 +428,9 @@ filament.NewSection("Billing").
 
 Make the fields it reads [`Live()`](../forms/live-updates) to show the change at once.
 
-Return a `*Schema` instead of a slice to set columns or spacing along with its components, such as `return filament.NewSchema(fields).Columns(2), nil`. Sections, unordered lists and custom components accept slices, `*Schema` values, or callbacks returning either, never expressions.
+Return a `*filament.Schema` instead of a slice to set columns or spacing along with its components, such as `return filament.NewSchema(fields).Columns(2), nil`. Sections, unordered lists and custom components accept slices, `*filament.Schema` values, or callbacks returning either, never expressions.
 
-Each `Schema()` call replaces the previous schema, not the [layout settings on the container](#replacing-layout-settings). Page and form schemas accept only fixed component slices or `*Schema` values; put a section inside them for request-dependent content.
+Each `Schema()` call replaces the previous schema, not the [layout settings on the container](#replacing-layout-settings). Page and form schemas accept only fixed component slices or `*filament.Schema` values; put a section inside them for request-dependent content.
 
 <DynamicSetting language="go" methods="Schema()" expressions="none" />
 

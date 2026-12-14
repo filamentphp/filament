@@ -7,9 +7,11 @@ mod common;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use filament::expression;
 use filament::forms::{BoxFuture, Field, FieldBase, Form, ResolvedField, Select, TextInput};
+use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schema::{Component, Gap, Method};
+use filament::schemas::{Component, Gap, Method};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
@@ -364,6 +366,7 @@ async fn a_custom_fields_submission_conversion_cannot_change_the_state_its_submi
 struct Tasks {
     field: FieldBase,
     schema: Prop<Schema>,
+    identity: Option<&'static str>,
 }
 
 filament::field_builders!(Tasks);
@@ -385,6 +388,10 @@ impl Field for Tasks {
         Some(&self.schema)
     }
 
+    fn item_identity(&self) -> Option<&str> {
+        self.identity
+    }
+
     fn item_props<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             Ok(Props::new().insert("done", context.get_string("done").as_deref() == Some("yes")))
@@ -396,6 +403,7 @@ impl Field for Tasks {
 async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
     let tasks = Tasks {
         field: FieldBase::new("tasks", "tasks"),
+        identity: None,
         schema: Prop::fixed(
             Schema::new([TextInput::new("title"), TextInput::new("done")])
                 .columns(2)
@@ -439,10 +447,37 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
 }
 
 #[laravel::test]
+async fn a_custom_identity_is_a_literal_item_key_in_browser_state_and_expressions() {
+    let tasks = Tasks {
+        field: FieldBase::new("tasks", "tasks"),
+        identity: Some("@odata.id"),
+        schema: Prop::fixed(Schema::new([
+            TextEntry::new("saved").state(expression::state("@odata.id").is("Tasks(7)"))
+        ])),
+    };
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(|_| async { Ok(json!({ "tasks": [{ "@odata.id": "Tasks(7)" }] })) })
+            .schema([Component::from(tasks)]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.state",
+            json!({ "tasks": ["0"], "tasks.0.@odata.id": "Tasks(7)" }),
+        )
+        .equals("page.schema.0.schema.0.schema.0.schema.0.props.state", true);
+}
+
+#[laravel::test]
 async fn an_empty_custom_item_schema_still_submits_a_collection() {
     let submitted = Submitted::default();
     let tasks = Tasks {
         field: FieldBase::new("tasks", "tasks"),
+        identity: None,
         schema: Prop::fixed(Schema::default().columns(2)),
     };
     let app = common::form_app(

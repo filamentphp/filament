@@ -122,7 +122,7 @@ For example, if your `Post` declares owned `metadata` and `comments` relationshi
 ```rust
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 
 use crate::models::{Comment, Post, PostMetadata, authorize_post};
 
@@ -162,7 +162,7 @@ If a hidden helper repeater with `submitted(false)` shares the same state path, 
 
 Give a visible helper a separate path if it can appear before the relationship repeater. The browser sends its current list, and submitting `[]` clears the relationship even when the empty list came from the helper.
 
-Setting `subject()` on a surrounding layout changes its callback context. Filament still reads mapped attributes and relationships from the nearest mapped parent record or, if there is none, the form's root.
+Setting `subject()` on a surrounding layout or schema changes the subject available to callbacks. Filament still reads mapped attributes and relationships from the nearest mapped parent record or, if there is none, the form's root.
 
 Ordinary owned relationships need no child `ModelPersistence` or authorizer: the authorized root owns their write boundary. Related records are always resolved through the native relationship, not a global model lookup. Related mappings cannot configure `record_using()` or `after_save()`.
 
@@ -231,7 +231,9 @@ When deleting an owned record, Filament recursively authorizes and deletes its m
 
 When an item is omitted, Filament rebuilds its schema from stored native values and field defaults, including `submitted(false)` helpers. Ancestor state remains readable. Choose dynamic descendant relationships from stored values and reproducible defaults, not browser-only or hook-only helpers that disappear when the item is removed.
 
-Rebuilt schemas receive an item key and index, but these may be synthetic. Never use them to identify a persisted record or select its deletion schema. Hidden layouts and named slots do not skip descendant deletion or authorization. During normal loading, hidden dynamic schemas do not run; fixed children still load protected server values.
+Rebuilt schemas receive an item key and index, but these may be synthetic. Never use them to identify a persisted record or select its deletion schema. Hidden layouts and named slots do not skip descendant deletion or authorization.
+
+During normal loading, Filament skips dynamic schemas inside a layout or repeater hidden by a fixed setting or server callback, except for [repeaters that opt into hidden submission](../schemas/overview#hiding-components). It still loads related rows and protected values for fixed children. A browser expression can reveal the content again, so Filament still resolves schemas hidden by expressions. Authorize subject lookups independently of visibility.
 
 ### Transforming collections before saving
 
@@ -253,7 +255,7 @@ For example, a helper excluded from writes can decide whether to keep metadata:
 use filament::expression::state;
 use filament::forms::{Form, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 
 use crate::models::{Post, PostMetadata, authorize_post};
 

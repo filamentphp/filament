@@ -6,7 +6,7 @@
 //! ```no_run
 //! use filament::expression::{case, state, switch, when};
 //! use filament::forms::{InputType, TextInput};
-//! use filament::schema::Section;
+//! use filament::schemas::Section;
 //!
 //! Section::new("Company")
 //!     .visible(state("has_company").is_true());

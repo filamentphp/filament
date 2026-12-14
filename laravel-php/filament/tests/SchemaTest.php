@@ -12,13 +12,13 @@ use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schema\Components\Action;
-use Filament\Schema\Components\Component;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
-use Filament\Schema\Gap;
-use Filament\Schema\Method;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Gap;
+use Filament\Schemas\Method;
+use Filament\Schemas\Modal;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -49,7 +49,7 @@ it('renders nested components through the public extension API with absolute key
                     'props' => ['heading' => 'Unkeyed', 'description' => null],
                     'schema' => [
                         ['type' => 'text', 'key' => 'welcome.intro', 'props' => ['content' => 'Choose a page.', 'color' => 'gray', 'size' => null, 'weight' => null, 'badge' => false]],
-                        ['type' => 'status-card', 'key' => 'welcome.0', 'props' => ['status' => 'Ready'], 'schema' => [
+                        ['type' => 'status-card', 'key' => 'welcome.0', 'props' => ['status' => 'Ready', 'disabled' => true], 'schema' => [
                             ['type' => 'text', 'props' => ['content' => 'Nested', 'color' => 'gray', 'size' => null, 'weight' => null, 'badge' => false]],
                         ]],
                     ],
@@ -566,7 +566,7 @@ it('runs a named action only through its validated form in either call order', f
     }
     $action->schema([TextInput::make('obsolete')->required()])->fillForm(['obsolete' => 'old'])
         ->fillForm(['title' => Expression::state('title')])
-        ->schema([TextInput::make('title')->required()->submitUsing(static fn (string $value): string => strtoupper($value))]);
+        ->schema([TextInput::make('title')->required()->submitUsing(static fn (string $state): string => strtoupper($state))]);
 
     if ($formFirst) {
         $action->action(static fn (): never => throw new RuntimeException('Replaced'))->action($handler);
@@ -611,7 +611,7 @@ it('prepares a dynamic action schema and normal form fill in the opening owner c
             Action::make('edit')->requiresConfirmation(static fn (): never => throw new RuntimeException('Unused confirmation ran'))
                 ->fillForm(static fn (Get $get, object $subject, array $arguments): array => ['title' => $subject->prefix . ' ' . $get('title') . $arguments['suffix']])
                 ->schema(static fn (Get $get, array $arguments): Schema => Schema::make()->columns(2)->components([
-                    TextInput::make('title')->label($get('title') . $arguments['suffix'])->fillUsing(static fn (string $value): string => strtoupper($value)),
+                    TextInput::make('title')->label($get('title') . $arguments['suffix'])->fillUsing(static fn (string $state): string => strtoupper($state)),
                 ]))
                 ->action(static fn (array $data): array => $data),
         ]),
@@ -848,7 +848,7 @@ it('initializes explicit surface forms only from chosen owner values and mount a
                         return [Form::make('editor')->fillUsing(static fn (array $arguments): array => [...$chosen, 'record' => $arguments['record']])
                             ->schema([
                                 TextInput::make('mode'),
-                                TextInput::make('title')->fillUsing(static fn (string $value): string => strtoupper($value)),
+                                TextInput::make('title')->fillUsing(static fn (string $state): string => strtoupper($state)),
                                 TextInput::make('secret')->default('Not inherited'),
                                 TextInput::make('record'),
                                 Section::make('Details')->key('details')->schema(static fn (Get $get): array => $get('mode') === 'advanced'
@@ -1238,7 +1238,7 @@ it('retains the normalized browser draft when a surface stays open without refil
                         return ['title' => 'Initial'];
                     })
                     ->schema([
-                        TextInput::make('title')->required()->afterStateUpdated(static fn (Set $set, mixed $value) => $set('title', strtoupper($value))),
+                        TextInput::make('title')->required()->afterStateUpdated(static fn (Set $set, mixed $state) => $set('title', strtoupper($state))),
                         Text::make(static fn (Get $get): string => $get('title'))->key('preview'),
                     ]),
             ])
@@ -1368,7 +1368,7 @@ it('serializes initialized surface forms and compiles scoped opening bindings wi
 
                             return ['name' => 'baseline', 'note' => 'baseline note', 'other' => 'untouched'];
                         })->schema([
-                            TextInput::make('name')->fillUsing(static fn (string $value): string => strtoupper($value)),
+                            TextInput::make('name')->fillUsing(static fn (string $state): string => strtoupper($state)),
                             TextInput::make('note'),
                             TextInput::make('other'),
                         ]),
@@ -1436,7 +1436,7 @@ class StatusCard extends Component
 
     public function getProps(Context $context): array
     {
-        return ['status' => 'Ready'];
+        return ['status' => 'Ready', 'disabled' => true];
     }
 }
 

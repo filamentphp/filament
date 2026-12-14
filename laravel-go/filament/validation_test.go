@@ -10,13 +10,14 @@ import (
 	"go.laravel.com/validation/rule"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
 func TestRulesRunAfterBuiltInChecksWithTheFieldsAttribute(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("username").
+		forms.NewTextInput("username").
 			Required(true).
 			MaxLength(20).
 			Rules([]validation.Rule{rule.Message(rule.AlphaDash, "Use letters, numbers, dashes or underscores."), rule.Min(3)}).
@@ -48,20 +49,20 @@ func TestValidationMessagesReplaceBuiltInMessages(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("nickname").
+		forms.NewTextInput("nickname").
 			Required(true).
 			ValidationAttribute("handle").
 			ValidationMessages(map[string]string{"required": "We need your :attribute."}),
-		filament.NewTextInput("contact").
+		forms.NewTextInput("contact").
 			Email().
 			MaxLength(func(*filament.Context) (int, error) { return 12, nil }).
 			ValidationMessages(func(*filament.Context) (map[string]string, error) {
 				return map[string]string{"email": "Check the :attribute.", "max_length": "Keep :attribute under :max."}, nil
 			}),
-		filament.NewSelect("plan").
-			Options([]filament.SelectOption{filament.NewSelectOption("free", "Free")}).
+		forms.NewSelect("plan").
+			Options([]forms.SelectOption{forms.NewSelectOption("free", "Free")}).
 			ValidationMessages(map[string]string{"in": "Pick a real :attribute."}),
-		filament.NewTextInput("price").
+		forms.NewTextInput("price").
 			Numeric().
 			MinValue(5).
 			Step(0.5).
@@ -98,9 +99,9 @@ func TestAnEmptyValidationMessageKeepsTheConstraint(t *testing.T) {
 		var submitted map[string]any
 
 		client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-			filament.NewSelect("role").
+			forms.NewSelect("role").
 				Label(test.label).
-				Options([]filament.SelectOption{filament.NewSelectOption("member", "Member")}).
+				Options([]forms.SelectOption{forms.NewSelectOption("member", "Member")}).
 				ValidationMessages(map[string]string{"in": test.message}),
 		}))
 
@@ -122,8 +123,8 @@ func TestExpressionValidationSettingsFollowTheState(t *testing.T) {
 	isCompany := filament.State("type").Is("company")
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("type"),
-		filament.NewTextInput("name").
+		forms.NewTextInput("type"),
+		forms.NewTextInput("name").
 			Required(true).
 			MaxLength(5).
 			ValidationAttribute(filament.When(isCompany, "company name", "full name")).
@@ -150,8 +151,8 @@ func TestARulesCallbackWorksOutConditionalRules(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("plan"),
-		filament.NewTextInput("seats").Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
+		forms.NewTextInput("plan"),
+		forms.NewTextInput("seats").Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
 			return []validation.Rule{rule.When(ctx.Get("plan") == "team", rule.Required)}, nil
 		}),
 	}))
@@ -175,10 +176,10 @@ func TestRulesInARepeaterItemReadTheItemsSiblings(t *testing.T) {
 	})
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("email"),
-		filament.NewRepeater("members").Schema([]filament.Component{
-			filament.NewTextInput("email"),
-			filament.NewTextInput("confirm_email").Rules([]validation.Rule{matching}),
+		forms.NewTextInput("email"),
+		forms.NewRepeater("members").Schema([]filament.Component{
+			forms.NewTextInput("email"),
+			forms.NewTextInput("confirm_email").Rules([]validation.Rule{matching}),
 		}),
 	}))
 
@@ -206,10 +207,10 @@ func TestRulesReadARepeaterItemByItsKey(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewRepeater("members").Schema([]filament.Component{
-			filament.NewTextInput("email"),
+		forms.NewRepeater("members").Schema([]filament.Component{
+			forms.NewTextInput("email"),
 		}),
-		filament.NewTextInput("lead").Rules([]validation.Rule{
+		forms.NewTextInput("lead").Rules([]validation.Rule{
 			rule.Func(func(_ context.Context, field validation.Field) error {
 				if field.Value != field.Other("members.k1.email").Value {
 					return field.Fail("The lead must match the first member.")
@@ -238,8 +239,8 @@ func TestRulesCheckAFieldWhoseNameHasDots(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("country"),
-		filament.NewTextInput("address.city").Required(true).Rules([]validation.Rule{
+		forms.NewTextInput("country"),
+		forms.NewTextInput("address.city").Required(true).Rules([]validation.Rule{
 			rule.Min(3),
 			rule.Func(func(_ context.Context, field validation.Field) error {
 				// Other reads the container, the form here, as ctx.Get does.
@@ -269,7 +270,7 @@ func TestACustomRuleNamesTheFieldByItsLabel(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("code").
+		forms.NewTextInput("code").
 			Label("Code").
 			Email().
 			Rules([]validation.Rule{rule.Func(func(_ context.Context, field validation.Field) error {
@@ -293,7 +294,7 @@ func TestARuleErrorFailsTheRequest(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("code").Rules([]validation.Rule{rule.Func(func(context.Context, validation.Field) error {
+		forms.NewTextInput("code").Rules([]validation.Rule{rule.Func(func(context.Context, validation.Field) error {
 			return errors.New("the database is down")
 		})}),
 	}))
@@ -309,13 +310,13 @@ func TestValidatedFalseSkipsAFieldLeftOutOfTheSubmission(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("token").Submitted(false).Validated(false).Required(true).Rules([]validation.Rule{rule.Min(10)}),
-		filament.NewTextInput("pin").Submitted(false).Rules([]validation.Rule{rule.Min(4)}),
-		filament.NewRepeater("drafts").Submitted(false).Validated(false).Schema([]filament.Component{
-			filament.NewTextInput("body").Required(true),
+		forms.NewTextInput("token").Submitted(false).Validated(false).Required(true).Rules([]validation.Rule{rule.Min(10)}),
+		forms.NewTextInput("pin").Submitted(false).Rules([]validation.Rule{rule.Min(4)}),
+		forms.NewRepeater("drafts").Submitted(false).Validated(false).Schema([]filament.Component{
+			forms.NewTextInput("body").Required(true),
 		}),
 		// Validated(false) doesn't affect a field that's submitted.
-		filament.NewTextInput("name").Validated(false).Rules([]validation.Rule{rule.Min(3)}),
+		forms.NewTextInput("name").Validated(false).Rules([]validation.Rule{rule.Min(3)}),
 	}))
 
 	state := map[string]any{"token": "", "pin": "1234", "drafts": []string{"a"}, "drafts.a.body": "", "name": "Ada"}
@@ -344,10 +345,10 @@ func TestRulesSeeUnsubmittedAndProtectedValues(t *testing.T) {
 	}
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("password").Rules([]validation.Rule{sameAs("password_confirmation")}),
-		filament.NewTextInput("password_confirmation").Submitted(false),
-		filament.NewTextInput("owner").Default("ada").Disabled(true),
-		filament.NewTextInput("claimed_owner").Rules([]validation.Rule{sameAs("owner")}),
+		forms.NewTextInput("password").Rules([]validation.Rule{sameAs("password_confirmation")}),
+		forms.NewTextInput("password_confirmation").Submitted(false),
+		forms.NewTextInput("owner").Default("ada").Disabled(true),
+		forms.NewTextInput("claimed_owner").Rules([]validation.Rule{sameAs("owner")}),
 	}))
 
 	state := map[string]any{"password": "secret", "password_confirmation": "secret", "owner": "ada", "claimed_owner": "ada"}
@@ -395,14 +396,14 @@ func TestACustomFieldTakesRulesAndItsAttribute(t *testing.T) {
 func TestAUniqueRuleIgnoresTheBoundRecord(t *testing.T) {
 	var selected int64
 
-	client := newRawInputPage(t, filament.NewForm("form").
+	client := newRawInputPage(t, forms.NewForm("form").
 		Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 			record, err := model.Find[persistedArticle](ctx, selected)
 			return &record, err
 		})).
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{
-			filament.NewTextInput("title").Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
+			forms.NewTextInput("title").Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
 				record, err := ctx.Subject[persistedArticle]()
 				if err != nil {
 					return nil, err

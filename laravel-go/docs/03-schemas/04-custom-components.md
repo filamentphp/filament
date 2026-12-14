@@ -76,7 +76,7 @@ func (b *Badge) Render(*filament.Context) (filament.Node, error) {
 
 ## Holding other components
 
-A component holds other components by embedding `filament.ComponentBase`, as `Section` does. Embed it with a pointer to your type, and set it in your constructor with `filament.NewComponentBase()`, so its setters return your type and chain with your own:
+A component holds other components by embedding `filament.ComponentBase`, as `schemas.Section` does. Embed it with a pointer to your type, and set it in your constructor with `filament.NewComponentBase()`, so its setters return your type and chain with your own:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -102,19 +102,24 @@ func (*Card) Node() filament.Node {
 Its `Schema()` method sets the components inside it, which its React component receives already rendered. It also takes a callback that [works out its components](overview#working-out-components-from-the-forms-state) from the form's state. Fields inside it render, validate and submit as part of the form around it:
 
 ```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
 NewCard().
 	Schema([]filament.Component{
-		filament.NewTextInput("company_name"),
+		forms.NewTextInput("company_name"),
 	})
 ```
 
-`ComponentBase` gives it every other method a section has too:
+`ComponentBase` also provides these methods:
 
 - `Key()` sets its [key](overview#setting-component-keys), which its [methods](#adding-methods) need.
-- `StatePath()` [nests the state](overview#nesting-state) of the fields inside it.
+- `StatePath()` [nests fields and entry lookups](overview#nesting-state) inside it.
 - `AfterStateUpdated()` runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside it changes.
 
-A component that only shows content doesn't need to embed it.
+A component that only shows content doesn't need to embed `ComponentBase`. If it needs shared settings such as visibility but can't render children, initialize the base with `filament.NewLeafComponentBase(component, "badge")` instead. Filament then rejects child schemas, named slots and child layout settings when it resolves the component.
 
 <DynamicSetting language="go" methods="Schema()" expressions="none" />
 

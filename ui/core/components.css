@@ -18,4 +18,5 @@
 @import './schema.css' layer(filament.components);
 @import './section.css' layer(filament.components);
 @import './text.css' layer(filament.components);
+@import './entry.css' layer(filament.components);
 @import './unordered-list.css' layer(filament.components);

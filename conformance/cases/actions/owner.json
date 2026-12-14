@@ -3,7 +3,13 @@
     "steps": [
         {
             "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "history", "method": "prepareSurface", "arguments": { "surface": "details", "key": "v2", "mount": { "title": "Revision 3" } } } },
-            "response": { "status": 200, "json": { "result": { "schema": [{ "$etc": true, "props": { "$etc": true, "content": "Revision 3" } }, { "$etc": true, "props": { "$etc": true, "action": { "method": "action", "writing": false } } }, "$any", { "$etc": true, "type": "slot" }] } } }
+            "response": { "status": 200, "json": { "result": { "schema": [
+                { "$etc": true, "props": { "$etc": true, "content": "Revision 3" } },
+                { "type": "text-entry", "props": { "$etc": true, "state": "Revision 3", "inlineLabel": true } },
+                { "$etc": true, "props": { "$etc": true, "action": { "method": "action", "writing": false } } },
+                "$any",
+                { "$etc": true, "type": "slot" }
+            ] } } }
         },
         {
             "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "history", "method": "prepareSurface", "arguments": { "surface": "details", "key": "v1" } } },

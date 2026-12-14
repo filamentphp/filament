@@ -5,23 +5,33 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
-// FooterAction is an [Action] or [ActionGroup] in a modal footer.
+// FooterAction is a schemas.Action or schemas.ActionGroup in a modal footer.
 type FooterAction interface {
 	baseComponent
 	footerForm(primary string) string
 }
 
-// Modal presents an independently mounted schema as a dialog or slideover.
-type Modal struct {
+// ModalBase shares the presentation, schema and footer of a mounted dialog.
+type ModalBase[Self, Button any] struct {
+	modalSettings
+	self      Self
+	newFooter footerBuilder[Button]
+}
+
+type modalSettings struct {
 	options                                                    actionOptions
+	alignment                                                  *Prop[Alignment]
 	key                                                        string
 	schema                                                     Prop[*Schema]
-	actionForm                                                 *Action
+	actionForm                                                 *Schema
+	fillUsing                                                  func(*Context) (any, error)
 	footer                                                     *Schema
 	extraFooterActions                                         []FooterAction
-	submitActionUsing, cancelActionUsing                       func(*Action) *Action
+	submitButton, cancelButton                                 func(string) FooterAction
 	fill                                                       map[string]map[string]any
 	lazy                                                       *bool
 	operation, unsavedChangesAlert, keepOpen                   bool
@@ -30,77 +40,95 @@ type Modal struct {
 	heading, description, submitActionLabel, cancelActionLabel Prop[string]
 }
 
-// NewModal defaults to a centered dialog that closes on successful submission.
-func NewModal() *Modal { return &Modal{} }
+// NewModalBase uses newAction to build fresh controls for each footer.
+func NewModalBase[Self any, Button actionBuilder[Button]](self Self, newAction func(string) Button) ModalBase[Self, Button] {
+	return newModalBase(self, footerActions(newAction))
+}
+
+func newModalBase[Self, Button any](self Self, build footerBuilder[Button]) ModalBase[Self, Button] {
+	modal := ModalBase[Self, Button]{self: self, newFooter: build}
+	modal.SubmitActionUsing(nil)
+	modal.CancelActionUsing(nil)
+
+	return modal
+}
+
+func (m *ModalBase[Self, Button]) modalBase() *modalSettings { return &m.modalSettings }
 
 // Key invalidates existing instances when the value changes. The default is
 // the surface name. An explicitly supplied key must not be empty.
-func (m *Modal) Key(key string) *Modal {
+func (m *ModalBase[Self, Button]) Key(key string) Self {
 	if key == "" {
 		panic("filament: a surface key cannot be empty")
 	}
 	m.key = key
 
-	return m
+	return m.self
 }
 
 // Schema configures the body. A callback reads a copy of the owner's draft.
-func (m *Modal) Schema[V []Component | *Schema | func(*Context) ([]Component, error) | func(*Context) (*Schema, error)](schema V) *Modal {
+func (m *ModalBase[Self, Button]) Schema[V []Component | *Schema | func(*Context) ([]Component, error) | func(*Context) (*Schema, error)](schema V) Self {
 	m.schema = schemaSetting(schema)
 
-	return m
+	return m.self
 }
 
 // Footer replaces the default controls with a fixed local schema.
-func (m *Modal) Footer[V []Component | *Schema](schema V) *Modal {
+func (m *ModalBase[Self, Button]) Footer[V []Component | *Schema](schema V) Self {
 	m.footer = fixedSchema(schema)
 
-	return m
+	return m.self
 }
 
 // ExtraFooterActions replaces the actions between the default cancel and submit controls.
-func (m *Modal) ExtraFooterActions(actions ...FooterAction) *Modal {
+func (m *ModalBase[Self, Button]) ExtraFooterActions(actions ...FooterAction) Self {
 	m.extraFooterActions = slices.Clone(actions)
 
-	return m
+	return m.self
 }
 
 // SubmitActionUsing customizes the default submit action. Return nil to remove it.
-func (m *Modal) SubmitActionUsing(configure func(*Action) *Action) *Modal {
-	m.submitActionUsing = configure
+func (m *ModalBase[Self, Button]) SubmitActionUsing(configure func(Button) Button) Self {
+	m.submitButton = m.newFooter("submit", configure)
 
-	return m
+	return m.self
 }
 
 // CancelActionUsing customizes the default cancel action. Return nil to remove it.
-func (m *Modal) CancelActionUsing(configure func(*Action) *Action) *Modal {
-	m.cancelActionUsing = configure
+func (m *ModalBase[Self, Button]) CancelActionUsing(configure func(Button) Button) Self {
+	m.cancelButton = m.newFooter("cancel", configure)
 
-	return m
+	return m.self
 }
 
 // Fill overlays browser values at opening, by exact local form key and field path.
-func (m *Modal) Fill(forms map[string]map[string]any) *Modal {
+func (m *ModalBase[Self, Button]) Fill(forms map[string]map[string]any) Self {
 	m.fill = maps.Clone(forms)
 	for key, fields := range forms {
 		m.fill[key] = maps.Clone(fields)
 	}
 
-	return m
+	return m.self
 }
 
 // Lazy overrides the default of preparing body schemas on opening.
-func (m *Modal) Lazy(lazy bool) *Modal { m.lazy = &lazy; return m }
+func (m *ModalBase[Self, Button]) Lazy(lazy bool) Self { m.lazy = &lazy; return m.self }
 
 // CloseAfterSubmit controls dismissal on success. Pass false to keep the normalized draft.
-func (m *Modal) CloseAfterSubmit(close bool) *Modal { m.keepOpen = !close; return m }
+func (m *ModalBase[Self, Button]) CloseAfterSubmit(close bool) Self {
+	m.keepOpen = !close
+	return m.self
+}
 
 // UnsavedChangesAlert asks before discarding dirty drafts, including nested edits.
-func (m *Modal) UnsavedChangesAlert(confirm bool) *Modal { m.unsavedChangesAlert = confirm; return m }
+func (m *ModalBase[Self, Button]) UnsavedChangesAlert(confirm bool) Self {
+	m.unsavedChangesAlert = confirm
+	return m.self
+}
 
 // ApplyUsing hands the local form's validated input and result to its immediate
 // owner. Return a web.InputError to reject the owner's draft changes.
-func (m *Modal) ApplyUsing[T, Result any](form string, apply func(ctx *Context, data T, result any) (Result, error)) *Modal {
+func (m *ModalBase[Self, Button]) ApplyUsing[T, Result any](form string, apply func(ctx *Context, data T, result any) (Result, error)) Self {
 	m.applyForm = form
 	m.apply = func(ctx *Context, data *FormState, result any) (any, error) {
 		var values T
@@ -111,112 +139,112 @@ func (m *Modal) ApplyUsing[T, Result any](form string, apply func(ctx *Context, 
 		return apply(ctx, values, result)
 	}
 
-	return m
+	return m.self
 }
 
 // SlideOver presents the same dialog at the end edge of the screen.
-func (m *Modal) SlideOver[V bool | func(*Context) (bool, error) | Expression[bool]](slideOver V) *Modal {
+func (m *ModalBase[Self, Button]) SlideOver[V bool | func(*Context) (bool, error) | Expression[bool]](slideOver V) Self {
 	m.options.set("slideOver", NewProp[bool](slideOver))
 
-	return m
+	return m.self
 }
 
 // Width sets the maximum width from sm through full.
-func (m *Modal) Width[V textSetting](width V) *Modal {
+func (m *ModalBase[Self, Button]) Width[V textSetting](width V) Self {
 	m.options.set("width", actionChoice[string]{NewProp[string](width), []string{"sm", "md", "lg", "xl", "2xl", "4xl", "full"}})
-	return m
+	return m.self
 }
 
 // Alignment positions the modal heading and controls.
-func (m *Modal) Alignment[V Alignment | func(*Context) (Alignment, error) | Expression[Alignment]](alignment V) *Modal {
-	m.options.set("alignment", actionChoice[Alignment]{NewProp[Alignment](alignment), []Alignment{AlignmentStart, AlignmentCenter, AlignmentEnd}})
-	return m
+func (m *ModalBase[Self, Button]) Alignment[V Alignment | func(*Context) (Alignment, error) | Expression[Alignment]](alignment V) Self {
+	m.alignment = new(NewProp[Alignment](alignment))
+	return m.self
 }
 
 // SlideOverPosition selects the start or end edge of the screen.
-func (m *Modal) SlideOverPosition[V textSetting](position V) *Modal {
+func (m *ModalBase[Self, Button]) SlideOverPosition[V textSetting](position V) Self {
 	m.options.set("slideOverPosition", actionChoice[string]{NewProp[string](position), []string{"start", "end"}})
-	return m
+	return m.self
 }
 
 // StickyHeader keeps the heading visible while scrolling.
-func (m *Modal) StickyHeader[V flagSetting](sticky V) *Modal {
+func (m *ModalBase[Self, Button]) StickyHeader[V flagSetting](sticky V) Self {
 	m.options.set("stickyHeader", NewProp[bool](sticky))
-	return m
+	return m.self
 }
 
 // StickyFooter keeps the footer actions visible while scrolling.
-func (m *Modal) StickyFooter[V flagSetting](sticky V) *Modal {
+func (m *ModalBase[Self, Button]) StickyFooter[V flagSetting](sticky V) Self {
 	m.options.set("stickyFooter", NewProp[bool](sticky))
-	return m
+	return m.self
 }
 
 // CloseButton shows a dismissal button in the header.
-func (m *Modal) CloseButton[V flagSetting](show V) *Modal {
+func (m *ModalBase[Self, Button]) CloseButton[V flagSetting](show V) Self {
 	m.options.set("closeButton", NewProp[bool](show))
-	return m
+	return m.self
 }
 
 // CloseByClickingAway allows clicking outside the dialog to dismiss it.
-func (m *Modal) CloseByClickingAway[V flagSetting](close V) *Modal {
+func (m *ModalBase[Self, Button]) CloseByClickingAway[V flagSetting](close V) Self {
 	m.options.set("closeByClickingAway", NewProp[bool](close))
-	return m
+	return m.self
 }
 
 // CloseByEscaping allows the Escape key to dismiss the dialog.
-func (m *Modal) CloseByEscaping[V flagSetting](close V) *Modal {
+func (m *ModalBase[Self, Button]) CloseByEscaping[V flagSetting](close V) Self {
 	m.options.set("closeByEscaping", NewProp[bool](close))
-	return m
+	return m.self
 }
 
 // Autofocus controls initial focus when opening the dialog.
-func (m *Modal) Autofocus[V flagSetting](focus V) *Modal {
+func (m *ModalBase[Self, Button]) Autofocus[V flagSetting](focus V) Self {
 	m.options.set("autofocus", NewProp[bool](focus))
-	return m
+	return m.self
 }
 
 // Icon adds an icon to the modal header.
-func (m *Modal) Icon[V textSetting](icon V) *Modal {
-	m.options.set("icon", MapProp(NewProp[string](icon), textOrNull))
-	return m
+func (m *ModalBase[Self, Button]) Icon[V textSetting](icon V) Self {
+	m.options.set("icon", MapProp(NewProp[string](icon), wire.TextOrNull))
+	return m.self
 }
 
 // Eyebrow adds a short label above the heading.
-func (m *Modal) Eyebrow[V textSetting](eyebrow V) *Modal {
-	m.options.set("eyebrow", MapProp(NewProp[string](eyebrow), textOrNull))
+func (m *ModalBase[Self, Button]) Eyebrow[V textSetting](eyebrow V) Self {
+	m.options.set("eyebrow", MapProp(NewProp[string](eyebrow), wire.TextOrNull))
 
-	return m
+	return m.self
 }
 
 // Heading sets the dialog title in the owner's state scope.
-func (m *Modal) Heading[V string | func(*Context) (string, error) | Expression[string]](heading V) *Modal {
+func (m *ModalBase[Self, Button]) Heading[V string | func(*Context) (string, error) | Expression[string]](heading V) Self {
 	m.heading = NewProp[string](heading)
 
-	return m
+	return m.self
 }
 
 // Description adds supporting text below the heading.
-func (m *Modal) Description[V string | func(*Context) (string, error) | Expression[string]](description V) *Modal {
+func (m *ModalBase[Self, Button]) Description[V string | func(*Context) (string, error) | Expression[string]](description V) Self {
 	m.description = NewProp[string](description)
 
-	return m
+	return m.self
 }
 
 // SubmitActionLabel replaces Confirm or Apply in the default footer.
-func (m *Modal) SubmitActionLabel[V string | func(*Context) (string, error) | Expression[string]](label V) *Modal {
+func (m *ModalBase[Self, Button]) SubmitActionLabel[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
 	m.submitActionLabel = NewProp[string](label)
 
-	return m
+	return m.self
 }
 
 // CancelActionLabel replaces Cancel or Close in the default footer.
-func (m *Modal) CancelActionLabel[V string | func(*Context) (string, error) | Expression[string]](label V) *Modal {
+func (m *ModalBase[Self, Button]) CancelActionLabel[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
 	m.cancelActionLabel = NewProp[string](label)
 
-	return m
+	return m.self
 }
 
-func (m *Modal) hasBody() bool {
+func (m *modalSettings) hasBody() bool {
 	return m.actionForm != nil || m.schema.dynamic() || len(m.schema.value.children()) > 0
 }
 
@@ -247,7 +275,7 @@ type modalDefinition struct {
 	Content             *surfaceContent            `json:"content,omitempty"`
 }
 
-func (m *Modal) defaultLabels() (heading, confirm, cancel string) {
+func (m *modalSettings) defaultLabels() (heading, confirm, cancel string) {
 	if m.operation {
 		return "Are you sure?", "Confirm", "Cancel"
 	}
@@ -258,39 +286,58 @@ func (m *Modal) defaultLabels() (heading, confirm, cancel string) {
 	return "Details", "Confirm", "Close"
 }
 
-func (m *Modal) footerSchema() *Schema {
+type footerBuilder[Button any] func(key string, configure func(Button) Button) func(label string) FooterAction
+
+func footerActions[Button actionBuilder[Button]](newAction func(string) Button) footerBuilder[Button] {
+	return func(key string, configure func(Button) Button) func(string) FooterAction {
+		return func(label string) FooterAction {
+			action := newAction(key)
+			base := action.actionBase()
+			base.Label(label)
+			base.modalLabel = key
+			if key == "submit" {
+				base.Submit()
+			} else {
+				base.Close()
+			}
+			if configure != nil {
+				configured := configure(action)
+				var zero Button
+				if configured == zero {
+					return nil
+				}
+				// Keep the local key without mutating a shared replacement action.
+				*base = *configured.actionBase()
+				base.self, base.key = action, key
+			}
+
+			return action
+		}
+	}
+}
+
+func (m *modalSettings) footerSchema() *Schema {
 	if m.footer != nil {
 		return m.footer.snapshot()
 	}
 	actions := make([]Component, 0, len(m.extraFooterActions)+2)
-	add := func(action *Action, configure func(*Action) *Action) {
-		key := action.key
-		action.modalLabel = key
-		if configure != nil {
-			configured := configure(action)
-			if configured == nil {
-				return
-			}
-			// Keep the local key without mutating a shared replacement action.
-			*action = *configured
-			action.self = action
-			action.key = key
-		}
+	_, confirm, cancel := m.defaultLabels()
+	if action := m.cancelButton(cancel); action != nil {
 		actions = append(actions, action)
 	}
-	_, confirm, cancel := m.defaultLabels()
-	add(NewAction("cancel").Label(cancel).Close(), m.cancelActionUsing)
 	for _, action := range m.extraFooterActions {
 		actions = append(actions, action)
 	}
 	if m.operation || m.applyForm != "" {
-		add(NewAction("submit").Label(confirm).Submit(), m.submitActionUsing)
+		if action := m.submitButton(confirm); action != nil {
+			actions = append(actions, action)
+		}
 	}
 
 	return NewSchema(actions)
 }
 
-func (m *Modal) definition(ctx *Context, name string) (modalDefinition, error) {
+func (m *modalSettings) definition(ctx *Context, name string) (modalDefinition, error) {
 	heading, confirm, cancel := m.defaultLabels()
 	fallback := func(setting Prop[string], value string) Prop[string] {
 		if !setting.dynamic() && setting.value == "" {
@@ -300,10 +347,17 @@ func (m *Modal) definition(ctx *Context, name string) (modalDefinition, error) {
 		return setting
 	}
 	settings := map[string]any{
-		"heading": fallback(m.heading, heading), "description": MapProp(m.description, textOrNull),
+		"heading": fallback(m.heading, heading), "description": MapProp(m.description, wire.TextOrNull),
 		"submitActionLabel": fallback(m.submitActionLabel, confirm), "cancelActionLabel": fallback(m.cancelActionLabel, cancel),
 	}
 	maps.Copy(settings, m.options)
+	if m.alignment != nil {
+		alignment, err := AlignmentProp(ctx, *m.alignment)
+		if err != nil {
+			return modalDefinition{}, err
+		}
+		settings["alignment"] = alignment
+	}
 	props, expressions, err := resolveProps(ctx, settings)
 	if err != nil {
 		return modalDefinition{}, err
@@ -315,7 +369,7 @@ func (m *Modal) definition(ctx *Context, name string) (modalDefinition, error) {
 		Key:                 cmp.Or(m.key, name),
 		Props:               props,
 		Expressions:         expressions,
-		ApplyForm:           textOrNull(m.applyForm),
+		ApplyForm:           wire.TextOrNull(m.applyForm),
 		UnsavedChangesAlert: m.unsavedChangesAlert,
 		Action:              m.operation,
 		DefaultFooter:       m.footer == nil,

@@ -3,14 +3,10 @@ package filament
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"go.laravel.com/validation"
 )
@@ -79,7 +75,7 @@ type Field interface {
 	// default.
 	Problems() []string
 	// ItemSchema returns the presentation schema setting inside each item,
-	// for a field whose value is a list of items, such as a [Repeater], or
+	// for a field whose value is a list of items, such as a repeater, or
 	// nil, as by default. A non-nil empty schema still holds a collection.
 	// Filament snapshots its configuration when resolving the tree, without
 	// cloning its components. The form then holds its value as [Items], fills
@@ -92,7 +88,7 @@ type Field interface {
 	ItemSchema() *Prop[*Schema]
 	// SimpleItem returns the name of the one field each item holds, for a
 	// field with an ItemSchema whose value is a flat list of that field's
-	// values, such as a simple [Repeater], or "" for a list of maps, as by
+	// values, such as a simple repeater, or "" for a list of maps, as by
 	// default. The form fills each item from one value, holding it under this
 	// name, and submits each item as its value.
 	SimpleItem() string
@@ -203,7 +199,7 @@ func (r ResolvedField) RequiredError(value any) string {
 // [FieldBase]'s setters set.
 type fieldSettings struct {
 	surfaces          surfaceSet
-	buttons           func(owner int, item string, position, count int) []Component
+	buttons           collectionButtons
 	kind              string
 	name              string
 	key               string
@@ -236,7 +232,7 @@ type fieldSettings struct {
 
 // FieldBase holds what every field has, whatever its type, and the setters
 // for it. Each field embeds it with itself as Self, so the setters return the
-// field and chain with its own: NewTextInput("title").Label("Title").Email().
+// field and chain with its own: forms.NewTextInput("title").Label("Title").Email().
 // It gives the field the defaults of [Field]'s methods.
 type FieldBase[Self any] struct {
 	fieldSettings
@@ -252,13 +248,13 @@ func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
 }
 
 // Surface registers separately mounted content, or removes it with nil.
-func (f *FieldBase[Self]) Surface(name string, modal *Modal) Self {
+func (f *FieldBase[Self]) Surface(name string, modal Surface) Self {
 	f.surfaces.set(name, modal)
 	return f.self
 }
 
-// Subject replaces the inherited model and record for this field and its
-// item schema. Passing nil explicitly makes the scope data-only.
+// Subject replaces the inherited subject for this field and its item schema.
+// Pass nil to clear it.
 func (f *FieldBase[Self]) Subject(subject *Subject) Self {
 	f.subject = subjectSetting{set: true, value: subject}
 
@@ -369,6 +365,9 @@ func (f *FieldBase[Self]) FillUsing(fillUsing func(ctx *Context, value any) (any
 
 	return f.self
 }
+
+// HasFillUsing reports whether the application transforms the default before browser conversion.
+func (f *FieldBase[Self]) HasFillUsing() bool { return f.fillUsing != nil }
 
 // SubmitUsing transforms the field's value before the submit
 // handler receives it, such as to hash a password. submitUsing receives
@@ -634,7 +633,7 @@ func (f *FieldBase[Self]) ItemIdentity() string {
 }
 
 // ItemLimit sets the most items a field with an ItemSchema, such as a
-// [Repeater], holds, [DefaultItemLimit] until it's set: an int, or a callback
+// repeater, holds, [DefaultItemLimit] until it's set: an int, or a callback
 // that works it out from ctx each time it's needed. The callback gets the
 // request but no form state, since the limit applies while the browser's
 // values are read. The user can't add or duplicate items past it, and a
@@ -666,7 +665,26 @@ func (f *fieldSettings) isHidden(ctx context.Context, state *FormState) (bool, e
 		return true, nil
 	}
 
+	return f.ownHidden(ctx, state)
+}
+
+func (f *fieldSettings) ownHidden(ctx context.Context, state *FormState) (bool, error) {
+	// Visibility determines which fields a state preview can read. Match the
+	// initial tree walk even when rendering or submitting a resolved field.
+	if f.hidden.using != nil {
+		here := newContext(ctx, state)
+		here.where.tree = nil
+
+		return f.hidden.using(here)
+	}
+
 	return f.hidden.resolve(ctx, state)
+}
+
+func (f *fieldSettings) maySubmitWhenHidden() bool {
+	submit, fixed := f.submittedHidden.Value()
+
+	return !fixed || submit
 }
 
 func (f *fieldSettings) applySubmitUsing(ctx *Context, value any) (any, error) {
@@ -860,71 +878,4 @@ func (f *formField) validate(ctx context.Context, value any, state *FormState, r
 	}
 
 	return f.ValidateState(newContext(ctx, state), value, resolved)
-}
-
-// textOf returns a filled number or bool as the
-// text the frontend sends for it, and any other value as it is.
-func textOf(value any) any {
-	switch value := value.(type) {
-	case json.Number:
-		return value.String()
-	case bool:
-		return strconv.FormatBool(value)
-	}
-
-	return value
-}
-
-// defaultLabel returns the label of a field named name: the part after the
-// last `.`, converted from camelCase to kebab-case, with `-` and `_` replaced
-// by spaces and the first letter uppercased. So `owner_id` becomes "Owner id",
-// and `siteName` "Site name".
-func defaultLabel(name string) string {
-	if index := strings.LastIndex(name, "."); index >= 0 {
-		name = name[index+1:]
-	}
-
-	// Like Laravel's `Str::kebab()`, which uppercases the first letter of
-	// each word, removes whitespace, and puts a `-` before each uppercase
-	// letter that follows another character.
-	var words strings.Builder
-	for _, word := range strings.Fields(name) {
-		first, size := utf8.DecodeRuneInString(word)
-		words.WriteRune(unicode.ToUpper(first))
-		words.WriteString(word[size:])
-	}
-
-	var kebab strings.Builder
-	for index, character := range words.String() {
-		if index > 0 && character >= 'A' && character <= 'Z' {
-			kebab.WriteByte('-')
-		}
-
-		kebab.WriteRune(unicode.ToLower(character))
-	}
-
-	label := strings.NewReplacer("-", " ", "_", " ").Replace(kebab.String())
-
-	return changeFirst(label, unicode.ToUpper)
-}
-
-// validationLabel returns how validation messages name a field labelled label: the
-// label with its first letter lowercased, unless the second is uppercase too, so an
-// acronym such as "URL" or "VAT number" keeps its case.
-func validationLabel(label string) string {
-	_, size := utf8.DecodeRuneInString(label)
-	if second, _ := utf8.DecodeRuneInString(label[size:]); unicode.IsUpper(second) || unicode.Is(unicode.Other_Uppercase, second) {
-		return label
-	}
-
-	return changeFirst(label, unicode.ToLower)
-}
-
-func changeFirst(text string, change func(rune) rune) string {
-	first, size := utf8.DecodeRuneInString(text)
-	if size == 0 {
-		return text
-	}
-
-	return string(change(first)) + text[size:]
 }

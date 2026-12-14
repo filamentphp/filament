@@ -31,7 +31,7 @@ Select::make('status')
     ]);
 ```
 
-To apply one rule across the list, use `disableOptionWhen()`. It receives the option's string `$value` and `$label`, alongside the usual [injected arguments](01-overview.md#field-callbacks):
+To apply one rule across the list, use `disableOptionWhen()`. It receives the option's string `$value` and `$label`, alongside the usual [injected arguments](01-overview.md#field-callbacks). Use `$state` for the current selection and `$value` for the option being checked:
 
 <DynamicSetting language="php" methods="disableOptionWhen()" expressions="none" />
 

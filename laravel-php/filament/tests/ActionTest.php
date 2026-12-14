@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
@@ -10,12 +11,12 @@ use Filament\Heroicon;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schema\Components\Action;
-use Filament\Schema\Components\ActionGroup;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
-use Filament\Schema\Method;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\ActionGroup;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Method;
+use Filament\Schemas\Modal;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
@@ -39,7 +40,7 @@ it('renders nested action groups and keeps submitter defaults separate from open
                     ->extraAttributes(['data-testid' => 'invite'])->successNotificationTitle('Prepared')
                     ->failureNotificationTitle('Failed')->successRedirectUrl('/')->dispatch('prepared')
                     ->schema([TextInput::make('email')])->action(static fn (array $arguments): array => $arguments)
-                    ->modal(Modal::make()->width('lg')->alignment('center')->slideOverPosition('start')
+                    ->modal(Modal::make()->width('lg')->alignment(static fn (): Alignment => Alignment::Center)->slideOverPosition('start')
                         ->stickyFooter()->stickyHeader()->closeByClickingAway(false)->closeByEscaping(false)
                         ->autofocus(false)->icon('plus')->eyebrow('Team access')->closeButton()
                         ->extraFooterActions([Action::make('another')->submit()->arguments(['another' => true])->createAnother([])])),
@@ -257,7 +258,7 @@ it('rejects `validateParentForm()` without a writing action during configuration
 it('validates the parent without saving and provides earlier drafts to nested actions', function (): void {
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
         Form::make('settings')->submitUsing(static fn (): never => throw new RuntimeException('Unexpected save'))->schema([
-            TextInput::make('title')->required()->submitUsing(static fn (string $value): string => strtoupper($value)),
+            TextInput::make('title')->required()->submitUsing(static fn (string $state): string => strtoupper($state)),
             Action::make('preview')->validateParentForm()->action(static fn (array $parentData): array => $parentData),
             Action::make('editor')->validateParentForm()->schema([
                 Action::make('inspect')->action(static fn (Context $context): array => $context->getAncestorDrafts()),
@@ -340,7 +341,7 @@ it('bubbles a pending change once before a validating action writes in the same 
 
 it('binds footer groups to the selected local form without changing other mounts of the same form', function (): void {
     $editor = Form::make('editor')->schema([
-        TextInput::make('title')->required()->submitUsing(static fn (string $value): string => strtoupper($value)),
+        TextInput::make('title')->required()->submitUsing(static fn (string $state): string => strtoupper($state)),
     ])->submitUsing(static fn (): never => throw new RuntimeException('Unexpected save'));
     $tools = ActionGroup::make('tools')->parentForm(false)->parentForm('details.editor')
         ->disabled(Expression::state('title')->is('Locked'))

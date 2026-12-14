@@ -1,7 +1,8 @@
-//! Settings and props shared by fields and schema components.
+//! Settings and props shared by fields, entries and other schema components.
 
 mod prop;
 
+use laravel::str::Str;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -10,7 +11,7 @@ use crate::Context;
 pub use prop::Prop;
 
 /// The props a React component receives, returned by
-/// [`Field::props`](crate::forms::Field::props) or [`CustomComponent::props`](crate::schema::CustomComponent::props): plain values, and settings whose
+/// [`Field::props`](crate::forms::Field::props) or [`CustomComponent::props`](crate::schemas::CustomComponent::props): plain values, and settings whose
 /// [`Expression`](crate::expression::Expression) the browser follows as the user changes the form.
 ///
 /// ```no_run
@@ -130,7 +131,7 @@ impl From<Map<String, Value>> for Props {
     }
 }
 
-/// What a custom component's [`props()`](crate::schema::CustomComponent::props) closure
+/// What a custom component's [`props()`](crate::schemas::CustomComponent::props) closure
 /// returns: [`Props`], so the browser follows their expressions, or any value that serializes to
 /// a JSON object, such as a struct, or to `null`, such as `()`, for none.
 pub trait IntoProps {
@@ -161,4 +162,19 @@ impl<T: Serialize> IntoProps for T {
             ))),
         }
     }
+}
+
+/// `text`, or `None` when it's empty, so the frontend gets `null` as it does for an unset text.
+#[must_use]
+pub(crate) fn non_empty(text: String) -> Option<String> {
+    Some(text).filter(|text| !text.is_empty())
+}
+
+/// The label of a field or entry without one: the name after its last `.`, in kebab case as
+/// `Str::kebab()` makes it, with `-` and `_` as spaces and the first letter uppercased. So
+/// `owner_id` becomes "Owner id" and `siteName` becomes "Site name".
+pub(crate) fn default_label(name: &str) -> String {
+    let name = name.rsplit('.').next().unwrap_or(name);
+
+    name.kebab().replace(['-', '_'], " ").upper_first()
 }

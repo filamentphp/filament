@@ -1,7 +1,7 @@
 use filament::Page;
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, TextInput};
-use filament::schema::{Component, HeadingLevel, Section, Text};
+use filament::schemas::{Component, HeadingLevel, Section, Text};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {

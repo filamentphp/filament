@@ -12,7 +12,7 @@ use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Schema;
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 use Illuminate\Support\Facades\Cache;
 
 class Settings extends Page

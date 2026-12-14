@@ -8,7 +8,7 @@ Use `Action` to name something the user can do. The name is the local schema key
 
 ```rust
 use filament::Heroicon;
-use filament::schema::Action;
+use filament::schemas::Action;
 
 Action::new("viewProjects")
     .link()
@@ -32,7 +32,7 @@ Use `ActionGroup` for a dropdown. Its key prefixes each child's address. Its `sc
 
 ```rust
 use filament::Heroicon;
-use filament::schema::{Action, ActionGroup, ActionGroupItem, ActionSize, IconPosition};
+use filament::schemas::{Action, ActionGroup, ActionGroupItem, ActionSize, IconPosition};
 
 let help = Action::new("help")
     .size(ActionSize::Sm)
@@ -64,7 +64,7 @@ Use a writing method to edit a draft without submitting or validating its surrou
 
 ```rust
 use filament::Context;
-use filament::schema::{Action, Method};
+use filament::schemas::{Action, Method};
 use serde::de::IgnoredAny;
 
 Action::new("resetTitle")
@@ -93,7 +93,7 @@ Use `authorize()` to hide an unavailable action and reject attempts to call or o
 
 ```rust
 use filament::Context;
-use filament::schema::{Action, Method};
+use filament::schemas::{Action, Method};
 use laravel::rate_limit::Limit;
 use serde::de::IgnoredAny;
 
@@ -131,7 +131,7 @@ Use `requires_confirmation(true)` to ask before running an operation. You can cu
 
 ```rust
 use filament::Color;
-use filament::schema::Action;
+use filament::schemas::Action;
 
 Action::new("leaveEditor")
     .color(Color::Danger)
@@ -158,9 +158,8 @@ Presentation callbacks run during owner rendering, not on opening. Expressions f
 ### Configuring the dialog
 
 ```rust
-use filament::Heroicon;
-use filament::forms::Alignment;
-use filament::schema::{Modal, ModalWidth, SlideOverPosition};
+use filament::{Alignment, Heroicon};
+use filament::schemas::{Modal, ModalWidth, SlideOverPosition};
 
 Modal::new()
     .width(ModalWidth::Lg)
@@ -190,7 +189,7 @@ Combine a fixed `schema()` with a writing method to collect and validate input i
 use filament::Context;
 use filament::expression::state;
 use filament::forms::TextInput;
-use filament::schema::{Action, Method, Modal};
+use filament::schemas::{Action, Method, Modal};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -213,7 +212,9 @@ Action::new("editTitle")
 
 The handler now receives validated, transformed data, **not method or opening arguments**. There is no direct method that skips validation. `context.get()`, `context.set()` and the subject refer to the immediate owner. Place this example inside a form with a `title` field. A nested editor changes only its immediate parent draft; another handoff is needed to reach the original form.
 
-Without an operation, `schema()` displays read-only content such as `Text`. Other operations, including reading methods, can't be combined with this shorthand. Don't combine the action's `schema()` with a modal's own `schema()`, `fill()` or `apply_using()`.
+To [preview fields](../infolists/overview#showing-a-form-summary) alongside the inputs, pass a `Schema` with `from_state(true)` to `schema()`. Its entries read the editor's draft, not the owner's. You can also bind a [subject](../infolists/overview#reading-structured-data) to the schema to display read-only values without adding them to the submitted data.
+
+Without an operation, `schema()` displays read-only content such as `Text` or `TextEntry`. Other operations, including reading methods, can't be combined with this shorthand. Don't combine the action's `schema()` with a modal's own `schema()`, `fill()` or `apply_using()`.
 
 ### Loading initial values on the server
 
@@ -222,7 +223,7 @@ Use `fill_form_using()` when initial values need the normal form fill conversion
 ```rust
 use filament::Context;
 use filament::forms::TextInput;
-use filament::schema::{Action, Method};
+use filament::schemas::{Action, Method};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -253,7 +254,7 @@ Call `context.replace_action()` with a sibling action's local key and a JSON obj
 ```rust
 use filament::{Context, Heroicon};
 use filament::forms::TextInput;
-use filament::schema::{Action, ActionGroup, Method, Modal, Text};
+use filament::schemas::{Action, ActionGroup, Method, Modal, Text};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -296,7 +297,7 @@ Use `Modal::schema()` for advanced layouts, independent submissions or persisten
 use filament::Context;
 use filament::expression::state;
 use filament::forms::{Form, TextInput};
-use filament::schema::{Action, Modal};
+use filament::schemas::{Action, Modal};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -337,7 +338,7 @@ A nonempty body or schema callback defaults to lazy preparation. The callback re
 Use `lazy(false)` to serialize the baseline with the owner and open without a preparation request. This also works for read-only content:
 
 ```rust
-use filament::schema::{Action, Modal, Text};
+use filament::schemas::{Action, Modal, Text};
 
 Action::new("viewTerms")
     .modal(Modal::new()
@@ -356,7 +357,7 @@ The default footer offers Cancel and Confirm for confirmation, Cancel and Apply 
 
 ```rust
 use filament::Heroicon;
-use filament::schema::{Action, Modal};
+use filament::schemas::{Action, Modal};
 
 Modal::new()
     .cancel_action_using(|action| Some(action.link()))
@@ -372,7 +373,7 @@ On an `Action`, use `modal_cancel_action_using()`, `extra_modal_footer_actions()
 `footer()` replaces the entire footer with a fixed schema, ignoring extra actions and skipping both customization callbacks regardless of call order:
 
 ```rust
-use filament::schema::{Action, Modal};
+use filament::schemas::{Action, Modal};
 
 Modal::new()
     .footer([
@@ -398,7 +399,7 @@ Actions and groups placed directly in `extra_footer_actions()` or `footer()` sha
 
 ```rust
 use filament::Context;
-use filament::schema::{Action, Method};
+use filament::schemas::{Action, Method};
 use serde::de::IgnoredAny;
 
 Action::new("capitalize")
@@ -420,7 +421,7 @@ Use `parent_form("details.editor")` to choose a different form by its exact loca
 Put `create_another()` on a submitter to reset the editor to opening values after success, retaining only the listed field paths. Pass `[]` to retain nothing. The submitter arguments override opening arguments for that submission. They remain separate from validated fields.
 
 ```rust
-use filament::schema::{Action, Modal};
+use filament::schemas::{Action, Modal};
 
 Modal::new()
     .extra_footer_actions([Action::new("another")

@@ -1,5 +1,5 @@
 use filament::forms::{Repeater, TextInput};
-use filament::schema::{Component, CustomComponent, Section, Text};
+use filament::schemas::{Component, CustomComponent, Section, Text};
 use filament::{Context, Page, Schema};
 use serde::de::IgnoredAny;
 use serde_json::json;

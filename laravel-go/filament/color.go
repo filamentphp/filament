@@ -50,7 +50,8 @@ const (
 	ColorStone   Color = "stone"
 )
 
-func resolveColor(ctx *Context, setting Prop[Color], component string) (any, error) {
+// ColorProp validates a color and retains its browser expression.
+func ColorProp(ctx *Context, setting Prop[Color], component string) (any, error) {
 	color, err := setting.Resolve(ctx)
 	if err != nil {
 		return nil, err

@@ -11,19 +11,41 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/web"
 )
 
-// Form is a form in a page's schema. Its submit method, which the browser
-// calls when the user saves, runs the hooks of the changes not yet sent,
-// validates the fields' values and passes them to the [Form.SubmitUsing]
-// handler.
-type Form struct {
+// FormBase lets a custom builder add settings to a form while keeping the
+// built-in form renderer, state and submission methods.
+type FormBase[Self any] struct {
+	formSettings
+	self Self
+}
+
+// NewFormBase binds a form component to its key in the surrounding schema.
+func NewFormBase[Self any](self Self, key string) FormBase[Self] {
+	return FormBase[Self]{
+		self: self,
+		formSettings: formSettings{
+			key:               key,
+			submitActionLabel: fixed("Save"),
+			itemLimit:         fixed(DefaultFormItemLimit),
+		},
+	}
+}
+
+type formComponent interface {
+	Component
+	formBase() *formSettings
+}
+
+func (f *FormBase[Self]) formBase() *formSettings { return &f.formSettings }
+
+type formSettings struct {
 	surfaces          surfaceSet
 	key               string
 	columnSpan        wireColumnSpan
-	schema            []Component
-	schemaLayout      schemaLayout
+	schema            *Schema
 	childLayout       schemaLayoutOverrides
 	submitActionLabel Prop[string]
 	fillUsing         func(ctx *Context) (any, error)
@@ -33,37 +55,30 @@ type Form struct {
 	persistence       *persistentForm
 }
 
-// NewForm returns a form. key addresses it and, after it, the components
-// inside it, such as `settings.city`. Its fields' state paths start again from
-// the form, which holds their state.
-func NewForm(key string) *Form {
-	return &Form{key: key, submitActionLabel: fixed("Save"), itemLimit: fixed(DefaultFormItemLimit)}
-}
-
 // Surface registers a surface owned by the whole form's draft.
-func (f *Form) Surface(name string, modal *Modal) *Form {
+func (f *FormBase[Self]) Surface(name string, modal Surface) Self {
 	f.surfaces.set(name, modal)
-	return f
+	return f.self
 }
 
 // Subject binds a trusted subject without filling or persisting values.
 // Every form starts a fresh boundary, even inside another bound component.
-func (f *Form) Subject(subject *Subject) *Form {
+func (f *FormBase[Self]) Subject(subject *Subject) Self {
 	f.subject = subjectSetting{set: true, value: subject}
 
-	return f
+	return f.self
 }
 
 // Persistence loads and saves the mapped root and owned related records in
 // one transaction. Each form remains independent. Use it instead of Subject,
 // FillUsing and SubmitUsing, which remain available for manual and data-only forms.
-func (f *Form) Persistence[T any](persistence *ModelPersistence[T]) *Form {
+func (f *FormBase[Self]) Persistence[T any](persistence *ModelPersistence[T]) Self {
 	f.persistence = persistence.form()
 
-	return f
+	return f.self
 }
 
-func (f *Form) bound(ctx context.Context, key string) (*Context, error) {
+func (f *formSettings) bound(ctx context.Context, key string) (*Context, error) {
 	here := rootPersistenceContext(newContext(ctx, nil))
 	if f.persistence != nil {
 		if f.subject.set || f.fillUsing != nil || f.submitUsing != nil {
@@ -81,41 +96,40 @@ func (f *Form) bound(ctx context.Context, key string) (*Context, error) {
 
 // ColumnSpan replaces the form's span in its parent schema, as
 // [ComponentBase.ColumnSpan] does for other components.
-func (f *Form) ColumnSpan[V int | ColumnSpans](span V) *Form {
+func (f *FormBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
 	f.columnSpan = columnSpan(span)
 
-	return f
+	return f.self
 }
 
 // ColumnSpanFull spans every column in the parent schema at all widths.
-func (f *Form) ColumnSpanFull() *Form {
+func (f *FormBase[Self]) ColumnSpanFull() Self {
 	return f.ColumnSpan(ColumnSpans{"default": {Full: true}})
 }
 
 // Columns overrides [Schema.Columns] inside the form, even when Schema is set later.
-func (f *Form) Columns[V int | Columns](columns V) *Form {
+func (f *FormBase[Self]) Columns[V int | Columns](columns V) Self {
 	f.childLayout.columns = new(columnCounts(columns))
 
-	return f
+	return f.self
 }
 
 // Gap overrides [Schema.Gap] inside the form, independently of Columns.
-func (f *Form) Gap(gap Gap) *Form {
+func (f *FormBase[Self]) Gap(gap Gap) Self {
 	f.childLayout.gap = new(checkedGap(gap))
 
-	return f
+	return f.self
 }
 
 // Schema sets the fields and other components inside the form.
-func (f *Form) Schema[V []Component | *Schema](components V) *Form {
-	schema := fixedSchema(components)
-	f.schema, f.schemaLayout = schema.components, schema.layout
+func (f *FormBase[Self]) Schema[V []Component | *Schema](components V) Self {
+	f.schema = fixedSchema(components)
 
-	return f
+	return f.self
 }
 
 // DefaultFormItemLimit is the most items a form's fields with items hold
-// together from a request, unless [Form.ItemLimit] sets another.
+// together from a request, unless [FormBase.ItemLimit] sets another.
 const DefaultFormItemLimit = 500
 
 // ItemLimit sets the most items the form's fields with items, such as
@@ -124,20 +138,20 @@ const DefaultFormItemLimit = 500
 // request needs it. The callback gets the request but no form state, since
 // the limit applies while the browser's values are read. A request with
 // more fails with a 422. Each field's own [FieldBase.ItemLimit] applies too.
-func (f *Form) ItemLimit[V int | func(ctx *Context) (int, error)](itemLimit V) *Form {
+func (f *FormBase[Self]) ItemLimit[V int | func(ctx *Context) (int, error)](itemLimit V) Self {
 	f.itemLimit = NewProp[int](itemLimit)
 
-	return f
+	return f.self
 }
 
 // SubmitActionLabel sets the label of the submit button: a string, or a
 // callback that works it out from ctx and the form's initial state each time
 // the page renders, such as "Create" or "Save" for a new or an existing
 // record.
-func (f *Form) SubmitActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Form {
+func (f *FormBase[Self]) SubmitActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	f.submitActionLabel = NewProp[string](label)
 
-	return f
+	return f.self
 }
 
 // FillUsing loads the form's initial values each time the page renders,
@@ -146,10 +160,10 @@ func (f *Form) SubmitActionLabel[V string | func(ctx *Context) (string, error) |
 // applies its FillUsing callback before converting its value to the type the
 // frontend sends, so a select's numbers, such as integer IDs, become text.
 // Calling it again replaces the callback.
-func (f *Form) FillUsing(fillUsing func(ctx *Context) (any, error)) *Form {
+func (f *FormBase[Self]) FillUsing(fillUsing func(ctx *Context) (any, error)) Self {
 	f.fillUsing = fillUsing
 
-	return f
+	return f.self
 }
 
 // SubmitUsing handles a valid submission. values receives the values of the
@@ -157,7 +171,7 @@ func (f *Form) FillUsing(fillUsing func(ctx *Context) (any, error)) *Form {
 // each after its SubmitUsing callback, and each repeater's as a
 // list of its items, decoded into T, such as a struct with a json-tagged
 // field for each one; so does ctx.State, as a [FormState]. The form then
-// shows the values that [Form.FillUsing] loads. Calling it again replaces the handler.
+// shows the values that [FormBase.FillUsing] loads. Calling it again replaces the handler.
 //
 // An empty text input and an empty single select submit null, so their
 // fields in T need a pointer unless they're required. A field that isn't
@@ -171,13 +185,13 @@ func (f *Form) FillUsing(fillUsing func(ctx *Context) (any, error)) *Form {
 // error sets the response's status, except a *web.InputError, whose
 // messages use the submitted values' paths. Repeater indexes refer to the
 // submitted order. Messages without a reliable item match stay on the form.
-func (f *Form) SubmitUsing[T any](submitUsing func(ctx *Context, values T) error) *Form {
+func (f *FormBase[Self]) SubmitUsing[T any](submitUsing func(ctx *Context, values T) error) Self {
 	return f.SubmitResultUsing(func(ctx *Context, values T) (any, error) { return nil, submitUsing(ctx, values) })
 }
 
 // SubmitResultUsing replaces SubmitUsing and returns a result for a surface's
 // ApplyUsing callback or, without a handoff, the surface response.
-func (f *Form) SubmitResultUsing[T, Result any](submitUsing func(ctx *Context, values T) (Result, error)) *Form {
+func (f *FormBase[Self]) SubmitResultUsing[T, Result any](submitUsing func(ctx *Context, values T) (Result, error)) Self {
 	f.submitUsing = func(ctx *Context) (any, error) {
 		var values T
 		if err := ctx.State.decode(&values); err != nil {
@@ -187,12 +201,12 @@ func (f *Form) SubmitResultUsing[T, Result any](submitUsing func(ctx *Context, v
 		return submitUsing(ctx, values)
 	}
 
-	return f
+	return f.self
 }
 
 // Node returns the form's type. Its page renders it with its values from
-// [Form.FillUsing].
-func (f *Form) Node() Node {
+// [FormBase.FillUsing].
+func (f *FormBase[Self]) Node() Node {
 	return Node{Type: "form"}
 }
 
@@ -206,7 +220,7 @@ type formProps struct {
 // tree returns the form's components resolved for state, the values of the
 // form whose absolute key is key. Two components with the same key, which
 // only a [ComponentBase.Schema] callback can make once the app started, fail the request.
-func (f *Form) tree(ctx context.Context, key string, state *FormState) (*tree, error) {
+func (f *formSettings) tree(ctx context.Context, key string, state *FormState) (*tree, error) {
 	if resolved := memoOf(ctx).tree(key, state); resolved != nil {
 		resolved.forget()
 
@@ -228,9 +242,9 @@ func (f *Form) tree(ctx context.Context, key string, state *FormState) (*tree, e
 }
 
 // render returns the form as its page sends it, at the absolute key key, with
-// its initial values from [Form.FillUsing]. The state of any form around
+// its initial values from [FormBase.FillUsing]. The state of any form around
 // it is ignored.
-func (f *Form) render(ctx context.Context, key string, fill map[string]any) (wireNode, error) {
+func (f *formSettings) render(ctx context.Context, key string, fill map[string]any) (wireNode, error) {
 	bound, err := f.bound(ctx, key)
 	if err != nil {
 		return wireNode{}, err
@@ -275,9 +289,9 @@ func (f *Form) render(ctx context.Context, key string, fill map[string]any) (wir
 		Type:         "form",
 		Key:          key,
 		ColumnSpan:   f.columnSpan,
-		Props:        formProps{State: held, SubmitActionLabel: textOrNull(submitActionLabel)},
+		Props:        formProps{State: held, SubmitActionLabel: wire.TextOrNull(submitActionLabel)},
 		Schema:       children,
-		SchemaLayout: f.childLayout.apply(f.schemaLayout),
+		SchemaLayout: f.childLayout.apply(f.schema.wireLayout()),
 		Surfaces:     surfaces,
 	}, err
 }
@@ -287,7 +301,7 @@ func (f *Form) render(ctx context.Context, key string, fill map[string]any) (wir
 // nested by state path, to the submit handler, each after its
 // SubmitUsing callback, and each repeater's as a list of its
 // items. It returns the validation messages, or nil once the handler succeeded.
-func (f *Form) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse) (*submissionErrors, error) {
+func (f *formSettings) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse) (*submissionErrors, error) {
 	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
 		return nil, err
@@ -653,14 +667,14 @@ func (s submittedLists) field(path string) (string, bool) {
 //
 // The form's afterStateUpdated and submit, and the writing methods of the
 // components inside it, such as a repeater's add, send the user's changes,
-// which [Form.applyChanges] runs. The response holds the State they changed,
+// which [formSettings.applyChanges] runs. The response holds the State they changed,
 // by state path. submit then validates the values and returns Errors by
 // state path, or runs the form's submit handler and returns Submitted with
 // the form's state and schema as they load again. Otherwise the form renders
 // again, as its Schema, or as Nodes by absolute key when everything that
 // changed renders partially. A disabled component's writing method, before
 // or after the hooks, fails with a 403.
-func (f *Form) call(ctx context.Context, key string, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {
+func (f *formSettings) call(ctx context.Context, key string, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {
 	bound, err := f.bound(ctx, key)
 	if err != nil {
 		return response, true, err
@@ -702,7 +716,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest, sur
 		return response, true, errForbiddenSurface()
 	}
 
-	applied, ok, err := f.applyChanges(ctx, key, request, resolved, state, write)
+	applied, ok, err := f.applyChanges(ctx, key, request, resolved, state, input, write)
 	if !ok || err != nil {
 		return response, ok, err
 	}
@@ -712,13 +726,6 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest, sur
 		response.submissionErrors = &submissionErrors{Errors: map[string]string{}}
 	}
 	submitting := request.Component == key && request.Method == submit
-
-	if applied.restore {
-		applied.state, err = f.stateAfterChanges(ctx, key, input, resolved, applied.state)
-		if err != nil {
-			return response, true, err
-		}
-	}
 
 	changes, held, err := f.changedState(ctx, key, request.State, applied.state)
 	if err != nil {
@@ -772,10 +779,9 @@ type formWrite struct {
 // applied is what a request's changes did to a form: its values after them,
 // what renders again, and the writing method's result.
 type applied struct {
-	state   *FormState
-	restore bool
-	render  rendering
-	result  any
+	state  *FormState
+	render rendering
+	result any
 }
 
 // applyChanges runs the request's changes in turn, on a copy of state, the
@@ -784,7 +790,7 @@ type applied struct {
 // writing method, if any. Ancestor hooks run once, before parent validation
 // or otherwise after the write. Fields without a value, such as a new item's,
 // get their defaults. ok is false when hooks removed or hid the writing method.
-func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequest, resolved *tree, state *FormState, write *formWrite) (applied, bool, error) {
+func (f *formSettings) applyChanges(ctx context.Context, key string, request *methodRequest, resolved *tree, state *FormState, input fieldSource, write *formWrite) (applied, bool, error) {
 	called := newContext(ctx, state)
 	if f.persistence != nil {
 		called.State.written = map[string]bool{}
@@ -804,7 +810,7 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 	}
 
 	if hooked > MaxHookedChanges {
-		return applied{}, true, invalidArguments("updated", "Too many fields changed at once.")
+		return applied{}, true, wire.InvalidArguments("updated", "Too many fields changed at once.")
 	}
 
 	if err := f.runHooks(called, key, updated, request.Old); err != nil {
@@ -854,6 +860,20 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 			methodChange = bubbling[len(updated)]
 			methodChange.pendingMethod = false
 			bubbling = nil
+
+			// A hook can reveal new fields or lock existing ones. Resolve the
+			// action against the same settled draft a submission would validate.
+			called.State, err = f.stateAfterChanges(ctx, key, input, resolved, called.State)
+			if err != nil {
+				return applied{}, true, err
+			}
+			resolved, err = f.tree(ctx, key, called.State)
+			if err != nil {
+				return applied{}, true, err
+			}
+			if f.persistence != nil {
+				called.State.written = map[string]bool{}
+			}
 		}
 
 		if result, methodChange.components, ok, err = f.runMethod(called, key, request, write, &render); !ok || err != nil {
@@ -871,15 +891,18 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 		return applied{}, true, err
 	}
 
-	return applied{
-		state:   called.State,
-		restore: write != nil || hooked > 0 || !state.sameValues(called.State),
-		render:  render,
-		result:  result,
-	}, true, nil
+	if write != nil || hooked > 0 || !state.sameValues(called.State) {
+		settled, err := f.stateAfterChanges(ctx, key, input, resolved, called.State)
+		if err != nil {
+			return applied{}, true, err
+		}
+		called.State = settled
+	}
+
+	return applied{state: called.State, render: render, result: result}, true, nil
 }
 
-func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSource, before *tree, after *FormState) (*FormState, error) {
+func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input fieldSource, before *tree, after *FormState) (*FormState, error) {
 	written := after.written
 	after.written = nil
 	var helpers map[string]bool
@@ -1029,7 +1052,7 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 
 func (t *tree) validatingAction(key string) *entry {
 	if index := t.indexOf(key); index >= 0 {
-		if action, ok := t.entries[index].component.(*Action); ok && action.validateParent {
+		if action, ok := t.entries[index].component.(actionComponent); ok && action.validatesParent() {
 			return &t.entries[index]
 		}
 	}
@@ -1037,7 +1060,7 @@ func (t *tree) validatingAction(key string) *entry {
 	return nil
 }
 
-func (f *Form) lookup(ctx *Context, key string, request *methodRequest, resolved *tree, state *FormState) (Method, *Context, bool, error) {
+func (f *formSettings) lookup(ctx *Context, key string, request *methodRequest, resolved *tree, state *FormState) (Method, *Context, bool, error) {
 	if request.Component == key {
 		method, found := f.surfaces.method(request.Method)
 		if found && (method.writes || method.isolated) && ctx.where.disabled {
@@ -1084,7 +1107,7 @@ func (f *Form) lookup(ctx *Context, key string, request *methodRequest, resolved
 // them. It adds what renders again to render. ok is false when the hooks
 // removed or hid the component, and it fails with a 403 when they disabled
 // it.
-func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, write *formWrite, render *rendering) (result any, changed []*entry, ok bool, err error) {
+func (f *formSettings) runMethod(ctx *Context, key string, request *methodRequest, write *formWrite, render *rendering) (result any, changed []*entry, ok bool, err error) {
 	// The hooks may have changed the components, so the method's is found
 	// again.
 	after, err := f.tree(ctx, key, ctx.State)
@@ -1101,7 +1124,7 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, write
 	}
 	index := after.indexOf(request.Component)
 	if index >= 0 && !reflect.DeepEqual(write.identities, after.itemIdentities(index, ctx.State)) {
-		return nil, nil, true, invalidArguments("arguments", "The item has changed. Open the action again.")
+		return nil, nil, true, wire.InvalidArguments("arguments", "The item has changed. Open the action again.")
 	}
 
 	before := copyState(ctx.State)
@@ -1167,7 +1190,7 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, write
 
 // A handoff can replace an entire collection without going through the
 // repeater's own add or duplicate checks.
-func (f *Form) overItemLimit(ctx context.Context, key string, state *FormState, handoff bool) (bool, error) {
+func (f *formSettings) overItemLimit(ctx context.Context, key string, state *FormState, handoff bool) (bool, error) {
 	formMax, err := f.itemLimit.resolve(ctx, nil)
 	if err != nil {
 		return false, err
@@ -1195,7 +1218,7 @@ func (f *Form) overItemLimit(ctx context.Context, key string, state *FormState, 
 	return false, nil
 }
 
-func (f *Form) reload(ctx context.Context, key string, reloaded *FormState, surface *surfaceCall, response *methodResponse) (*submittedForm, error) {
+func (f *formSettings) reload(ctx context.Context, key string, reloaded *FormState, surface *surfaceCall, response *methodResponse) (*submittedForm, error) {
 	// Persistent editors need fresh record selectors even when kept open.
 	if surface == nil || f.persistence != nil {
 		memoOf(ctx).forget()
@@ -1231,7 +1254,7 @@ func (f *Form) reload(ctx context.Context, key string, reloaded *FormState, surf
 
 // Render from the complete post-hook projection. A newly visible collection
 // may have unchanged item keys in neither the old schema nor the delta.
-func (f *Form) renderAfter(ctx context.Context, key string, held map[string]any, render rendering) ([]wireNode, map[string]wireNode, error) {
+func (f *formSettings) renderAfter(ctx context.Context, key string, held map[string]any, render rendering) ([]wireNode, map[string]wireNode, error) {
 	rendered, err := f.restoreState(ctx, key, false, f.submittedSource(held, false))
 	if err != nil {
 		return nil, nil, err

@@ -48,7 +48,9 @@ Repeater::make('contacts')
     ]);
 ```
 
-The callback reads state inside the item, including nested items. Use `../../` to read fields beside the repeater, or `/` for the form root. Inject `Context` to read `getItemKey()` and `getItemIndex()`: the key follows the item through reordering, while the zero-based index reflects its current position. These selectors are untrusted, not record identities or authorization checks.
+In the `schema()` callback, `$get` reads fields inside the current item, while `$state` holds this repeater's items. In a nested repeater, `$state` contains only the items under the current parent. While Filament loads a relationship, it calls the schema to decide which attributes to load. At that point `$state` can be empty or contain only the rows loaded so far. Use `$subject` to read the current record.
+
+Use `../../` to read fields beside the repeater, or `/` for the form root. Inject `Context` to read `getItemKey()` and `getItemIndex()`: the key follows the item through reordering, while the zero-based index reflects its current position. These selectors are untrusted, not record identities or authorization checks.
 
 Return a `Schema` to vary the columns or gap by item. Each `schema()` call replaces the previous schema. A setting on the repeater overrides the matching setting for every item.
 
@@ -197,7 +199,7 @@ Repeater::make('members')
     ]);
 ```
 
-In per-item callbacks, `$subject` and `$parentSubject` refer to the item's bound record and its parent. `$value` still contains the whole repeater's current value; use `$context->get()` to read the current item's fields.
+In per-item callbacks, `$subject` and `$parentSubject` refer to the item's bound record and its parent. `$state` still contains the whole repeater's current value; use `$context->get()` to read the current item's fields.
 
 The browser hides the buttons for changes these settings don't allow, and the server evaluates them again for each request, so a request that makes one anyway changes nothing. They control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so validate them there, such as their count, when a rule must hold for the saved data.
 
@@ -222,7 +224,7 @@ The new item gets its fields' defaults, and the repeater's `afterStateUpdated()`
 The add button sits at the start of the line under the items until you move it using `addActionAlignment()`:
 
 ```php
-use Filament\Forms\Alignment;
+use Filament\Alignment;
 use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')
@@ -238,7 +240,7 @@ Customize the existing delete button with `deleteActionUsing()`. Add `requiresCo
 ```php
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
-use Filament\Schema\Components\Action;
+use Filament\Schemas\Components\Action;
 
 Repeater::make('members')
     ->deleteActionUsing(static fn (Action $action): Action => $action

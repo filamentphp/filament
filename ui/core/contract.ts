@@ -78,6 +78,7 @@ export interface SchemaComponentProps {
     /** A footer position for an action or group rendered against a local form. */
     'footer-action': { form: string; action: string }
     'action-group': ActionGroupProps
+    'text-entry': EntryProps
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -155,6 +156,8 @@ export interface HiddenSchemaComponent {
  *
  * - `state`: the value of the field at this state path, absolute in the form,
  *   or `null`.
+ * - `entryState`: the first nonblank scalar from the source and default,
+ *   or `null` if neither supplies one.
  * - `value`: a fixed value.
  * - `eq`: whether two values are the same JSON, without converting types,
  *   comparing numbers by value.
@@ -173,6 +176,7 @@ export interface HiddenSchemaComponent {
  */
 export type Expression =
     | { state: string }
+    | { entryState: [Expression, Expression] }
     | { value: FormValue }
     | { eq: [Expression, Expression] }
     | { in: [Expression, Expression] }
@@ -257,6 +261,9 @@ export interface SectionProps extends DisclosureProps {
  */
 export type Color = string
 
+/** Position along the line in the current reading direction. */
+export type Alignment = 'start' | 'center' | 'end'
+
 /** A schema text's font size. */
 export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 
@@ -273,7 +280,7 @@ export interface PreparedProps<Props> {
 export interface ModalProps {
     slideOver?: boolean
     width?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | 'full'
-    alignment?: 'start' | 'center' | 'end'
+    alignment?: Alignment
     slideOverPosition?: 'start' | 'end'
     stickyHeader?: boolean
     stickyFooter?: boolean
@@ -386,6 +393,20 @@ export interface TextProps {
     size: TextSize | null
     weight: TextWeight | null
     badge: boolean
+}
+
+/** A labelled read-only value. Entries have no field name or form state. */
+export interface EntryProps {
+    label: string
+    /** Includes any default. Only null displays the placeholder. */
+    state: string | number | boolean | null
+    placeholder: string | null
+    hiddenLabel: boolean
+    inlineLabel: boolean
+    alignment: Alignment
+    tooltip: string | null
+    url: string | null
+    openUrlInNewTab: boolean
 }
 
 /** The `props` of an `unordered-list`. Each component in its `schema` is one item. */
@@ -603,7 +624,7 @@ export interface RepeaterFieldProps extends FieldProps {
     /** The label of the buttons that add an item between two others. */
     addBetweenActionLabel: string
     /** Where the add button sits under the items. */
-    addActionAlignment: 'start' | 'center' | 'end'
+    addActionAlignment: Alignment
     /** Whether each item holds one field, shown beside its actions where space allows, without its label. */
     simple: boolean
 }

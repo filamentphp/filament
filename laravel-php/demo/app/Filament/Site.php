@@ -2,16 +2,15 @@
 
 namespace App\Filament;
 
-use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Schema;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Section;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -45,15 +44,15 @@ class Site extends Page
                             $request->session()->put('site-settings', $data);
                         })
                         ->columns(2)
-                        ->schema([
+                        ->schema(Schema::make()->fromState()->components([
                             TextInput::make('site_name')
                                 ->required()
                                 ->maxLength(80)
                                 ->live(onBlur: true)
                                 ->helperText('The name your customers see.')
-                                ->afterStateUpdated(static function (Get $get, Set $set, mixed $value, mixed $old): void {
+                                ->afterStateUpdated(static function (Get $get, Set $set, mixed $state, mixed $old): void {
                                     if ($get('slug') === Str::slug(is_string($old) ? $old : '')) {
-                                        $set('slug', Str::slug(is_string($value) ? $value : ''));
+                                        $set('slug', Str::slug(is_string($state) ? $state : ''));
                                     }
                                 }),
                             TextInput::make('slug')
@@ -67,18 +66,27 @@ class Site extends Page
                                 ->email()
                                 ->label('Support email')
                                 ->helperText('Leave empty to use a support phone number.'),
-                            Text::make(static fn (Context $context): string => 'Preview: ' . ($context->getString('site_name') ?: 'Your site')),
-                            Text::make(Expression::when(
-                                Expression::state('support_email')->isFilled(),
-                                then: 'Customers can contact you by email.',
-                                otherwise: 'Add a phone number so customers can reach you.',
-                            )),
+                            TextEntry::make('site_name')
+                                ->label('Preview')
+                                ->placeholder('Your site'),
+                            TextEntry::make('contact_method')
+                                ->hiddenLabel()
+                                ->state(Expression::when(
+                                    Expression::state('support_email')->isFilled(),
+                                    then: 'Customers can contact you by email.',
+                                    otherwise: null,
+                                ))
+                                ->placeholder(Expression::when(
+                                    Expression::state('support_phone')->isFilled(),
+                                    then: 'Customers can contact you by phone.',
+                                    otherwise: 'Add a phone number so customers can reach you.',
+                                )),
                             TextInput::make('support_phone')
                                 ->tel()
                                 ->label('Support phone')
                                 ->required()
                                 ->visible(Expression::state('support_email')->isBlank()),
-                        ]),
+                        ])),
                 ]),
         ]);
     }

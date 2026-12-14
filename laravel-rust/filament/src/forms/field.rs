@@ -7,11 +7,10 @@ use laravel::validation::Rule;
 use serde_json::{Map, Value, json};
 
 use super::{
-    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, default_label,
-    item_keys, non_empty, skeleton,
+    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, item_keys, skeleton,
 };
-use crate::props::{Prop, Props};
-use crate::schema::{
+use crate::props::{Prop, Props, default_label, non_empty};
+use crate::schemas::{
     Component, Gap, Inner, Method, Modal, Node, Responsive, Schema, SchemaLayout, Span, Surfaces,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};

@@ -28,7 +28,7 @@ class Items
     }
 
     /** @return array<array-key, array<array-key, mixed>> */
-    public static function normalize(State $state, string $path): array
+    public static function normalize(FormState $state, string $path): array
     {
         $value = $state->get($path);
         $items = static::fromState($value);

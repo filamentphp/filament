@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::props::{Prop, Props};
-use filament::schema::{Breakpoint, Component, CustomComponent, Gap, Section, Span, Text};
+use filament::schemas::{Breakpoint, Component, CustomComponent, Gap, Section, Span, Text};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
@@ -178,6 +178,33 @@ async fn a_custom_component_renders_its_props_and_children() {
             "schema": [{ "type": "text", "props": { "content": "Inside", "color": "gray", "size": null, "weight": null, "badge": false } }],
         }),
     );
+}
+
+#[laravel::test]
+async fn custom_components_keep_their_own_disabled_props_and_expressions() {
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(TextInput::new("title")),
+        Section::new("Details")
+            .disabled(true)
+            .schema([
+                CustomComponent::new("card", json!({"disabled": "custom"})),
+                CustomComponent::new("preview", |context: Context| async move {
+                    let disabled: Prop<bool> = state("title").is("locked").into();
+                    Props::new().prop("disabled", &disabled, &context).await
+                }),
+            ])
+            .into(),
+    ]));
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.1.schema.0.props.disabled", json!("custom"))
+        .equals("page.schema.0.schema.1.schema.1.props.disabled", json!(false))
+        .equals(
+            "page.schema.0.schema.1.schema.1.expressions.disabled",
+            json!({"eq": [{"state": "title"}, {"value": "locked"}]}),
+        );
 }
 
 #[laravel::test]

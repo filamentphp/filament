@@ -104,7 +104,7 @@ func (t *tree) check(pageAt location) ([]error, error) {
 // fields may share a state path when their keys differ, but one's state path
 // can't hold another's, except a repeater's, which holds its items'. A
 // repeater's items show as `*`.
-func (f *Form) check(formAt location, key string) ([]error, error) {
+func (f *formSettings) check(formAt location, key string) ([]error, error) {
 	resolved, err := resolveTree(f.schema, levels(key), resolveMode{})
 	if err != nil {
 		return nil, err
@@ -118,6 +118,10 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 		entry := &resolved.entries[index]
 		field := entry.field
 		fieldAt := formAt.and("field", entry.path)
+
+		if field.SimpleItem() != "" && field.ItemIdentity() != "" {
+			problems = append(problems, fieldAt.problem("a simple collection cannot have item identity, which needs items that are maps"))
+		}
 
 		for _, problem := range field.Problems() {
 			problems = append(problems, fieldAt.problem(problem))

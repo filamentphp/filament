@@ -8,7 +8,7 @@ A schema is a list of components that make up a page's content, or the content o
 
 ```rust
 use filament::Page;
-use filament::schema::{Section, Text};
+use filament::schemas::{Section, Text};
 
 Page::new("dashboard")
     .schema([Section::new("Welcome")
@@ -19,6 +19,7 @@ Filament provides these components:
 
 - [Sections](sections) group components under a heading.
 - [Actions](actions) navigate, run server methods or open modal editors.
+- [Infolist entries](../infolists/overview) display labelled, read-only values.
 - Text shows a paragraph, with `Text::new("...")`. Change it with `content()`. It has the `key()`, `hidden()` and `visible()` methods a section has.
 - [Unordered lists](#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
@@ -33,7 +34,7 @@ You may set a text's semantic color using `color()`:
 
 ```rust
 use filament::Color;
-use filament::schema::Text;
+use filament::schemas::Text;
 
 Text::new("Published")
     .color(Color::Success)
@@ -48,7 +49,7 @@ For example, you may change the color when a field's value changes:
 ```rust
 use filament::Color;
 use filament::expression::{state, when};
-use filament::schema::Text;
+use filament::schemas::Text;
 
 Text::new("Publication status")
     .color(when(state("status").is("published"), Color::Success, Color::Warning))
@@ -62,7 +63,7 @@ Use `Color::named()` with the name of a color you [define in your stylesheet](..
 
 ```rust
 use filament::Color;
-use filament::schema::Text;
+use filament::schemas::Text;
 
 Text::new("Enterprise")
     .color(Color::named("navy"))
@@ -77,7 +78,7 @@ To use your own enum, implement `From` for `Color` and `Prop<Color>`. The first 
 use filament::{Color, Context};
 use filament::expression::{state, when};
 use filament::props::Prop;
-use filament::schema::Text;
+use filament::schemas::Text;
 
 enum BrandColor {
     Enterprise,
@@ -125,7 +126,7 @@ An application that overrides the theme's palettes must preserve readable contra
 You may set the font size and weight independently:
 
 ```rust
-use filament::schema::{Text, TextSize, TextWeight};
+use filament::schemas::{Text, TextSize, TextWeight};
 
 Text::new("Publication summary")
     .size(TextSize::Lg)
@@ -142,7 +143,7 @@ You may present text as a noninteractive badge:
 
 ```rust
 use filament::Color;
-use filament::schema::Text;
+use filament::schemas::Text;
 
 Text::new("Published")
     .color(Color::Success)
@@ -160,7 +161,7 @@ The `badge()` setting defaults to `false`. Pass `false` to return to ordinary te
 Use `UnorderedList` to show one bullet for each visible component in its `schema()`. Use `Text` for plain, escaped strings. A section or a custom component with its own children still counts as one item:
 
 ```rust
-use filament::schema::{Text, TextSize, UnorderedList};
+use filament::schemas::{Text, TextSize, UnorderedList};
 
 UnorderedList::new()
     .size(TextSize::Md)
@@ -191,7 +192,7 @@ Every component converts into `Component`, which `schema()` methods accept. A li
 
 ```rust
 use filament::forms::{Select, TextInput};
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 
 Section::new("General")
     .schema([
@@ -209,7 +210,7 @@ Call `columns()` and `gap()` on a section, unordered list, form, repeater or cus
 
 ```rust
 use filament::forms::TextInput;
-use filament::schema::{Gap, Section};
+use filament::schemas::{Gap, Section};
 
 Section::new("Address")
     .columns(2)
@@ -222,7 +223,7 @@ Section::new("Address")
 
 Each schema starts with one column and the usual spacing. Nested schemas and named slots have independent layouts. On a repeater, these methods arrange the fields inside each item, not the list of items. `Text` doesn't accept a child layout.
 
-You can also set `columns()` and `gap()` on a `Schema` and pass it to `schema()`. Use this approach for a page's layout or to reuse a layout by cloning the `Schema`. It does not add a key, state path or subject. Each form still owns its state and persistence independently.
+You can also set `columns()` and `gap()` on a `Schema` and pass it to `schema()`. Use this approach for a page's layout or to reuse a layout by cloning the `Schema`. A schema doesn't add a key or state path. It inherits its [subject](../forms/subjects) unless you set `subject()` on it. Each form still owns its state and persistence independently.
 
 Each setting on the component overrides only the matching setting on the `Schema`, even if you call `schema()` later or return the `Schema` from a callback. For example, calling `columns(1)` on a section forces one column but keeps the schema's gap. The last call to each method wins, including `gap(Gap::Default)` to restore the usual spacing.
 
@@ -232,7 +233,7 @@ Use `column_span()` on a component to set how many columns it occupies in its pa
 
 ```rust
 use filament::forms::{Form, TextInput};
-use filament::schema::{Breakpoint, Gap, Span};
+use filament::schemas::{Breakpoint, Gap, Span};
 
 Form::new("contact")
     .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 4)])
@@ -269,7 +270,7 @@ A component's key addresses it on its page: the browser uses it to call the comp
 
 ```rust
 use filament::forms::{Form, TextInput};
-use filament::schema::Section;
+use filament::schemas::Section;
 
 // The text input's absolute key is `settings.billing.city`.
 Form::new("settings")
@@ -291,7 +292,7 @@ A field's state path says where its value lives in its form's state. It's the fi
 
 ```rust
 use filament::forms::{Form, TextInput};
-use filament::schema::Section;
+use filament::schemas::Section;
 
 // The text input's state path is `address.city`.
 Form::new("settings")
@@ -301,6 +302,8 @@ Form::new("settings")
 ```
 
 The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `state_path("address")`, the submit handler receives `{ "address": { "city": "York" } }`.
+
+The same section also nests [read-only entries](../infolists/overview#sharing-a-subject-and-nesting-entries). A `city` entry reads `address.city` from an inherited JSON subject, even outside a form. Binding a new subject on the section or its schema makes the entry read `city` from that subject instead, without changing the field's path.
 
 Keys and state paths are separate on purpose: a section can nest the state of its fields without changing their keys, or have a key without nesting their state.
 
@@ -313,7 +316,7 @@ Two fields may share a state path when their keys differ, such as variants of a 
 ```rust
 use filament::expression::state;
 use filament::forms::{Select, TextInput};
-use filament::schema::Component;
+use filament::schemas::Component;
 
 [
     Component::from(
@@ -338,13 +341,15 @@ Each field runs its own hook. A field whose state path holds another's, such as 
 You may hide a section, text or a custom component using the `hidden()` method:
 
 ```rust
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("Advanced")
     .hidden(true)
 ```
 
-A hidden component and everything inside it don't render: their fields aren't validated or submitted, and their methods can't be called. It keeps its place, so it shows there again when it stops being hidden.
+A hidden component keeps its place in the schema. Filament skips its content and child-schema callbacks when rendering, and you can't call its methods while it's hidden.
+
+By default, hidden fields don't submit. A [repeater](../forms/repeater) that opts in with `submitted_when_hidden(true)` is an exception: Filament resolves its item schemas even while hidden, including nested items. This lets server callbacks read the same protected values when filling, editing and submitting the form. A conditional opt-in also needs these values to evaluate the condition. Filament still withholds the hidden items from the browser.
 
 <DynamicSetting language="rust" methods="hidden() visible()" expressions="browser" />
 
@@ -352,7 +357,7 @@ For example, choose visibility from the current account type:
 
 ```rust
 use filament::Context;
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("Company")
     .visible(|context: Context| async move {
@@ -370,7 +375,7 @@ A custom component has the same methods, as the [custom components documentation
 You may disable every field inside a section, or a custom component, using the `disabled()` method:
 
 ```rust
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("Billing")
     .disabled(true)
@@ -389,7 +394,7 @@ The same `schema()` method on a section, unordered list or custom component acce
 ```rust
 use filament::Context;
 use filament::forms::{Select, TextInput};
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 
 Section::new("Billing")
     .key("billing")

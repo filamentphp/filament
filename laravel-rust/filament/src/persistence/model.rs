@@ -18,9 +18,10 @@ use super::PersistentForm;
 use crate::forms::{
     CallbackFuture, FormState, RESOLVE_LIMIT, get_path, set_path, submitted_anyway,
 };
+use crate::infolists::EntryScope;
 use crate::props::Prop;
-use crate::schema::{Component, Inner};
-use crate::tree::{self, Mode, Tree};
+use crate::schemas::{Component, Inner};
+use crate::tree::{self, Children, Mode, Tree};
 use crate::{Context, Schema, Subject};
 
 type Authorize = Arc<dyn Fn(Context, Operation) -> CallbackFuture<()> + Send + Sync>;
@@ -263,6 +264,7 @@ impl<M: Model> ModelPersistence<M> {
                 let context = related_context::<N>(&source, &save_path, None);
                 if let Some(source) = &mut mapping.source {
                     source.container = context.container_levels().to_vec();
+                    source.item = None;
                 }
                 let mapping = Arc::new(mapping);
                 Box::pin(async move {
@@ -690,12 +692,18 @@ impl<M: Model> ModelPersistence<M> {
         self.check()
     }
 
+    fn record_context(&self, parent: &Context, record: Option<M>) -> Context {
+        parent
+            .for_record(record)
+            .with_entry_scope(&self.schema.defaults)
+    }
+
     fn load(self: &Arc<Self>, parent: Context, record: M) -> CallbackFuture<Map<String, Value>> {
         let mapping = Arc::clone(self);
         Box::pin(async move {
             mapping.check()?;
             check_record_connection(&record)?;
-            let context = parent.for_record(Some(record.clone()));
+            let context = mapping.record_context(&parent, Some(record.clone()));
             authorize_record(mapping.authorize.as_ref(), context.clone(), Operation::Read).await?;
             let mapping = mapping
                 .resolve(&context, context.state().snapshot(), None, false)
@@ -737,7 +745,8 @@ impl<M: Model> ModelPersistence<M> {
             } else {
                 Operation::Create
             };
-            let context = parent.with_state(values.clone()).for_record(record.clone());
+            let context =
+                mapping.record_context(&parent.with_state(values.clone()), record.clone());
             authorize_record(mapping.authorize.as_ref(), context.clone(), operation).await?;
 
             let mut mapping = (*mapping).clone();
@@ -812,9 +821,8 @@ impl<M: Model> ModelPersistence<M> {
                 update.await?;
             }
 
-            let context = parent
-                .with_state(values.clone())
-                .for_record(Some(record.clone()));
+            let context =
+                mapping.record_context(&parent.with_state(values.clone()), Some(record.clone()));
             for relation in &mapping.related {
                 if let Some(value) = get_path(&values, &relation.path) {
                     let value = if relation.condition {
@@ -839,7 +847,7 @@ impl<M: Model> ModelPersistence<M> {
         Box::pin(async move {
             mapping.check()?;
             check_record_connection(&record)?;
-            let context = parent.for_record(Some(record.clone()));
+            let context = mapping.record_context(&parent, Some(record.clone()));
             authorize_record(
                 mapping.authorize.as_ref(),
                 context.clone(),
@@ -870,26 +878,13 @@ impl<M: Model> ModelPersistence<M> {
         let state = FormState::new(context.state().snapshot());
         state.set(context.container(), Value::Object(seed));
         let context = context.sharing(&state);
-        let container = context.container_levels();
 
         for _ in 0..RESOLVE_LIMIT {
             let before = state.snapshot();
-            let (components, schemas_hidden) = self
+            let (tree, _) = self
                 .schema
-                .resolve(&context, discover_hidden_schemas)
+                .resolve(&context, &state, discover_hidden_schemas)
                 .await?;
-            let tree = tree::resolve(
-                &components.components,
-                &[],
-                container,
-                Mode::Live {
-                    context: &context,
-                    state: &state,
-                    discover_hidden_schemas,
-                    schemas_hidden,
-                },
-            )
-            .await?;
 
             for (index, field, path) in tree.fields() {
                 if get_path(&state.snapshot(), path).is_some() {
@@ -936,24 +931,11 @@ impl<M: Model> ModelPersistence<M> {
         discover_hidden_schemas: bool,
     ) -> laravel::Result<Plan> {
         let writing = submitted_values.is_some();
-        let container = context.container_levels();
-        let (components, schemas_hidden) = self
-            .schema
-            .resolve(context, discover_hidden_schemas)
-            .await?;
         let state = FormState::new(values);
-        let tree = tree::resolve(
-            &components.components,
-            &[],
-            container,
-            Mode::Live {
-                context,
-                state: &state,
-                discover_hidden_schemas,
-                schemas_hidden,
-            },
-        )
-        .await?;
+        let (tree, schemas_hidden) = self
+            .schema
+            .resolve(context, &state, discover_hidden_schemas)
+            .await?;
         Plan::check_paths(&tree)?;
 
         let mut submitted = HashSet::new();
@@ -969,10 +951,12 @@ impl<M: Model> ModelPersistence<M> {
                     continue;
                 }
 
-                let resolved = &tree.resolve_field(index, context, &state).await?.field;
+                // A rebuilt item keeps its owner's visibility, but not its submission opt-in.
+                let mut resolved = tree.resolve_field(index, context, &state).await?.field;
+                resolved.hidden |= schemas_hidden;
 
                 if (resolved.disabled || resolved.hidden)
-                    && !submitted_anyway(&tree, index, resolved, context, &state).await?
+                    && !submitted_anyway(&tree, index, &resolved, context, &state).await?
                 {
                     continue;
                 }
@@ -1108,20 +1092,24 @@ type RelatedFactory<M> =
 struct RetainedSchema {
     // Singular schema callbacks read beside their component, not at the persistence root.
     owner: Option<Vec<String>>,
+    defaults: EntryScope,
     body: Prop<Schema>,
     slots: Vec<Component>,
     hidden: Prop<bool>,
     inherited_hidden: bool,
+    may_submit_when_hidden: bool,
 }
 
 impl RetainedSchema {
     fn fixed(schema: Schema) -> Self {
         Self {
             owner: None,
+            defaults: EntryScope::default(),
             body: Prop::fixed(schema),
             slots: Vec::new(),
             hidden: Prop::fixed(false),
             inherited_hidden: false,
+            may_submit_when_hidden: false,
         }
     }
 
@@ -1134,14 +1122,17 @@ impl RetainedSchema {
         match entry.component.as_ref().map(|component| &*component.0) {
             Some(Inner::Node(node)) => Self {
                 owner: Some(entry.container.clone()),
+                defaults: entry.defaults.clone(),
                 body: node.schema.clone(),
                 slots: node.slots.clone(),
                 hidden: node.hidden.clone(),
                 inherited_hidden: inherited_hidden
                     || entry.parent.is_some_and(|parent| hidden.contains(&parent)),
+                may_submit_when_hidden: entry.may_submit_when_hidden,
             },
             Some(Inner::Field(field)) => Self {
                 owner: None,
+                defaults: entry.defaults.clone(),
                 body: field
                     .item_schema()
                     .cloned()
@@ -1149,6 +1140,7 @@ impl RetainedSchema {
                 slots: Vec::new(),
                 hidden: Prop::fixed(false),
                 inherited_hidden: inherited_hidden || hidden.contains(&index),
+                may_submit_when_hidden: entry.may_submit_when_hidden,
             },
             _ => Self::fixed(Schema::default()),
         }
@@ -1157,20 +1149,39 @@ impl RetainedSchema {
     async fn resolve(
         &self,
         context: &Context,
+        state: &FormState,
         discover_hidden_schemas: bool,
-    ) -> laravel::Result<(Schema, bool)> {
+    ) -> laravel::Result<(Tree, bool)> {
         let owner = self.owner.as_ref().map(|container| context.at(container));
-        let context = owner.as_ref().unwrap_or(context);
+        let owner = owner.as_ref().unwrap_or(context);
         let hidden = !discover_hidden_schemas
             && (self.inherited_hidden
-                || (!self.hidden.is_expression() && self.hidden.resolve(context).await?));
-        let mut schema = if hidden {
+                || (!self.hidden.is_expression() && self.hidden.resolve(owner).await?));
+        // Only item schemas opt in. Nested sections still inherit the hidden state.
+        let resolve_hidden_items = self.owner.is_none() && self.may_submit_when_hidden;
+        let schema = if hidden && !resolve_hidden_items {
             self.body.value().cloned().unwrap_or_default()
         } else {
-            self.body.resolve(context).await?
+            self.body.resolve(owner).await?
         };
-        Arc::make_mut(&mut schema.components).splice(0..0, self.slots.iter().cloned());
-        Ok((schema, hidden))
+        let tree = tree::resolve(
+            Children::new(
+                &self.slots,
+                &schema,
+                &self.defaults,
+                self.may_submit_when_hidden,
+            ),
+            &[],
+            context.container_levels(),
+            Mode::Live {
+                context,
+                state,
+                discover_hidden_schemas,
+                schemas_hidden: hidden,
+            },
+        )
+        .await?;
+        Ok((tree, hidden))
     }
 }
 
@@ -1627,7 +1638,6 @@ fn related_context<M: Model>(
 ) -> Context {
     let mut container = context.container_levels().to_vec();
     container.extend(path.split('.').map(str::to_owned));
-    let mut context = context.clone();
     if let Some((selector, fallback, mut position)) = item {
         let state = context.state().snapshot();
         let key = get_path(&state, &container.join("."))
@@ -1650,8 +1660,8 @@ fn related_context<M: Model>(
                 }
                 key
             });
-        context = context.with_item(&key, position);
-        container.push(key);
+        container.push(key.clone());
+        return context.at(&container).with_item(&key, position);
     }
     context.at(&container)
 }

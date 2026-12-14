@@ -8,7 +8,7 @@ The repeater holds a list of items which the user can add, delete, duplicate and
 
 ```rust
 use filament::forms::{Repeater, Select, TextInput};
-use filament::schema::Component;
+use filament::schemas::Component;
 
 Repeater::new("members")
     .columns(2)
@@ -29,7 +29,7 @@ Pass a closure to `schema()` to choose fields from the current item's values. Ma
 ```rust
 use filament::Context;
 use filament::forms::{Repeater, Select, TextInput};
-use filament::schema::Component;
+use filament::schemas::Component;
 
 Repeater::new("contacts")
     .schema(|context: Context| async move {
@@ -142,7 +142,7 @@ Repeater::new("members")
 
 Use `add_action_using()`, `add_between_action_using()`, `move_up_action_using()`, `move_down_action_using()`, `duplicate_action_using()` or `delete_action_using()`. Keep these callbacks read-only: they run when resolving the schema, not just on a click.
 
-The Add callback runs inside the collection. Use `context.get("../title")` to read a field beside the repeater. The other callbacks run inside the item, where you can read `context.item_key()`, `context.item_index()` and fields such as `context.get("name")`. Use `context.get("../../title")` to reach the same field beside the repeater from an item.
+The Add callback runs inside the collection. Use `context.get("../title")` to read a field beside the repeater. The other callbacks run inside the item with its schema's [subject](subjects), where you can read `context.item_key()`, `context.item_index()` and fields such as `context.get("name")`. Use `context.get("../../title")` to reach the same field beside the repeater from an item.
 
 Return the configured action or another component. Replacing the component or its operation replaces the default behavior. Calling the same method again replaces its callback. To remove a customization, import `filament::forms::RepeaterAction` and call `reset_action(RepeaterAction::Delete)`, for example.
 
@@ -204,7 +204,8 @@ The new item gets its fields' defaults, and the repeater's `after_state_updated(
 The add button sits at the start of the line under the items until you move it using the `add_action_alignment()` method:
 
 ```rust
-use filament::forms::{Alignment, Repeater};
+use filament::Alignment;
+use filament::forms::Repeater;
 
 Repeater::new("members")
     .add_action_alignment(Alignment::Center)

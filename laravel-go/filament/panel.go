@@ -109,7 +109,7 @@ func (p *Panel) Pages(pages ...*Page) *Panel {
 
 // Register installs the panel's routes in an application. It fails when the
 // panel can't work as configured, such as with a select that searches the
-// server without [Select.ResolveOptionsUsing] or two pages with the same
+// server without forms.Select.ResolveOptionsUsing or two pages with the same
 // slug, so the app fails when it starts instead of on a request. The error
 // lists every problem.
 func (p *Panel) Register(app *laravel.Registrar) error {

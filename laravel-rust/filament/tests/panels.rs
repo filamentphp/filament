@@ -3,7 +3,7 @@
 mod common;
 
 use filament::forms::{Form, Select, TextInput};
-use filament::schema::{Component, Text};
+use filament::schemas::{Component, Text};
 use filament::{Context, Page, Panel, Subject};
 use laravel::cookie::EncryptCookies;
 use laravel::http::middleware::PreventRequestForgery;

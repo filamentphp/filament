@@ -120,7 +120,7 @@ Slot children use the normal component registry, expressions and form context. A
 
 ### Opening owned surfaces
 
-A schema component can own separately mounted content, independently of its body and slots. Register a modal on a keyed component with `surface('details', Modal::make())` in Laravel PHP, `surface("details", Modal::new())` in Laravel Rust or `Surface("details", filament.NewModal())` in Laravel Go. The node's wrapper carries named `surfaces` definitions. The schema renderer manages their instances. Custom components need no hidden button or custom transport:
+A schema component can own separately mounted content, independently of its body and slots. Register a modal on a keyed component with `surface('details', Modal::make())` in Laravel PHP, `surface("details", Modal::new())` in Laravel Rust or `Surface("details", schemas.NewModal())` in Laravel Go. The node's wrapper carries named `surfaces` definitions. The schema renderer manages their instances. Custom components need no hidden button or custom transport:
 
 ```tsx
 import { Button, registerComponents, useSurface } from '@filament-hq/ui/react'

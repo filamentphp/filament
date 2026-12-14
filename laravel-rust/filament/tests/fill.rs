@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::forms::{Form, Repeater, Select, TextInput};
-use filament::schema::Component;
+use filament::schemas::Component;
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::Serialize;

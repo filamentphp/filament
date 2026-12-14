@@ -1,9 +1,10 @@
 use filament::expression::{state, when};
-use filament::forms::{Alignment, Form, Repeater, TextInput};
-use filament::schema::{
+use filament::forms::{Form, Repeater, TextInput};
+use filament::infolists::TextEntry;
+use filament::schemas::{
     Action, ActionGroup, Component, Method, Modal, ModalWidth, Section, SlideOverPosition, Text,
 };
-use filament::{Color, Context, Page};
+use filament::{Alignment, Color, Context, Page, Schema};
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -65,14 +66,30 @@ fn title_editor() -> Action {
         .schema([
             Component::from(
                 Section::new("Details")
-                    .schema([TextInput::new("title").required(true).label(
-                        |context: Context| async move {
-                            if context.get("title") == "Unrenderable" {
-                                return Err(laravel::abort(403));
-                            }
-                            Ok("Title".to_owned())
-                        },
-                    )])
+                    .schema(
+                        Schema::new([
+                            Component::from(TextInput::new("title").required(true).label(
+                                |context: Context| async move {
+                                    if context.get("title") == "Unrenderable" {
+                                        return Err(laravel::abort(403));
+                                    }
+                                    Ok("Title".to_owned())
+                                },
+                            )),
+                            TextEntry::new("title").into(),
+                            Section::new("Organization")
+                                .schema(|context: Context| async move {
+                                    if context.get("title") == "Business" {
+                                        return Ok(vec![Component::from(
+                                            TextInput::new("company").required(true).default("Acme"),
+                                        )]);
+                                    }
+                                    Ok(Vec::new())
+                                })
+                                .into(),
+                        ])
+                        .from_state(true),
+                    )
                     .after_state_updated(|context| async move {
                         let title = context.get_string("title").unwrap_or_default();
                         context.set("title", title.trim_start_matches('#'));
@@ -199,8 +216,9 @@ pub(super) fn page() -> Page {
                     .get("title")
                     .and_then(|value| value.as_str())
                     .unwrap_or("Unknown");
-                Ok(vec![
+                Ok(Schema::new([
                     Component::from(Text::new(title)),
+                    TextEntry::new("title").into(),
                     Action::new("peek")
                         .action(Method::new(|_: Context, _: IgnoredAny| async {
                             Ok("Read")
@@ -212,6 +230,8 @@ pub(super) fn page() -> Page {
                         }))
                         .into(),
                 ])
+                .subject(json!({"title": title}))
+                .inline_label(true))
             }),
     );
 

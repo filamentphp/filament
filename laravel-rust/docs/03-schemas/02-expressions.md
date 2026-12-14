@@ -15,7 +15,7 @@ Here the contact field's label, input type and requirement follow the "Contact b
 ```rust
 use filament::expression::{case, state, switch, when};
 use filament::forms::{InputType, Select, TextInput};
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 
 Section::new("Contact")
     .schema([
@@ -55,7 +55,7 @@ Use an expression when the setting depends only on the form's values. Use a clos
 
 You may read a value from the form's state with `state()`, passing a state path relative to the component's container. It reads the path as `context.get()` does. Each leading `../` leaves one level, such as a [repeater](../forms/repeater) item, and a leading `/` starts from the form. A repeater's value reads as the list of its item keys.
 
-Read fields' values with `state()`. Only declared field paths are readable: container paths and undeclared paths within field values read as `null` on both server and browser. A server-hidden field also reads as `null` unless a non-server-hidden field shares its path.
+Expressions read declared field paths and the exact identity selector path of each rendered item. For example, inside a repeater with `record_identity(true)`, `state("_record").is_filled()` tests whether the item carries a record selector. This selector is untrusted, not permission to access the record. Container paths and undeclared paths within field values read as `null` on both server and browser. A server-hidden field also reads as `null` unless a non-server-hidden field shares its path.
 
 An expression reads only the form's state and the values written into it. You may write in a value the server worked out with `value()`, such as one that a [`schema()`](overview#working-out-components-from-the-forms-state) callback read from the request. The value must serialize to JSON.
 
@@ -107,7 +107,7 @@ TextInput::new("contact")
 
 The browser follows an expression only when the component sends the rule with its props, using `Props::prop()`, as the [custom component guide](custom-components#following-expressions) explains. A server closure sends its resolved result, not executable Rust. Fields read by a closure need [live updates](../forms/live-updates) when their changes should trigger a new server result.
 
-Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the expression's declared-field state view: server-hidden fields read as `null`. Use a closure when you need protected values or server services.
+Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A field default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the same state as the browser: server-hidden fields read as `null`. Use a closure when you need protected values or server services.
 
 The note beside each method states whether expressions update in the browser, run only on the server, or are unsupported. The last call to a setter replaces its previous value, closure or expression.
 

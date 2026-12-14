@@ -5,35 +5,17 @@ use std::sync::Arc;
 
 use laravel::str;
 use laravel::validation::InvalidInput;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{
     BoxFuture, CallbackFuture, DEFAULT_ITEM_LIMIT, Field, FieldBase, Limit, ResolvedField, join,
 };
 use crate::props::{Prop, Props};
-use crate::schema::{Action, Component, ComponentSchema, CustomComponent, Gap, Method, Responsive};
-use crate::{Context, Schema};
-
-/// Where a [`Repeater`]'s add button sits under its items.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum Alignment {
-    /// At the start of the line, as by default.
-    #[default]
-    Start,
-    /// In the middle.
-    Center,
-    /// At the end of the line.
-    End,
-}
-
-impl From<Alignment> for Prop<Alignment> {
-    fn from(alignment: Alignment) -> Self {
-        Self::fixed(alignment)
-    }
-}
+use crate::schemas::{
+    Action, Component, ComponentSchema, CustomComponent, Gap, Method, Responsive,
+};
+use crate::{Alignment, Context, Schema};
 
 /// The operations that have customizable repeater buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -409,6 +391,7 @@ impl Repeater {
         let between = self.add_between_action_label.clone();
         CustomComponent::new("slot", json!({"slot":slot}))
             .key(format!("@{slot}"))
+            .with_item_context()
             .schema(move |context: Context| {
                 let field = scope(&context);
                 let (label, add, between) = (label.clone(), add.clone(), between.clone());
@@ -744,13 +727,13 @@ fn inside(context: &Context, name: &str, item: &str, position: usize) -> Context
         .cloned()
         .chain([name.to_owned(), item.to_owned()])
         .collect();
-    context.at(&levels).with_item(item, position).with_subject(
-        context
-            .item_subjects
-            .get(item)
-            .cloned()
-            .unwrap_or_else(|| context.subject.clone()),
-    )
+    let inside = context.at(&levels).with_item(item, position);
+    match context.item_scopes.get(item) {
+        Some(scope) => inside
+            .with_subject(scope.subject.clone())
+            .with_entry_scope(&scope.defaults),
+        None => inside.with_subject(context.subject.clone()),
+    }
 }
 
 /// Adds the prop `name` with `setting` unless it's always `true`, which the browser assumes

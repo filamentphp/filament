@@ -4,7 +4,7 @@ mod common;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, RepeaterAction, TextInput};
-use filament::schema::{
+use filament::schemas::{
     Action, ActionGroup, ActionGroupItem, ActionSize, Component, CustomComponent, Gap,
     IconPosition, Method, Modal, ModalWidth, Section, Text,
 };

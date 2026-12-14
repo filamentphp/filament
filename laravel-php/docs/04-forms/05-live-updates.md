@@ -13,8 +13,8 @@ use Illuminate\Support\Str;
 
 TextInput::make('title')
     ->live(onBlur: true)
-    ->afterStateUpdated(static function (Set $set, mixed $value): void {
-        $set('slug', Str::slug(is_string($value) ? $value : ''));
+    ->afterStateUpdated(static function (Set $set, mixed $state): void {
+        $set('slug', Str::slug(is_string($state) ? $state : ''));
     });
 ```
 

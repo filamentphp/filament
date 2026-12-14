@@ -19,39 +19,39 @@ var (
 )
 
 // AuthorizeUsing hides denied actions and checks access again on requests.
-func (a *Action) AuthorizeUsing(authorize func(*Context) error) *Action {
+func (a *ActionBase[Self]) AuthorizeUsing(authorize func(*Context) error) Self {
 	a.authorize = authorize
-	return a
+	return a.self
 }
 
 // RateLimit sets per-user limits, by IP for guests. Call without arguments to clear.
-func (a *Action) RateLimit(limits ...rate.Limit) *Action {
+func (a *ActionBase[Self]) RateLimit(limits ...rate.Limit) Self {
 	a.limits = slices.Clone(limits)
-	return a
+	return a.self
 }
 
 // DatabaseTransaction wraps both hooks and the action handler in one transaction.
-func (a *Action) DatabaseTransaction(enabled bool) *Action {
+func (a *ActionBase[Self]) DatabaseTransaction(enabled bool) Self {
 	a.transaction = enabled
-	return a
+	return a.self
 }
 
 // ValidateParentForm checks the surrounding draft without submitting it.
-func (a *Action) ValidateParentForm(validate bool) *Action {
+func (a *ActionBase[Self]) ValidateParentForm(validate bool) Self {
 	a.validateParent = validate
-	return a
+	return a.self
 }
 
 // Before runs after validation and before the action handler.
-func (a *Action) Before(before func(*Context) error) *Action {
+func (a *ActionBase[Self]) Before(before func(*Context) error) Self {
 	a.before = before
-	return a
+	return a.self
 }
 
 // After runs only when the handler returned no error.
-func (a *Action) After(after func(*Context) error) *Action {
+func (a *ActionBase[Self]) After(after func(*Context) error) Self {
 	a.after = after
-	return a
+	return a.self
 }
 
 type actionOutcome string
@@ -66,7 +66,7 @@ type actionResult struct {
 	replacement *actionReplacement
 }
 
-func (a *Action) execute(ctx *Context, arguments map[string]any) (any, error) {
+func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any, error) {
 	if len(a.limits) > 0 {
 		request := ctx.Request()
 		identity := "ip:" + request.IP()

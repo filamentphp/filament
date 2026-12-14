@@ -3,9 +3,9 @@ use laravel::validation::{Rule, Rules, ValidationError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{BoxFuture, Field, FieldBase, ResolvedField, non_empty, to_text};
+use super::{BoxFuture, Field, FieldBase, ResolvedField, to_text};
 use crate::Context;
-use crate::props::{Prop, Props};
+use crate::props::{Prop, Props, non_empty};
 
 /// What a [`TextInput`] holds, which sets its HTML input type and how it validates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

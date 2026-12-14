@@ -1,11 +1,12 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use laravel::http::Request;
 use serde_json::{Map, Value, json};
 
-use crate::forms::{FormState, item_keys, relative};
+use crate::forms::{FormState, get_path, item_keys, relative};
+use crate::infolists::EntryScope;
 use crate::subject::{Replacement, Scope};
 use crate::tree::{Memo, lock};
 
@@ -19,6 +20,35 @@ impl fmt::Display for ActionStop {
 }
 
 impl std::error::Error for ActionStop {}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ItemScope {
+    pub(crate) subject: Option<Arc<Scope>>,
+    pub(crate) defaults: EntryScope,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct BrowserPaths {
+    pub(crate) fields: BTreeSet<String>,
+    pub(crate) withheld: BTreeSet<String>,
+    pub(crate) selectors: BTreeMap<String, ItemSelector>,
+}
+
+#[derive(Debug)]
+pub(crate) struct ItemSelector {
+    pub(crate) item_path: String,
+    pub(crate) identity: String,
+}
+
+impl ItemSelector {
+    pub(crate) fn read(&self, state: &FormState) -> Value {
+        // A custom identity such as `@odata.id` is a literal item key.
+        get_path(&state.snapshot(), &self.item_path)
+            .and_then(|item| item.get(&self.identity))
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+}
 
 /// What a callback runs with, such as a select's options closure: the request, and the values
 /// of the form around the component. Callbacks take it as their only argument besides their own
@@ -49,9 +79,11 @@ impl std::error::Error for ActionStop {}
 pub struct Context {
     pub(crate) subject: Option<Arc<Scope>>,
     pub(crate) persistent: bool,
-    pub(crate) item_subjects: Arc<HashMap<String, Option<Arc<Scope>>>>,
+    pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
     pub(crate) replacement: Option<Replacement>,
     pub(crate) action_replacement: Option<Arc<Mutex<Option<Value>>>>,
+    pub(crate) entry_scope: EntryScope,
+    pub(crate) entry_state: Option<Arc<Value>>,
     request: Arc<Request>,
     arguments: Arc<Map<String, Value>>,
     submit_result: Option<Arc<Value>>,
@@ -74,10 +106,7 @@ pub struct Context {
     /// The state paths of the form's fields with items, which expressions read as their
     /// item keys.
     items: Arc<BTreeSet<String>>,
-    /// The state paths whose values the browser doesn't get, which expressions read as `null`.
-    withheld: Arc<BTreeSet<String>>,
-    /// The declared field paths in a resolved form. Other paths read as `null` in expressions.
-    field_paths: Option<Arc<BTreeSet<String>>>,
+    paths: Option<Arc<BrowserPaths>>,
 }
 
 impl Context {
@@ -89,9 +118,11 @@ impl Context {
         Self {
             subject: None,
             persistent: false,
-            item_subjects: Arc::default(),
+            item_scopes: Arc::default(),
             replacement: None,
             action_replacement: None,
+            entry_scope: EntryScope::default(),
+            entry_state: None,
             request,
             arguments: Arc::default(),
             submit_result: None,
@@ -107,8 +138,7 @@ impl Context {
             memo: Arc::default(),
             disabled: false,
             items: Arc::default(),
-            withheld: Arc::default(),
-            field_paths: None,
+            paths: None,
         }
     }
 
@@ -229,6 +259,11 @@ impl Context {
         }
     }
 
+    pub(crate) fn with_entry_scope(mut self, scope: &EntryScope) -> Self {
+        self.entry_scope = scope.clone();
+        self
+    }
+
     pub(crate) fn writing(&self) -> Self {
         Self {
             replacement: Some(Arc::default()),
@@ -256,14 +291,21 @@ impl Context {
     /// Capture only the collection scope, never its state or the memo holding this tree.
     pub(crate) fn scope(&self) -> impl Fn(&Self) -> Self + Clone + Send + Sync + use<> {
         let subject = self.subject.clone();
+        let defaults = self.entry_scope.clone();
         let container = Arc::clone(&self.container);
         let item = self.item.clone();
         move |context| {
-            let mut scoped = context.at(&container).with_subject(subject.clone());
+            let mut scoped = context
+                .at(&container)
+                .with_subject(subject.clone())
+                .with_entry_scope(&defaults);
             scoped.item.clone_from(&item);
             if let Some(key) = context.item_key() {
-                scoped.item_subjects =
-                    Arc::new(HashMap::from([(key.to_owned(), context.subject.clone())]));
+                let scope = ItemScope {
+                    subject: context.subject.clone(),
+                    defaults: context.entry_scope.clone(),
+                };
+                scoped.item_scopes = Arc::new(HashMap::from([(key.to_owned(), scope)]));
             }
             scoped
         }
@@ -309,29 +351,49 @@ impl Context {
     }
 
     /// The same request and state, for a component inside the container whose state path has
-    /// the levels `container`.
+    /// the levels `container`. Item selectors belong to the item schema, not its components.
     pub(crate) fn at(&self, container: &[String]) -> Self {
         Self {
             container: Arc::from(container),
+            item: None,
             ..self.clone()
         }
     }
 
-    /// The same request and state, in a form whose fields with items are at `items`, and
-    /// whose values at `withheld` the browser doesn't get. When present, `field_paths` limits
-    /// expression reads to declared fields, matching the browser's flat state.
+    /// The same request and state, in a form whose fields with items are at `items`. Once
+    /// resolved, `paths` limits expressions to the browser's fields and rendered item selectors.
     pub(crate) fn with_paths(
         &self,
         items: Arc<BTreeSet<String>>,
-        withheld: Arc<BTreeSet<String>>,
-        field_paths: Option<Arc<BTreeSet<String>>>,
+        paths: Option<Arc<BrowserPaths>>,
     ) -> Self {
         Self {
             items,
-            withheld,
-            field_paths,
+            paths,
             ..self.clone()
         }
+    }
+
+    // The declared fields aren't known yet in schema and visibility callbacks. A preview
+    // must not fall through to raw state or subscribe to an item's identity metadata.
+    pub(crate) fn entry_state_at(&self, path: &str) -> (Value, Option<String>) {
+        let path = relative(&self.container, &[], path);
+        let Some(paths) = &self.paths else {
+            return (Value::Null, None);
+        };
+        if !paths.fields.contains(&path) || self.items.contains(&path) {
+            return (Value::Null, None);
+        }
+
+        let value = if paths.withheld.contains(&path) {
+            Value::Null
+        } else {
+            match self.state.get(&path) {
+                Value::Array(_) | Value::Object(_) => Value::Null,
+                value => value,
+            }
+        };
+        (value, Some(path))
     }
 
     /// The value at the state path `path` relative to the component's container as the browser
@@ -340,13 +402,13 @@ impl Context {
     pub(crate) fn browser_value(&self, path: &str) -> Value {
         let path = relative(&self.container, &[], path);
 
-        if self.withheld.contains(&path)
-            || self
-                .field_paths
-                .as_ref()
-                .is_some_and(|paths| !paths.contains(&path))
-        {
-            return Value::Null;
+        if let Some(paths) = &self.paths {
+            if let Some(selector) = paths.selectors.get(&path) {
+                return selector.read(&self.state);
+            }
+            if paths.withheld.contains(&path) || !paths.fields.contains(&path) {
+                return Value::Null;
+            }
         }
 
         let value = self.state.get(&path);
@@ -419,6 +481,13 @@ impl Context {
     #[must_use]
     pub fn get_string(&self, path: &str) -> Option<String> {
         self.state.get_string(&relative(&self.container, &[], path))
+    }
+
+    /// The resolved state, including any default, in an [`Entry`](crate::infolists::Entry)'s
+    /// presentation and custom props callbacks. Elsewhere this is `null`.
+    #[must_use]
+    pub fn entry_state(&self) -> &Value {
+        self.entry_state.as_deref().unwrap_or(&Value::Null)
     }
 
     /// Sets the value at the state path `path` relative to the component's container, as

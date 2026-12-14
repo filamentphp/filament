@@ -7,9 +7,9 @@ title: Actions
 Give each action a unique local key. Filament turns `viewProjects` into “View projects” unless you override `Label()`:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/schemas"
 
-filament.NewAction("viewProjects").
+schemas.NewAction("viewProjects").
 	Link().
 	URL("/admin/projects")
 ```
@@ -33,15 +33,18 @@ Use `OpenURLInNewTab(true)` with `URL()` to open a new tab. `PostToURL(true)` su
 Give each group a local key. Its schema accepts only actions and other action groups. The following dropdown contains `tools.help` and `tools.home`:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewActionGroup("tools").
+schemas.NewActionGroup("tools").
 	Label("Team tools").
 	Schema([]filament.Component{
-		filament.NewAction("help").
+		schemas.NewAction("help").
 			Icon(filament.HeroiconArrowRight).
 			URL("/help"),
-		filament.NewAction("home").
+		schemas.NewAction("home").
 			URL("/"),
 	})
 ```
@@ -55,9 +58,12 @@ Set `ButtonGroup(true)` to show adjacent buttons instead. You can set the group'
 Place this action inside a form with a `title` field. A writing method runs after pending field hooks and can change the draft without submitting or validating the surrounding form:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewAction("reset-title").
+schemas.NewAction("reset-title").
 	Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
 		ctx.Set("title", "Untitled")
 
@@ -82,11 +88,12 @@ Use `AuthorizeUsing()` to check access on direct requests and each request to mo
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
 	"go.laravel.com/rate"
 )
 
-filament.NewAction("preview").
+schemas.NewAction("preview").
 	AuthorizeUsing(func(ctx *filament.Context) error {
 		return auth.Allow(auth.ID(ctx.Request()) != "")
 	}).
@@ -115,9 +122,12 @@ If the action opens a confirmation or another modal, Filament first sends pendin
 Use `RequiresConfirmation(true)` for a default confirmation. To ask only in certain cases, pass a condition. For example, ask before leaving an unpublished draft:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewAction("leave-editor").
+schemas.NewAction("leave-editor").
 	Color(filament.ColorDanger).
 	URL("/admin/projects").
 	RequiresConfirmation(filament.State("status").Is("draft")).
@@ -144,11 +154,14 @@ Callbacks prepare presentation text in the owner's scope when the server renders
 Pass a fixed component slice or `*Schema` to `Schema()` without an operation to display information with a Close button:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewAction("publishingGuide").
+schemas.NewAction("publishingGuide").
 	Schema([]filament.Component{
-		filament.NewText("Only published articles appear on the site."),
+		schemas.NewText("Only published articles appear on the site."),
 	})
 ```
 
@@ -157,16 +170,20 @@ filament.NewAction("publishingGuide").
 Combine `Schema()` with a writing action to require input. The handler receives the validated, transformed submission as its typed input. It cannot run as a direct method that skips validation. `ctx.Get()`, `ctx.Set()` and the subject address the immediate owner, not the editor:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewAction("editTitle").
+schemas.NewAction("editTitle").
 	FillForm(map[string]any{"title": filament.State("title")}).
 	Schema([]filament.Component{
-		filament.NewTextInput("title").
+		forms.NewTextInput("title").
 			Required(true).
 			MaxLength(80),
 	}).
-	Modal(filament.NewModal().
+	Modal(schemas.NewModal().
 		Lazy(false).
 		UnsavedChangesAlert(true)).
 	SlideOver(true).
@@ -184,13 +201,17 @@ This example copies the surrounding form's current title in the browser when the
 For server-side initialization, replace the map with a callback. It reads a copy of the opening owner's draft and can access `ctx.MountArguments()`. Its result goes through the normal form fill process, including field defaults and `FillUsing()` conversions. Preparation is lazy by default. Keep this callback read-only and authorize access before returning data:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewAction("copyTitle").
+schemas.NewAction("copyTitle").
 	FillForm(func(ctx *filament.Context) (any, error) {
 		return map[string]any{"title": "Copy of " + ctx.String("title")}, nil
 	}).
-	Schema([]filament.Component{filament.NewTextInput("title").Required(true)}).
+	Schema([]filament.Component{forms.NewTextInput("title").Required(true)}).
 	Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (bool, error) {
 		ctx.Set("title", data["title"])
 
@@ -207,13 +228,17 @@ Return a [validation error](../forms/overview#returning-validation-errors-from-t
 Call `ctx.ReplaceAction()` with a sibling action's local key and its opening arguments. For example, collect an email address and replace the editor with a read-only preview:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewActionGroup("tools").
+schemas.NewActionGroup("tools").
 	Schema([]filament.Component{
-		filament.NewAction("invite").
+		schemas.NewAction("invite").
 			Schema([]filament.Component{
-				filament.NewTextInput("email").
+				forms.NewTextInput("email").
 					Email().
 					Required(true),
 			}).
@@ -222,13 +247,13 @@ filament.NewActionGroup("tools").
 
 				return nil, nil
 			})),
-		filament.NewAction("review").
+		schemas.NewAction("review").
 			Trigger(false).
-			Modal(filament.NewModal().
+			Modal(schemas.NewModal().
 				Heading("Invitation preview").
 				Icon(filament.HeroiconEnvelope)).
 			Schema([]filament.Component{
-				filament.NewText("").
+				schemas.NewText("").
 					Content(func(ctx *filament.Context) (string, error) {
 						email, _ := ctx.MountArguments()["email"].(string)
 
@@ -247,21 +272,25 @@ You can request a replacement from an action handler or its `Before()` or `After
 Use `Modal()` with explicit forms for dynamic layouts, independent submissions or persistence. Fields in `Modal.Schema()` must belong to a form. The schema callback reads a copy of the owner draft, without running pending owner hooks during preparation. Capture any owner values you need here:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewAction("edit-title").
-	Modal(filament.NewModal().
+schemas.NewAction("edit-title").
+	Modal(schemas.NewModal().
 		Heading("Edit title").
 		Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			title := ctx.String("title")
 
 			return []filament.Component{
-				filament.NewForm("editor").
+				forms.NewForm("editor").
 					FillUsing(func(*filament.Context) (any, error) {
 						return map[string]any{"title": title}, nil
 					}).
 					Schema([]filament.Component{
-						filament.NewTextInput("title").
+						forms.NewTextInput("title").
 							Required(true),
 					}).
 					SubmitActionLabel(""),
@@ -282,7 +311,7 @@ Form callbacks use their own state and subject. `ctx.MountArguments()` returns a
 
 ### Configuring the dialog
 
-On `NewModal()`, set `Width()` to `"sm"`, `"md"`, `"lg"`, `"xl"`, `"2xl"`, `"4xl"` or `"full"`. Use `Alignment()` with `filament.AlignmentStart`, `filament.AlignmentCenter` or `filament.AlignmentEnd`. Add an `Icon()` or `Eyebrow()` to the header. `SlideOverPosition("start")` changes a slide-over from the end edge to the start edge.
+On `schemas.NewModal()`, set `Width()` to `"sm"`, `"md"`, `"lg"`, `"xl"`, `"2xl"`, `"4xl"` or `"full"`. Use `Alignment()` with `filament.AlignmentStart`, `filament.AlignmentCenter` or `filament.AlignmentEnd`. Add an `Icon()` or `Eyebrow()` to the header. `SlideOverPosition("start")` changes a slide-over from the end edge to the start edge.
 
 Use `StickyHeader(true)` and `StickyFooter(true)` for long content. `CloseButton()`, `CloseByClickingAway()` and `CloseByEscaping()` control dismissal. Keep a keyboard-accessible way to close the dialog, especially when customizing the footer. `Autofocus()` controls initial focus.
 
@@ -295,15 +324,15 @@ The default footer reserves the `submit` key for the primary action, even if you
 The default footer offers Cancel and Confirm for a confirmation, Cancel and Apply for an editor with a handoff, otherwise Close. Use `CancelActionUsing()` and `SubmitActionUsing()` to modify the supplied actions. `ExtraFooterActions()` places additional actions and action groups between them:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/schemas"
 
-filament.NewModal().
-	CancelActionUsing(func(action *filament.Action) *filament.Action {
+schemas.NewModal().
+	CancelActionUsing(func(action *schemas.Action) *schemas.Action {
 		return action.Link()
 	}).
-	ExtraFooterActions(filament.NewAction("preview").
+	ExtraFooterActions(schemas.NewAction("preview").
 		URL("/admin/preview")).
-	SubmitActionUsing(func(action *filament.Action) *filament.Action {
+	SubmitActionUsing(func(action *schemas.Action) *schemas.Action {
 		return action.Label("Save changes")
 	})
 ```
@@ -315,9 +344,9 @@ Return `nil` to remove a control. Filament keeps the local keys `cancel` and `su
 To prepare another entry after success, add a submit action with `CreateAnother()`. The browser resets the form to its opening values except for the listed field paths. Pass `[]string{}` to retain nothing or `nil` to disable the reset. The submitter's arguments override matching opening arguments on apply, separately from validated form data:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/schemas"
 
-filament.NewAction("another").
+schemas.NewAction("another").
 	Label("Invite and add another").
 	Submit().
 	Arguments(map[string]any{"another": true}).
@@ -327,14 +356,17 @@ filament.NewAction("another").
 `Footer()` replaces the entire footer with a component slice or `*Schema` whose actions own their labels. It takes precedence over the extra actions and skips both customization callbacks:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewModal().
+schemas.NewModal().
 	Footer([]filament.Component{
-		filament.NewAction("use-title").
+		schemas.NewAction("use-title").
 			RequiresConfirmation(true).
 			Submit("editor"),
-		filament.NewAction("discard-changes").
+		schemas.NewAction("discard-changes").
 			Close(),
 	})
 ```
@@ -352,9 +384,10 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
-filament.NewAction("capitalize").
+schemas.NewAction("capitalize").
 	ValidateParentForm(true).
 	RequiresConfirmation(true).
 	Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
@@ -391,7 +424,7 @@ Set `OpenFromURL(true)` on the opening action to let `?action=tools.invite` open
 
 <DynamicSetting language="go" methods="OpenFromURL()" expressions="browser" />
 
-A body schema or callback defaults to lazy preparation. `Lazy(false)` includes the content in the owner's response, with no opening arguments, so opening skips the preparation request. It doesn't skip parent validation. Preloading increases the payload and exposes content even while closed. Use lazy preparation for argument-dependent schemas, fresh server reads or fill transformations. `Lazy(true)` also requests preparation for a confirmation without a body. For read-only content, use `Schema()` with `NewText()` and omit the form.
+A body schema or callback defaults to lazy preparation. `Lazy(false)` includes the content in the owner's response, with no opening arguments, so opening skips the preparation request. It doesn't skip parent validation. Preloading increases the payload and exposes content even while closed. Use lazy preparation for argument-dependent schemas, fresh server reads or fill transformations. `Lazy(true)` also requests preparation for a confirmation without a body. For read-only content, use `Schema()` with `schemas.NewText()` and omit the form.
 
 `SlideOver(true)` presents the same modal at the end edge of the screen. Successful submission closes the surface unless you set `CloseAfterSubmit(false)`. A form without persistence keeps its normalized draft without rerunning `FillUsing()`. A form using [model persistence](../forms/persistence) reloads the saved record and related rows, including their new record selectors. To keep editing a newly created record, make sure `RecordUsing()` can select it on the next request.
 
@@ -404,13 +437,16 @@ Dismissal discards the draft; `UnsavedChangesAlert(true)` prompts before discard
 `Surface()` attaches a named modal to a keyed component, field or form. An action's `Modal()` is shorthand for `Surface("modal", ...)` with a built-in trigger. For other owners, [open the surface from your React component](../../../ui/docs/03-custom-components.md#opening-owned-surfaces):
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("History").
+schemas.NewSection("History").
 	Key("history").
-	Surface("details", filament.NewModal().
+	Surface("details", schemas.NewModal().
 		Heading("Revision details").
-		Schema([]filament.Component{filament.NewText("No changes recorded.")}))
+		Schema([]filament.Component{schemas.NewText("No changes recorded.")}))
 ```
 
 Start a surface name with a letter and use ASCII letters, digits, underscores and hyphens. Passing `nil` removes it. The modal's key defaults to the surface name. If you set `Key()`, use a nonempty string. Reserve `footer` for the modal's footer slot, even when using the default controls.

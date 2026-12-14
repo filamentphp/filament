@@ -1,5 +1,5 @@
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
-use filament::schema::{Component, CustomComponent, Section, Text};
+use filament::schemas::{Component, CustomComponent, Section, Text};
 use filament::{Context, Page, Subject};
 use laravel::model::model;
 use laravel::validation::InvalidInput;

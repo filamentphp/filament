@@ -9,19 +9,22 @@ Fields can react to each other as the user edits them: a select's options can fo
 Use an [expression](../schemas/expressions) for a setting that can follow field values in the browser without a request. Use `Live()` when changes need a server callback, dynamic schema or [hook](#running-a-hook-when-a-field-changes):
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
 []filament.Component{
-	filament.NewSelect("country").
-		Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
+	forms.NewSelect("country").
+		Options([]forms.SelectOption{forms.NewSelectOption("fr", "France"), forms.NewSelectOption("gb", "United Kingdom")}).
 		Live(true),
-	filament.NewSelect("city").
-		Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+	forms.NewSelect("city").
+		Options(func(ctx *filament.Context) ([]forms.SelectOption, error) {
 			switch ctx.String("country") {
 			case "gb":
-				return []filament.SelectOption{filament.NewSelectOption("london", "London")}, nil
+				return []forms.SelectOption{forms.NewSelectOption("london", "London")}, nil
 			case "fr":
-				return []filament.SelectOption{filament.NewSelectOption("paris", "Paris")}, nil
+				return []forms.SelectOption{forms.NewSelectOption("paris", "Paris")}, nil
 			}
 
 			return nil, nil
@@ -38,9 +41,9 @@ A field passed `true` to the `Live()` method sends its change to the server at o
 You may send the change when the user leaves the field instead, using the `LiveOnBlur()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("title").
+forms.NewTextInput("title").
 	LiveOnBlur()
 ```
 
@@ -50,10 +53,10 @@ Or wait for another pause in typing, which also delays a chosen value, using the
 import (
 	"time"
 
-	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-filament.NewTextInput("title").
+forms.NewTextInput("title").
 	LiveDebounce(750 * time.Millisecond)
 ```
 
@@ -66,9 +69,10 @@ import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-filament.NewTextInput("title").
+forms.NewTextInput("title").
 	Live(filament.Live{OnBlur: true, Debounce: 750 * time.Millisecond})
 ```
 
@@ -87,10 +91,13 @@ Live configuration resolves when the server renders the field, not on local edit
 You may run a hook on the server after the user changes a field using the `AfterStateUpdated()` method, such as to clear the city when the country changes. It reads and sets values through the [`Context`](overview#field-callbacks):
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewSelect("country").
-	Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
+forms.NewSelect("country").
+	Options([]forms.SelectOption{forms.NewSelectOption("fr", "France"), forms.NewSelectOption("gb", "United Kingdom")}).
 	Live(true).
 	AfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("city", nil)
@@ -114,13 +121,14 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
 func slug(title string) string {
 	return strings.ReplaceAll(strings.ToLower(title), " ", "-")
 }
 
-filament.NewTextInput("title").
+forms.NewTextInput("title").
 	LiveOnBlur().
 	AfterStateUpdated(func(ctx *filament.Context) error {
 		oldTitle, _ := ctx.Old.(string)
@@ -143,12 +151,16 @@ Like the state, it comes from the browser, so use it to compare values, not to a
 You may run a hook after any field inside a [section](../schemas/sections), or a [custom component](../schemas/custom-components#holding-other-components), changes using its `AfterStateUpdated()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("Address").
+schemas.NewSection("Address").
 	Schema([]filament.Component{
-		filament.NewTextInput("street"),
-		filament.NewTextInput("city"),
+		forms.NewTextInput("street"),
+		forms.NewTextInput("city"),
 	}).
 	AfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("verified", false)
@@ -164,14 +176,17 @@ It runs once in a request, however many fields inside it changed, after their ow
 A live change renders the whole form again by default. When only some components read the field's value, you may render only those using the `RendersOnly()` method, passing their keys:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
 []filament.Component{
-	filament.NewSelect("unit").
-		Options([]filament.SelectOption{filament.NewSelectOption("kg", "Kilograms"), filament.NewSelectOption("lb", "Pounds")}).
+	forms.NewSelect("unit").
+		Options([]forms.SelectOption{forms.NewSelectOption("kg", "Kilograms"), forms.NewSelectOption("lb", "Pounds")}).
 		Live(true).
 		RendersOnly([]string{"weight"}),
-	filament.NewTextInput("weight").
+	forms.NewTextInput("weight").
 		Suffix(func(ctx *filament.Context) (string, error) {
 			return ctx.String("unit"), nil
 		}),

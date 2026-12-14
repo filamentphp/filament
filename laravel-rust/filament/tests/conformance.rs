@@ -4,6 +4,8 @@
 #[path = "conformance/actions.rs"]
 mod actions;
 mod common;
+#[path = "conformance/entries.rs"]
+mod entries;
 #[path = "conformance/fill_callbacks.rs"]
 mod fill_callbacks;
 #[path = "conformance/persistence.rs"]
@@ -26,15 +28,16 @@ use std::time::Duration;
 
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
-    Alignment, BoxFuture, Field, FieldBase, Form, InputType, Live, Repeater, ResolvedField, Select,
+    BoxFuture, Field, FieldBase, Form, InputType, Live, Repeater, ResolvedField, Select,
     SelectOption, TextInput,
 };
+use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schema::{
+use filament::schemas::{
     Breakpoint, Component, CustomComponent, Gap, HeadingLevel, Section, Span, Text, TextSize,
     TextWeight, UnorderedList,
 };
-use filament::{Color, Context, Page, Panel, Schema};
+use filament::{Alignment, Color, Context, Page, Panel, Schema};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
@@ -177,6 +180,7 @@ fn fixture() -> Panel {
         dynamic_items(),
         section_slots::page(),
         actions::page(),
+        entries::page(),
         subjects::page(),
         Page::new("numbers").title("Numbers").schema([numbers()]),
         persistence::page(),
@@ -1621,6 +1625,9 @@ fn record_items() -> Page {
                             .disabled(protected_items)
                             .submitted_when_disabled(true)])
                         .into(),
+                    TextEntry::new("status")
+                        .state(when(state("_record").is_filled(), "Existing", "New"))
+                        .into(),
                 ])
                 .into(),
         ],
@@ -2074,8 +2081,15 @@ fn section_collapse() -> Page {
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text
 /// keyed `received`, lists them: each by its path, sorted, with its JSON value.
-fn recording(key: &str, mut schema: Vec<Component>) -> Form {
-    let received = Arc::new(Mutex::new(None::<Value>));
+fn recording(key: &str, schema: Vec<Component>) -> Form {
+    recording_into(key, schema, Arc::default())
+}
+
+fn recording_into(
+    key: &str,
+    mut schema: Vec<Component>,
+    received: Arc<Mutex<Option<Value>>>,
+) -> Form {
     let listed = Arc::clone(&received);
 
     schema.push(
@@ -3509,7 +3523,7 @@ fn nested_submission() -> Form {
     recording(
         "nested_submission",
         vec![
-            Component::from(TextInput::new("show")),
+            Component::from(TextInput::new("show").max_length(3)),
             Repeater::new("rows")
                 .schema([
                     Component::from(TextInput::new("code")),
@@ -3517,7 +3531,10 @@ fn nested_submission() -> Form {
                         .submit_using(|context: Context, value: Value| async move {
                             let code = context.get_string("code").unwrap_or_default();
 
-                            Ok(Value::from(format!("{}/{code}", value.as_str().unwrap_or_default())))
+                            Ok(Value::from(format!(
+                                "{}/{code}",
+                                value.as_str().unwrap_or_default()
+                            )))
                         })
                         .into(),
                     Section::new("Meta")
@@ -3537,7 +3554,9 @@ fn nested_submission() -> Form {
                             Ok(context.get_string("code").as_deref() == Some("keep"))
                         })
                         .submit_using(|_, value: Value| async move {
-                            Ok(Value::from(value.as_str().unwrap_or_default().to_uppercase()))
+                            Ok(Value::from(
+                                value.as_str().unwrap_or_default().to_uppercase(),
+                            ))
                         })
                         .into(),
                 ])
@@ -3546,6 +3565,31 @@ fn nested_submission() -> Form {
                 .hidden(state("show").is_blank())
                 .submitted_when_hidden(true)
                 .schema([TextInput::new("e")])
+                .into(),
+            Repeater::new("teams")
+                .hidden(true)
+                .submitted_when_hidden(true)
+                .schema(|_| async {
+                    Ok(vec![
+                        Component::from(TextInput::new("name")),
+                        TextInput::new("role")
+                            .default("Member")
+                            .submitted(false)
+                            .into(),
+                        Repeater::new("members")
+                            .schema(|_| async { Ok(vec![Component::from(TextInput::new("name"))]) })
+                            .into(),
+                    ])
+                })
+                .into(),
+            TextEntry::new("preview")
+                .state(|context: Context| async move { Ok(context.get("note")) })
+                .into(),
+            TextInput::new("note")
+                .default("Draft")
+                .visible(
+                    |context: Context| async move { Ok(context.get("teams.0.role") == "Member") },
+                )
                 .into(),
             Repeater::new("tags")
                 .submit_using(|_, value: Value| async move {
@@ -3559,7 +3603,10 @@ fn nested_submission() -> Form {
         ],
     )
     .fill_using(|_| async {
-        Ok(json!({ "rows": [{ "code": "keep", "locked": "first" }, { "code": "drop", "locked": "second" }] }))
+        Ok(json!({
+            "rows": [{ "code": "keep", "locked": "first" }, { "code": "drop", "locked": "second" }],
+            "teams": [{ "name": "Engineering", "members": [{ "name": "Ada" }] }]
+        }))
     })
 }
 

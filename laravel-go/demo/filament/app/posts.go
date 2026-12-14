@@ -5,6 +5,8 @@ import (
 	"strconv"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
 	"go.laravel.com/model"
 
@@ -13,7 +15,7 @@ import (
 
 func posts() *filament.Page {
 	return filament.NewPage("posts").Title("Post editor").Schema([]filament.Component{
-		filament.NewSection("Your post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+		schemas.NewSection("Your post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			user := models.CurrentUser(ctx)
 			continuation := "post_editor." + strconv.FormatInt(user.ID, 10)
 			persistence := filament.NewModelPersistence[models.Post]().
@@ -50,12 +52,12 @@ func posts() *filament.Page {
 			}
 
 			return []filament.Component{
-				filament.NewForm("post").Persistence(persistence).
+				forms.NewForm("post").Persistence(persistence).
 					SubmitActionLabel("Save post").
 					Schema([]filament.Component{
-						filament.NewTextInput("headline").Attribute("title").Required(true).MaxLength(255),
-						filament.NewTextInput("body"),
-						filament.NewText("New post").Content(func(ctx *filament.Context) (string, error) {
+						forms.NewTextInput("headline").Attribute("title").Required(true).MaxLength(255),
+						forms.NewTextInput("body"),
+						schemas.NewText("New post").Content(func(ctx *filament.Context) (string, error) {
 							post, err := ctx.Subject[models.Post]()
 							if err != nil || post == nil {
 								return "No post has been created yet.", err
@@ -63,10 +65,10 @@ func posts() *filament.Page {
 
 							return fmt.Sprintf("Editing post %d", post.ID), nil
 						}),
-						filament.NewRepeater("notes").
+						forms.NewRepeater("notes").
 							Relationship[models.Post]("Notes", filament.NewModelPersistence[models.PostNote]().OrderColumn("position")).
 							Schema([]filament.Component{
-								filament.NewTextInput("body").Label("Note").Required(true),
+								forms.NewTextInput("body").Label("Note").Required(true),
 							}),
 					}),
 			}, nil

@@ -129,7 +129,18 @@ async fn the_site_address_follows_the_name_until_customized(app: Application) {
         .await
         .assert_ok()
         .assert_json_path("state.slug", "acme-cafe")
-        .assert_json_path("schema.3.props.content", "Preview: Acme Café");
+        .assert_json_path("schema.3.props.label", "Preview")
+        .assert_json_path("schema.3.props.state", "Acme Café")
+        .assert_json_path("schema.3.props.placeholder", "Your site")
+        .assert_json_path("schema.3.expressions.state.entryState.0.state", "site_name")
+        .assert_json_path(
+            "schema.4.props.state",
+            "Customers can contact you by email.",
+        )
+        .assert_json_path(
+            "schema.4.props.placeholder",
+            "Add a phone number so customers can reach you.",
+        );
     app.post("/admin/site")
         .json(rename("custom"))
         .await
@@ -180,5 +191,10 @@ async fn site_settings_validate_the_name_and_address_and_allow_phone_only_suppor
         .equals(
             "page.schema.0.schema.0.props.state.support_phone",
             "1234567890",
+        )
+        .equals("page.schema.0.schema.0.schema.4.props.state", json!(null))
+        .equals(
+            "page.schema.0.schema.0.schema.4.props.placeholder",
+            "Customers can contact you by phone.",
         );
 }

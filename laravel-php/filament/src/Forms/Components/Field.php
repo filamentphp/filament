@@ -7,8 +7,9 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Concerns\HasItemLimit;
 use Filament\Schema;
-use Filament\Schema\Components\Component;
-use Filament\Schema\Slot;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Concerns\HasName;
+use Filament\Schemas\Slot;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
@@ -17,6 +18,7 @@ use stdClass;
 abstract class Field extends Component
 {
     use HasItemLimit;
+    use HasName;
 
     public const DEFAULT_ITEM_LIMIT = 100;
 
@@ -131,16 +133,6 @@ abstract class Field extends Component
         $this->key = $name;
     }
 
-    public static function make(string $name): static
-    {
-        return app(static::class, ['name' => $name]);
-    }
-
-    public function getName(): string
-    {
-        return $this->name;
-    }
-
     public function statePath(string $path): static
     {
         if ($path !== '') {
@@ -160,7 +152,7 @@ abstract class Field extends Component
 
     public function getLabel(Context $context): string
     {
-        return $this->evaluate($this->label, $context) ?? Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab(Str::afterLast($this->getName(), '.'))));
+        return $this->evaluate($this->label, $context) ?? static::generateDefaultLabel($this->getName());
     }
 
     protected static function formatLabelForSentence(string $label): string
@@ -215,7 +207,7 @@ abstract class Field extends Component
 
     public function fillValue(Context $context, mixed $value): mixed
     {
-        $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['value' => $value]);
+        $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['state' => $value]);
 
         if (($name = $this->getSimpleItem()) !== null) {
             $value = $value instanceof stdClass ? (array) $value : $value;
@@ -267,6 +259,12 @@ abstract class Field extends Component
         return $this->evaluateBoolean($this->isSubmittedWhenHidden, $context);
     }
 
+    /** @internal */
+    public function maySubmitWhenHidden(): bool
+    {
+        return $this->isSubmittedWhenHidden !== false;
+    }
+
     /** @param bool | Expression<bool> | Closure $condition */
     public function submittedWhenDisabled(bool | Expression | Closure $condition = true): static
     {
@@ -294,7 +292,7 @@ abstract class Field extends Component
 
     public function submitValue(Context $context, mixed $value): mixed
     {
-        return $this->submitUsing === null ? $value : $this->evaluate($this->submitUsing, $context, ['value' => $value]);
+        return $this->submitUsing === null ? $value : $this->evaluate($this->submitUsing, $context, ['state' => $value]);
     }
 
     public function toBrowser(Context $context, mixed $value): mixed

@@ -4,7 +4,7 @@ mod common;
 
 use filament::Context;
 use filament::forms::{Form, InputType, TextInput};
-use filament::schema::Component;
+use filament::schemas::Component;
 use laravel::testing::prelude::*;
 
 use common::{METHODS, PAGE, Submission, Submitted};

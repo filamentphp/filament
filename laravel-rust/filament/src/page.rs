@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::context::ActionStop;
 use crate::forms::FormState;
 use crate::panel::MethodRequest;
-use crate::schema::{Dispatch, MethodMode, Node, SchemaLayout};
+use crate::schemas::{Dispatch, MethodMode, Node, SchemaLayout};
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema};
 
@@ -57,7 +57,7 @@ impl Page {
     pub(crate) async fn props(&self, url: &str, context: &Context) -> laravel::Result<PageProps> {
         let empty = FormState::default();
         let tree = tree::resolve(
-            &self.schema.components,
+            &self.schema,
             &[],
             &[],
             Mode::Live {
@@ -83,7 +83,7 @@ impl Page {
     /// which a request or a partial render couldn't tell apart. Components that only a
     /// `schema()` callback returns aren't checked.
     pub(crate) async fn problems(&self) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema.components, &[], &[], Mode::Static).await?;
+        let tree = tree::resolve(&self.schema, &[], &[], Mode::Static).await?;
         Self::tree_problems(&tree).await
     }
 
@@ -134,7 +134,7 @@ impl Page {
     ) -> laravel::Result<Option<Value>> {
         let empty = FormState::default();
         let tree = tree::resolve(
-            &self.schema.components,
+            &self.schema,
             &[],
             &[],
             Mode::Live {

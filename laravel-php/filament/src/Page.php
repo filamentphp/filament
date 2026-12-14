@@ -3,9 +3,9 @@
 namespace Filament;
 
 use Filament\Forms\Components\Form;
-use Filament\Forms\State;
-use Filament\Schema\Components\Component;
-use Filament\Schema\Tree;
+use Filament\Forms\FormState;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Tree;
 use Illuminate\Support\Str;
 
 class Page
@@ -63,7 +63,7 @@ class Page
      */
     public function call(Context $context, array $request): array
     {
-        $state = new State;
+        $state = new FormState;
         $tree = new Tree($this->getSchema(), $context, $state);
 
         $entry = $tree->formFor($request['component']);

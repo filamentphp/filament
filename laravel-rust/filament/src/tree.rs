@@ -13,17 +13,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
 
-use crate::Context;
+use crate::context::{BrowserPaths, ItemScope, ItemSelector};
 #[cfg(feature = "database")]
 use crate::forms::get_path;
 use crate::forms::{
     AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component,
-    item_keys, keyed_items,
+    item_keys, join, keyed_items,
 };
-use crate::schema::{
+use crate::infolists::EntryScope;
+use crate::schemas::{
     Component, CustomComponent, Inner, Method, Node, NodeProps, Responsive, SchemaLayout, Surfaces,
 };
 use crate::subject::{Scope, Subjects};
+use crate::{Context, Schema};
 
 /// How a walk finds the components inside others.
 #[derive(Clone, Copy)]
@@ -44,12 +46,13 @@ pub(crate) enum Mode<'a> {
 /// One component of a [`Tree`], or one repeater item.
 pub(crate) struct Entry {
     pub(crate) subject: Option<Arc<Scope>>,
-    item_subjects: Arc<HashMap<String, Option<Arc<Scope>>>>,
+    pub(crate) defaults: EntryScope,
+    item_scopes: Arc<HashMap<String, ItemScope>>,
     /// The component, or `None` for a repeater item.
     pub(crate) component: Option<Component>,
     /// A repeater item's key.
     pub(crate) item: Option<String>,
-    item_scope: Option<(String, usize)>,
+    item_scope: Option<Arc<(String, usize)>>,
     /// The absolute key, or `None` for a component without a key.
     pub(crate) key: Option<String>,
     /// The levels of the absolute key of the keyed components around it, which its relative
@@ -70,6 +73,8 @@ pub(crate) struct Entry {
     schema_layout: SchemaLayout,
     /// Whether the components inside it come from a `schema()` callback.
     pub(crate) dynamic: bool,
+    /// Whether this collection or one around it could opt into submission while hidden.
+    pub(crate) may_submit_when_hidden: bool,
     // Construction lacks settled item paths, so final withholding evaluates
     // visibility separately with its complete expression context.
     hidden_by_closure: Option<((usize, u64), bool)>,
@@ -87,7 +92,8 @@ impl Entry {
     ) -> Self {
         Self {
             subject: None,
-            item_subjects: Arc::default(),
+            defaults: EntryScope::default(),
+            item_scopes: Arc::default(),
             component: component.cloned(),
             item: None,
             item_scope: None,
@@ -100,8 +106,22 @@ impl Entry {
             children: Vec::new(),
             schema_layout: SchemaLayout::default(),
             dynamic: false,
+            may_submit_when_hidden: false,
             hidden_by_closure: None,
         }
+    }
+
+    fn context(&self, context: &Context) -> Context {
+        let context = context
+            .at(&self.container)
+            .with_subject(self.subject.clone())
+            .with_entry_scope(&self.defaults);
+        if let Some((key, index)) = self.item_scope.as_deref()
+            && matches!(self.component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.uses_item_context)
+        {
+            return context.with_item(key, *index);
+        }
+        context
     }
 
     /// Only an owned relationship changes a persistent record's scope. A layout's
@@ -130,27 +150,20 @@ impl Entry {
     ) -> laravel::Result<()> {
         let (setting, own_key) = match &*component.0 {
             Inner::Node(node) => (
-                node.subject.as_ref(),
+                node.subject_binding(),
                 node.key.as_deref().unwrap_or_default(),
             ),
             Inner::Field(field) => (field.base().subject.as_ref(), field.key()),
             Inner::Form(_) => (None, ""),
-        };
-        #[cfg(feature = "database")]
-        let setting = match &*component.0 {
-            Inner::Node(node) => node
-                .relationship
-                .as_ref()
-                .map(|relationship| &relationship.subject)
-                .or(setting),
-            _ => setting,
         };
         self.subject = match setting {
             Some(subject) => {
                 let context = context
                     .at(&self.container)
                     .with_state(values.snapshot())
-                    .with_subject(inherited);
+                    .with_subject(inherited)
+                    .with_entry_scope(&self.defaults);
+                self.defaults.subject_path = None;
                 subject
                     .context(
                         &context,
@@ -212,16 +225,6 @@ impl Entry {
             .or_else(|| self.methods().remove(name))
     }
 
-    fn scoped(&self, context: &Context) -> Context {
-        let context = context
-            .at(&self.container)
-            .with_subject(self.subject.clone());
-        match &self.item_scope {
-            Some((key, index)) => context.with_item(key, *index),
-            None => context,
-        }
-    }
-
     fn field_slots(
         &self,
         field: &dyn Field,
@@ -231,7 +234,7 @@ impl Entry {
         match mode {
             Mode::Static => Vec::new(),
             Mode::Live { context, state, .. } => {
-                field.slots(&self.scoped(context).with_state(state.snapshot()), item)
+                field.slots(&self.context(context).with_state(state.snapshot()), item)
             }
         }
     }
@@ -332,13 +335,10 @@ pub(crate) struct Tree {
     by_key: HashMap<String, usize>,
     /// The fields at each state path, in definition order.
     by_path: HashMap<String, Vec<usize>>,
-    field_paths: Arc<BTreeSet<String>>,
+    pub(crate) paths: Arc<BrowserPaths>,
     /// The state paths of the fields with items, which expressions read as the browser holds
     /// them: their item keys in order.
     items: Arc<BTreeSet<String>>,
-    /// The state paths whose values the browser doesn't get for `values`, as
-    /// [`Tree::path_withheld`] says, which expressions read as `null`.
-    withheld: Arc<BTreeSet<String>>,
     /// What each `hidden()` closure returned for `values`, by entry, so working out the
     /// withheld paths doesn't run them again.
     hidden_by_closure: HashMap<usize, bool>,
@@ -348,25 +348,31 @@ impl Tree {
     /// The context for the component at `index`, inside its container, which reads the values
     /// of fields with items, and those the browser doesn't get, as expressions do.
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
-        let mut context = self.root(&self.entries[index].scoped(context));
-        context.item_subjects = Arc::clone(&self.entries[index].item_subjects);
+        let entry = &self.entries[index];
+        let mut context = self.root(&entry.context(context));
+        if let (Some(item), Some(parent)) = (&entry.item, entry.parent) {
+            // The item entry retains its owned record for persistence. Guards use the
+            // item schema's subject, just as they do when called by a repeater method.
+            context
+                .subject
+                .clone_from(&self.entries[parent].item_scopes[item].subject);
+        }
+        context.item_scopes = Arc::clone(&entry.item_scopes);
         context
     }
 
     #[cfg(feature = "database")]
     pub(crate) fn at_owner(&self, context: &Context, index: usize) -> Context {
+        // Loading a missing relationship can itself change which fields are available.
         self.at(context, index)
+            .with_paths(Arc::clone(&self.items), None)
             .with_subject(self.entries[index].owner(&self.entries, context))
     }
 
     /// The context for the form's own settings, which reads the values of fields with items,
     /// and those the browser doesn't get, as expressions do.
     pub(crate) fn root(&self, context: &Context) -> Context {
-        context.with_paths(
-            Arc::clone(&self.items),
-            Arc::clone(&self.withheld),
-            Some(Arc::clone(&self.field_paths)),
-        )
+        context.with_paths(Arc::clone(&self.items), Some(Arc::clone(&self.paths)))
     }
 
     /// Freezes write decisions before projection or submission transforms can lose helpers
@@ -647,11 +653,10 @@ impl Tree {
             OwnFlags {
                 hidden: match self.hidden_by_closure.get(&index) {
                     Some(hidden) if remembered => *hidden,
-                    // A closure runs without the withheld paths, as [`withheld`] runs it, since
+                    // A closure runs without the withheld paths, as `browser_paths()` runs it, since
                     // they depend on it. An expression reads them as the browser does.
                     _ if !hidden.is_expression() => {
-                        let without =
-                            context.with_paths(Arc::clone(&self.items), Arc::default(), None);
+                        let without = context.with_paths(Arc::clone(&self.items), None);
                         hidden.resolve_in(&without, state).await?
                     }
                     _ => hidden.resolve_in(&context, state).await?,
@@ -698,12 +703,10 @@ impl Tree {
             } else if let Some(hidden) = self.hidden_by_closure.get(&index) {
                 *hidden
             } else {
-                let here = self.at(context, index).with_paths(
-                    Arc::clone(&self.items),
-                    Arc::default(),
-                    None,
-                );
-                prop.resolve_in(&here, state).await?
+                let without = self
+                    .at(context, index)
+                    .with_paths(Arc::clone(&self.items), None);
+                prop.resolve_in(&without, state).await?
             };
             if own {
                 hidden.insert(index);
@@ -933,6 +936,7 @@ impl Tree {
                     })?;
                 let inside = at
                     .at(&[entry.container.as_slice(), std::slice::from_ref(&item)].concat())
+                    .with_item(&item, entry.item_scope.as_ref().expect("item scope").1)
                     .with_state(state.snapshot());
                 let mut props = field.item_props(&inside).await?;
                 props.values.insert("item".to_owned(), json!(item));
@@ -984,9 +988,8 @@ impl Tree {
                         }
                     };
 
-                    if let Some(disabled) = props.get_mut("disabled") {
-                        *disabled = Value::Bool(own.disabled || inherited.disabled);
-                        expressions.remove("disabled");
+                    if node.renders_disabled {
+                        props.insert("disabled".to_owned(), Value::Bool(own.disabled || inherited.disabled));
                         if let Some(expression) = inherited.disabled_expression(&own) {
                             expressions.insert("disabled".to_owned(), expression);
                         }
@@ -1036,21 +1039,112 @@ impl Tree {
 type WalkFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<()>> + Send + 'f>>;
 type RenderFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<Node>> + Send + 'f>>;
 
-/// Resolves `components`, inside components whose absolute key has the levels `keys` and whose
+/// Slots and the body share one sibling order, but only the body inherits its schema's settings.
+pub(crate) struct Children<'a> {
+    slots: &'a [Component],
+    body: &'a Schema,
+    inherited: EntryScope,
+    defaults: EntryScope,
+    may_submit_when_hidden: bool,
+}
+
+impl<'a> Children<'a> {
+    pub(crate) fn new(
+        slots: &'a [Component],
+        schema: &'a Schema,
+        inherited: &EntryScope,
+        may_submit_when_hidden: bool,
+    ) -> Self {
+        Self {
+            slots,
+            body: schema,
+            inherited: inherited.clone(),
+            defaults: schema.entry_scope(inherited),
+            may_submit_when_hidden,
+        }
+    }
+
+    async fn subjects(
+        &self,
+        entries: &mut [Entry],
+        parent: Option<usize>,
+        keys: &[String],
+        state: &[String],
+        mode: Mode<'_>,
+    ) -> laravel::Result<(Option<Arc<Scope>>, Option<Arc<Scope>>)> {
+        let Mode::Live {
+            context,
+            state: values,
+            ..
+        } = mode
+        else {
+            return Ok((None, None));
+        };
+        let owner = parent.map(|parent| &entries[parent]);
+        let inherited = owner
+            .map_or(&context.subject, |entry| &entry.subject)
+            .clone();
+        let item = owner.and_then(|entry| entry.item.as_ref().zip(entry.parent));
+        let body = if let Some(subject) = &self.body.subject {
+            // Persistence resolves a retained item schema as the root of its own tree.
+            let selector = match owner {
+                None => context.item_key().zip(context.item_index()),
+                Some(_) => {
+                    item.map(|(key, field)| (key.as_str(), entries[field].item_scopes.len()))
+                }
+            };
+            let mut context = context
+                .at(state)
+                .with_state(values.snapshot())
+                .with_subject(inherited.clone())
+                .with_entry_scope(&self.inherited);
+            if let Some((key, index)) = selector {
+                context = context.with_item(key, index);
+            }
+            let location = owner.map_or("", |entry| entry.location.as_str());
+            subject
+                .context(&context, &format!("schema/{}/{location}", keys.join(".")))
+                .await?
+                .subject
+        } else {
+            inherited.clone()
+        };
+
+        if let Some((item, field)) = item {
+            let item = item.clone();
+            let scope = ItemScope {
+                subject: body.clone(),
+                defaults: self.defaults.clone(),
+            };
+            Arc::make_mut(&mut entries[field].item_scopes).insert(item, scope);
+        }
+
+        Ok((inherited, body))
+    }
+}
+
+impl<'a> From<&'a Schema> for Children<'a> {
+    fn from(schema: &'a Schema) -> Self {
+        Self::new(&[], schema, &EntryScope::default(), false)
+    }
+}
+
+/// Resolves `children`, inside components whose absolute key has the levels `keys` and whose
 /// state path has the levels `state`.
-pub(crate) async fn resolve(
-    components: &[Component],
+pub(crate) async fn resolve<'a>(
+    children: impl Into<Children<'a>>,
     keys: &[String],
     state: &[String],
     mode: Mode<'_>,
 ) -> laravel::Result<Tree> {
+    let children = children.into();
     let mut entries = Vec::new();
     let values = match mode {
         Mode::Live { state: values, .. } => {
-            settle(&mut entries, components, keys, state, values, mode).await?
+            settle(&mut entries, &children, keys, state, values, mode).await?
         }
         Mode::Static => {
-            walk(&mut entries, components, keys, state, None, mode).await?;
+            walk(&mut entries, &children, keys, state, None, mode).await?;
             Arc::default()
         }
     };
@@ -1114,9 +1208,9 @@ pub(crate) async fn resolve(
         }
     }
 
-    let (withheld, hidden_by_closure) = match mode {
+    let (paths, hidden_by_closure) = match mode {
         Mode::Live { context, state, .. } => {
-            withheld(&entries, &by_path, &items, context, state).await?
+            browser_paths(&entries, &by_path, &items, context, state).await?
         }
         Mode::Static => Default::default(),
     };
@@ -1131,25 +1225,22 @@ pub(crate) async fn resolve(
         root_keys: keys.to_vec(),
         roots,
         by_key,
-        field_paths: Arc::new(by_path.keys().cloned().collect()),
         by_path,
+        paths: Arc::new(paths),
         items: Arc::new(items),
-        withheld: Arc::new(withheld),
         hidden_by_closure,
     })
 }
 
-/// The state paths of `entries` whose values the browser doesn't get for `state`: those where
-/// every field is hidden by a fixed value or a closure, by itself or with a component around
-/// it, and what each `hidden()` closure returned, by entry. A closure reads the state without
-/// expressions, so this needs none of the withheld paths.
-async fn withheld(
+/// The form's field paths, those withheld from the browser, the selectors of rendered items
+/// and what each `hidden()` closure returned, by entry.
+async fn browser_paths(
     entries: &[Entry],
     by_path: &HashMap<String, Vec<usize>>,
     items: &BTreeSet<String>,
     context: &Context,
     state: &FormState,
-) -> laravel::Result<(BTreeSet<String>, HashMap<usize, bool>)> {
+) -> laravel::Result<(BrowserPaths, HashMap<usize, bool>)> {
     // A tree without fields, such as a page's, withholds nothing, so its components'
     // `hidden()` closures don't run for it.
     if by_path.is_empty() {
@@ -1159,6 +1250,7 @@ async fn withheld(
     let items = Arc::new(items.clone());
     let mut hidden = vec![false; entries.len()];
     let mut by_closure = HashMap::new();
+    let mut selectors = BTreeMap::new();
 
     // Each entry comes after the components around it.
     for (index, entry) in entries.iter().enumerate() {
@@ -1173,10 +1265,7 @@ async fn withheld(
                 if let Some(fixed) = prop.value() {
                     *fixed
                 } else {
-                    let at =
-                        entry
-                            .scoped(context)
-                            .with_paths(Arc::clone(&items), Arc::default(), None);
+                    let at = entry.context(context).with_paths(Arc::clone(&items), None);
                     let resolved = prop.resolve_in(&at, state).await?;
                     by_closure.insert(index, resolved);
                     resolved
@@ -1186,6 +1275,23 @@ async fn withheld(
         };
 
         hidden[index] = own || entry.parent.is_some_and(|parent| hidden[parent]);
+
+        if !hidden[index]
+            && entry.item.is_some()
+            && let Some(path) = &entry.path
+            && let Some(identity) = entry
+                .parent
+                .and_then(|parent| entries[parent].field())
+                .and_then(Field::item_identity)
+        {
+            selectors.insert(
+                format!("{path}.{identity}"),
+                ItemSelector {
+                    item_path: path.clone(),
+                    identity: identity.to_owned(),
+                },
+            );
+        }
     }
 
     let withheld = by_path
@@ -1194,7 +1300,13 @@ async fn withheld(
         .map(|(path, _)| path.clone())
         .collect();
 
-    Ok((withheld, by_closure))
+    let paths = BrowserPaths {
+        fields: by_path.keys().cloned().collect(),
+        withheld,
+        selectors,
+    };
+
+    Ok((paths, by_closure))
 }
 
 /// Walks the components into `entries` and returns the values they were walked for. A walk
@@ -1203,7 +1315,7 @@ async fn withheld(
 /// components that hold more.
 async fn settle(
     entries: &mut Vec<Entry>,
-    components: &[Component],
+    children: &Children<'_>,
     keys: &[String],
     state: &[String],
     values: &FormState,
@@ -1213,7 +1325,7 @@ async fn settle(
 
     for _ in 0..RESOLVE_LIMIT {
         entries.clear();
-        walk(entries, components, keys, state, None, mode).await?;
+        walk(entries, children, keys, state, None, mode).await?;
 
         if values.holds(&before) {
             return Ok(before);
@@ -1248,7 +1360,7 @@ fn push(entries: &mut Vec<Entry>, mut entry: Entry) -> usize {
     let index = entries.len();
 
     if let Some(parent) = entry.parent {
-        if entry.item_scope.is_none() {
+        if entry.field().is_none() && entry.item_scope.is_none() {
             entry.item_scope.clone_from(&entries[parent].item_scope);
         }
         entries[parent].children.push(index);
@@ -1260,14 +1372,22 @@ fn push(entries: &mut Vec<Entry>, mut entry: Entry) -> usize {
 
 fn walk<'f>(
     entries: &'f mut Vec<Entry>,
-    components: &'f [Component],
+    children: &'f Children<'_>,
     keys: &'f [String],
     state: &'f [String],
     parent: Option<usize>,
     mode: Mode<'f>,
 ) -> WalkFuture<'f> {
     Box::pin(async move {
-        for (position, component) in components.iter().enumerate() {
+        let (inherited, body) = children
+            .subjects(entries, parent, keys, state, mode)
+            .await?;
+        for (position, component) in children
+            .slots
+            .iter()
+            .chain(children.body.components.iter())
+            .enumerate()
+        {
             let location = match parent {
                 // A collection's slot at position zero and its item keyed `0` are distinct.
                 Some(parent) if entries[parent].field().is_some() => {
@@ -1291,6 +1411,15 @@ fn walk<'f>(
             check_relationship(entries, component, parent)?;
 
             let mut here = Entry::new(Some(component), keys, state, location.clone(), parent);
+            here.may_submit_when_hidden = children.may_submit_when_hidden;
+            // Item actions use the resolved item's subject and defaults, just like its guards.
+            let slot = position < children.slots.len()
+                && parent.is_none_or(|parent| entries[parent].item.is_none());
+            here.defaults = if slot {
+                children.inherited.clone()
+            } else {
+                children.defaults.clone()
+            };
 
             if let Mode::Live {
                 context,
@@ -1298,10 +1427,11 @@ fn walk<'f>(
                 ..
             } = mode
             {
-                let inherited = parent.map_or_else(
-                    || context.subject.clone(),
-                    |parent| entries[parent].subject.clone(),
-                );
+                let inherited = if slot {
+                    inherited.clone()
+                } else {
+                    body.clone()
+                };
                 #[cfg(feature = "database")]
                 let inherited = if context.persistent
                     && matches!(&*component.0, Inner::Node(node) if node.relationship.is_some())
@@ -1335,7 +1465,7 @@ fn walk<'f>(
                     if matches!(mode, Mode::Static) {
                         walk(
                             entries,
-                            &form.schema.components,
+                            &Children::from(&form.schema),
                             &inner_keys,
                             &[],
                             Some(index),
@@ -1425,43 +1555,36 @@ async fn walk_node(
 
     let schema = match (node.schema.value(), mode) {
         (Some(schema), _) => schema.clone(),
+        (None, Mode::Static) => Schema::default(),
+        (None, _) if hidden_while_resolving(entries, index, mode).await? => Schema::default(),
         (
             None,
             Mode::Live {
                 context,
                 state: values,
-                discover_hidden_schemas,
-                schemas_hidden,
+                ..
             },
         ) => {
-            if !discover_hidden_schemas
-                && (schemas_hidden
-                    || hidden_while_resolving(entries, index, context, values).await?)
-            {
-                crate::schema::Schema::default()
-            } else {
-                node.schema
-                    .resolve_in(&entries[index].scoped(context), values)
-                    .await?
-            }
+            node.schema
+                .resolve_in(&entries[index].context(context), values)
+                .await?
         }
-        (None, Mode::Static) => crate::schema::Schema::default(),
     };
-    entries[index].schema_layout = schema.layout;
-    if node.slots.is_empty() {
-        return walk(
-            entries,
-            &schema.components,
-            &inner_keys,
-            &inner_state,
-            Some(index),
-            mode,
-        )
-        .await;
+    entries[index].schema_layout = schema.layout.clone();
+    let mut inherited = entries[index].defaults.clone();
+    if let Some(path) = state_path
+        && entries[index].subject.is_some()
+        && node.subject_binding().is_none()
+    {
+        inherited.subject_path =
+            Some(join(inherited.subject_path.as_deref().unwrap_or_default(), path).into());
     }
-
-    let mut children = node.slots.clone();
-    children.extend(schema.components.iter().cloned());
+    let children = Children::new(
+        &node.slots,
+        &schema,
+        &inherited,
+        entries[index].may_submit_when_hidden,
+    );
     walk(
         entries,
         &children,
@@ -1476,9 +1599,21 @@ async fn walk_node(
 async fn hidden_while_resolving(
     entries: &mut [Entry],
     index: usize,
-    context: &Context,
-    state: &FormState,
+    mode: Mode<'_>,
 ) -> laravel::Result<bool> {
+    let Mode::Live {
+        context,
+        state,
+        discover_hidden_schemas: false,
+        schemas_hidden,
+    } = mode
+    else {
+        return Ok(false);
+    };
+    if schemas_hidden {
+        return Ok(true);
+    }
+
     let mut current = Some(index);
 
     while let Some(index) = current {
@@ -1492,16 +1627,7 @@ async fn hidden_while_resolving(
             let version = state.version();
             let resolved = match entry.hidden_by_closure {
                 Some((cached, hidden)) if cached == version => hidden,
-                _ => {
-                    hidden
-                        .resolve_in(
-                            &context
-                                .at(&entry.container)
-                                .with_subject(entry.subject.clone()),
-                            state,
-                        )
-                        .await?
-                }
+                _ => hidden.resolve_in(&entry.context(context), state).await?,
             };
             entries[index].hidden_by_closure = Some((version, resolved));
             if resolved {
@@ -1539,7 +1665,14 @@ async fn walk_field(
     if field.item_schema().is_some() {
         let slots = entries[index].field_slots(field, mode, None);
         if !slots.is_empty() {
-            walk(entries, &slots, &keys, &state, Some(index), mode).await?;
+            let body = Schema::default();
+            let children = Children::new(
+                &slots,
+                &body,
+                &entries[index].defaults,
+                entries[index].may_submit_when_hidden,
+            );
+            walk(entries, &children, &keys, &state, Some(index), mode).await?;
         }
     }
     walk_items(entries, index, field, &keys, &state, mode).await
@@ -1550,7 +1683,7 @@ async fn walk_items(
     index: usize,
     field: &dyn Field,
     keys: &[String],
-    state: &[String],
+    path: &[String],
     mode: Mode<'_>,
 ) -> laravel::Result<()> {
     let Some(schema) = field.item_schema() else {
@@ -1559,26 +1692,32 @@ async fn walk_items(
 
     let dynamic = schema.value().is_none();
     entries[index].dynamic = dynamic;
+    entries[index].may_submit_when_hidden |=
+        field.base().submitted_when_hidden.value() != Some(&false);
     let location = entries[index].location.clone();
     let items: Vec<String> = match mode {
         Mode::Static => vec!["*".to_owned()],
-        Mode::Live { state: values, .. } => live_items(values, &state.join(".")),
+        Mode::Live { state, .. } => live_items(state, &path.join(".")),
     };
+    // An opt-in needs the same protected fields during fill, updates and submission.
+    let hidden = dynamic
+        && !items.is_empty()
+        && hidden_while_resolving(entries, index, mode).await?
+        && !entries[index].may_submit_when_hidden;
 
     let count = items.len();
+    // Browser item keys identify form state, never a branch of a subject.
+    let mut inherited = entries[index].defaults.clone();
+    if field.base().has_relationship() {
+        inherited.subject_path = None;
+    }
     for (position, item) in items.into_iter().enumerate() {
         let item_keys = with(keys, &item);
-        let item_state = with(state, &item);
+        let item_state = with(path, &item);
         let subject = entries[index].subject.clone();
         #[cfg(feature = "database")]
-        let subject = if let (
-            Some(relationship),
-            Mode::Live {
-                context,
-                state: values,
-                ..
-            },
-        ) = (&field.base().relationship, mode)
+        let subject = if let (Some(relationship), Mode::Live { context, state, .. }) =
+            (&field.base().relationship, mode)
         {
             let owner = if context.persistent {
                 entries[index].owner(entries, context)
@@ -1590,7 +1729,8 @@ async fn walk_items(
                 .context(
                     &context
                         .at(&item_state)
-                        .with_state(values.snapshot())
+                        .with_state(state.snapshot())
+                        .with_entry_scope(&entries[index].defaults)
                         .with_subject(owner),
                     &format!("relationship/{}/{location}/{item}", keys.join(".")),
                 )
@@ -1602,49 +1742,44 @@ async fn walk_items(
         let schema = match (schema.value(), mode) {
             (Some(schema), _) => schema.clone(),
             (None, Mode::Static) => continue,
-            (
-                None,
-                Mode::Live {
-                    context,
-                    state: values,
-                    ..
-                },
-            ) => {
+            (None, _) if hidden => Schema::default(),
+            (None, Mode::Live { context, state, .. }) => {
                 schema
                     .resolve_in(
                         &context
                             .at(&item_state)
                             .with_subject(subject.clone())
+                            .with_entry_scope(&inherited)
                             .with_item(&item, position),
-                        values,
+                        state,
                     )
                     .await?
             }
         };
-        Arc::make_mut(&mut entries[index].item_subjects).insert(item.clone(), subject.clone());
+        let slots = entries[index].field_slots(field, mode, Some((&item, position, count)));
+        let children = Children::new(
+            &slots,
+            &schema,
+            &inherited,
+            entries[index].may_submit_when_hidden,
+        );
         let item_index = push(
             entries,
             Entry {
                 subject,
+                defaults: children.defaults.clone(),
                 item: Some(item.clone()),
-                item_scope: Some((item.clone(), position)),
+                item_scope: Some(Arc::new((item.clone(), position))),
                 key: Some(item_keys.join(".")),
                 path: Some(item_state.join(".")),
                 dynamic,
-                schema_layout: schema.layout,
-                ..Entry::new(None, keys, state, format!("{location}/{item}"), Some(index))
+                schema_layout: schema.layout.clone(),
+                ..Entry::new(None, keys, path, format!("{location}/{item}"), Some(index))
             },
         );
-        let mut children = entries[index].field_slots(field, mode, Some((&item, position, count)));
-        let components = if children.is_empty() {
-            schema.components.as_slice()
-        } else {
-            children.extend(schema.components.iter().cloned());
-            &children
-        };
         walk(
             entries,
-            components,
+            &children,
             &item_keys,
             &item_state,
             Some(item_index),

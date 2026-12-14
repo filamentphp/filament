@@ -11,11 +11,11 @@ use Filament\Forms\Set;
 use Filament\Heroicon;
 use Filament\Page;
 use Filament\Schema;
-use Filament\Schema\Components\Action;
-use Filament\Schema\Components\ActionGroup;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
-use Filament\Schema\Modal;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\ActionGroup;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Modal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 

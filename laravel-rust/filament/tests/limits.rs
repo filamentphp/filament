@@ -4,7 +4,7 @@ mod common;
 
 use filament::Context;
 use filament::forms::{DEFAULT_ITEM_LIMIT, Repeater, TextInput};
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 

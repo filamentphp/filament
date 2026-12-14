@@ -14,16 +14,17 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use super::{
-    CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys, join, non_empty,
-    relative, set_path,
+    CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys, join, relative,
+    set_path,
 };
 use crate::context::ActionStop;
+use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
-use crate::props::Prop;
-use crate::schema::{
+use crate::props::{Prop, non_empty};
+use crate::schemas::{
     Breakpoint, Component, Dispatch, Gap, Inner, Method, MethodMode, MethodResponse, Modal, Node,
     Responsive, ResultSerializationError, Span, Surfaces,
 };
@@ -103,8 +104,8 @@ impl Form {
     /// Binds a trusted subject without filling or persisting values.
     /// Every form starts a fresh boundary, even inside a bound component.
     #[must_use]
-    pub fn subject(mut self, subject: Subject) -> Self {
-        self.subject = Some(subject);
+    pub fn subject(mut self, subject: impl Into<Subject>) -> Self {
+        self.subject = Some(subject.into());
         self
     }
 
@@ -122,7 +123,9 @@ impl Form {
     }
 
     async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
-        let context = context.with_subject(None);
+        let context = context
+            .with_subject(None)
+            .with_entry_scope(&EntryScope::default());
 
         if let Some(persistence) = &self.persistence {
             if self.subject.is_some() || self.fill_using.is_some() || self.submit_using.is_some() {
@@ -303,7 +306,7 @@ impl Form {
 
         let tree = Arc::new(
             tree::resolve(
-                &self.schema.components,
+                &self.schema,
                 &levels(key),
                 &[],
                 Mode::Live {
@@ -835,7 +838,7 @@ impl Form {
         let state = self
             .submitted_state(context, key, Input::Flat(&input), true)
             .await?;
-        let tree = self.tree(context, key, &state).await?;
+        let mut tree = self.tree(context, key, &state).await?;
         self.check_collection_keys(&tree, &input)?;
 
         let submitting = component == key && name == SUBMIT;
@@ -887,27 +890,26 @@ impl Form {
             })
         };
 
-        let called = context.with_state(state.snapshot());
-        if self.persistence.is_some() {
-            called.state().track_writes();
-        }
+        let validating = write.as_ref().is_some_and(|write| write.validate_parent);
         let ran = self
             .run_changes(
-                &called,
+                context,
                 key,
-                &tree,
+                &mut tree,
                 &updated.unwrap_or_default(),
                 &old.unwrap_or_default(),
                 write,
             )
             .await?;
-        let Some((mut response, render)) = ran else {
+        let Some((mut response, render, written)) = ran else {
             return Ok(None);
         };
 
-        let after = self
-            .state_after_changes(context, key, &tree, &input, called.state())
-            .await?;
+        let after = if validating && written.holds(&tree.values) {
+            written
+        } else {
+            self.state_after_changes(context, key, &tree, &input, &written).await?
+        };
         let changes = self.changed_state(context, key, &input, &after).await?;
 
         if !changes.is_empty() {
@@ -949,35 +951,45 @@ impl Form {
         Some((tree.entries[index].method(name)?, Some(index)))
     }
 
-    /// Runs the changes of a request in the state of `called`, whose components for the values
-    /// before them are `tree`: the hooks of the fields at the state paths in `updated`, with
-    /// their values before the change in `old`, the writing method `write`, if any, and
-    /// the hooks of the components around what changed. Returns the method's result and what
-    /// renders again, or `None` when the hooks removed or hid the method's component.
+    /// Runs the hooks and optional write. `tree` tracks the last settled values so a
+    /// validating action's own changes aren't converted together with earlier hook writes.
     async fn run_changes(
         &self,
-        called: &Context,
+        context: &Context,
         key: &str,
-        tree: &Tree,
+        tree: &mut Arc<Tree>,
         updated: &[String],
         old: &Map<String, Value>,
         write: Option<Write<'_>>,
-    ) -> laravel::Result<Option<(Value, Render)>> {
+    ) -> laravel::Result<Option<(Value, Render, FormState)>> {
+        let mut called = context.with_state(Arc::clone(&tree.values));
+        if self.persistence.is_some() {
+            called.state().track_writes();
+        }
         // A field changed more than once counts in the place of its last change.
         let updated = last_changes(tree, updated)?;
-        self.run_hooks(called, key, &updated, old).await?;
+        self.run_hooks(&called, key, &updated, old).await?;
         let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
-        let mut render = Render::after(tree, &updated, called).await?;
+        let mut render = Render::after(tree, &updated, &called).await?;
         let mut response = json!({"result":null});
 
         if let Some(write) = write {
             let mut bubbled = Vec::new();
             if write.validate_parent && !bubbling.is_empty() {
                 bubbled = self
-                    .run_bubbled(called, key, &bubbling, Some(&write.component))
+                    .run_bubbled(&called, key, &bubbling, Some(&write.component))
                     .await?;
                 bubbling.clear();
+
+                // Settle defaults and protected values as on submit, before rechecking the action.
+                let settled = self.state_after_changes(context, key, tree, write.input, called.state()).await?;
+                *tree = self.tree(context, key, &settled).await?;
+                called = context.sharing(&settled);
+                if self.persistence.is_some() {
+                    called.state().track_writes();
+                }
             }
+            let called = &called;
             let tree = self.tree(called, key, called.state()).await?;
             let Some((method, index)) = self.resolve_write(&tree, called, key, &write).await?
             else {
@@ -993,7 +1005,7 @@ impl Form {
                     .validate_parent(called, key, &write, &mut writing)
                     .await?
                 {
-                    return Ok(Some((invalid, Render::Form)));
+                    return Ok(Some((invalid, Render::Form, called.state().clone())));
                 }
                 response["errors"] = json!({});
             }
@@ -1070,10 +1082,10 @@ impl Form {
         }
 
         if !bubbling.is_empty() {
-            self.run_bubbled(called, key, &bubbling, None).await?;
+            self.run_bubbled(&called, key, &bubbling, None).await?;
         }
 
-        Ok(Some((response, render)))
+        Ok(Some((response, render, called.state().clone())))
     }
 
     // Hooks can replace the method or its item, hide the component or disable it.
@@ -1309,7 +1321,7 @@ impl Form {
     /// `field "owner": ...`. `key` is the form's absolute key. Components that only a
     /// `schema()` callback returns aren't checked, and a repeater's items show as `*`.
     pub(crate) async fn problems(&self, key: &str) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema.components, &levels(key), &[], Mode::Static).await?;
+        let tree = tree::resolve(&self.schema, &levels(key), &[], Mode::Static).await?;
         let keys: Vec<&str> = tree
             .entries
             .iter()

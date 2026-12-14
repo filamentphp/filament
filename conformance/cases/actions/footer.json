@@ -14,6 +14,10 @@
             "response": { "status": 200, "json": { "result": { "$etc": true, "state": { "title": "" }, "result": null, "errors": { "title": "$any" }, "outcome": "halt" } } }
         },
         {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "surface", "arguments": { "surface": "modal", "key": "modal", "request": { "component": "form.modalFooter.review", "method": "validateParentForm", "arguments": {}, "state": { "title": "#Business" }, "updated": ["title"], "old": { "title": "Draft" } } } } },
+            "response": { "status": 200, "json": { "result": { "result": null, "state": { "title": "Business", "company": "Acme" }, "schema": "$any", "errors": {} } } }
+        },
+        {
             "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "surface", "arguments": { "surface": "modal", "key": "modal", "request": { "component": "form.modalFooter.review", "method": "action", "arguments": {}, "state": { "title": "#Edited" }, "updated": ["title"], "old": { "title": "Draft" } } } } },
             "response": { "status": 200, "json": { "result": { "result": "Edited", "state": { "title": "Reviewed" }, "schema": "$any", "errors": {} } } }
         },
@@ -23,7 +27,11 @@
         },
         {
             "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "surface", "state": { "title": "Page" }, "arguments": { "surface": "modal", "key": "modal", "request": { "component": "form.modalFooter.review", "method": "action", "arguments": {}, "state": { "title": "Edited" } } } } },
-            "response": { "status": 200, "json": { "result": { "result": "Edited", "state": { "title": "Reviewed" }, "schema": "$any", "errors": {} } } }
+            "response": { "status": 200, "json": { "result": { "result": "Edited", "state": { "title": "Reviewed" }, "schema": [
+                { "$etc": true, "schema": ["$any", { "$etc": true, "type": "text-entry", "props": { "$etc": true, "state": "Reviewed" } }, "$any"] },
+                "$any",
+                "$any"
+            ], "errors": {} } } }
         },
         {
             "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "surface", "arguments": { "surface": "modal", "key": "modal", "request": { "component": "footer.review", "method": "action", "arguments": {}, "state": {} } } } },

@@ -4,7 +4,7 @@ namespace Filament\Forms\Concerns;
 
 use Closure;
 use Filament\Context;
-use Filament\Forms\State;
+use Filament\Forms\FormState;
 use LogicException;
 
 trait HasItemLimit
@@ -21,7 +21,7 @@ trait HasItemLimit
 
     public function getItemLimit(Context $context): int
     {
-        $limit = $this->evaluate($this->itemLimit, $context->at(new State)->withExpressionValues(null)) ?? static::DEFAULT_ITEM_LIMIT;
+        $limit = $this->evaluate($this->itemLimit, $context->at(new FormState)->withExpressionValues(null)) ?? static::DEFAULT_ITEM_LIMIT;
 
         if (! is_int($limit) || $limit < 0) {
             throw new LogicException('The item limit must be a non-negative integer.');
