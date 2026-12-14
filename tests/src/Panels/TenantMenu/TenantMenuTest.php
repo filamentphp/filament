@@ -132,16 +132,17 @@ it('keeps tenant avatar URLs inside one CSS URL in open tenant menus', function 
     $page = visit(Dashboard::getUrl(panel: 'tenant-menu-flat', tenant: $tenant));
     $trigger = 'button:has(img[alt*="Current team"])';
     $page->click($trigger);
-    $link = 'a[href="' . Filament::getUrl($switchableTenant) . '"]';
+    // The brand logo can link to the same tenant, so scope the link to the trigger's menu.
+    $switchableTenantLink = 'a[href="' . Filament::getUrl($switchableTenant) . '"]';
+    $link = '#' . $page->attribute($trigger, 'aria-controls') . " {$switchableTenantLink}";
 
     $page->assertVisible($link)
         ->assertScript('getComputedStyle(document.querySelector(' . json_encode($link . ' > div') . ')).position', 'static')
         ->assertScript('document.querySelector(' . json_encode($link . ' > div') . ').style.length', 1)
         ->assertScript('performance.getEntriesByType("resource").some(entry => entry.initiatorType === "css" && entry.name === new URL(' . json_encode($image) . ', location.href).href)', true)
         ->assertNoAccessibilityIssues();
-    $page->inDarkMode()
-        ->click($trigger)
-        ->assertVisible($link)
+    $darkPage = $page->inDarkMode()->click($trigger);
+    $darkPage->assertVisible('#' . $darkPage->attribute($trigger, 'aria-controls') . " {$switchableTenantLink}")
         ->assertNoAccessibilityIssues();
 })->with(['ordinary' => false, 'searchable' => true]);
 
