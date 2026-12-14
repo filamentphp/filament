@@ -103,7 +103,7 @@ class WidenAvatarProviderParameterTypeRector extends AbstractRector
             }
 
             foreach ($this->getRelatedClasses($class) as $ancestor) {
-                if ($ancestor->getName() === 'Filament\\AvatarProviders\\Contracts\\AvatarProvider') {
+                if (($ancestor->getName() === 'Filament\\AvatarProviders\\Contracts\\AvatarProvider') || (! $ancestor->hasNativeMethod('get'))) {
                     continue;
                 }
 

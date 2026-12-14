@@ -27,6 +27,9 @@ class RenameApiPropertiesRector extends AbstractRector implements ConfigurableRe
      */
     private array $renames = [];
 
+    /** @var array<string, true> */
+    private array $legacyProperties = [];
+
     public function __construct(private readonly PropertyRenameGuard $propertyRenameGuard) {}
 
     public function getNodeTypes(): array
@@ -60,7 +63,7 @@ class RenameApiPropertiesRector extends AbstractRector implements ConfigurableRe
             return $changed ? $node : null;
         }
 
-        if (! $node->name instanceof Identifier) {
+        if ((! $node->name instanceof Identifier) || (! isset($this->legacyProperties[$node->name->toString()]))) {
             return null;
         }
 
@@ -116,5 +119,10 @@ class RenameApiPropertiesRector extends AbstractRector implements ConfigurableRe
     public function configure(array $configuration): void
     {
         $this->renames = $configuration;
+        $this->legacyProperties = [];
+
+        foreach ($configuration as $rename) {
+            $this->legacyProperties[$rename->getOldProperty()] = true;
+        }
     }
 }

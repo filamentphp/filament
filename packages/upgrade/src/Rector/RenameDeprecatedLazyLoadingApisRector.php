@@ -55,10 +55,28 @@ class RenameDeprecatedLazyLoadingApisRector extends AbstractRector
         'Filament\\Widgets\\Widget' => ['isLazy' => 'isLazyLoaded'],
     ];
 
+    /** @var array<string, array<class-string, string>> */
+    private array $methodRenames = [];
+
+    /** @var array<string, array<class-string, string>> */
+    private array $propertyRenames = [];
+
     public function __construct(
         private readonly AstResolver $astResolver,
         private readonly TraitConsumerResolver $traitConsumerResolver,
-    ) {}
+    ) {
+        foreach (self::METHODS as $owner => $methods) {
+            foreach ($methods as $method => $replacement) {
+                $this->methodRenames[$method][$owner] = $replacement;
+            }
+        }
+
+        foreach (self::PROPERTIES as $owner => $properties) {
+            foreach ($properties as $property => $replacement) {
+                $this->propertyRenames[$property][$owner] = $replacement;
+            }
+        }
+    }
 
     public function getNodeTypes(): array
     {
@@ -80,7 +98,7 @@ class RenameDeprecatedLazyLoadingApisRector extends AbstractRector
 
         $oldName = $isProperty ? $node->name->toString() : strtolower($node->name->toString());
 
-        if (! array_filter($isProperty ? self::PROPERTIES : self::METHODS, static fn (array $renames): bool => isset($renames[$oldName]))) {
+        if (! isset(($isProperty ? $this->propertyRenames : $this->methodRenames)[$oldName])) {
             return null;
         }
 
@@ -179,6 +197,11 @@ class RenameDeprecatedLazyLoadingApisRector extends AbstractRector
         }
 
         $oldName = $isProperty ? $node->props[0]->name->toString() : strtolower($node->name->toString());
+
+        if (! isset(($isProperty ? $this->propertyRenames : $this->methodRenames)[$oldName])) {
+            return null;
+        }
+
         $newName = $this->replacement(new ObjectType($classReflection->getName()), $oldName, $isProperty);
 
         if ((! $newName) || ($newName === 'live') || (! $this->canRename($classReflection, $oldName, $newName, $isProperty))) {
@@ -200,15 +223,16 @@ class RenameDeprecatedLazyLoadingApisRector extends AbstractRector
 
     private function replacement(Type $type, string $oldName, bool $isProperty): ?string
     {
+        $renames = ($isProperty ? $this->propertyRenames : $this->methodRenames)[$oldName] ?? [];
         $newName = null;
         $supportedType = new NeverType;
 
         foreach ($type->getObjectClassReflections() as $classReflection) {
             $replacement = null;
 
-            foreach ($isProperty ? self::PROPERTIES : self::METHODS as $className => $renames) {
-                if (isset($renames[$oldName]) && (new ObjectType($className))->isSuperTypeOf(new ObjectType($classReflection->getName()))->yes()) {
-                    $replacement = $renames[$oldName];
+            foreach ($renames as $className => $candidate) {
+                if ((new ObjectType($className))->isSuperTypeOf(new ObjectType($classReflection->getName()))->yes()) {
+                    $replacement = $candidate;
 
                     break;
                 }

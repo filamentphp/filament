@@ -119,13 +119,26 @@ class RenameApiParametersRector extends AbstractRector
         ],
     ];
 
+    /** @var array<string, array<class-string, array<string, string>>> */
+    private array $renamesByMethod = [];
+
+    /** @var array<string, string> */
+    private array $legacyParameters = [];
+
     public function __construct(
         private readonly PhpDocInfoFactory $phpDocInfoFactory,
         private readonly DocBlockUpdater $docBlockUpdater,
         private readonly TraitConsumerResolver $traitConsumerResolver,
         private readonly PropertyRenameGuard $propertyRenameGuard,
         private readonly ParameterRenameGuard $parameterRenameGuard,
-    ) {}
+    ) {
+        foreach (self::RENAMES as $owner => $methods) {
+            foreach ($methods as $method => $renames) {
+                $this->renamesByMethod[strtolower($method)][$owner] = $renames;
+                $this->legacyParameters += $renames;
+            }
+        }
+    }
 
     public function getNodeTypes(): array
     {
@@ -143,21 +156,32 @@ class RenameApiParametersRector extends AbstractRector
 
         $method = $node instanceof New_ ? '__construct' : $this->getName($node->name);
 
-        if (($method === null) || (! $this->hasLegacyParameterName($node))) {
+        if ($method === null) {
+            return null;
+        }
+
+        $legacyNames = $this->getLegacyParameterNames($node);
+
+        if (! $legacyNames) {
             return null;
         }
 
         $type = $this->receiverType($node);
         $originalMethod = $this->resolveTraitAlias($type, $method);
 
-        foreach (self::RENAMES as $owner => $methods) {
-            $renames = array_change_key_case($methods)[strtolower($originalMethod)] ?? null;
+        foreach ($this->renamesByMethod[strtolower($originalMethod)] ?? [] as $owner => $renames) {
+            $renames = array_intersect_key($renames, $legacyNames);
 
-            if ((! $renames) || (! $this->hasLegacyParameterName($node, $renames)) || (! $this->supports($type, $owner))) {
+            if ((! $renames) || (! $this->supports($type, $owner))) {
                 continue;
             }
 
-            $renames = array_filter($renames, fn (string $newName, string $oldName): bool => $this->canRename($type, $owner, $method, [$oldName => $newName]), ARRAY_FILTER_USE_BOTH);
+            if ($this->hasAmbiguousTraitAlias($owner, $originalMethod)) {
+                return null;
+            }
+
+            $renames = array_filter($renames, fn (string $newName, string $oldName): bool => $this->parameterRenameGuard->canRename($owner, $originalMethod, $oldName, $newName, $this->getFile()->getFilePath())
+                && $this->canRename($type, $owner, $method, $oldName, $newName), ARRAY_FILTER_USE_BOTH);
 
             if (! $renames) {
                 return null;
@@ -165,10 +189,6 @@ class RenameApiParametersRector extends AbstractRector
 
             if ($node instanceof ClassMethod) {
                 return $this->renameParameters($node, $renames);
-            }
-
-            if ($node->isFirstClassCallable()) {
-                return null;
             }
 
             $changed = false;
@@ -196,49 +216,41 @@ class RenameApiParametersRector extends AbstractRector
     }
 
     /**
-     * @param  array<string, string> | null  $names
+     * @return array<string, true>
      */
-    private function hasLegacyParameterName(ClassMethod | MethodCall | NullsafeMethodCall | StaticCall | New_ $node, ?array $names = null): bool
+    private function getLegacyParameterNames(ClassMethod | MethodCall | NullsafeMethodCall | StaticCall | New_ $node): array
     {
-        if ($names === null) {
-            $names = [];
-
-            foreach (self::RENAMES as $methods) {
-                foreach ($methods as $renames) {
-                    $names += $renames;
-                }
-            }
-        }
+        $names = [];
 
         if ($node instanceof ClassMethod) {
             foreach ($node->params as $parameter) {
-                if (($parameter->var instanceof Variable) && is_string($parameter->var->name) && isset($names[$parameter->var->name])) {
-                    return true;
+                if (($parameter->var instanceof Variable) && is_string($parameter->var->name) && isset($this->legacyParameters[$parameter->var->name])) {
+                    $names[$parameter->var->name] = true;
                 }
             }
 
-            return false;
+            return $names;
         }
 
         if ($node->isFirstClassCallable()) {
-            return false;
+            return [];
         }
 
         foreach ($node->getArgs() as $argument) {
-            if ($argument->name && isset($names[$argument->name->toString()])) {
-                return true;
+            if ($argument->name && isset($this->legacyParameters[$argument->name->toString()])) {
+                $names[$argument->name->toString()] = true;
             }
 
             if ($argument->unpack && ($argument->value instanceof Array_)) {
                 foreach ($argument->value->items as $item) {
-                    if (($item->key instanceof String_) && isset($names[$item->key->value])) {
-                        return true;
+                    if (($item->key instanceof String_) && isset($this->legacyParameters[$item->key->value])) {
+                        $names[$item->key->value] = true;
                     }
                 }
             }
         }
 
-        return false;
+        return $names;
     }
 
     private function resolveTraitAlias(Type $type, string $method): string
@@ -365,22 +377,9 @@ class RenameApiParametersRector extends AbstractRector
 
     /**
      * @param  class-string  $owner
-     * @param  array<string, string>  $renames
      */
-    private function canRename(Type $type, string $owner, string $method, array $renames): bool
+    private function canRename(Type $type, string $owner, string $method, string $oldName, string $newName): bool
     {
-        $originalMethod = $this->resolveTraitAlias($type, $method);
-
-        if ($this->hasAmbiguousTraitAlias($owner, $originalMethod)) {
-            return false;
-        }
-
-        foreach ($renames as $oldName => $newName) {
-            if (! $this->parameterRenameGuard->canRename($owner, $originalMethod, $oldName, $newName, $this->getFile()->getFilePath())) {
-                return false;
-            }
-        }
-
         foreach ($type->getObjectClassReflections() as $class) {
             if (! $class->hasNativeMethod($method)) {
                 continue;
@@ -389,24 +388,22 @@ class RenameApiParametersRector extends AbstractRector
             $reflection = $class->getNativeMethod($method);
             $parameters = array_map(static fn (ExtendedParameterReflection $parameter): string => $parameter->getName(), $reflection->getVariants()[0]->getParameters());
 
-            foreach ($renames as $oldName => $newName) {
-                if (($method === '__construct') && (! $this->propertyRenameGuard->canRename($class, $owner, $oldName, $newName, $this->getFile()->getFilePath()))) {
-                    return false;
-                }
+            if (($method === '__construct') && (! $this->propertyRenameGuard->canRename($class, $owner, $oldName, $newName, $this->getFile()->getFilePath()))) {
+                return false;
+            }
 
-                if (! in_array($oldName, $parameters, true)) {
-                    continue;
-                }
+            if (! in_array($oldName, $parameters, true)) {
+                continue;
+            }
 
-                if (in_array($newName, $parameters, true)) {
-                    return false;
-                }
+            if (in_array($newName, $parameters, true)) {
+                return false;
+            }
 
-                $trait = method_exists($reflection, 'getDeclaringTrait') ? $reflection->getDeclaringTrait() : null;
+            $trait = method_exists($reflection, 'getDeclaringTrait') ? $reflection->getDeclaringTrait() : null;
 
-                if ($trait && (! $this->supports(new ObjectType($trait->getName()), $owner))) {
-                    return false;
-                }
+            if ($trait && (! $this->supports(new ObjectType($trait->getName()), $owner))) {
+                return false;
             }
         }
 

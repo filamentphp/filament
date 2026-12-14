@@ -414,9 +414,18 @@ class RenameDeprecatedForwardingMethodsRector extends AbstractRector
         'rowloop' => ['loop', 'rowLoop'],
     ];
 
+    /** @var array<string, array<class-string, string>> */
+    private array $renamesByMethod = [];
+
     public function __construct(
         private readonly RectorParser $rectorParser,
-    ) {}
+    ) {
+        foreach (self::METHOD_RENAMES as $componentClass => $renames) {
+            foreach ($renames as $method => $replacement) {
+                $this->renamesByMethod[strtolower($method)][$componentClass] = $replacement;
+            }
+        }
+    }
 
     public function getNodeTypes(): array
     {
@@ -435,13 +444,7 @@ class RenameDeprecatedForwardingMethodsRector extends AbstractRector
         $methodName = strtolower($node->name->toString());
         $isImageEditorScaleAlias = $methodName === 'getparenttargetsizes';
 
-        foreach (self::METHOD_RENAMES as $componentClass => $methodRenames) {
-            $methodRenames = array_change_key_case($methodRenames);
-
-            if (! isset($methodRenames[$methodName])) {
-                continue;
-            }
-
+        foreach ($this->renamesByMethod[$methodName] ?? [] as $componentClass => $replacement) {
             if ($node instanceof StaticCall) {
                 if (! $node->class instanceof Name) {
                     continue;
@@ -475,7 +478,7 @@ class RenameDeprecatedForwardingMethodsRector extends AbstractRector
                     continue;
                 }
             } else {
-                $receiverType = $this->resolveReceiverType($node->var);
+                $receiverType ??= $this->resolveReceiverType($node->var);
             }
 
             if ($componentClass === CanGenerateResourceTables::class) {
@@ -492,8 +495,6 @@ class RenameDeprecatedForwardingMethodsRector extends AbstractRector
             if ((in_array($componentClass, [Dashboard::class, RepeatableEntry::class], strict: true) || $isImageEditorScaleAlias || ($methodName === 'getjavascriptclickhandler')) && (($node instanceof StaticCall) || (! $node->var instanceof Variable) || ($node->var->name !== 'this'))) {
                 return null;
             }
-
-            $replacement = $methodRenames[$methodName];
 
             // Canonical extension hooks still dispatch to legacy overrides. Renaming
             // that bridge would make the canonical implementation call itself.
@@ -633,10 +634,8 @@ class RenameDeprecatedForwardingMethodsRector extends AbstractRector
             $methodName = $receiver->name->toString();
 
             if (! $classReflection->hasNativeMethod($methodName)) {
-                foreach (self::METHOD_RENAMES as $componentClass => $methodRenames) {
-                    $replacement = array_change_key_case($methodRenames)[strtolower($methodName)] ?? null;
-
-                    if ($replacement && (new ObjectType($componentClass))->isSuperTypeOf($callerType)->yes() && $this->canRenameMethods($callerType, $componentClass, $methodName, $replacement, canCallProtected: true)) {
+                foreach ($this->renamesByMethod[strtolower($methodName)] ?? [] as $componentClass => $replacement) {
+                    if ((new ObjectType($componentClass))->isSuperTypeOf($callerType)->yes() && $this->canRenameMethods($callerType, $componentClass, $methodName, $replacement, canCallProtected: true)) {
                         $methodName = $replacement;
 
                         break;

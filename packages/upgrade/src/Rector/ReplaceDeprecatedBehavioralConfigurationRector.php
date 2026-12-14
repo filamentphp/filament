@@ -77,6 +77,18 @@ class ReplaceDeprecatedBehavioralConfigurationRector extends AbstractRector
         }
 
         $method = strtolower($node->name->toString());
+        $replacement = match ($method) {
+            'imagecropaspectratio' => 'imageAspectRatio',
+            'icon' => 'suffixIcon',
+            'centermodal' => 'modalAlignment',
+            'inset' => 'tap',
+            default => self::NEGATIONS[$method] ?? null,
+        };
+
+        if ($replacement === null) {
+            return null;
+        }
+
         $factory = $node->var;
 
         while ($factory instanceof MethodCall || $factory instanceof NullsafeMethodCall) {
@@ -117,14 +129,6 @@ class ReplaceDeprecatedBehavioralConfigurationRector extends AbstractRector
         if (! $owner instanceof ClassReflection) {
             return null;
         }
-
-        $replacement = match ($method) {
-            'imagecropaspectratio' => 'imageAspectRatio',
-            'icon' => 'suffixIcon',
-            'centermodal' => 'modalAlignment',
-            'inset' => 'tap',
-            default => self::NEGATIONS[$method],
-        };
 
         foreach ($type->getObjectClassReflections() as $reflection) {
             foreach ([$method, $replacement] as $name) {

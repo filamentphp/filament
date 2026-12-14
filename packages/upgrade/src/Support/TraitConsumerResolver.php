@@ -181,6 +181,12 @@ class TraitConsumerResolver
             && ($node->name instanceof Identifier) && (strtolower($node->name->toString()) === $methodName);
 
         foreach ($this->sourcePaths as $path) {
+            $contents = file_get_contents($path);
+
+            if (($contents !== false) && (stripos($contents, $methodName) === false)) {
+                continue;
+            }
+
             $nodes = $this->rectorParser->parseFile($path);
 
             if (! $finder->findFirst($nodes, $isMatchingCall) instanceof Node) {
@@ -277,6 +283,8 @@ class TraitConsumerResolver
             }
         }
 
+        $finder = new NodeFinder;
+
         foreach (array_unique($paths) as $path) {
             $isSkipped = $this->skipper->shouldSkipFilePath($path);
 
@@ -284,7 +292,14 @@ class TraitConsumerResolver
                 $this->sourcePaths[] = $path;
             }
 
-            $classes = (new NodeFinder)->findInstanceOf($this->rectorParser->parseFile($path), ClassLike::class);
+            // Files without declarations can still contain callers, so keep them in `sourcePaths`.
+            $contents = file_get_contents($path);
+
+            if (($contents !== false) && (preg_match('/\b(class|interface|trait|enum)\b/i', $contents) === 0)) {
+                continue;
+            }
+
+            $classes = $finder->findInstanceOf($this->rectorParser->parseFile($path), ClassLike::class);
 
             foreach ($classes as $declaration) {
                 if (($declaration instanceof Class_) && (! $declaration->name)) {

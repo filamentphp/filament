@@ -54,13 +54,13 @@ class RenamePageWidthRector extends AbstractRector
         $context = ScopeFetcher::fetch($node)->getClassReflection();
 
         if ($node instanceof Property || $node instanceof ClassMethod || $node instanceof TraitUse) {
-            if ((! $context instanceof ClassReflection) || (! $this->canRename($context))) {
+            if (! $context instanceof ClassReflection) {
                 return null;
             }
 
             if ($node instanceof Property) {
                 foreach ($node->props as $property) {
-                    if ($property->name->toString() === 'maxWidth') {
+                    if (($property->name->toString() === 'maxWidth') && $this->canRename($context)) {
                         $property->name = new VarLikeIdentifier('maxContentWidth');
 
                         return $node;
@@ -71,7 +71,7 @@ class RenamePageWidthRector extends AbstractRector
             }
 
             if ($node instanceof ClassMethod) {
-                if (! $this->isName($node->name, 'getMaxWidth')) {
+                if ((! $this->isName($node->name, 'getMaxWidth')) || (! $this->canRename($context))) {
                     return null;
                 }
 
@@ -81,6 +81,10 @@ class RenamePageWidthRector extends AbstractRector
             }
 
             if ($node->adaptations) {
+                if (! $this->canRename($context)) {
+                    return null;
+                }
+
                 $changed = false;
 
                 foreach ($node->adaptations as $adaptation) {
@@ -99,7 +103,7 @@ class RenamePageWidthRector extends AbstractRector
             }
 
             foreach ($node->traits as $index => $trait) {
-                if ($this->isName($trait, 'Filament\\Pages\\Concerns\\HasMaxWidth')) {
+                if ($this->isName($trait, 'Filament\\Pages\\Concerns\\HasMaxWidth') && $this->canRename($context)) {
                     unset($node->traits[$index]);
                     $node->traits = array_values($node->traits);
 
@@ -158,17 +162,22 @@ class RenamePageWidthRector extends AbstractRector
             return false;
         }
 
+        $family = [];
+
+        foreach ($consumers as $consumer) {
+            if (! $pageType->isSuperTypeOf(new ObjectType($consumer->getName()))->yes()) {
+                return false;
+            }
+
+            $family[$consumer->getName()] = $consumer;
+        }
+
         // A page can connect otherwise separate width traits, so migrate whole connected families.
         $sourceClasses = $this->traitConsumerResolver->getSourceClasses($path);
         $candidates = array_filter(
             $sourceClasses,
             static fn (ClassReflection $candidate): bool => $pageType->isSuperTypeOf(new ObjectType($candidate->getName()))->yes(),
         );
-        $family = [];
-
-        foreach ($consumers as $consumer) {
-            $family[$consumer->getName()] = $consumer;
-        }
 
         do {
             $previousCount = count($family);
@@ -181,13 +190,7 @@ class RenamePageWidthRector extends AbstractRector
             }
         } while (count($family) !== $previousCount);
 
-        $consumers = $family;
-
-        foreach ($consumers as $consumer) {
-            if (! $pageType->isSuperTypeOf(new ObjectType($consumer->getName()))->yes()) {
-                return false;
-            }
-
+        foreach ($family as $consumer) {
             foreach ($this->getWidthOwners($consumer) as $owner) {
                 if (! isset($sourceClasses[$owner->getName()])) {
                     return false;
@@ -214,7 +217,7 @@ class RenamePageWidthRector extends AbstractRector
         }
 
         // Keep conflicting property and getter families together for manual reconciliation.
-        foreach ($consumers as $candidate) {
+        foreach ($family as $candidate) {
             if ((! $candidate->hasNativeProperty('maxWidth')) && (! $candidate->hasNativeMethod('getMaxWidth'))) {
                 continue;
             }

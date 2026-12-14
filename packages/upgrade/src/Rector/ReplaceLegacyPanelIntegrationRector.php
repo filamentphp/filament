@@ -30,24 +30,6 @@ class ReplaceLegacyPanelIntegrationRector extends AbstractRector
             return null;
         }
 
-        if ($node instanceof StaticCall) {
-            if ((! $node->class instanceof Name) || (! $this->isName($node->class, 'Filament\\Facades\\Filament'))) {
-                return null;
-            }
-        } else {
-            $type = TypeCombinator::removeNull($this->getType($node->var));
-
-            if (! (new ObjectType(FilamentManager::class))->isSuperTypeOf($type)->yes()) {
-                return null;
-            }
-
-            foreach ($type->getObjectClassReflections() as $reflection) {
-                if ($reflection->hasNativeMethod($node->name->toString()) && ($reflection->getNativeMethod($node->name->toString())->getDeclaringClass()->getName() !== FilamentManager::class)) {
-                    return null;
-                }
-            }
-        }
-
         $configuration = match (strtolower($node->name->toString())) {
             'registerpages' => ['pages', ['pages']],
             'registerresources' => ['resources', ['resources']],
@@ -65,6 +47,24 @@ class ReplaceLegacyPanelIntegrationRector extends AbstractRector
 
         if (! $configuration) {
             return null;
+        }
+
+        if ($node instanceof StaticCall) {
+            if ((! $node->class instanceof Name) || (! $this->isName($node->class, 'Filament\\Facades\\Filament'))) {
+                return null;
+            }
+        } else {
+            $type = TypeCombinator::removeNull($this->getType($node->var));
+
+            if (! (new ObjectType(FilamentManager::class))->isSuperTypeOf($type)->yes()) {
+                return null;
+            }
+
+            foreach ($type->getObjectClassReflections() as $reflection) {
+                if ($reflection->hasNativeMethod($node->name->toString()) && ($reflection->getNativeMethod($node->name->toString())->getDeclaringClass()->getName() !== FilamentManager::class)) {
+                    return null;
+                }
+            }
         }
 
         [$method, $parameters] = $configuration;
