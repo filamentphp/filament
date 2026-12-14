@@ -27,7 +27,7 @@ type Form struct {
 	submitActionLabel Prop[string]
 	fillUsing         func(ctx *Context) (any, error)
 	submitUsing       func(ctx *Context) error
-	maxItems          Prop[int]
+	itemLimit         Prop[int]
 	subject           subjectSetting
 	persistence       *persistentForm
 }
@@ -36,7 +36,7 @@ type Form struct {
 // inside it, such as `settings.city`. Its fields' state paths start again from
 // the form, which holds their state.
 func NewForm(key string) *Form {
-	return &Form{key: key, submitActionLabel: fixed("Save"), maxItems: fixed(DefaultFormMaxItems)}
+	return &Form{key: key, submitActionLabel: fixed("Save"), itemLimit: fixed(DefaultFormItemLimit)}
 }
 
 // Subject binds a trusted subject without filling or persisting values.
@@ -107,18 +107,18 @@ func (f *Form) Schema[V []Component | *Schema](components V) *Form {
 	return f
 }
 
-// DefaultFormMaxItems is the most items a form's fields with items hold
-// together from a request, unless [Form.MaxItems] sets another.
-const DefaultFormMaxItems = 500
+// DefaultFormItemLimit is the most items a form's fields with items hold
+// together from a request, unless [Form.ItemLimit] sets another.
+const DefaultFormItemLimit = 500
 
-// MaxItems sets the most items the form's fields with items, such as
-// nested repeaters, hold together from a request, [DefaultFormMaxItems] until
+// ItemLimit sets the most items the form's fields with items, such as
+// nested repeaters, hold together from a request, [DefaultFormItemLimit] until
 // it's set: an int, or a callback that works it out from ctx each time a
 // request needs it. The callback gets the request but no form state, since
 // the limit applies while the browser's values are read. A request with
-// more fails with a 422. Each field's own [FieldBase.MaxItems] applies too.
-func (f *Form) MaxItems[V int | func(ctx *Context) (int, error)](maxItems V) *Form {
-	f.maxItems = NewProp[int](maxItems)
+// more fails with a 422. Each field's own [FieldBase.ItemLimit] applies too.
+func (f *Form) ItemLimit[V int | func(ctx *Context) (int, error)](itemLimit V) *Form {
+	f.itemLimit = NewProp[int](itemLimit)
 
 	return f
 }
@@ -1005,10 +1005,10 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, rende
 	// Preserve the writing scope while the item check resolves the changed state.
 	rollback := writing.publishSubjects()
 
-	// A method that adds items past the form's MaxItems, such as a
+	// A method that adds items past the form's ItemLimit, such as a
 	// repeater's add when the form holds its most items, changes nothing,
-	// as one at the field's MaxItems does.
-	if over, err := f.overMaxItems(ctx, key, ctx.State); err != nil || over {
+	// as one at the field's ItemLimit does.
+	if over, err := f.overItemLimit(ctx, key, ctx.State); err != nil || over {
 		if rollback != nil {
 			rollback()
 		}
@@ -1033,10 +1033,10 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, rende
 	return result, !before.sameValues(ctx.State), true, nil
 }
 
-// overMaxItems reports whether the fields with items of the form, whose
-// absolute key is key, hold more items in state than its MaxItems.
-func (f *Form) overMaxItems(ctx context.Context, key string, state *FormState) (bool, error) {
-	formMax, err := f.maxItems.resolve(ctx, nil)
+// overItemLimit reports whether the fields with items of the form, whose
+// absolute key is key, hold more items in state than its ItemLimit.
+func (f *Form) overItemLimit(ctx context.Context, key string, state *FormState) (bool, error) {
+	formMax, err := f.itemLimit.resolve(ctx, nil)
 	if err != nil {
 		return false, err
 	}

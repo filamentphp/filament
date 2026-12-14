@@ -170,7 +170,7 @@ async fn hundreds_of_new_items_restore_protected_defaults_with_a_bounded_schema_
                     .into_iter()
                     .map(|name| {
                         Repeater::new(name)
-                            .max_items(250)
+                            .item_limit(250)
                             .schema([
                                 TextInput::new("role")
                                     .default("member")

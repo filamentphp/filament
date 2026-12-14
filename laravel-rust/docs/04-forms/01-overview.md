@@ -325,7 +325,7 @@ Filament's built-in constraints use these keys:
 - `min_value` and `max_value`: a number is below its `min_value()`, with `:min`, or above its `max_value()`, with `:max`.
 - `step`: a number doesn't land on a `step()`, with `:step` and `:min`, the minimum the steps count from.
 - `in`: a select's value isn't one of its options.
-- `max_items`: a select that searches the server holds more values than it can check.
+- `min_items` and `max_items`: a multiple select holds fewer options than its `min_items()`, with `:min`, or more than its `max_items()`, with `:max`.
 - `list`: a field with items, such as a repeater, doesn't hold a list.
 
 An empty or blank message keeps the default one. These messages don't apply to `rules()`. Set those with each rule's `.message()`.

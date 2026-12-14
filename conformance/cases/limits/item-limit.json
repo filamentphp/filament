@@ -1,5 +1,5 @@
 {
-    "description": "A field with items holds at most its `max_items`, and the form's fields hold at most the form's together: more from the browser fail with a 422 naming the field, or the state for the form's limit. Adding or duplicating an item at the field's limit changes nothing.",
+    "description": "A field with items holds at most its `item_limit`, and the form's fields hold at most the form's together: more from the browser fail with a 422 naming the field, or the state for the form's limit. Adding or duplicating an item at the field's limit changes nothing.",
     "steps": [
         {
             "request": {

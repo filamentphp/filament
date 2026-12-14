@@ -24,7 +24,7 @@ class Form extends Component
 {
     use HasItemLimit;
 
-    public const DEFAULT_MAX_ITEMS = 500;
+    public const DEFAULT_ITEM_LIMIT = 500;
 
     public const MAX_HOOKED_CHANGES = 100;
 
@@ -138,7 +138,7 @@ class Form extends Component
 
     protected function tree(Context $context, State $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
     {
-        return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItems($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
+        return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getItemLimit($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
     }
 
     /** @return array{props: array{state: object, submitActionLabel: string}, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string}} */
@@ -715,9 +715,9 @@ class Form extends Component
             // A sibling sharing this path may have a tighter limit than the component handling the write.
             $afterMethod = $methodTree->exceedsSharedItemLimit($entry->path, $state)
                 ? null
-                : new Tree($this->getSchema(), $context, $state, $key, maxItems: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
+                : new Tree($this->getSchema(), $context, $state, $key, itemLimit: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
 
-            if ($afterMethod === null || $afterMethod->getItemCount() > $this->getMaxItems($context)) {
+            if ($afterMethod === null || $afterMethod->getItemCount() > $this->getItemLimit($context)) {
                 $state = $beforeMethod;
                 $rollbackSubjects();
                 $subjectsChanged = false;

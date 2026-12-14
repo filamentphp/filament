@@ -43,7 +43,7 @@ class Tree
     }
 
     /** @param list<Component> | Schema $components */
-    public function __construct(array | Schema $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false, protected int $maxItems = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null)
+    public function __construct(array | Schema $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false, protected int $itemLimit = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null)
     {
         $this->resolve(Schema::from($components)->getComponents(), $context, $state, $root, '', [], '');
         $keys = [];
@@ -141,12 +141,12 @@ class Tree
                     $this->itemCount += count($items);
                 }
 
-                $limit = $component->getMaxItems($context);
+                $limit = $component->getItemLimit($context);
                 $this->itemLimits[$path] = min($this->itemLimits[$path] ?? $limit, $limit);
-                $error = count($items) > $limit ? $path : ($this->itemCount > $this->maxItems ? 'state' : null);
+                $error = count($items) > $limit ? $path : ($this->itemCount > $this->itemLimit ? 'state' : null);
 
                 if ($error !== null) {
-                    $message = $error === $path ? "The {$path} field may not have more than {$limit} items." : "The form may not have more than {$this->maxItems} items.";
+                    $message = $error === $path ? "The {$path} field may not have more than {$limit} items." : "The form may not have more than {$this->itemLimit} items.";
 
                     if ($this->isBrowserInput) {
                         throw ValidationException::withMessages([$error => $message]);
