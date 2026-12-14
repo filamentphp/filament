@@ -155,10 +155,15 @@ fn tools() -> ActionGroup {
                 .extra_footer_actions([Action::new("another")
                     .label("Invite and add another")
                     .submit()
+                    .arguments([("repeat", true)])
                     .reset_form_after_submit([])]),
         )
         .action(Method::write(|context, data: Invitation| async move {
-            context.replace_action("review", json!({"email": data.email}))
+            if context.arguments().get("repeat") != Some(&Value::Bool(true)) {
+                context.replace_action("review", json!({"email": data.email}))?;
+            }
+
+            Ok(())
         }))
         .success_notification_title("Invitation prepared");
     let review = Action::new("review").hidden_trigger(true).modal(
@@ -264,33 +269,18 @@ fn members() -> Repeater {
         .add_action_label("Add member")
         .add_between(true)
         .item_limit(20)
-        .modify_add_action_using(|_, action| async move {
-            Ok(action
-                .icon(Heroicon::Plus)
-                .modal(Modal::new().heading("Add a member?")))
-        })
+        .modify_add_action_using(|_, action| async move { Ok(action.icon(Heroicon::Plus)) })
         .modify_add_between_action_using(|_, action| async move {
-            Ok(action
-                .label("Insert member")
-                .icon(Heroicon::Plus)
-                .modal(Modal::new().heading("Insert a member here?")))
+            Ok(action.label("Insert member").icon(Heroicon::Plus))
         })
         .modify_move_up_action_using(|_, action| async move {
-            Ok(action
-                .icon_button()
-                .icon(Heroicon::ArrowUp)
-                .modal(Modal::new().heading("Move this member up?")))
+            Ok(action.icon_button().icon(Heroicon::ArrowUp))
         })
         .modify_move_down_action_using(|_, action| async move {
-            Ok(action
-                .icon_button()
-                .icon(Heroicon::ArrowDown)
-                .modal(Modal::new().heading("Move this member down?")))
+            Ok(action.icon_button().icon(Heroicon::ArrowDown))
         })
         .modify_duplicate_action_using(|_, action| async move {
-            Ok(action
-                .icon(Heroicon::DocumentDuplicate)
-                .modal(Modal::new().heading("Duplicate this member?")))
+            Ok(action.icon(Heroicon::DocumentDuplicate))
         })
         .modify_delete_action_using(|_, action| async move {
             Ok(action

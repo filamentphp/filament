@@ -50,20 +50,27 @@ async fn teams_are_saved_and_reset_only_in_the_current_session(app: Application)
 }
 
 #[laravel::test]
-async fn inviting_a_member_prepares_a_preview_for_the_submitted_email(app: Application) {
-    let response = app
-        .post(TEAMS)
-        .json(json!({
+async fn teams_preview_the_submitted_email_unless_preparing_another_invitation(app: Application) {
+    let invite = |arguments| {
+        json!({
             "component":"shortcuts.tools.invite", "method":"applySurface",
             "arguments":{
-                "surface":"modal", "key":"modal",
+                "surface":"modal", "key":"modal", "mount":arguments,
                 "request":{
-                    "component":"form", "method":"submit", "arguments":{},
+                    "component":"form", "method":"submit", "arguments":arguments,
                     "state":{"email":"ada@example.com"}
                 }
             }
-        }))
-        .await;
+        })
+    };
+    app.post(TEAMS)
+        .json(invite(json!({"repeat":true})))
+        .await
+        .assert_ok()
+        .assert_json_path("result.submitted.state.email", "ada@example.com")
+        .assert_json_missing_path("result.replacement");
+
+    let response = app.post(TEAMS).json(invite(json!({}))).await;
     let invitation = response.assert_ok().json();
     let replacement = &invitation["result"]["replacement"];
     assert_eq!(

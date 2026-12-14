@@ -84,11 +84,14 @@ func teamShortcuts() *schemas.ActionGroup {
 				Modal(schemas.NewModal().Heading("Invite member").Width("lg").StickyFooter(true).CloseButton(true).
 					Description("Preview an invitation without sending an email.").
 					Eyebrow("Team access").SubmitActionLabel("Invite").ExtraFooterActions(
-					schemas.NewAction("another").Label("Invite and add another").Submit().ResetFormAfterSubmit([]string{}),
+					schemas.NewAction("another").Label("Invite and add another").Submit().
+						Arguments(map[string]any{"repeat": true}).ResetFormAfterSubmit([]string{}),
 				)).
 				SuccessNotificationTitle("Invitation prepared").
 				Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
-					ctx.ReplaceAction("review", map[string]any{"email": data["email"]})
+					if ctx.MountArguments()["repeat"] != true {
+						ctx.ReplaceAction("review", map[string]any{"email": data["email"]})
+					}
 
 					return nil, nil
 				})),
@@ -142,19 +145,19 @@ func teamMembers() *forms.Repeater {
 
 	return forms.NewRepeater("members").AddActionLabel("Add member").AddBetween(true).ItemLimit(20).
 		ModifyAddActionUsing(func(action *schemas.Action) *schemas.Action {
-			return action.Icon(filament.HeroiconPlus).Modal(schemas.NewModal().Heading("Add a member?"))
+			return action.Icon(filament.HeroiconPlus)
 		}).
 		ModifyAddBetweenActionUsing(func(action *schemas.Action) *schemas.Action {
-			return action.Label("Insert member").Icon(filament.HeroiconPlus).Modal(schemas.NewModal().Heading("Insert a member here?"))
+			return action.Label("Insert member").Icon(filament.HeroiconPlus)
 		}).
 		ModifyMoveUpActionUsing(func(action *schemas.Action) *schemas.Action {
-			return action.IconButton().Icon(filament.HeroiconArrowUp).Modal(schemas.NewModal().Heading("Move this member up?"))
+			return action.IconButton().Icon(filament.HeroiconArrowUp)
 		}).
 		ModifyMoveDownActionUsing(func(action *schemas.Action) *schemas.Action {
-			return action.IconButton().Icon(filament.HeroiconArrowDown).Modal(schemas.NewModal().Heading("Move this member down?"))
+			return action.IconButton().Icon(filament.HeroiconArrowDown)
 		}).
 		ModifyDuplicateActionUsing(func(action *schemas.Action) *schemas.Action {
-			return action.Icon(filament.HeroiconDocumentDuplicate).Modal(schemas.NewModal().Heading("Duplicate this member?"))
+			return action.Icon(filament.HeroiconDocumentDuplicate)
 		}).
 		ModifyDeleteActionUsing(func(action *schemas.Action) *schemas.Action {
 			return action.Label("Remove").Color(filament.ColorDanger).

@@ -132,14 +132,17 @@ it('saves nested teams as ordered lists and reloads them with fresh item keys', 
     ]);
 });
 
-it('opens a read-only invitation preview with the submitted email', function (): void {
+it('previews the submitted email unless preparing another invitation', function (): void {
     $email = 'ada@example.com';
-    $response = $this->postJson('/admin/teams', [
+    $invite = fn (array $arguments) => $this->postJson('/admin/teams', [
         'component' => 'shortcuts.tools.invite', 'method' => 'applySurface',
-        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
-            'component' => 'form', 'method' => 'submit', 'state' => ['email' => $email], 'arguments' => (object) [],
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) $arguments, 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['email' => $email], 'arguments' => (object) $arguments,
         ]],
-    ])->assertOk()->assertJsonPath('result.result', $email)
+    ])->assertOk()->assertJsonPath('result.result', $email);
+
+    $invite(['repeat' => true])->assertJsonMissingPath('result.replacement');
+    $response = $invite([])
         ->assertJsonPath('result.replacement', ['action' => 'review', 'arguments' => ['email' => $email]]);
 
     $this->postJson('/admin/teams', [

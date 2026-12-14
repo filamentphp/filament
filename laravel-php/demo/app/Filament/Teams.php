@@ -116,11 +116,15 @@ class Teams extends Page
                         Action::make('another')
                             ->label('Invite and add another')
                             ->submit()
+                            ->arguments(['repeat' => true])
                             ->resetFormAfterSubmit(),
                     ]))
-                ->action(static function (Action $action, array $data): string {
+                ->action(static function (Action $action, array $data, array $arguments): string {
                     $email = Arr::string($data, 'email');
-                    $action->replace('review', ['email' => $email]);
+
+                    if (($arguments['repeat'] ?? false) !== true) {
+                        $action->replace('review', ['email' => $email]);
+                    }
 
                     return $email;
                 })
@@ -191,24 +195,17 @@ class Teams extends Page
             ->addActionLabel('Add member')
             ->itemLimit(20)
             ->addBetween()
-            ->modifyAddActionUsing(static fn (Action $action) => $action
-                ->icon(Heroicon::Plus)
-                ->modal(Modal::make()->heading('Add a member?')))
+            ->modifyAddActionUsing(static fn (Action $action) => $action->icon(Heroicon::Plus))
             ->modifyAddBetweenActionUsing(static fn (Action $action) => $action
                 ->label('Insert member')
-                ->icon(Heroicon::Plus)
-                ->modal(Modal::make()->heading('Insert a member here?')))
+                ->icon(Heroicon::Plus))
             ->modifyMoveUpActionUsing(static fn (Action $action) => $action
                 ->iconButton()
-                ->icon(Heroicon::ArrowUp)
-                ->modal(Modal::make()->heading('Move this member up?')))
+                ->icon(Heroicon::ArrowUp))
             ->modifyMoveDownActionUsing(static fn (Action $action) => $action
                 ->iconButton()
-                ->icon(Heroicon::ArrowDown)
-                ->modal(Modal::make()->heading('Move this member down?')))
-            ->modifyDuplicateActionUsing(static fn (Action $action) => $action
-                ->icon(Heroicon::DocumentDuplicate)
-                ->modal(Modal::make()->heading('Duplicate this member?')))
+                ->icon(Heroicon::ArrowDown))
+            ->modifyDuplicateActionUsing(static fn (Action $action) => $action->icon(Heroicon::DocumentDuplicate))
             ->modifyDeleteActionUsing(static fn (Action $action) => $action
                 ->label('Remove')
                 ->color('danger')

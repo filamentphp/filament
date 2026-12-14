@@ -59,9 +59,9 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
             )
         const submitted = nextInvitation()
         await another.click()
-        expect(
-            (await submitted).postDataJSON().arguments.request.state.email,
-        ).toBe('ada@example.com')
+        const repeated = (await submitted).postDataJSON().arguments
+        expect(repeated.mount.repeat).toBe(true)
+        expect(repeated.request.state.email).toBe('ada@example.com')
         await expect(email).toHaveValue('')
         await expect(
             page.getByText('Invitation prepared', { exact: true }).first(),
@@ -71,9 +71,9 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         expect(preparations).toEqual([])
         const second = nextInvitation()
         await email.press('Enter')
-        expect(
-            (await second).postDataJSON().arguments.request.state.email,
-        ).toBe('grace@example.com')
+        const ordinary = (await second).postDataJSON().arguments
+        expect(ordinary.mount?.repeat).toBeUndefined()
+        expect(ordinary.request.state.email).toBe('grace@example.com')
         await expect(dialog).toBeHidden()
         await expect(preview).toContainText('Prepared for grace@example.com')
         await expect(preview.locator('svg path').first()).toBeVisible()
@@ -129,13 +129,6 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
             }
         }
 
-        async function confirm(action, heading, submit = 'Confirm') {
-            await button(members, action).click()
-            const dialog = page.getByRole('alertdialog', { name: heading })
-            await button(dialog, submit).click()
-            await expect(dialog).toBeHidden()
-        }
-
         await expectOrder('Ada Lovelace')
         await button(page, 'How team drafts work').click()
         const help = page.getByRole('dialog', {
@@ -178,27 +171,30 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         await button(editor, 'Apply').click()
         await expectOrder('Ada')
 
-        await confirm('Add member', 'Add a member?')
+        await button(members, 'Add member').click()
         await expectOrder('Ada', '')
         await names.nth(1).fill('Grace')
-        await confirm(
-            'Insert member items 1 and 2 of members',
-            'Insert a member here?',
-        )
+        await button(members, 'Insert member items 1 and 2 of members').click()
         await expectOrder('Ada', '', 'Grace')
         await names.nth(1).fill('Linus')
-        await confirm('Move up item 3 of members', 'Move this member up?')
+        await button(members, 'Move up item 3 of members').click()
         await expectOrder('Ada', 'Grace', 'Linus')
-        await confirm('Move down item 1 of members', 'Move this member down?')
+        await button(members, 'Move down item 1 of members').click()
         await expectOrder('Grace', 'Ada', 'Linus')
-        await confirm('Duplicate item 2 of members', 'Duplicate this member?')
+        await button(members, 'Duplicate item 2 of members').click()
         await expectOrder('Grace', 'Ada', 'Ada', 'Linus')
         await names.nth(2).fill('Margaret')
-        await confirm(
-            'Remove item 4 of members',
-            'Remove this member?',
-            'Remove member',
-        )
+        const remove = button(members, 'Remove item 4 of members')
+        const removal = page.getByRole('alertdialog', {
+            name: 'Remove this member?',
+        })
+        await remove.click()
+        await button(removal, 'Keep member').click()
+        await expect(removal).toBeHidden()
+        await expectOrder('Grace', 'Ada', 'Margaret', 'Linus')
+        await remove.click()
+        await button(removal, 'Remove member').click()
+        await expect(removal).toBeHidden()
         await expectOrder('Grace', 'Ada', 'Margaret')
         await expect(preview).toHaveCount(3)
         await expect(preview).toContainText(['Grace', 'Ada', 'Margaret'])
