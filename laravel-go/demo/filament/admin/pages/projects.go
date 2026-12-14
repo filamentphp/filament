@@ -61,7 +61,7 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 			filament.NewTextInput("name").Label("Project name").Required(true).MaxLength(100),
 			filament.NewRepeater("tasks").
 				Relationship[models.Project]("Tasks", filament.NewModelPersistence[models.Task]().OrderColumn("position")).
-				AddActionLabel("Add task").MaxItems(20).
+				AddActionLabel("Add task").ItemLimit(20).
 				Schema([]filament.Component{filament.NewTextInput("name").Label("Task name").Required(true).MaxLength(100)}),
 			projectBrief(),
 			filament.NewText("").Content(func(ctx *filament.Context) (string, error) {

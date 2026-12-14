@@ -23,7 +23,7 @@ class DeleteAction extends Action
 
         $this->label(__('filament-actions::delete.single.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::delete.single.modal.heading', ['label' => $this->getRecordTitle()]));
+        $this->modalHeading(static fn (DeleteAction $action): string => __('filament-actions::delete.single.modal.heading', ['label' => $action->getRecordTitle()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::delete.single.modal.actions.delete.label'));
 
@@ -48,16 +48,16 @@ class DeleteAction extends Action
             return $record->trashed();
         });
 
-        $this->action(function (): void {
-            $result = $this->process(static fn (Model $record): ?bool => $record->delete());
+        $this->action(static function (DeleteAction $action): void {
+            $result = $action->process(static fn (Model $record): ?bool => $record->delete());
 
             if (! $result) {
-                $this->failure();
+                $action->failure();
 
                 return;
             }
 
-            $this->success();
+            $action->success();
         });
     }
 }

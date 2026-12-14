@@ -131,15 +131,15 @@ class Section extends Component
         }
 
         if ($this->isAside !== false) {
-            $props['aside'] = (bool) $context->prop('aside', $this->isAside, $this);
+            $props['aside'] = $this->evaluateBoolean($this->isAside, $context, 'aside');
         }
 
         if ($this->isCollapsible !== false) {
-            $props['collapsible'] = (bool) $context->prop('collapsible', $this->isCollapsible, $this);
+            $props['collapsible'] = $this->evaluateBoolean($this->isCollapsible, $context, 'collapsible');
         }
 
         if ($this->isCollapsed !== false) {
-            $props['collapsed'] = (bool) $context->prop('collapsed', $this->isCollapsed, $this);
+            $props['collapsed'] = $this->evaluateBoolean($this->isCollapsed, $context, 'collapsed');
         }
 
         if ($this->collapsePersistenceKey !== null) {

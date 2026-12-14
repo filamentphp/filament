@@ -31,10 +31,11 @@ export function Section({
     const hasHeading = Boolean(heading?.trim())
     const hasDescription = Boolean(description?.trim())
     const inDisabledFieldset = useContext(DisabledFieldsetContext)
-    const canCollapse =
+    // An empty body hides the trigger without forcing a closed disclosure open.
+    const showToggle =
         collapsible && !inDisabledFieldset && Boolean(children || footer)
     const hasHeader =
-        hasHeading || hasDescription || Boolean(header) || canCollapse
+        hasHeading || hasDescription || Boolean(header) || showToggle
     // Expressions can change props in the browser. Never use an arbitrary element name.
     const Heading = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(headingLevel)
         ? headingLevel
@@ -43,7 +44,7 @@ export function Section({
     return (
         <Disclosure
             className="fi-section"
-            collapsible={canCollapse}
+            collapsible={collapsible}
             collapsed={collapsed}
             collapsePersistenceKey={collapsePersistenceKey}
             componentKey={componentKey}
@@ -75,7 +76,7 @@ export function Section({
                             {description}
                         </p>
                     )}
-                    {canCollapse && (
+                    {showToggle && (
                         <DisclosureTrigger
                             className="fi-section-toggle"
                             aria-labelledby={hasHeading ? headingId : undefined}

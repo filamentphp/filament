@@ -60,7 +60,7 @@ Mixed chains group from left to right: `$first->or($second)->and($third)` means 
 
 ### Working out other values
 
-`Expression::when($condition, then: $then, otherwise: $otherwise)` selects a literal value. `Expression::switch($subject, cases: $cases, otherwise: $otherwise)` selects the first matching `[value, result]` pair, or the fallback. Named arguments let you list cases before the fallback. Branch results and case keys must be literal JSON values, not state operands or nested expressions. Choose results of the type the setting expects. Boolean settings reject non-boolean expression results instead of converting them to booleans:
+`Expression::when($condition, then: $then, otherwise: $otherwise)` selects a literal value. `Expression::switch($subject, cases: $cases, otherwise: $otherwise)` selects the first matching `[value, result]` pair, or the fallback. Named arguments let you list cases before the fallback. Branch results and case keys must be literal JSON values, not state operands or nested expressions. Choose results of the type the setting expects. Boolean settings require boolean results in every branch, including unselected branches, and reject other result types instead of converting them to booleans:
 
 ```php
 use Filament\Expression;

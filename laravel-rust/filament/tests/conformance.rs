@@ -32,7 +32,7 @@ use filament::forms::{
 use filament::props::{Prop, Props};
 use filament::schema::{
     Breakpoint, Component, CustomComponent, Gap, HeadingLevel, Section, Span, Text, TextEntry,
-    TextSize, TextWeight,
+    TextSize, TextWeight, UnorderedList,
 };
 use filament::{Color, Context, Page, Panel, Schema};
 use laravel::testing::TestResponse;
@@ -184,12 +184,14 @@ fn fixture() -> Panel {
         Page::new("text-colors").schema([text_colors()]),
         Page::new("custom-colors").schema([custom_colors()]),
         selects(),
+        select_counts(),
         option_predicates(),
         text_inputs(),
         repeater_operations(),
         repeater_simple(),
         sections(),
         section_collapse(),
+        unordered_list(),
         Page::new("repeater-simple-invalid").schema([Form::new("form").schema([Section::new(
             "Dynamic",
         )
@@ -700,6 +702,67 @@ fn schema_layout() -> Page {
         .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
         .gap(Gap::Compact),
     )
+}
+
+/// Multiple selects whose chosen values count within fixed, callback and expression limits, a
+/// single select that ignores them, and a select that searches the server past its own cap.
+fn select_counts() -> Page {
+    let options = || {
+        [
+            SelectOption::new("a", "A"),
+            SelectOption::new("b", "B"),
+            SelectOption::new("c", "C"),
+            SelectOption::new("d", "D"),
+            SelectOption::new("x", "X").disabled(true),
+        ]
+    };
+    let strict = || state("mode").is("strict");
+
+    Page::new("select-counts").schema([accepting(
+        "counts",
+        vec![
+            Component::from(TextInput::new("mode")),
+            Select::new("tags")
+                .multiple(true)
+                .options(options())
+                .min_items(1)
+                .max_items(3)
+                .into(),
+            Select::new("worded")
+                .multiple(true)
+                .options(options())
+                .min_items(2)
+                .max_items(2)
+                .max_items_message("Only :count fit.")
+                .validation_messages([
+                    ("min_items", "Pick at least :min."),
+                    ("max_items", "Pick at most :max."),
+                ])
+                .into(),
+            Select::new("following")
+                .multiple(true)
+                .options(options())
+                .min_items(|context: Context| async move {
+                    Ok((context.get_string("mode").as_deref() == Some("strict")).then_some(1))
+                })
+                .max_items(when(strict(), Some(1), Some(3)))
+                .max_items_message(when(strict(), "Strict mode allows one.", ""))
+                .into(),
+            Select::new("single").options(options()).min_items(2).into(),
+            Select::new("remote")
+                .multiple(true)
+                .max_items(200)
+                .validation_messages([("max_items", "Remote allows :max.")])
+                .search_options_using(|_, _: String| async { Ok(Vec::new()) })
+                .resolve_options_using(|_, values: Vec<String>| async move {
+                    Ok(values
+                        .into_iter()
+                        .map(|value| SelectOption::new(value.clone(), value))
+                        .collect())
+                })
+                .into(),
+        ],
+    )])
 }
 
 /// Selects with fixed messages, callback messages, and expression messages.
@@ -1299,7 +1362,7 @@ fn repeater_operations() -> Page {
                 Repeater::new("rows")
                     .add_between(true)
                     .add_between_action_label("Add a row here")
-                    .max_items(4)
+                    .item_limit(4)
                     .after_state_updated(|context: Context| async move {
                         context.set("touched", "yes");
                         Ok(())
@@ -1326,7 +1389,7 @@ fn repeater_simple() -> Page {
             vec![
                 Repeater::new("emails")
                     .simple(TextInput::new("email").email().required(true))
-                    .max_items(3)
+                    .item_limit(3)
                     .into(),
             ],
         )
@@ -1887,6 +1950,61 @@ fn sections() -> Page {
     ])
 }
 
+fn unordered_list() -> Page {
+    Page::new("unordered-list").schema([
+        Component::from(UnorderedList::new()),
+        UnorderedList::new()
+            .size(TextSize::Md)
+            .columns(2)
+            .schema([Text::new("Terms")])
+            .into(),
+        recording(
+            "plan",
+            vec![
+                UnorderedList::new()
+                    .size(|context: Context| async move {
+                        Ok(if context.get("tier") == "plus" {
+                            TextSize::Lg
+                        } else {
+                            TextSize::Xs
+                        })
+                    })
+                    .schema([TextInput::new("tier")
+                        .default("basic")
+                        .required(true)
+                        .live(true)])
+                    .into(),
+                UnorderedList::new()
+                    .key("benefits")
+                    .size(when(state("tier").is("plus"), TextSize::Xl, TextSize::Sm))
+                    .schema(|context: Context| async move {
+                        let reports = Text::new("Reports <CSV>")
+                            .key("reports")
+                            .size(TextSize::Lg)
+                            .hidden(state("tier").is("trial"));
+                        let access =
+                            CustomComponent::new("wrap", ())
+                                .key("access")
+                                .schema([Text::new("")
+                                    .content(|context: Context| async move {
+                                        let tier = context.get_string("tier").unwrap_or_default();
+                                        Ok(format!("Access: {tier}"))
+                                    })
+                                    .key("label")]);
+
+                        Ok(match context.get_string("tier").as_deref() {
+                            Some("none") => vec![],
+                            Some("plus") => vec![access.into(), reports.into()],
+                            _ => vec![reports.into(), access.into()],
+                        })
+                    })
+                    .into(),
+            ],
+        )
+        .into(),
+    ])
+}
+
 fn section_collapse() -> Page {
     Page::new("section-collapse").schema([recording(
         "collapse",
@@ -2238,11 +2356,11 @@ fn submission() -> Form {
 /// Repeaters that hold at most 2 items, and 4 together.
 fn limits() -> Form {
     Form::new("limits")
-        .max_items(4)
+        .item_limit(4)
         .schema([
             Component::from(
                 Repeater::new("members")
-                    .max_items(2)
+                    .item_limit(2)
                     .schema([Component::from(TextInput::new("name"))]),
             ),
             Repeater::new("notes")
@@ -2409,7 +2527,7 @@ fn plans() -> Form {
         .schema([
             Component::from(TextInput::new("plan")),
             Repeater::new("seats")
-                .max_items(|context: Context| async move {
+                .item_limit(|context: Context| async move {
                     Ok(
                         if context.state().get_string("plan").as_deref() == Some("pro") {
                             10
@@ -2493,7 +2611,7 @@ fn concealed() -> Form {
 /// A form that holds at most 3 items, in a repeater that holds more by itself.
 fn crowded() -> Form {
     Form::new("crowded")
-        .max_items(3)
+        .item_limit(3)
         .schema([Repeater::new("members").schema([Component::from(TextInput::new("name"))])])
         .submit_using(|_, _: Value| async { Ok(()) })
 }
@@ -2507,7 +2625,7 @@ fn busy() -> Form {
         .schema([
             Component::from(
                 Repeater::new("entries")
-                    .max_items(200)
+                    .item_limit(200)
                     .schema([Component::from(TextInput::new("text").after_state_updated(
                         move |_: Context| {
                             counted.fetch_add(1, Ordering::SeqCst);
@@ -3718,7 +3836,7 @@ fn customs() -> Form {
             ),
             TextInput::new("summary").into(),
             Checklist::new("checks", vec![Component::from(TextInput::new("entry"))])
-                .max_items(2)
+                .item_limit(2)
                 .into(),
             Repeater::new("rows").schema([Bag::new("bag")]).into(),
             CustomComponent::new("card", json!({}))

@@ -8,15 +8,32 @@ assert.ok(port && processIds.length, 'Pass the HTTP port and all server PIDs')
 const clients = Number(process.env.CLIENTS ?? 4)
 const requests = Number(process.env.REQUESTS ?? 250)
 const ticks = Number(execFileSync('getconf', ['CLK_TCK']))
-const pages = ['dashboard', 'sections', 'site', 'contact', 'publishing', 'billing', 'teams', 'projects', 'settings']
+const pages = [
+    'dashboard',
+    'sections',
+    'site',
+    'contact',
+    'publishing',
+    'billing',
+    'teams',
+    'projects',
+    'settings',
+]
 
 function resources() {
     let cpu = 0
     let memory = 0
     for (const id of processIds) {
-        const stat = readFileSync(`/proc/${id}/stat`, 'utf8').split(') ')[1].split(' ')
+        const stat = readFileSync(`/proc/${id}/stat`, 'utf8')
+            .split(') ')[1]
+            .split(' ')
         cpu += (Number(stat[11]) + Number(stat[12])) / ticks
-        memory += Number(readFileSync(`/proc/${id}/smaps_rollup`, 'utf8').match(/^Pss:\s+(\d+)/m)[1]) / 1024
+        memory +=
+            Number(
+                readFileSync(`/proc/${id}/smaps_rollup`, 'utf8').match(
+                    /^Pss:\s+(\d+)/m,
+                )[1],
+            ) / 1024
     }
     return { cpu, memory }
 }
@@ -29,12 +46,16 @@ function browser() {
     return async (page, payload) => {
         const html = page === 'dashboard'
         const headers = {
-            Cookie: [...cookies].map(([key, value]) => `${key}=${value}`).join('; '),
+            Cookie: [...cookies]
+                .map(([key, value]) => `${key}=${value}`)
+                .join('; '),
         }
         if (payload) {
             headers['Content-Type'] = 'application/json'
             headers.Accept = 'application/json'
-            headers['X-XSRF-TOKEN'] = decodeURIComponent(cookies.get('XSRF-TOKEN'))
+            headers['X-XSRF-TOKEN'] = decodeURIComponent(
+                cookies.get('XSRF-TOKEN'),
+            )
         } else if (!html) {
             headers['X-Inertia'] = 'true'
             headers['X-Inertia-Version'] = version
@@ -51,26 +72,45 @@ function browser() {
                     method: payload ? 'POST' : 'GET',
                 },
                 (response) => {
-                    if (response.statusCode !== 200) return reject(new Error(`${page}: HTTP ${response.statusCode}`))
+                    if (response.statusCode !== 200)
+                        return reject(
+                            new Error(`${page}: HTTP ${response.statusCode}`),
+                        )
                     for (const cookie of response.headers['set-cookie'] ?? []) {
                         const [pair] = cookie.split(';')
                         const separator = pair.indexOf('=')
-                        cookies.set(pair.slice(0, separator), pair.slice(separator + 1))
+                        cookies.set(
+                            pair.slice(0, separator),
+                            pair.slice(separator + 1),
+                        )
                     }
                     let text = ''
-                    response.setEncoding('utf8').on('data', (chunk) => (text += chunk))
+                    response
+                        .setEncoding('utf8')
+                        .on('data', (chunk) => (text += chunk))
                     response.on('end', () => resolve(text)).on('error', reject)
                 },
             )
-            outgoing.setTimeout(10000, () => outgoing.destroy(new Error('Timeout')))
+            outgoing.setTimeout(10000, () =>
+                outgoing.destroy(new Error('Timeout')),
+            )
             outgoing.on('error', reject).end(payload && JSON.stringify(payload))
         })
         const latency = performance.now() - start
-        const data = JSON.parse(html ? body.match(/<script [^>]*data-page="app"[^>]*>(.*?)<\/script>/s)[1] : body)
+        const data = JSON.parse(
+            html
+                ? body.match(
+                      /<script [^>]*data-page="app"[^>]*>(.*?)<\/script>/s,
+                  )[1]
+                : body,
+        )
         if (html) version = data.version
         if (!payload) {
             assert.equal(data.component, 'filament/Page')
-            assert.equal(data.props.panel.navigation.find((item) => item.active).url, `/admin/${page}`)
+            assert.equal(
+                data.props.panel.navigation.find((item) => item.active).url,
+                `/admin/${page}`,
+            )
         }
         return { data, latency, bytes: Buffer.byteLength(body) }
     }
@@ -90,7 +130,11 @@ const teams = {
     },
 }
 const workloads = [
-    ['dashboard', undefined, (data) => assert.equal(data.props.page.schema[2].schema.length, 12)],
+    [
+        'dashboard',
+        undefined,
+        (data) => assert.equal(data.props.page.schema[2].schema.length, 12),
+    ],
     [
         'settings',
         undefined,
@@ -101,7 +145,11 @@ const workloads = [
             assert.equal(form.schema[0].schema[2].props.stars, 5)
         },
     ],
-    ['teams', teams, (data) => assert.deepEqual(data.submitted.state, teams.state)],
+    [
+        'teams',
+        teams,
+        (data) => assert.deepEqual(data.submitted.state, teams.state),
+    ],
     [
         'projects',
         undefined,
@@ -162,7 +210,8 @@ for (let round = 1; round <= 3; round++) {
         const seconds = (performance.now() - start) / 1000
         const after = resources()
         samples.sort((left, right) => left.latency - right.latency)
-        const percentile = (fraction) => samples[Math.ceil(samples.length * fraction) - 1].latency
+        const percentile = (fraction) =>
+            samples[Math.ceil(samples.length * fraction) - 1].latency
         console.log(
             JSON.stringify({
                 round,
@@ -172,7 +221,9 @@ for (let round = 1; round <= 3; round++) {
                 rps: samples.length / seconds,
                 p50: percentile(0.5),
                 p95: percentile(0.95),
-                bytes: samples.reduce((sum, sample) => sum + sample.bytes, 0) / samples.length,
+                bytes:
+                    samples.reduce((sum, sample) => sum + sample.bytes, 0) /
+                    samples.length,
                 cores: (after.cpu - before.cpu) / seconds,
                 pss: after.memory,
             }),
@@ -181,5 +232,10 @@ for (let round = 1; round <= 3; round++) {
 }
 for (const visit of sessions) {
     const { data } = await visit('teams')
-    assert.equal(data.props.page.schema[0].schema[0].props.state['teams.0.members.1.name'], 'Grace Hopper')
+    assert.equal(
+        data.props.page.schema[0].schema[0].props.state[
+            'teams.0.members.1.name'
+        ],
+        'Grace Hopper',
+    )
 }

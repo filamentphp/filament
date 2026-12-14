@@ -50,11 +50,13 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 			filament.NewTextInput("owner"),
 			filament.NewSelect("status").ResolveOptionsUsing(resolveOptions),
 			filament.NewSelect("narrow").OptionsLimit(-1),
+			filament.NewSelect("fewest").Multiple(true).MinItems(-1).MaxItems(-1),
+			filament.NewSelect("crossed").Multiple(true).MinItems(3).MaxItems(2),
 			filament.NewSelect("counts").SearchResultsMessage(map[string]string{"one": ":count result", "plenty": ":count results", "lots": ":count"}),
 			// Forms for every category but other are valid alongside it.
 			filament.NewSelect("totals").SearchResultsMessage(map[string]string{"zero": "None", "few": ":count", "other": ":count"}),
-			filament.NewTextInput("title").MaxItems(5),
-			filament.NewRepeater("members").MaxItems(5),
+			filament.NewTextInput("title").ItemLimit(5),
+			filament.NewRepeater("members").ItemLimit(5),
 		}),
 	})
 
@@ -65,10 +67,13 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 		`panel "admin", page "settings", form "settings", field "city": RendersOnly names "region", which isn't a component in the form`,
 		`panel "admin", page "settings", form "settings", field "status": it has ResolveOptionsUsing without SearchOptionsUsing, which is the only kind of select that uses it`,
 		`panel "admin", page "settings", form "settings", field "narrow": its OptionsLimit is negative; use 0 to show every match`,
+		`panel "admin", page "settings", form "settings", field "fewest": its MinItems is negative; use 0 for no minimum`,
+		`panel "admin", page "settings", form "settings", field "fewest": its MaxItems is negative; use 0 for no maximum`,
+		`panel "admin", page "settings", form "settings", field "crossed": its MinItems is greater than its MaxItems`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "lots", which isn't one of zero, one, two, few, many, other`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "plenty", which isn't one of zero, one, two, few, many, other`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has no "other" form, which every language uses`,
-		`panel "admin", page "settings", form "settings", field "title": MaxItems only applies to a field with items, such as a repeater`,
+		`panel "admin", page "settings", form "settings", field "title": ItemLimit only applies to a field with items, such as a repeater`,
 		`panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another Key`,
 		`panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another Key`,
 	)

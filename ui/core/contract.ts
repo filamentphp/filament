@@ -75,6 +75,7 @@ export interface SchemaComponentProps {
     }
     text: TextProps
     'text-entry': EntryProps
+    'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
     select: SelectFieldProps
@@ -276,6 +277,12 @@ export interface EntryProps {
     openUrlInNewTab: boolean
 }
 
+/** The `props` of an `unordered-list`. Each component in its `schema` is one item. */
+export interface UnorderedListProps {
+    /** The bullet size, independent of the content of each item. */
+    size: TextSize | null
+}
+
 /** The `props` of a `form` component. Its fields are in its `schema`. */
 export interface FormProps {
     /** Each field's initial value, by state path, such as `address.city`. */
@@ -397,6 +404,19 @@ export interface SelectFieldProps extends FieldProps {
     /** Whether filtering `options` matches letter case instead of using the default language-aware search. */
     caseSensitiveSearch: boolean
     /**
+     * The fewest values a multiple select accepts, or `null` for no minimum.
+     * The server checks the count on submit; a single select ignores it.
+     */
+    minItems: SelectItemCount | null
+    /**
+     * The most values a multiple select accepts, or `null` for no maximum.
+     * At the maximum, the options not chosen can't be chosen. The server
+     * checks the count on submit; a single select ignores it.
+     */
+    maxItems: SelectItemCount | null
+    /** Shown in the list at `maxItems`, in which `:count` is the maximum. */
+    maxItemsMessage: string | null
+    /**
      * Whether a single select has a button that returns it to nothing
      * chosen. Clearing a required select still fails on submit.
      */
@@ -440,6 +460,12 @@ export type SelectSearchDebounce = number
  * @asType integer
  */
 export type SelectOptionsLimit = number
+
+/**
+ * @minimum 1
+ * @asType integer
+ */
+export type SelectItemCount = number
 
 /** Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback. */
 export type SelectPluralMessage = Partial<

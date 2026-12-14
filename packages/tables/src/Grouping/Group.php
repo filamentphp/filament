@@ -351,6 +351,8 @@ class Group extends Component
         }
 
         if ($this->isDate()) {
+            $column = $query->getGrammar()->wrap($column);
+
             return $query->groupByRaw($query->getGrammar() instanceof SqlServerGrammar
                 ? "cast({$column} as date)"
                 : "date({$column})");

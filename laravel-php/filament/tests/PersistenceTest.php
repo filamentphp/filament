@@ -501,7 +501,7 @@ it('keeps relationship edits across reveals with or without a hidden helper', fu
     $comment = $post->comments()->create(['body' => 'Stored', 'position' => 7]);
     $helper = Repeater::make('notes')->key('helper')->hidden()->submitted(false)->schema([TextInput::make('body')]);
     $section = Section::make('Notes')->schema(static fn (Get $get): array => $get($viaDefault ? 'ready' : 'show') === 'yes' ? [
-        Repeater::make('notes')->key('mapped')->relationship('comments')->maxItems(1)->schema([
+        Repeater::make('notes')->key('mapped')->relationship('comments')->itemLimit(1)->schema([
             TextInput::make('body'),
             TextInput::make('position')->disabled()->submittedWhenDisabled(),
         ]),
@@ -593,7 +593,7 @@ it('applies partial hook writes to revealed relationship rows without replacing 
         }),
         Repeater::make('notes')->key('helper')->hidden()->submitted(false)->schema([TextInput::make('body')]),
         Section::make('Notes')->schema(static fn (Get $get): array => $get('ready') === 'yes' ? [
-            Repeater::make('notes')->key('mapped')->relationship('comments')->maxItems(2)->schema([
+            Repeater::make('notes')->key('mapped')->relationship('comments')->itemLimit(2)->schema([
                 TextInput::make('body')->fillUsing(static fn (string $state): string => strtoupper($state)),
                 TextInput::make('position')->disabled()->submittedWhenDisabled(),
             ]),
@@ -671,7 +671,7 @@ it('appends only explicitly written rows when a hook reveals a relationship', fu
         }),
         Repeater::make('notes')->key('helper')->hidden()->submitted(false)->schema([TextInput::make('body')]),
         Section::make('Notes')->schema(static fn (Get $get): array => $get('show') === 'yes' ? [
-            Repeater::make('notes')->key('mapped')->relationship('comments')->maxItems(3)->schema([
+            Repeater::make('notes')->key('mapped')->relationship('comments')->itemLimit(3)->schema([
                 TextInput::make('body'),
                 TextInput::make('position')->default('3'),
             ]),

@@ -207,7 +207,7 @@ func subjectConformancePage() *filament.Page {
 
 	return filament.NewPage("subjects").Schema([]filament.Component{
 		form, create, filament.NewForm("data").Schema([]filament.Component{subjectSnapshot()}), methods,
-		filament.NewForm("nested").MaxItems(1).Schema([]filament.Component{
+		filament.NewForm("nested").ItemLimit(1).Schema([]filament.Component{
 			filament.NewTextInput("headline"),
 			filament.NewSection("Parent").Key("parent").Subject(existing).Schema([]filament.Component{
 				filament.NewSection("Nested").Key("scope").Subject(existing).Schema([]filament.Component{newSubjectProbe(), subjectSnapshot()}),

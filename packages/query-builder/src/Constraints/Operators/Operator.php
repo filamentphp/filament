@@ -233,7 +233,7 @@ class Operator extends Component
         return trim((string) $value);
     }
 
-    protected function getNumericSetting(string $key): ?float
+    protected function getNumericSetting(string $key): int | float | null
     {
         $value = $this->getSettings()[$key] ?? null;
 
@@ -244,7 +244,7 @@ class Operator extends Component
             return null;
         }
 
-        return (float) $value;
+        return $value + 0;
     }
 
     protected function getDateSetting(string $key): ?string

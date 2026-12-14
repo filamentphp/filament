@@ -113,20 +113,13 @@ func (t *Text) Render(ctx *Context) (Node, error) {
 		return Node{}, fmt.Errorf("filament: unsupported text color [%q]", color)
 	}
 
-	props := map[string]any{
-		"content": t.content, "color": ResolvedProp(color, t.color), "size": nil, "weight": nil, "badge": t.badge,
+	size, err := resolveTextSize(ctx, t.size)
+	if err != nil {
+		return Node{}, err
 	}
-	if t.size != nil {
-		size, err := t.size.Resolve(ctx)
-		if err != nil {
-			return Node{}, err
-		}
-		switch size {
-		case TextSizeXs, TextSizeSm, TextSizeMd, TextSizeLg, TextSizeXl:
-		default:
-			return Node{}, fmt.Errorf("filament: unsupported text size [%q]", size)
-		}
-		props["size"] = ResolvedProp(size, *t.size)
+
+	props := map[string]any{
+		"content": t.content, "color": ResolvedProp(color, t.color), "size": size, "weight": nil, "badge": t.badge,
 	}
 	if t.weight != nil {
 		weight, err := t.weight.Resolve(ctx)
@@ -153,4 +146,22 @@ func (t *Text) componentBase() *componentSettings {
 	}
 
 	return &t.componentSettings
+}
+
+func resolveTextSize(ctx *Context, setting *Prop[TextSize]) (any, error) {
+	if setting == nil {
+		return nil, nil
+	}
+
+	size, err := setting.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	switch size {
+	case TextSizeXs, TextSizeSm, TextSizeMd, TextSizeLg, TextSizeXl:
+		return ResolvedProp(size, *setting), nil
+	default:
+		return nil, fmt.Errorf("filament: unsupported text size [%q]", size)
+	}
 }

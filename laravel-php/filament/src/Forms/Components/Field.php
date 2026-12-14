@@ -17,7 +17,7 @@ abstract class Field extends Component
 {
     use HasItemLimit;
 
-    public const DEFAULT_MAX_ITEMS = 100;
+    public const DEFAULT_ITEM_LIMIT = 100;
 
     protected ?string $attribute = null;
 
@@ -156,17 +156,14 @@ abstract class Field extends Component
         return $this->evaluate($this->label, $context) ?? Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab(Str::afterLast($this->getName(), '.'))));
     }
 
+    protected static function formatLabelForSentence(string $label): string
+    {
+        return preg_match('/^\p{Uppercase}/u', mb_substr($label, 1, 1)) ? $label : Str::lcfirst($label);
+    }
+
     public function getValidationAttribute(Context $context): string
     {
-        $attribute = $this->evaluate($this->validationAttribute, $context);
-
-        if ($attribute !== null) {
-            return $attribute;
-        }
-
-        $label = $this->getLabel($context);
-
-        return preg_match('/^\p{Uppercase}/u', mb_substr($label, 1, 1)) ? $label : Str::lcfirst($label);
+        return $this->evaluate($this->validationAttribute, $context) ?? static::formatLabelForSentence($this->getLabel($context));
     }
 
     /** @param string | Expression<string> | Closure | null $text */
@@ -391,6 +388,7 @@ abstract class Field extends Component
         return [...$this->evaluate($this->rendersOnly, $context), ...($this->evaluateBoolean($this->rendersOnlyItself, $context) ? [$this->getKey() ?? ''] : [])];
     }
 
+    /** @return array{label: string, ...<string, mixed>} */
     public function getProps(Context $context): array
     {
         return [
