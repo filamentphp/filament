@@ -82,7 +82,7 @@ class AssociateAction extends Action
 
             $record = $relationshipQuery->find($data['recordId']);
 
-            $recordKeys = array_map(strval(...), Arr::wrap($data['recordId']));
+            $recordKeyLookup = array_fill_keys(array_map(strval(...), Arr::wrap($data['recordId'])), true);
 
             $hasFailed = false;
 
@@ -92,7 +92,7 @@ class AssociateAction extends Action
                 }
 
                 // A query that selects columns of another table may hydrate a different key than the one found.
-                if (! in_array((string) $record->getKey(), $recordKeys, strict: true)) {
+                if (! isset($recordKeyLookup[(string) $record->getKey()])) {
                     $hasFailed = true;
 
                     continue;
