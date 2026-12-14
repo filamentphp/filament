@@ -8,7 +8,13 @@
                 "json": {
                     "component": "nested_submission",
                     "method": "submit",
-                    "state": { "show": "long", "note": "Edited", "rows": [], "extras": [], "tags": [] },
+                    "state": {
+                        "show": "long",
+                        "note": "Edited",
+                        "rows": [],
+                        "extras": [],
+                        "tags": []
+                    },
                     "updated": ["show", "note"]
                 }
             },
@@ -22,8 +28,15 @@
                         "$any",
                         "$any",
                         "$any",
-                        { "type": "text-entry", "props": { "$etc": true, "state": "Edited" } },
-                        { "$etc": true, "type": "text-input", "props": { "$etc": true, "name": "note" } },
+                        {
+                            "type": "text-entry",
+                            "props": { "$etc": true, "state": "Edited" }
+                        },
+                        {
+                            "$etc": true,
+                            "type": "text-input",
+                            "props": { "$etc": true, "name": "note" }
+                        },
                         "$any",
                         "$any"
                     ]
@@ -77,8 +90,15 @@
                             "$any",
                             "$any",
                             "$any",
-                            { "type": "text-entry", "props": { "$etc": true, "state": "Draft" } },
-                            { "$etc": true, "type": "text-input", "props": { "$etc": true, "name": "note" } },
+                            {
+                                "type": "text-entry",
+                                "props": { "$etc": true, "state": "Draft" }
+                            },
+                            {
+                                "$etc": true,
+                                "type": "text-input",
+                                "props": { "$etc": true, "name": "note" }
+                            },
                             "$any",
                             {
                                 "type": "text",

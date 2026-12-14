@@ -438,14 +438,12 @@ test('custom entries share slots and placeholders, follow form expressions and s
     await expect(rating.getByRole('link')).not.toHaveAttribute('target')
     await status.fill('review')
     await expect(rating.getByRole('link')).toHaveAttribute('target', '_blank')
-    await page
-        .context()
-        .route('http://filament.test/review', (route) =>
-            route.fulfill({
-                contentType: 'text/html',
-                body: '<title>Review</title>',
-            }),
-        )
+    await page.context().route('http://filament.test/review', (route) =>
+        route.fulfill({
+            contentType: 'text/html',
+            body: '<title>Review</title>',
+        }),
+    )
     const popup = page.waitForEvent('popup')
     await rating.getByRole('link').click()
     const review = await popup

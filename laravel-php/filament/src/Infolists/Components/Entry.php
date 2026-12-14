@@ -237,7 +237,7 @@ abstract class Entry extends Component
     public function getProps(Context $context): array
     {
         // A browser rule can't reproduce a custom `getState()` projection.
-        if ((new ReflectionMethod($this, 'getState'))->getDeclaringClass()->name === self::class) {
+        if (new ReflectionMethod($this, 'getState')->getDeclaringClass()->name === self::class) {
             [$state, $usesDefault, $statePath] = $this->resolveState($context);
             $context->setEntryStateExpression($this->getStateExpression($context, $usesDefault, $statePath));
         } else {

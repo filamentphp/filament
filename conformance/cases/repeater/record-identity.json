@@ -300,16 +300,31 @@
                                                         "$any",
                                                         {
                                                             "type": "text-entry",
-                                                            "props": { "$etc": true, "state": "Existing" },
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "state": "Existing"
+                                                            },
                                                             "expressions": {
                                                                 "state": {
                                                                     "entryState": [
-                                                                        { "if": [
-                                                                            { "filled": { "state": "notes.0._record" } },
-                                                                            { "value": "Existing" },
-                                                                            { "value": "New" }
-                                                                        ] },
-                                                                        { "value": null }
+                                                                        {
+                                                                            "if": [
+                                                                                {
+                                                                                    "filled": {
+                                                                                        "state": "notes.0._record"
+                                                                                    }
+                                                                                },
+                                                                                {
+                                                                                    "value": "Existing"
+                                                                                },
+                                                                                {
+                                                                                    "value": "New"
+                                                                                }
+                                                                            ]
+                                                                        },
+                                                                        {
+                                                                            "value": null
+                                                                        }
                                                                     ]
                                                                 }
                                                             }
@@ -359,8 +374,34 @@
                         {
                             "$etc": true,
                             "schema": [
-                                { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "state": "New" } }] },
-                                { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "state": "Existing" } }] }
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "state": "New"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "state": "Existing"
+                                            }
+                                        }
+                                    ]
+                                }
                             ]
                         },
                         "$any"
