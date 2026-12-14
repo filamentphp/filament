@@ -191,25 +191,25 @@ class Teams extends Page
             ->addActionLabel('Add member')
             ->itemLimit(20)
             ->addBetween()
-            ->addActionUsing(static fn (Action $action) => $action
+            ->modifyAddActionUsing(static fn (Action $action) => $action
                 ->icon(Heroicon::Plus)
                 ->modal(Modal::make()->heading('Add a member?')))
-            ->addBetweenActionUsing(static fn (Action $action) => $action
+            ->modifyAddBetweenActionUsing(static fn (Action $action) => $action
                 ->label('Insert member')
                 ->icon(Heroicon::Plus)
                 ->modal(Modal::make()->heading('Insert a member here?')))
-            ->moveUpActionUsing(static fn (Action $action) => $action
+            ->modifyMoveUpActionUsing(static fn (Action $action) => $action
                 ->iconButton()
                 ->icon(Heroicon::ArrowUp)
                 ->modal(Modal::make()->heading('Move this member up?')))
-            ->moveDownActionUsing(static fn (Action $action) => $action
+            ->modifyMoveDownActionUsing(static fn (Action $action) => $action
                 ->iconButton()
                 ->icon(Heroicon::ArrowDown)
                 ->modal(Modal::make()->heading('Move this member down?')))
-            ->duplicateActionUsing(static fn (Action $action) => $action
+            ->modifyDuplicateActionUsing(static fn (Action $action) => $action
                 ->icon(Heroicon::DocumentDuplicate)
                 ->modal(Modal::make()->heading('Duplicate this member?')))
-            ->deleteActionUsing(static fn (Action $action) => $action
+            ->modifyDeleteActionUsing(static fn (Action $action) => $action
                 ->label('Remove')
                 ->color('danger')
                 ->modal(Modal::make()
@@ -222,7 +222,7 @@ class Teams extends Page
                     ->lazy(false)
                     ->schema([Text::make('Only this member is removed. The rest of your unsaved team draft is kept.')])
                     ->cancelActionLabel('Keep member')
-                    ->cancelActionUsing(static fn (Action $action) => $action->link())
+                    ->modifyCancelActionUsing(static fn (Action $action) => $action->link())
                     ->submitActionLabel('Remove member')))
             ->table([
                 TableColumn::make('Member')->markAsRequired(),

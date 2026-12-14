@@ -353,23 +353,23 @@ Form callbacks use their own state and subject. `ctx.MountArguments()` returns a
 
 ### Customizing the footer
 
-The default footer offers Cancel and Confirm for a confirmation, Cancel and Apply for an editor with a handoff, otherwise Close. Use `CancelActionUsing()` and `SubmitActionUsing()` to modify the supplied actions. `ExtraFooterActions()` places additional actions and action groups between them. For example, add these settings to the title editor's modal:
+The default footer offers Cancel and Confirm for a confirmation, Cancel and Apply for an editor with a handoff, otherwise Close. Use `ModifyCancelActionUsing()` and `ModifySubmitActionUsing()` to modify the supplied actions. `ExtraFooterActions()` places additional actions and action groups between them. For example, add these settings to the title editor's modal:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/schemas"
 
 schemas.NewModal().
-	CancelActionUsing(func(action *schemas.Action) *schemas.Action {
+	ModifyCancelActionUsing(func(action *schemas.Action) *schemas.Action {
 		return action.Link()
 	}).
 	ExtraFooterActions(schemas.NewAction("preview").
 		URL("/admin/preview")).
-	SubmitActionUsing(func(action *schemas.Action) *schemas.Action {
+	ModifySubmitActionUsing(func(action *schemas.Action) *schemas.Action {
 		return action.Label("Save changes")
 	})
 ```
 
-Return `nil` from `CancelActionUsing()` or `SubmitActionUsing()` to remove a control. Filament keeps the local keys `cancel` and `submit`. The default footer reserves `submit` even if you remove the primary action. Give extra actions distinct keys so pressing Enter never triggers an alternative submission.
+Return `nil` from `ModifyCancelActionUsing()` or `ModifySubmitActionUsing()` to remove a control. Filament keeps the local keys `cancel` and `submit`. The default footer reserves `submit` even if you remove the primary action. Give extra actions distinct keys so pressing Enter never triggers an alternative submission.
 
 An explicit `Label()` overrides the corresponding modal label; otherwise the label follows the opening action's state. The submit callback only runs if the modal has an operation or a primary form. Keep these callbacks free of side effects: they run when Filament checks or builds the schema, not on click.
 

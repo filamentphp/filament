@@ -93,15 +93,15 @@ func (m *ModalBase[Self, Button]) ExtraFooterActions(actions ...FooterAction) Se
 	return m.self
 }
 
-// SubmitActionUsing customizes the default submit action. Return nil to remove it.
-func (m *ModalBase[Self, Button]) SubmitActionUsing(configure func(Button) Button) Self {
+// ModifySubmitActionUsing customizes the default submit action. Return nil to remove it.
+func (m *ModalBase[Self, Button]) ModifySubmitActionUsing(configure func(Button) Button) Self {
 	m.submitButton = m.newFooter("submit", configure)
 
 	return m.self
 }
 
-// CancelActionUsing customizes the default cancel action. Return nil to remove it.
-func (m *ModalBase[Self, Button]) CancelActionUsing(configure func(Button) Button) Self {
+// ModifyCancelActionUsing customizes the default cancel action. Return nil to remove it.
+func (m *ModalBase[Self, Button]) ModifyCancelActionUsing(configure func(Button) Button) Self {
 	m.cancelButton = m.newFooter("cancel", configure)
 
 	return m.self

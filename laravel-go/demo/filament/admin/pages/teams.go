@@ -141,28 +141,28 @@ func teamMembers() *forms.Repeater {
 		}))
 
 	return forms.NewRepeater("members").AddActionLabel("Add member").AddBetween(true).ItemLimit(20).
-		AddActionUsing(func(action *schemas.Action) *schemas.Action {
+		ModifyAddActionUsing(func(action *schemas.Action) *schemas.Action {
 			return action.Icon(filament.HeroiconPlus).Modal(schemas.NewModal().Heading("Add a member?"))
 		}).
-		AddBetweenActionUsing(func(action *schemas.Action) *schemas.Action {
+		ModifyAddBetweenActionUsing(func(action *schemas.Action) *schemas.Action {
 			return action.Label("Insert member").Icon(filament.HeroiconPlus).Modal(schemas.NewModal().Heading("Insert a member here?"))
 		}).
-		MoveUpActionUsing(func(action *schemas.Action) *schemas.Action {
+		ModifyMoveUpActionUsing(func(action *schemas.Action) *schemas.Action {
 			return action.IconButton().Icon(filament.HeroiconArrowUp).Modal(schemas.NewModal().Heading("Move this member up?"))
 		}).
-		MoveDownActionUsing(func(action *schemas.Action) *schemas.Action {
+		ModifyMoveDownActionUsing(func(action *schemas.Action) *schemas.Action {
 			return action.IconButton().Icon(filament.HeroiconArrowDown).Modal(schemas.NewModal().Heading("Move this member down?"))
 		}).
-		DuplicateActionUsing(func(action *schemas.Action) *schemas.Action {
+		ModifyDuplicateActionUsing(func(action *schemas.Action) *schemas.Action {
 			return action.Icon(filament.HeroiconDocumentDuplicate).Modal(schemas.NewModal().Heading("Duplicate this member?"))
 		}).
-		DeleteActionUsing(func(action *schemas.Action) *schemas.Action {
+		ModifyDeleteActionUsing(func(action *schemas.Action) *schemas.Action {
 			return action.Label("Remove").Color(filament.ColorDanger).
 				Modal(schemas.NewModal().Heading("Remove this member?").Lazy(false).
 					Description(filament.When(filament.State("role").Is("lead"), "This removes a team lead. Save the form to apply the change.", "Save the form to apply the change.")).
 					Schema([]filament.Component{schemas.NewText("Only this member is removed. The rest of your unsaved team draft is kept.")}).
 					CancelActionLabel("Keep member").
-					CancelActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() }).
+					ModifyCancelActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() }).
 					SubmitActionLabel("Remove member"))
 		}).
 		Table([]schemas.TableColumn{

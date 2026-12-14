@@ -87,7 +87,7 @@ func actionsConformancePage() *filament.Page {
 		forms.NewTextInput("other").Required(true),
 		schemas.NewAction("reset").IconButton().Icon("trash").Color(filament.ColorDanger).
 			Modal(schemas.NewModal().
-				SubmitActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() }).
+				ModifySubmitActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() }).
 				ExtraFooterActions(schemas.NewAction("delete").RequiresConfirmation(true).
 					CancelParentActions("reset").CancelParentActionsOnClose(true).
 					Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })))).
@@ -107,8 +107,8 @@ func actionsConformancePage() *filament.Page {
 			}).
 			Deletable(func(ctx *filament.Context) (bool, error) { return ctx.ItemIndex() != 0, nil }).
 			Duplicable(func(ctx *filament.Context) (bool, error) { return ctx.ItemKey() != "first", nil }).
-			AddActionUsing(func(action *schemas.Action) *schemas.Action { return action.RequiresConfirmation(true) }).
-			DeleteActionUsing(func(action *schemas.Action) *schemas.Action {
+			ModifyAddActionUsing(func(action *schemas.Action) *schemas.Action { return action.RequiresConfirmation(true) }).
+			ModifyDeleteActionUsing(func(action *schemas.Action) *schemas.Action {
 				return action.Label("Remove").RequiresConfirmation(true)
 			}),
 		schemas.NewSection("Locked").Disabled(true).Schema([]filament.Component{

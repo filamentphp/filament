@@ -1642,7 +1642,7 @@ class ConformanceFixture
                 TextInput::make('other')->required(),
                 Action::make('reset')->iconButton()->icon('trash')->color('danger')
                     ->modal(Modal::make()
-                        ->submitActionUsing(static fn (Action $action): Action => $action->link())
+                        ->modifySubmitActionUsing(static fn (Action $action): Action => $action->link())
                         ->extraFooterActions([
                             Action::make('delete')->requiresConfirmation()->cancelParentActions('reset')->cancelParentActionsOnClose()
                                 ->action(static fn (): bool => true),
@@ -1703,8 +1703,8 @@ class ConformanceFixture
                     })
                     ->deletable(static fn (Context $context): bool => $context->getItemIndex() !== 0)
                     ->duplicable(static fn (Context $context): bool => $context->getItemKey() !== 'first')
-                    ->addActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
-                    ->deleteActionUsing(static fn (Action $action): Action => $action->label('Remove')->requiresConfirmation()),
+                    ->modifyAddActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
+                    ->modifyDeleteActionUsing(static fn (Action $action): Action => $action->label('Remove')->requiresConfirmation()),
                 Section::make('Locked')->disabled()->schema([
                     Action::make('visit')->url('/admin')->disabled(Expression::state('title')->is('locked')),
                 ]),

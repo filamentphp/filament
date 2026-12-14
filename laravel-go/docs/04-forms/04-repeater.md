@@ -110,7 +110,7 @@ Nested simple repeaters keep the same unframed layout. Use an ordinary outer rep
 
 ## Editing items in a table
 
-Use `Table()` to line up fields under shared headings. Pass one `schemas.TableColumn` per immediate component in the item schema, in order, including hidden components. Don't include a column for the item buttons. Filament checks fixed item schemas at startup when available and when rendering the repeater, even if it's empty. If a callback defines each item's schema, Filament checks each row when rendering it, after filling values and defaults:
+Use `Table()` to line up fields under shared headings. Pass one `schemas.TableColumn` per immediate component in the item schema, in order, including hidden components and actions you add to `Schema()`. The repeater's own buttons don't need columns, even when you customize them. Filament checks fixed item schemas at startup when available and when rendering the repeater, even if it's empty. If a callback defines each item's schema, Filament checks each row when rendering it, after filling values and defaults:
 
 ```go
 import (
@@ -157,7 +157,7 @@ forms.NewRepeater("members").
 
 ## Customizing repeater buttons
 
-Use `DeleteActionUsing()` to customize the existing delete button. For example, ask for [confirmation](../schemas/actions#asking-for-confirmation) before removing an item from the draft:
+Use `ModifyDeleteActionUsing()` to customize the existing delete button. For example, ask for [confirmation](../schemas/actions#asking-for-confirmation) before removing an item from the draft:
 
 ```go
 import (
@@ -167,7 +167,7 @@ import (
 )
 
 forms.NewRepeater("members").
-	DeleteActionUsing(func(action *schemas.Action) *schemas.Action {
+	ModifyDeleteActionUsing(func(action *schemas.Action) *schemas.Action {
 		return action.RequiresConfirmation(true)
 	}).
 	Schema([]filament.Component{forms.NewTextInput("name")})
@@ -175,7 +175,7 @@ forms.NewRepeater("members").
 
 Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related record.
 
-You can also customize the other buttons with `AddActionUsing()`, `AddBetweenActionUsing()`, `MoveUpActionUsing()`, `MoveDownActionUsing()` and `DuplicateActionUsing()`. Each callback receives a fresh [action](../schemas/actions) with its operation configured. Here the add button gets a new label and icon, and the delete button opens a custom confirmation naming the member:
+You can also customize the other buttons with `ModifyAddActionUsing()`, `ModifyAddBetweenActionUsing()`, `ModifyMoveUpActionUsing()`, `ModifyMoveDownActionUsing()` and `ModifyDuplicateActionUsing()`. Each callback receives a fresh [action](../schemas/actions) with its operation configured. Here the add button gets a new label and icon, and the delete button opens a custom confirmation naming the member:
 
 ```go
 import (
@@ -185,12 +185,12 @@ import (
 )
 
 forms.NewRepeater("members").
-	AddActionUsing(func(action *schemas.Action) *schemas.Action {
+	ModifyAddActionUsing(func(action *schemas.Action) *schemas.Action {
 		return action.
 			Label("Invite member").
 			Icon(filament.HeroiconPlus)
 	}).
-	DeleteActionUsing(func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
+	ModifyDeleteActionUsing(func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
 		return action.
 			Label("Remove").
 			Modal(schemas.NewModal().

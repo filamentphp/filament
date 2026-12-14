@@ -71,42 +71,42 @@ class Repeater extends Field
     /** @var array<string, Closure | null> */
     protected array $actionCallbacks = [];
 
-    public function deleteActionUsing(?Closure $callback): static
+    public function modifyDeleteActionUsing(?Closure $callback): static
     {
         $this->actionCallbacks['delete'] = $callback;
 
         return $this;
     }
 
-    public function addActionUsing(?Closure $callback): static
+    public function modifyAddActionUsing(?Closure $callback): static
     {
         $this->actionCallbacks['add'] = $callback;
 
         return $this;
     }
 
-    public function addBetweenActionUsing(?Closure $callback): static
+    public function modifyAddBetweenActionUsing(?Closure $callback): static
     {
         $this->actionCallbacks['addBetween'] = $callback;
 
         return $this;
     }
 
-    public function duplicateActionUsing(?Closure $callback): static
+    public function modifyDuplicateActionUsing(?Closure $callback): static
     {
         $this->actionCallbacks['duplicate'] = $callback;
 
         return $this;
     }
 
-    public function moveUpActionUsing(?Closure $callback): static
+    public function modifyMoveUpActionUsing(?Closure $callback): static
     {
         $this->actionCallbacks['moveUp'] = $callback;
 
         return $this;
     }
 
-    public function moveDownActionUsing(?Closure $callback): static
+    public function modifyMoveDownActionUsing(?Closure $callback): static
     {
         $this->actionCallbacks['moveDown'] = $callback;
 

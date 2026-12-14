@@ -10,9 +10,9 @@ import (
 
 type collectionButtons map[string]func(ctx *Context, owner, count int) (Component, error)
 
-// CollectionActionUsing binds a custom button to a collection method. The
+// ModifyCollectionActionUsing binds a custom button to a collection method. The
 // supplied label for add or addBetween stays in the collection's scope.
-func (r *CollectionBase[Self]) CollectionActionUsing[Button actionBuilder[Button], V func(Button) Button | func(*Context, Button) (Component, error)](operation string, label *Prop[string], newAction func(string) Button, configure V) Self {
+func (r *CollectionBase[Self]) ModifyCollectionActionUsing[Button actionBuilder[Button], V func(Button) Button | func(*Context, Button) (Component, error)](operation string, label *Prop[string], newAction func(string) Button, configure V) Self {
 	if configure == nil {
 		delete(r.buttons, operation)
 

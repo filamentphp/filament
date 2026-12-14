@@ -120,7 +120,7 @@ fn reset_action() -> Action {
         .color(Color::Danger)
         .modal(
             Modal::new()
-                .submit_action_using(|action| Some(action.link()))
+                .modify_submit_action_using(|action| Some(action.link()))
                 .extra_footer_actions([Action::new("delete")
                     .requires_confirmation(true)
                     .cancel_parent_actions("reset")
@@ -153,8 +153,10 @@ fn settings() -> Form {
             })
             .deletable(|context: Context| async move { Ok(context.item_index() != Some(0)) })
             .duplicable(|context: Context| async move { Ok(context.item_key() != Some("first")) })
-            .add_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
-            .delete_action_using(|_, action| async move {
+            .modify_add_action_using(
+                |_, action| async move { Ok(action.requires_confirmation(true)) },
+            )
+            .modify_delete_action_using(|_, action| async move {
                 Ok(action.label("Remove").requires_confirmation(true))
             })
             .into(),

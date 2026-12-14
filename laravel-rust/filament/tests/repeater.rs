@@ -198,8 +198,10 @@ async fn a_partial_item_refresh_checks_the_current_table_headers_but_a_leaf_refr
     let calls = Arc::new(AtomicUsize::new(0));
     let counting = Arc::clone(&calls);
     let members = Repeater::new("members")
-        .add_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
-        .delete_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
+        .modify_add_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
+        .modify_delete_action_using(
+            |_, action| async move { Ok(action.requires_confirmation(true)) },
+        )
         .table(move |context: Context| {
             counting.fetch_add(1, Ordering::SeqCst);
             async move {

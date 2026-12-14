@@ -23,7 +23,7 @@ use crate::forms::{
 use crate::infolists::EntryScope;
 use crate::props::{Prop, Props};
 use crate::schemas::{
-    Component, CustomComponent, Inner, Method, Node, NodeProps, Responsive, SchemaLayout, Surfaces,
+    Component, CustomComponent, Inner, Method, Node, NodeProps, SchemaLayout, Surfaces,
 };
 use crate::subject::{Scope, Subjects};
 use crate::{Context, Schema};
@@ -983,17 +983,14 @@ impl Tree {
 
                 return Ok(Node {
                     kind: field.item_kind().to_owned(),
-                    surfaces: Map::new(),
                     key: entry.key.clone(),
-                    hidden: false,
-                    hidden_when: None,
                     expressions: props.expressions,
                     props: props.values,
                     schema: self.render_all(&entry.children, context, state).await?,
                     schema_layout: entry
                         .schema_layout
                         .with_overrides(field.base().item_columns.as_ref(), field.base().item_gap),
-                    column_span: Responsive::default(),
+                    ..Node::default()
                 });
             };
 
@@ -1018,10 +1015,7 @@ impl Tree {
                         .await?;
 
                     if node.is_action {
-                        let disabled = own.disabled || inherited.disabled;
-                        props
-                            .values
-                            .insert("disabled".to_owned(), Value::Bool(disabled));
+                        props = props.insert("disabled", own.disabled || inherited.disabled);
                         if let Some(expression) = inherited.disabled_expression(&own) {
                             props.expressions.insert("disabled".to_owned(), expression);
                         }

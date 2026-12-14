@@ -274,9 +274,9 @@ async fn replacing_and_customizing_the_modal_keeps_the_confirmation_condition() 
                 .slide_over(true)
                 .submit_action_label("Leave")
                 .cancel_action_label("Stay")
-                .cancel_action_using(|action| Some(action.link()))
+                .modify_cancel_action_using(|action| Some(action.link()))
                 .extra_footer_actions([Action::new("help").url("/help")])
-                .submit_action_using(|_| None)
+                .modify_submit_action_using(|_| None)
         });
     let app = common::form_app(Form::new("settings").schema([action]));
     let response = app.get(PAGE).await;
@@ -449,21 +449,21 @@ async fn default_footer_customizations_keep_local_keys_and_skip_unused_callbacks
         Form::new("settings").schema([
             Action::new("visit").url("/admin").modal(
                 Modal::new()
-                    .cancel_action_using(|_| panic!("replaced callback"))
-                    .cancel_action_using(|_| None)
-                    .submit_action_using(|action| Some(action.label("Leave").link())),
+                    .modify_cancel_action_using(|_| panic!("replaced callback"))
+                    .modify_cancel_action_using(|_| None)
+                    .modify_submit_action_using(|action| Some(action.label("Leave").link())),
             ),
             Action::new("details").modal(
                 Modal::new()
-                    .submit_action_using(|_| panic!("no operation"))
-                    .cancel_action_using(|_| Some(Action::new("back").close())),
+                    .modify_submit_action_using(|_| panic!("no operation"))
+                    .modify_cancel_action_using(|_| Some(Action::new("back").close())),
             ),
             Action::new("save").submit().modal(
                 Modal::new()
-                    .submit_action_using(|_| panic!("custom footer"))
+                    .modify_submit_action_using(|_| panic!("custom footer"))
                     .footer([Action::new("finish").submit()])
                     .extra_footer_actions([Action::new("finish")])
-                    .cancel_action_using(|_| panic!("custom footer")),
+                    .modify_cancel_action_using(|_| panic!("custom footer")),
             ),
         ]),
     );
@@ -1308,7 +1308,7 @@ async fn a_field_owned_handoff_renders_siblings_with_the_changed_draft() {
 #[laravel::test]
 async fn a_repeater_add_button_reads_its_parent_through_the_collection_scope() {
     let members = Repeater::new("members")
-        .add_action_using(|context, action| async move {
+        .modify_add_action_using(|context, action| async move {
             Ok(action.label(context.get_string("../title").unwrap_or_default()))
         })
         .schema([TextInput::new("name")]);
@@ -1329,15 +1329,21 @@ async fn a_repeater_add_button_reads_its_parent_through_the_collection_scope() {
 async fn repeater_callbacks_replace_each_other_and_run_in_the_bound_item_scope() {
     let members = Repeater::new("members")
         .add_between(true)
-        .add_action_using(|_, action| async move { Ok(action.label("unused")) })
+        .modify_add_action_using(|_, action| async move { Ok(action.label("unused")) })
         .reset_action(RepeaterAction::Add)
-        .add_action_using(|_, action| async move { Ok(action.icon("plus")) })
-        .move_up_action_using(|_, action| async move { Ok(action.icon_button().icon("arrow-up")) })
-        .move_down_action_using(|_, action| async move { Ok(action.link()) })
-        .add_between_action_using(|_, action| async move { Ok(action.button()) })
-        .duplicate_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
-        .delete_action_using(|_, _| async { Err::<Action, _>(laravel::Error::msg("replaced")) })
-        .delete_action_using(|context, action| async move {
+        .modify_add_action_using(|_, action| async move { Ok(action.icon("plus")) })
+        .modify_move_up_action_using(|_, action| async move {
+            Ok(action.icon_button().icon("arrow-up"))
+        })
+        .modify_move_down_action_using(|_, action| async move { Ok(action.link()) })
+        .modify_add_between_action_using(|_, action| async move { Ok(action.button()) })
+        .modify_duplicate_action_using(
+            |_, action| async move { Ok(action.requires_confirmation(true)) },
+        )
+        .modify_delete_action_using(|_, _| async {
+            Err::<Action, _>(laravel::Error::msg("replaced"))
+        })
+        .modify_delete_action_using(|context, action| async move {
             Ok(action.label(format!(
                 "Remove {}",
                 context.get_string("name").unwrap_or_default()
@@ -1405,12 +1411,12 @@ async fn repeater_callbacks_replace_each_other_and_run_in_the_bound_item_scope()
 #[laravel::test]
 async fn replacing_a_repeater_handler_or_mounting_a_form_removes_the_direct_operation() {
     let members = Repeater::new("members")
-        .add_action_using(|_, action| async move {
+        .modify_add_action_using(|_, action| async move {
             Ok(action.action(Method::write(|_, _: IgnoredAny| async { Ok(false) })))
         })
-        .delete_action_using(
-            |_, action| async move { Ok(action.schema([TextInput::new("reason")])) },
-        )
+        .modify_delete_action_using(|_, action| async move {
+            Ok(action.schema([TextInput::new("reason")]))
+        })
         .schema([TextInput::new("name")]);
     let app = common::form_app(
         Form::new("settings")
@@ -1438,9 +1444,13 @@ async fn both_routes_check_the_current_item_key_and_index_even_for_a_slot_named_
     let members = Repeater::new("members")
         .deletable(allowed)
         .duplicable(allowed)
-        .add_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
-        .delete_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
-        .duplicate_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
+        .modify_add_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
+        .modify_delete_action_using(
+            |_, action| async move { Ok(action.requires_confirmation(true)) },
+        )
+        .modify_duplicate_action_using(
+            |_, action| async move { Ok(action.requires_confirmation(true)) },
+        )
         .schema([TextInput::new("name")]);
     let app = common::form_app(Form::new("settings").schema([members]));
     for (operation, count) in [("delete", 1), ("duplicate", 3)] {
@@ -1470,9 +1480,9 @@ async fn both_routes_check_the_current_item_key_and_index_even_for_a_slot_named_
 async fn a_delete_form_cannot_override_the_opening_record_identity() {
     let members = Repeater::new("members")
         .record_identity(true)
-        .delete_action_using(
-            |_, action| async move { Ok(action.schema([TextInput::new("identity")])) },
-        )
+        .modify_delete_action_using(|_, action| async move {
+            Ok(action.schema([TextInput::new("identity")]))
+        })
         .schema([TextInput::new("name")]);
     let app = common::form_app(Form::new("settings").schema([members]));
     for (opened, submitted) in [("previous", "current"), ("current", "unrelated")] {
@@ -1552,7 +1562,7 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
             .submit()
             .modal(
                 Modal::new()
-                    .submit_action_using(|_| None)
+                    .modify_submit_action_using(|_| None)
                     .extra_footer_actions([Action::new("submit").submit()]),
             )
             .into(),

@@ -264,35 +264,35 @@ fn members() -> Repeater {
         .add_action_label("Add member")
         .add_between(true)
         .item_limit(20)
-        .add_action_using(|_, action| async move {
+        .modify_add_action_using(|_, action| async move {
             Ok(action
                 .icon(Heroicon::Plus)
                 .modal(Modal::new().heading("Add a member?")))
         })
-        .add_between_action_using(|_, action| async move {
+        .modify_add_between_action_using(|_, action| async move {
             Ok(action
                 .label("Insert member")
                 .icon(Heroicon::Plus)
                 .modal(Modal::new().heading("Insert a member here?")))
         })
-        .move_up_action_using(|_, action| async move {
+        .modify_move_up_action_using(|_, action| async move {
             Ok(action
                 .icon_button()
                 .icon(Heroicon::ArrowUp)
                 .modal(Modal::new().heading("Move this member up?")))
         })
-        .move_down_action_using(|_, action| async move {
+        .modify_move_down_action_using(|_, action| async move {
             Ok(action
                 .icon_button()
                 .icon(Heroicon::ArrowDown)
                 .modal(Modal::new().heading("Move this member down?")))
         })
-        .duplicate_action_using(|_, action| async move {
+        .modify_duplicate_action_using(|_, action| async move {
             Ok(action
                 .icon(Heroicon::DocumentDuplicate)
                 .modal(Modal::new().heading("Duplicate this member?")))
         })
-        .delete_action_using(|_, action| async move {
+        .modify_delete_action_using(|_, action| async move {
             Ok(action
                 .label("Remove")
                 .color(Color::Danger)
@@ -319,6 +319,6 @@ fn removal_confirmation() -> Modal {
             "Only this member is removed. The rest of your unsaved team draft is kept.",
         )])
         .cancel_action_label("Keep member")
-        .cancel_action_using(|action| Some(action.link()))
+        .modify_cancel_action_using(|action| Some(action.link()))
         .submit_action_label("Remove member")
 }

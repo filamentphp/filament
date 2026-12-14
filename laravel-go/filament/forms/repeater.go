@@ -70,34 +70,34 @@ type actionCustomizer interface {
 	func(*schemas.Action) *schemas.Action | func(*filament.Context, *schemas.Action) (filament.Component, error)
 }
 
-// AddActionUsing customizes the button beneath the collection.
-func (r *Repeater) AddActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.CollectionActionUsing(repeaterAdd, &r.addActionLabel, schemas.NewAction, configure)
+// ModifyAddActionUsing customizes the button beneath the collection.
+func (r *Repeater) ModifyAddActionUsing[V actionCustomizer](configure V) *Repeater {
+	return r.ModifyCollectionActionUsing(repeaterAdd, &r.addActionLabel, schemas.NewAction, configure)
 }
 
-// AddBetweenActionUsing customizes insertion after the current item.
-func (r *Repeater) AddBetweenActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.CollectionActionUsing("addBetween", &r.addBetweenActionLabel, schemas.NewAction, configure)
+// ModifyAddBetweenActionUsing customizes insertion after the current item.
+func (r *Repeater) ModifyAddBetweenActionUsing[V actionCustomizer](configure V) *Repeater {
+	return r.ModifyCollectionActionUsing("addBetween", &r.addBetweenActionLabel, schemas.NewAction, configure)
 }
 
-// MoveUpActionUsing customizes the move button disabled on the first item.
-func (r *Repeater) MoveUpActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.CollectionActionUsing("moveUp", nil, schemas.NewAction, configure)
+// ModifyMoveUpActionUsing customizes the move button disabled on the first item.
+func (r *Repeater) ModifyMoveUpActionUsing[V actionCustomizer](configure V) *Repeater {
+	return r.ModifyCollectionActionUsing("moveUp", nil, schemas.NewAction, configure)
 }
 
-// MoveDownActionUsing customizes the move button disabled on the last item.
-func (r *Repeater) MoveDownActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.CollectionActionUsing("moveDown", nil, schemas.NewAction, configure)
+// ModifyMoveDownActionUsing customizes the move button disabled on the last item.
+func (r *Repeater) ModifyMoveDownActionUsing[V actionCustomizer](configure V) *Repeater {
+	return r.ModifyCollectionActionUsing("moveDown", nil, schemas.NewAction, configure)
 }
 
-// DuplicateActionUsing customizes the copy button on duplicable items.
-func (r *Repeater) DuplicateActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.CollectionActionUsing(repeaterDuplicate, nil, schemas.NewAction, configure)
+// ModifyDuplicateActionUsing customizes the copy button on duplicable items.
+func (r *Repeater) ModifyDuplicateActionUsing[V actionCustomizer](configure V) *Repeater {
+	return r.ModifyCollectionActionUsing(repeaterDuplicate, nil, schemas.NewAction, configure)
 }
 
-// DeleteActionUsing customizes removal in each item's own state scope.
-func (r *Repeater) DeleteActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.CollectionActionUsing(repeaterDelete, nil, schemas.NewAction, configure)
+// ModifyDeleteActionUsing customizes removal in each item's own state scope.
+func (r *Repeater) ModifyDeleteActionUsing[V actionCustomizer](configure V) *Repeater {
+	return r.ModifyCollectionActionUsing(repeaterDelete, nil, schemas.NewAction, configure)
 }
 
 // Table displays one column per immediate item component, including hidden ones.

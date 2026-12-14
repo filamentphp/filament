@@ -960,7 +960,7 @@ async fn item_guards_use_the_same_schema_subject_when_rendering_and_handling_met
     let members = Repeater::new("members")
         .deletable(allowed)
         .duplicable(allowed)
-        .delete_action_using(|context, action| async move {
+        .modify_delete_action_using(|context, action| async move {
             let name = TextEntry::new("name").resolve_state(&context).await?;
             Ok(action.label(format!("Remove {}", name.as_str().expect("member"))))
         })

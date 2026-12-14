@@ -187,7 +187,7 @@ Call `openFromUrl()` on the opening action to allow a query such as `?action=too
 
 ### Adding content to a confirmation
 
-Use `Modal::schema()` to add read-only content before running the original operation. A modal with a body normally loads it when opened. Use `lazy(false)` to prepare it with the page instead. A modal without a body opens without a preparation request unless you set `lazy(true)`.
+Use `Modal::schema()` to add read-only content before running the original operation. A modal with a body normally loads it when opened. Use `lazy(false)` to [preload the content](#preloading-modal-content) instead. A modal without a body opens without a preparation request unless you set `lazy(true)`.
 
 ```php
 use Filament\Alignment;
@@ -359,19 +359,19 @@ The default footer reserves the `submit` key for the primary action, even if you
 
 The default footer contains Cancel and Confirm for a confirmation, Cancel and Apply with an action form or `applyUsing()`, otherwise Close. On `Modal`, `submitActionLabel()` and `cancelActionLabel()` customize these labels in the opening component's state scope. Pass `null` to restore the default.
 
-Use `cancelActionUsing()` and `submitActionUsing()` to customize the default actions. `extraFooterActions()` inserts actions after Cancel or Close and before any submit action:
+Use `modifyCancelActionUsing()` and `modifySubmitActionUsing()` to customize the default actions. `extraFooterActions()` inserts actions after Cancel or Close and before any submit action:
 
 ```php
 use Filament\Schemas\Components\Action;
 use Filament\Schemas\Modal;
 
 Modal::make()
-    ->cancelActionUsing(static fn (Action $action): Action => $action->link())
+    ->modifyCancelActionUsing(static fn (Action $action): Action => $action->link())
     ->extraFooterActions([
         Action::make('preview')
             ->submit('previewForm'),
     ])
-    ->submitActionUsing(static fn (Action $action): Action => $action->color('success'));
+    ->modifySubmitActionUsing(static fn (Action $action): Action => $action->color('success'));
 ```
 
 Use this example with a primary form and a separate `previewForm` in the same modal. Each callback receives a fresh `Action`. Modify it without returning anything, return it fluently, return a replacement `Action` or return `false` to remove it. The keys stay `cancel` and `submit`. Calling `label()` on the action overrides the modal's label. A replacement action supplies its own operation. Pass `null` to either customization method to restore the default. These callbacks can run during schema validation and again when mounting, so keep them free of side effects. A modal without a submit action skips its callback.
@@ -478,12 +478,20 @@ use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Modal;
 
-Action::make('view-terms')
-    ->modal(Modal::make()->heading('Terms')->lazy(false))
+$action = Action::make('view-terms')
+    ->modal(Modal::make()->heading('Terms'))
     ->schema([Text::make('Invoices are due within 30 days.')]);
+
+$action->modal(static fn (Modal $modal) => $modal->lazy(false));
 ```
 
-`lazy(false)` serializes content, including explicit forms, without mounting closed DOM, so opening makes no preparation request. PHP prepares the baseline during the owner's render, with no opening arguments. Use lazy preparation when arguments select a record, subject, defaults or PHP-generated schema, or when opening must read fresh server data. Serialized content increases the page payload and remains exposed while closed. Never use it to conceal protected information.
+### Preloading modal content
+
+Use `lazy(false)` when you already know what to show, including the fields in an editor. You can set it directly on `Modal::make()` or pass a callback to `modal()` as above to keep the existing heading and other settings.
+
+PHP prepares the content when it renders the owner, without opening arguments. The browser receives the content immediately but renders it only when the user opens the modal. This saves the preparation request. `validateParentForm()`, live fields, searches and submissions still make their usual requests.
+
+Keep the default lazy loading when opening arguments select a record or determine the schema, or when you need fresh server data. Preloading increases the page size, especially for actions repeated on every row. The browser can read preloaded data even while the modal is closed.
 
 ### Initializing from the current owner draft
 
@@ -549,16 +557,16 @@ use Filament\Schemas\Components\Action;
 use Filament\Schemas\Modal;
 
 Repeater::make('members')
-    ->addActionUsing(static fn (Action $action): Action => $action
+    ->modifyAddActionUsing(static fn (Action $action): Action => $action
         ->label('Invite member')
         ->icon(Heroicon::Plus)
         ->modal(Modal::make()->heading('Add a member to this draft?')))
-    ->moveUpActionUsing(static fn (Action $action): Action => $action
+    ->modifyMoveUpActionUsing(static fn (Action $action): Action => $action
         ->iconButton()
         ->icon(Heroicon::ArrowUp))
     ->schema([TextInput::make('name')]);
 ```
 
-The available callbacks are `addActionUsing()`, `addBetweenActionUsing()`, `moveUpActionUsing()`, `moveDownActionUsing()`, `duplicateActionUsing()` and `deleteActionUsing()`. All defaults use `Action`; item toolbar buttons use its `link()` presentation. You may mutate the supplied button and return nothing, return it fluently, or return another schema component. Replacing the component or its `action()` also replaces its default operation.
+The available callbacks are `modifyAddActionUsing()`, `modifyAddBetweenActionUsing()`, `modifyMoveUpActionUsing()`, `modifyMoveDownActionUsing()`, `modifyDuplicateActionUsing()` and `modifyDeleteActionUsing()`. All defaults use `Action`; item toolbar buttons use its `link()` presentation. You may mutate the supplied button and return nothing, return it fluently, or return another schema component. Replacing the component or its `action()` also replaces its default operation.
 
 Calling a customization method again replaces its callback; passing `null` restores its default. Item callbacks run inside the item's state scope, while the add callback runs inside the repeater's scope. They support utility injection and item context. The repeater's capability settings still control which buttons appear, and its default operations recheck those settings and processing limits on the server.

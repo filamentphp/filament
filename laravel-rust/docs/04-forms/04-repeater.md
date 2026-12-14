@@ -158,12 +158,12 @@ use filament::forms::{Repeater, TextInput};
 use filament::schemas::Modal;
 
 Repeater::new("members")
-    .add_action_using(|_, action| async move {
+    .modify_add_action_using(|_, action| async move {
         Ok(action
             .label("Add member")
             .icon(Heroicon::Plus))
     })
-    .delete_action_using(|_, action| async move {
+    .modify_delete_action_using(|_, action| async move {
         Ok(action
             .icon_button()
             .icon(Heroicon::Trash)
@@ -174,7 +174,7 @@ Repeater::new("members")
     .schema([TextInput::new("name")])
 ```
 
-Use `add_action_using()`, `add_between_action_using()`, `move_up_action_using()`, `move_down_action_using()`, `duplicate_action_using()` or `delete_action_using()`. Keep these callbacks read-only: they run when resolving the schema, not just on a click.
+Use `modify_add_action_using()`, `modify_add_between_action_using()`, `modify_move_up_action_using()`, `modify_move_down_action_using()`, `modify_duplicate_action_using()` or `modify_delete_action_using()`. Keep these callbacks read-only: they run when resolving the schema, not just on a click.
 
 The Add callback runs inside the collection. Use `context.get("../title")` to read a field beside the repeater. The other callbacks run inside the item with its schema's [subject](subjects), where you can read `context.item_key()`, `context.item_index()` and fields such as `context.get("name")`. Use `context.get("../../title")` to reach the same field beside the repeater from an item.
 

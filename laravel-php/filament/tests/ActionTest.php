@@ -239,7 +239,7 @@ it('stops direct and validated actions without publishing draft changes and roll
 })->with([true, false])->with([true, false]);
 
 it('reserves the primary footer key even after removing the submit action', function (): void {
-    $modal = Modal::make()->submitActionUsing(static fn (): false => false)
+    $modal = Modal::make()->modifySubmitActionUsing(static fn (): false => false)
         ->extraFooterActions([Action::make('submit')->submit()->createAnother()]);
 
     expect(fn () => Schema::validate([Action::make('edit')->submit()->modal($modal)]))

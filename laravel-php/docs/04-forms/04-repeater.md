@@ -110,7 +110,7 @@ Nested simple repeaters keep the same unframed layout. Use an ordinary outer rep
 
 ## Editing items in a table
 
-Pass one `TableColumn` per immediate component in `schema()` in the same order, including hidden components. A section occupies one cell regardless of how many fields it contains. Don't include a column for the item buttons:
+Pass one `TableColumn` per immediate component in `schema()` in the same order, including hidden components and actions you add to the schema. A section occupies one cell regardless of how many fields it contains. The repeater's own buttons don't need columns, even when you customize them:
 
 ```php
 use Filament\Forms\Components\Repeater;
@@ -269,7 +269,7 @@ Repeater::make('members')
 
 ## Confirming removal
 
-Use `deleteActionUsing()` to ask before removing an item from the draft. For the default dialog, call `$action->requiresConfirmation()`. To choose the question and button labels, pass a `Modal` instead:
+Use `modifyDeleteActionUsing()` to ask before removing an item from the draft. For the default dialog, call `$action->requiresConfirmation()`. To choose the question and button labels, pass a `Modal` instead:
 
 ```php
 use Filament\Forms\Components\Repeater;
@@ -278,7 +278,7 @@ use Filament\Schemas\Components\Action;
 use Filament\Schemas\Modal;
 
 Repeater::make('members')
-    ->deleteActionUsing(static fn (Action $action): Action => $action
+    ->modifyDeleteActionUsing(static fn (Action $action): Action => $action
         ->label('Remove')
         ->modal(Modal::make()
             ->heading('Remove this member?')
@@ -290,7 +290,7 @@ Repeater::make('members')
     ]);
 ```
 
-Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related database record. The callback receives the default removal action in the item's context. Return it fluently or modify it without returning anything. You may inject `Get`, `Context` or application services as in field callbacks. Calling `deleteActionUsing()` again replaces the callback; passing `null` restores the default button. Pass a callback to [the action's `modal()` method](../03-schemas/03-actions.md#customizing-a-modal) to keep existing modal settings.
+Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related database record. The callback receives the default removal action in the item's context. Return it fluently or modify it without returning anything. You may inject `Get`, `Context` or application services as in field callbacks. Calling `modifyDeleteActionUsing()` again replaces the callback; passing `null` restores the default button. Pass a callback to [the action's `modal()` method](../03-schemas/03-actions.md#customizing-a-modal) to keep existing modal settings.
 
 The confirmation condition and text accept fixed values, callbacks or expressions. Callbacks run during server rendering, not when the user opens the modal. Expressions follow the current item's draft values in the browser without a request. Prepared text is already available to the browser: do not put protected information in it and rely on the closed modal to conceal it.
 
@@ -300,7 +300,7 @@ Opening or cancelling the confirmation sends no request and creates no hidden mo
 
 While removal is pending, repeated confirmation and dismissal are blocked. Failure or a refused removal keeps the dialog open with an error so the user can retry or cancel. Reordering preserves its target; removing the target, replacing its record selector or successfully submitting the form discards its open confirmation. Cancelling before confirmation leaves the draft unchanged; dismissing UI cannot undo server work already started.
 
-All six repeater controls use `Action`. Customize the others with `addActionUsing()`, `addBetweenActionUsing()`, `moveUpActionUsing()`, `moveDownActionUsing()` and `duplicateActionUsing()`, and add `requiresConfirmation()` to any of them. You can change their presentation, icon, visibility and disabled state, or explicitly replace their operation. See [Actions](../03-schemas/03-actions.md) for standalone buttons, links, icon buttons and the shared customization API.
+All six repeater controls use `Action`. Customize the others with `modifyAddActionUsing()`, `modifyAddBetweenActionUsing()`, `modifyMoveUpActionUsing()`, `modifyMoveDownActionUsing()` and `modifyDuplicateActionUsing()`, and add `requiresConfirmation()` to any of them. You can change their presentation, icon, visibility and disabled state, or explicitly replace their operation. See [Actions](../03-schemas/03-actions.md) for standalone buttons, links, icon buttons and the shared customization API.
 
 ## Limiting processed items
 

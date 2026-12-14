@@ -193,7 +193,7 @@ impl Modal {
 
     /// Modifies the default submit action or removes it by returning `None`.
     #[must_use]
-    pub fn submit_action_using(
+    pub fn modify_submit_action_using(
         mut self,
         customize: impl Fn(Action) -> Option<Action> + Send + Sync + 'static,
     ) -> Self {
@@ -203,7 +203,7 @@ impl Modal {
 
     /// Modifies the default cancel action or removes it by returning `None`.
     #[must_use]
-    pub fn cancel_action_using(
+    pub fn modify_cancel_action_using(
         mut self,
         customize: impl Fn(Action) -> Option<Action> + Send + Sync + 'static,
     ) -> Self {

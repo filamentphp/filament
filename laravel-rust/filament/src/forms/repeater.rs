@@ -134,12 +134,12 @@ impl Repeater {
         }
     }
 
-    action_builder!(add_action_using, Add);
-    action_builder!(add_between_action_using, AddBetween);
-    action_builder!(move_up_action_using, MoveUp);
-    action_builder!(move_down_action_using, MoveDown);
-    action_builder!(duplicate_action_using, Duplicate);
-    action_builder!(delete_action_using, Delete);
+    action_builder!(modify_add_action_using, Add);
+    action_builder!(modify_add_between_action_using, AddBetween);
+    action_builder!(modify_move_up_action_using, MoveUp);
+    action_builder!(modify_move_down_action_using, MoveDown);
+    action_builder!(modify_duplicate_action_using, Duplicate);
+    action_builder!(modify_delete_action_using, Delete);
 
     /// Restores one default button without evaluating its previous callback.
     #[must_use]

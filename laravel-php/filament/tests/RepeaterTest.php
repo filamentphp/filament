@@ -724,7 +724,7 @@ it('prepares item-scoped delete confirmations without submitting or replacing re
         })->schema([
             TextInput::make('required')->required(),
             Repeater::make('members')
-                ->deleteActionUsing(static fn (Action $action, array $subject): Action => $action
+                ->modifyDeleteActionUsing(static fn (Action $action, array $subject): Action => $action
                     ->label('Remove ' . $subject['role'])
                     ->modal(Modal::make()
                         ->alignment(Expression::when(Expression::state('name')->is('Ada'), then: Alignment::Center, otherwise: Alignment::Start))
@@ -763,8 +763,8 @@ it('scopes nested add actions to the collection and delete actions to the inner 
         Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['tasks' => ['first' => ['name' => 'Draft']]]]])
             ->schema([Repeater::make('members')->schema([
                 Repeater::make('tasks')->schema([TextInput::make('name')])
-                    ->addActionUsing(static fn (Action $action): Action => $action->label($label))
-                    ->deleteActionUsing(static fn (Action $action): Action => $action->label($label)),
+                    ->modifyAddActionUsing(static fn (Action $action): Action => $action->label($label))
+                    ->modifyDeleteActionUsing(static fn (Action $action): Action => $action->label($label)),
             ])]),
     ])])->register();
 
@@ -778,13 +778,13 @@ it('replaces delete button configuration and can remove its confirmation', funct
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->fillUsing(static fn (): array => ['members' => [['name' => 'Ada']]])->schema([
             Repeater::make('members')
-                ->deleteActionUsing(static fn (): never => throw new RuntimeException('Replaced callback ran'))
-                ->deleteActionUsing(static fn (Action $action): Action => $action
+                ->modifyDeleteActionUsing(static fn (): never => throw new RuntimeException('Replaced callback ran'))
+                ->modifyDeleteActionUsing(static fn (Action $action): Action => $action
                     ->requiresConfirmation()->requiresConfirmation(false)->label('Remove'))
                 ->schema([TextInput::make('name')]),
             Repeater::make('other')->fillUsing(static fn (): array => [['name' => 'Grace']])
-                ->deleteActionUsing(static fn (): never => throw new RuntimeException('Cleared callback ran'))
-                ->deleteActionUsing(null)->schema([TextInput::make('name')]),
+                ->modifyDeleteActionUsing(static fn (): never => throw new RuntimeException('Cleared callback ran'))
+                ->modifyDeleteActionUsing(null)->schema([TextInput::make('name')]),
         ]),
     ])])->register();
 
@@ -815,7 +815,7 @@ it('rejects removal when a pending hook replaces the confirmed record selector',
 
 it('customizes every repeater button as an addressable schema component', function (string $operation, string $item, array $names): void {
     $repeater = Repeater::make('members')->addBetween()->schema([TextInput::make('name')]);
-    $setter = $operation . 'ActionUsing';
+    $setter = 'modify' . ucfirst($operation) . 'ActionUsing';
     $repeater->{$setter}(static function (Action $control) use ($operation): void {
         $control->label('Custom ' . $operation)->modal(Modal::make()->heading('Confirm ' . $operation));
     });
@@ -843,8 +843,8 @@ it('customizes every repeater button as an addressable schema component', functi
 it('omits repeater operations on replacement handlers and buttons with action forms', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->schema([
-            Repeater::make('members')->addActionUsing(static fn (Action $action): Action => $action->action(static fn (): bool => false)),
-            Repeater::make('guests')->addActionUsing(static fn (Action $action): Action => $action->schema([TextInput::make('reason')])),
+            Repeater::make('members')->modifyAddActionUsing(static fn (Action $action): Action => $action->action(static fn (): bool => false)),
+            Repeater::make('guests')->modifyAddActionUsing(static fn (Action $action): Action => $action->schema([TextInput::make('reason')])),
         ]),
     ])])->register();
 
@@ -860,8 +860,8 @@ it('preserves inherited repeater label expressions when customizing its buttons'
         Form::make('form')->fillUsing(static fn (): array => ['mode' => 'short', 'members' => ['ada' => ['name' => 'Ada'], 'grace' => ['name' => 'Grace']]])->schema([
             TextInput::make('mode'),
             Repeater::make('members')->addBetween()->addActionLabel($label)->addBetweenActionLabel($label)
-                ->addActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
-                ->addBetweenActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
+                ->modifyAddActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
+                ->modifyAddBetweenActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
                 ->schema([TextInput::make('name')]),
         ]),
     ])])->register();

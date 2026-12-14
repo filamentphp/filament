@@ -53,7 +53,7 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{schemas.NewAction("edit").Schema([]filament.Component{schemas.NewSection("Other").Key("other")}).Modal(schemas.NewModal().ExtraFooterActions(schemas.NewActionGroup("tools").ParentForm("other"))), "ParentForm must address a local form"},
 		{schemas.NewAction("edit").Schema([]filament.Component{forms.NewTextInput("modalFooter")}).Action(handler).Modal(schemas.NewModal().ExtraFooterActions(schemas.NewAction("review"))), `more than one component has the key "form.modalFooter"`},
 		{schemas.NewAction("edit").Schema([]filament.Component{}).Action(handler).Modal(schemas.NewModal().ExtraFooterActions(schemas.NewAction("review").ParentForm(false).ValidateParentForm(true).Action(handler))), "requires a surrounding form"},
-		{schemas.NewAction("edit").Submit().Modal(schemas.NewModal().SubmitActionUsing(func(*schemas.Action) *schemas.Action { return nil }).ExtraFooterActions(schemas.NewAction("submit").Submit())), "reserves the submit key"},
+		{schemas.NewAction("edit").Submit().Modal(schemas.NewModal().ModifySubmitActionUsing(func(*schemas.Action) *schemas.Action { return nil }).ExtraFooterActions(schemas.NewAction("submit").Submit())), "reserves the submit key"},
 		{schemas.NewAction("save").RequiresConfirmation(true).Submit("editor").CancelParentActions(true), "only an independent action"},
 		{schemas.NewSection("Details").Surface("details", schemas.NewModal()), "needs a key"},
 	} {
@@ -813,9 +813,9 @@ func TestConditionalConfirmationAndModalSettingsUseTheOpeningScope(t *testing.T)
 			Modal(schemas.NewModal().
 				Description(func(ctx *filament.Context) (string, error) { return ctx.String("title"), nil }).
 				SlideOver(true).SubmitActionLabel("Leave").CancelActionLabel("Stay").
-				CancelActionUsing(func(*schemas.Action) *schemas.Action { return nil }).
+				ModifyCancelActionUsing(func(*schemas.Action) *schemas.Action { return nil }).
 				ExtraFooterActions(schemas.NewAction("preview").URL("/preview")).
-				SubmitActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() })),
+				ModifySubmitActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() })),
 		schemas.NewAction("save").Submit().RequiresConfirmation(func(ctx *filament.Context) (bool, error) { return ctx.String("title") != "Draft", nil }),
 	}))
 	const action = "page.schema.0.schema.1."
@@ -832,13 +832,13 @@ func TestOnlyUsedDefaultFooterActionsAreCustomizedAndKeepTheirKeys(t *testing.T)
 	remove := func(*schemas.Action) *schemas.Action { return nil }
 	client := newPage(t,
 		schemas.NewAction("save").Submit().Modal(schemas.NewModal().
-			CancelActionUsing(unused).CancelActionUsing(remove).SubmitActionLabel("Save").
-			SubmitActionUsing(func(action *schemas.Action) *schemas.Action { return action.Key("changed").Label("Publish") })),
-		schemas.NewAction("help").Modal(schemas.NewModal().SubmitActionUsing(unused)),
+			ModifyCancelActionUsing(unused).ModifyCancelActionUsing(remove).SubmitActionLabel("Save").
+			ModifySubmitActionUsing(func(action *schemas.Action) *schemas.Action { return action.Key("changed").Label("Publish") })),
+		schemas.NewAction("help").Modal(schemas.NewModal().ModifySubmitActionUsing(unused)),
 		schemas.NewAction("leave").URL("/admin").Modal(schemas.NewModal().
 			Footer([]filament.Component{schemas.NewAction("done").Close()}).
-			CancelActionUsing(unused).SubmitActionUsing(unused).ExtraFooterActions(schemas.NewAction("done"))),
-		schemas.NewAction("review").Submit().Modal(schemas.NewModal().SubmitActionUsing(remove)),
+			ModifyCancelActionUsing(unused).ModifySubmitActionUsing(unused).ExtraFooterActions(schemas.NewAction("done"))),
+		schemas.NewAction("review").Submit().Modal(schemas.NewModal().ModifySubmitActionUsing(remove)),
 	)
 	const footer = ".surfaces.modal.content.schema.0.schema."
 	client.Get(editPage).AssertOK().
@@ -940,13 +940,13 @@ func TestServerDisabledAncestorsLockAnAction(t *testing.T) {
 
 func TestOnlyRetainedRepeaterMethodsAdvertiseTheirOperation(t *testing.T) {
 	confirm := func(action *schemas.Action) *schemas.Action { return action.RequiresConfirmation(true) }
-	rows := forms.NewRepeater("members").AddBetween(true).AddActionUsing(confirm).AddBetweenActionUsing(confirm).
-		MoveUpActionUsing(confirm).MoveDownActionUsing(confirm).DuplicateActionUsing(confirm).DeleteActionUsing(confirm).
+	rows := forms.NewRepeater("members").AddBetween(true).ModifyAddActionUsing(confirm).ModifyAddBetweenActionUsing(confirm).
+		ModifyMoveUpActionUsing(confirm).ModifyMoveDownActionUsing(confirm).ModifyDuplicateActionUsing(confirm).ModifyDeleteActionUsing(confirm).
 		Schema([]filament.Component{forms.NewTextInput("name")})
-	custom := forms.NewRepeater("custom").AddActionUsing(func(action *schemas.Action) *schemas.Action {
+	custom := forms.NewRepeater("custom").ModifyAddActionUsing(func(action *schemas.Action) *schemas.Action {
 		return action.Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil }))
 	})
-	editor := forms.NewRepeater("editor").AddActionUsing(func(action *schemas.Action) *schemas.Action {
+	editor := forms.NewRepeater("editor").ModifyAddActionUsing(func(action *schemas.Action) *schemas.Action {
 		return action.Schema([]filament.Component{forms.NewTextInput("name")})
 	})
 	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
@@ -962,10 +962,10 @@ func TestOnlyRetainedRepeaterMethodsAdvertiseTheirOperation(t *testing.T) {
 
 func TestCustomizedRepeaterButtonsRunInTheirOwnScopeAndIgnoreOtherTargets(t *testing.T) {
 	configure := func(action *schemas.Action) *schemas.Action { return action.RequiresConfirmation(true) }
-	rows := forms.NewRepeater("members").AddBetween(true).AddActionUsing(configure).AddBetweenActionUsing(configure).
-		MoveUpActionUsing(configure).MoveDownActionUsing(configure).DuplicateActionUsing(configure).
-		DeleteActionUsing(func(*schemas.Action) *schemas.Action { t.Error("replaced callback ran"); return nil }).
-		DeleteActionUsing(func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
+	rows := forms.NewRepeater("members").AddBetween(true).ModifyAddActionUsing(configure).ModifyAddBetweenActionUsing(configure).
+		ModifyMoveUpActionUsing(configure).ModifyMoveDownActionUsing(configure).ModifyDuplicateActionUsing(configure).
+		ModifyDeleteActionUsing(func(*schemas.Action) *schemas.Action { t.Error("replaced callback ran"); return nil }).
+		ModifyDeleteActionUsing(func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
 			return action.Label(ctx.ItemKey()).Disabled(ctx.ItemIndex() == 0), nil
 		}).Schema([]filament.Component{forms.NewTextInput("name")})
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{rows}))
@@ -1009,7 +1009,7 @@ func TestNestedRepeaterActionsUseOnlyTheirOwnCollectionSelectorsAndKeepTheirSubj
 			return name + ":" + ctx.ItemKey() + ":" + strconv.Itoa(ctx.ItemIndex()), nil
 		}), nil
 	}
-	members := forms.NewRepeater("members").AddActionUsing(configure).DeleteActionUsing(configure).
+	members := forms.NewRepeater("members").ModifyAddActionUsing(configure).ModifyDeleteActionUsing(configure).
 		Schema(filament.NewSchema([]filament.Component{forms.NewTextInput("name")}).Subject(filament.NewMapSubject(map[string]any{"name": "Member"})))
 	teams := forms.NewRepeater("teams").Schema(filament.NewSchema([]filament.Component{members}).Subject(filament.NewMapSubject(map[string]any{"name": "Team"})))
 	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
@@ -1036,7 +1036,7 @@ func TestRepeaterActionsInheritItemSubjectsAndSelectorsWithoutExposingSelectorsT
 
 		return true, nil
 	}))
-	rows := forms.NewRepeater("members").DeleteActionUsing(func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
+	rows := forms.NewRepeater("members").ModifyDeleteActionUsing(func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
 		checkItem(ctx)
 
 		return action.Disabled(func(ctx *filament.Context) (bool, error) {
@@ -1073,7 +1073,7 @@ func TestDirectAndCustomizedRepeaterMethodsCheckTheTargetItem(t *testing.T) {
 	}
 	configure := func(action *schemas.Action) *schemas.Action { return action.RequiresConfirmation(true) }
 	rows := forms.NewRepeater("members").Deletable(allowed).Duplicable(allowed).
-		AddActionUsing(configure).DeleteActionUsing(configure).DuplicateActionUsing(configure).
+		ModifyAddActionUsing(configure).ModifyDeleteActionUsing(configure).ModifyDuplicateActionUsing(configure).
 		Schema([]filament.Component{forms.NewTextInput("name")})
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{rows}))
 	state := map[string]any{"members": []string{"other", "addButton"}, "members.addButton.name": "Ada"}

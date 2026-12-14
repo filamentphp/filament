@@ -38,9 +38,9 @@ class Modal extends Surface
     /** @var list<Action | ActionGroup> */
     protected array $extraFooterActions = [];
 
-    protected ?Closure $submitActionUsing = null;
+    protected ?Closure $modifySubmitActionUsing = null;
 
-    protected ?Closure $cancelActionUsing = null;
+    protected ?Closure $modifyCancelActionUsing = null;
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $heading = null;
@@ -187,16 +187,16 @@ class Modal extends Surface
         return $this;
     }
 
-    public function submitActionUsing(?Closure $callback): static
+    public function modifySubmitActionUsing(?Closure $callback): static
     {
-        $this->submitActionUsing = $callback;
+        $this->modifySubmitActionUsing = $callback;
 
         return $this;
     }
 
-    public function cancelActionUsing(?Closure $callback): static
+    public function modifyCancelActionUsing(?Closure $callback): static
     {
-        $this->cancelActionUsing = $callback;
+        $this->modifyCancelActionUsing = $callback;
 
         return $this;
     }
@@ -209,9 +209,9 @@ class Modal extends Surface
             }
         }
 
-        $cancel = $this->footerAction('cancel', Action::make('cancel')->close()->modalLabel('cancel', $this->defaultCancelLabel()), $this->cancelActionUsing);
+        $cancel = $this->footerAction('cancel', Action::make('cancel')->close()->modalLabel('cancel', $this->defaultCancelLabel()), $this->modifyCancelActionUsing);
         $submit = $this->hasOperation || $this->applyForm !== null
-            ? $this->footerAction('submit', Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel()), $this->submitActionUsing)
+            ? $this->footerAction('submit', Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel()), $this->modifySubmitActionUsing)
             : null;
 
         return Schema::make()->components([

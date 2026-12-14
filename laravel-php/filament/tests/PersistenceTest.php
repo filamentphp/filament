@@ -2080,7 +2080,7 @@ it('keeps customized default repeater operations in the owner subject while cust
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         Repeater::make('comments')->relationship('comments')
             ->reorderable(static fn (PersistedPost $subject, Context $context): bool => $subject->id === $post->id && $context->getItemKey() === null)
-            ->moveDownActionUsing(static fn (Action $action, PersistedComment $subject): Action => $action->label('Move ' . $subject->body))
+            ->modifyMoveDownActionUsing(static fn (Action $action, PersistedComment $subject): Action => $action->label('Move ' . $subject->body))
             ->schema([TextInput::make('body')]),
     ]));
     $second = $post->comments()->create(['body' => 'Second']);
