@@ -6,6 +6,8 @@ title: Infolists
 
 An infolist displays read-only entries in an ordinary [schema](../03-schemas/01-overview.md). You can place entries alongside fields and layout components or use them on their own. You don't need a form or a separate infolist wrapper.
 
+Use a [repeatable entry](02-repeatable-entry.md) to display a collection or Eloquent relationship, or to preview an editable repeater.
+
 Use `TextEntry` to display a labelled value as plain text. For example, show the first contact's name from an array:
 
 ```php

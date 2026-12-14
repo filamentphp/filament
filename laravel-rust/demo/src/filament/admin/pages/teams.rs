@@ -1,10 +1,11 @@
-use filament::expression::{state, when};
+use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
+use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::schemas::{
     Action, ActionGroup, ActionGroupItem, ActionSize, Component, IconPosition, Method, Modal,
-    ModalWidth, Section, Text,
+    ModalWidth, Section, TableColumn, Text,
 };
-use filament::{Color, Context, Heroicon, Page};
+use filament::{Color, Context, Heroicon, Page, Schema};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
@@ -28,6 +29,32 @@ struct MemberName {
 }
 
 pub fn page() -> Page {
+    let directory = RepeatableEntry::new("teams")
+        .hidden_label(true)
+        .grid(2)
+        .placeholder("No teams")
+        .schema([
+            Component::from(
+                TextEntry::new("name")
+                    .label("Team")
+                    .placeholder("Untitled team"),
+            ),
+            RepeatableEntry::new("members")
+                .placeholder("No members")
+                .table([TableColumn::new("Member"), TableColumn::new("Role")])
+                .schema([
+                    TextEntry::new("name")
+                        .label("Member")
+                        .placeholder("Unnamed member"),
+                    TextEntry::new("role").state(switch(
+                        state("role"),
+                        "",
+                        [case("member", "Member"), case("lead", "Team lead")],
+                    )),
+                ])
+                .into(),
+        ]);
+
     let form = Form::new("teams")
         .submit_action_label("Save teams")
         .fill_using(|context| async move {
@@ -45,18 +72,25 @@ pub fn page() -> Page {
             context.request().session()?.put(SESSION_KEY, workspace);
             Ok(())
         })
-        .schema([Repeater::new("teams")
-            .add_action_label("Add team")
-            .item_limit(10)
-            .schema([
-                Component::from(
-                    TextInput::new("name")
-                        .label("Team name")
-                        .required(true)
-                        .max_length(80),
-                ),
-                members().into(),
-            ])]);
+        .schema([
+            Component::from(
+                Repeater::new("teams")
+                    .add_action_label("Add team")
+                    .item_limit(10)
+                    .schema([
+                        Component::from(
+                            TextInput::new("name")
+                                .label("Team name")
+                                .required(true)
+                                .max_length(80),
+                        ),
+                        members().into(),
+                    ]),
+            ),
+            Section::new("Directory preview")
+                .schema(Schema::new([directory]).from_state(true))
+                .into(),
+        ]);
 
     let buttons = Section::new("Demo controls").columns(3).schema([
         Action::new("reset-teams")
@@ -264,7 +298,11 @@ fn members() -> Repeater {
                 .color(Color::Danger)
                 .modal(removal_confirmation()))
         })
-        .columns(2)
+        .table([
+            TableColumn::new("Member").mark_as_required(true),
+            TableColumn::new("Role").mark_as_required(true),
+            TableColumn::new("Edit"),
+        ])
         .schema([Component::from(name), role.into(), editor.into()])
 }
 

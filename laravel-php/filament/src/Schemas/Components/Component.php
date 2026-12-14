@@ -388,21 +388,22 @@ abstract class Component
         throw new LogicException(class_basename($this) . ' cannot contain child components. Put them in a section.');
     }
 
-    /** @internal */
     public function hasDynamicSchema(): bool
     {
         return $this->schema instanceof Closure;
     }
 
-    public function getSchema(?Context $context = null): Schema
+    /** @param array<string, mixed> $parameters */
+    public function getSchema(?Context $context = null, array $parameters = []): Schema
     {
         $schema = $this->schema;
 
         if ($schema instanceof Closure) {
             // Item schemas read sibling fields from inside the item, but `$state` belongs to the collection.
-            $parameters = $context?->getItemKey() !== null && $this instanceof Field && $this->getItemSchema() !== null
-                ? ['state' => $context->get('../') ?? []]
-                : [];
+            if ($context?->getItemKey() !== null && $this instanceof Field && $this->getItemSchema() !== null) {
+                $parameters['state'] = $context->get('../') ?? [];
+            }
+
             $schema = $context === null ? [] : $this->evaluate($schema, $context, $parameters);
         }
 
@@ -462,6 +463,12 @@ abstract class Component
     abstract public function getType(): string;
 
     public function validate(): void {}
+
+    /** Only at startup, not during discovery while form values and defaults are still being filled. */
+    public function validateFixedSchema(): void {}
+
+    /** @param array<string, mixed> $props */
+    public function validateItemSchema(int $componentCount, array $props): void {}
 
     /** @return array<string, mixed> */
     public function getProps(Context $context): array

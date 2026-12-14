@@ -21,6 +21,8 @@ import (
 type tree struct {
 	entries     []entry
 	fillTargets map[string]map[string]any
+	// Display rows resolve separately but preview fields from the original tree.
+	source *tree
 	// rootKeys is the levels of the absolute key that the tree's keys start
 	// from, which a relative key with a leading `/` starts from.
 	rootKeys []string
@@ -100,6 +102,8 @@ type entry struct {
 	children     []int
 	schemaLayout schemaLayout
 	entryScope   entryScope
+	// A callback anywhere above this component can replace it on a live update.
+	fromDynamicSchema bool
 	// dynamic is whether the components inside it come from a
 	// [ComponentBase.Schema] callback.
 	dynamic     bool
@@ -185,7 +189,7 @@ func (t *tree) itemIdentities(index int, state *FormState) map[string]any {
 // kind returns the frontend type of the component, which problems name it by.
 func (e *entry) kind() string {
 	if e.component == nil {
-		return "repeater-item"
+		return "collection-item"
 	}
 
 	return e.component.Node().Type
@@ -326,6 +330,10 @@ func (t *tree) push(entry entry) int {
 
 func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inherited resolveMode, slots ...*slot) error {
 	body := inherited
+	// A dynamic body doesn't build its owner's independently declared slots.
+	if parent >= 0 && t.entries[parent].dynamic {
+		body.dynamic = true
+	}
 	body.entryScope = schema.entryScope(inherited.entryScope)
 	if inherited.live && schema != nil && schema.subject.set {
 		location := ""
@@ -396,6 +404,15 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 		}
 		place := where{container: statePath, entryScope: mode.entryScope}
+		if mode.entryScope.displayItem {
+			switch component.(type) {
+			case Field, formComponent, MethodComponent, FooterAction:
+				return errors.New("filament: display items cannot contain fields, forms, actions or component methods")
+			}
+			if len(surfaces) > 0 {
+				return errors.New("filament: display items cannot contain surfaces")
+			}
+		}
 		var relationship *relationshipSetting
 		if field, ok := component.(Field); ok {
 			relationship = field.base().relationship
@@ -406,6 +423,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			relationship = settings.relationship
 		}
 		if relationship != nil {
+			if _, display := component.(DisplayItemComponent); display || mode.entryScope.displayItem {
+				return errors.New("filament: display items cannot map relationships")
+			}
 			if relationship.err != nil {
 				return relationship.err
 			}
@@ -480,6 +500,12 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		case Field:
 			itemSchema := component.ItemSchema()
 			if itemSchema != nil {
+				here.fromDynamicSchema = mode.dynamic
+				if !mode.live {
+					if err := validateFixedItemSchema(component, itemSchema); err != nil {
+						return err
+					}
+				}
 				setting := *itemSchema
 				if schema, fixed := setting.Value(); fixed {
 					setting.value = schema.snapshot()
@@ -561,7 +587,6 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 							return err
 						}
 						schema = resolved
-						itemMode.dynamic = true
 					}
 					if schema != nil && schema.subject.set {
 						itemMode.ctx = callback
@@ -585,12 +610,20 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				}
 				t.entries[index].itemIndexes[item] = itemIndex
 
+				var buttonCount int
 				if len(buttons) > 0 {
 					// Unlike a layout's slots, item actions inherit the item's schema subject.
-					schema.components = append(buttons.slots(index, item, position, len(items)), schema.components...)
+					itemButtons := buttons.slots(index, item, position, len(items))
+					buttonCount = len(itemButtons)
+					schema.components = append(itemButtons, schema.components...)
 				}
 				if err := t.walk(schema, itemKeys, itemState, itemIndex, itemMode); err != nil {
 					return err
+				}
+				if buttonCount > 0 {
+					// Operation buttons are not table cells or persisted item components.
+					row := &t.entries[itemIndex]
+					row.buttons, row.children = row.children[:buttonCount], row.children[buttonCount:]
 				}
 			}
 		default:
@@ -625,10 +658,26 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 			children, _ := settings.schema.Value()
 			childMode := mode
+			if _, display := component.(DisplayItemComponent); display {
+				if !mode.live && !here.dynamic {
+					if err := validateFixedItemSchema(component, &settings.schema); err != nil {
+						return err
+					}
+					childMode.entryScope.displayItem = true
+					if err := t.walk(children, with(innerKeys, location+"/*"), innerState, index, childMode); err != nil {
+						return err
+					}
+				}
+				mode.entryScope = mode.entryScope.nested(settings)
+				if err := t.walk(nil, innerKeys, innerState, index, mode, settings.slots...); err != nil {
+					return err
+				}
+
+				continue
+			}
 
 			if here.dynamic {
 				children = nil
-				childMode.dynamic = true
 
 				if mode.live {
 					hidden, err := t.schemaHidden(mode.ctx, index, mode.state)
@@ -765,12 +814,14 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 	entry := &t.entries[index]
 	outside := whereOf(ctx)
 
-	here := at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: t}, state)
+	here := at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: cmp.Or(t.source, t)}, state)
 	here.where.entryScope = entry.entryScope
 	here.subject = entry.subject
-	here.itemKey, here.itemIndex = entry.item, entry.position
-	if _, action := entry.component.(FooterAction); action {
-		here.itemKey, here.itemIndex = t.actionItem(entry.parent)
+	if !entry.entryScope.displayItem {
+		here.itemKey, here.itemIndex = entry.item, entry.position
+		if _, action := entry.component.(FooterAction); action {
+			here.itemKey, here.itemIndex = t.actionItem(entry.parent)
+		}
 	}
 	here.itemIndexes = entry.itemIndexes
 

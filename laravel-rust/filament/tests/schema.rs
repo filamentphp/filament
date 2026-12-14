@@ -7,8 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
+use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schemas::{Breakpoint, Component, CustomComponent, Gap, Section, Span, Text};
+use filament::schemas::{
+    Breakpoint, Component, CustomComponent, DisplayItem, DisplayItems, Gap, Section, Span, Text,
+};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
@@ -242,6 +245,111 @@ async fn a_custom_component_renders_its_props_for_each_request_and_form() {
             "page.schema.1.schema.1.props",
             json!({ "path": "/admin/home", "name": "Ada" }),
         );
+}
+
+#[laravel::test]
+async fn custom_display_items_scope_children_without_exposing_keys_or_subjects() {
+    let items = DisplayItems::new(
+        "contact-card",
+        [
+            DisplayItem::new("private.a", json!({"name":"Ada", "notes":"private"})),
+            DisplayItem::new("private/b", json!({"name":"Bea"})),
+        ],
+    );
+    let directory = CustomComponent::new("directory", json!({"title":"Contacts"}))
+        .key("people")
+        .display_items(items)
+        .schema(|context: Context| async move {
+            let index = context.item_index().expect("item index");
+            assert_eq!(context.item_key(), Some(["private.a", "private/b"][index]));
+            Ok(Schema::new([TextEntry::new("name").key("name")]))
+        });
+    let response = app(vec![directory.into()])
+        .get("/admin/home")
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json();
+    let directory = &response["props"]["page"]["schema"][0];
+    assert_eq!(directory["props"], json!({"title":"Contacts"}));
+    let items = &directory["schema"];
+    assert_ne!(items[0]["key"], items[1]["key"]);
+    for (index, name) in ["Ada", "Bea"].into_iter().enumerate() {
+        let item = &items[index];
+        assert_eq!(item["type"], "contact-card");
+        let key = item["key"].as_str().expect("item key");
+        assert!(key.starts_with("people."));
+        assert_eq!(item["schema"][0]["key"], format!("{key}.name"));
+        assert_eq!(item["schema"][0]["props"]["state"], name);
+    }
+    assert!(!directory.to_string().contains("private"));
+}
+
+#[laravel::test]
+async fn custom_display_items_refresh_with_collection_writes_and_preview_only_declared_visible_fields()
+ {
+    let preview = CustomComponent::new("directory", ())
+        .display_items(DisplayItems::new(
+            "contact-card",
+            |context: Context| async move { DisplayItem::from_state(&context, "people", 10) },
+        ))
+        .schema([
+            TextEntry::new("name"),
+            TextEntry::new("notes"),
+            TextEntry::new("_record"),
+        ]);
+    let people = Repeater::new("people").record_identity(true).schema([
+        TextInput::new("name"),
+        TextInput::new("notes").hidden(true).default("private"),
+    ]);
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async {
+                Ok(json!({"people": [{"_record": 2, "name": "Beatrice", "notes": "private"}]}))
+            })
+            .schema([Component::from(people), preview.into()]),
+    );
+    let response = app.post(METHODS).json(common::call(
+        "settings.people", "reorder", json!({"items":["b","a"]}),
+        json!({"people":["a","b"],"people.a.name":"Ada","people.b.name":"Bea","people.b._record":2})
+    )).await.assert_ok().json();
+    let items = &response["schema"][1]["schema"];
+    assert_eq!(items[0]["schema"][0]["props"]["state"], "Bea");
+    assert_eq!(items[1]["schema"][0]["props"]["state"], "Ada");
+    assert_eq!(items[0]["schema"][1]["props"]["state"], Value::Null);
+    assert_eq!(items[0]["schema"][2]["props"]["state"], Value::Null);
+}
+
+#[laravel::test]
+async fn custom_display_items_reject_duplicate_keys_and_interactive_children() {
+    let directory = CustomComponent::new("directory", ()).display_items(DisplayItems::new(
+        "contact-card",
+        [DisplayItem::new("first", ())],
+    ));
+    let method = CustomComponent::new("action", ())
+        .key("action")
+        .method("ping", |_: Context, _: IgnoredAny| async { Ok("pong") });
+    let page = Page::new("home").schema([directory.clone().schema([method])]);
+    let error = common::configure([Panel::new("admin").pages([page])])
+        .create()
+        .boot()
+        .await
+        .expect_err("method in display item");
+    assert!(error.to_string().contains("component methods"), "{error}");
+
+    let interactive = directory
+        .clone()
+        .schema(|_: Context| async { Ok(Schema::new([TextInput::new("name")])) });
+    let duplicates = directory.display_items(DisplayItems::new(
+        "contact-card",
+        [DisplayItem::new("same", ()), DisplayItem::new("same", ())],
+    ));
+    for invalid in [interactive, duplicates] {
+        app(vec![invalid.into()])
+            .get("/admin/home")
+            .await
+            .assert_server_error();
+    }
 }
 
 /// A section-like component built outside the crate, as an app's or a third-party crate's

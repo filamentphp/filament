@@ -140,6 +140,7 @@ A repeater exposes these settings to custom renderers:
 - `addBetween` shows a button between items, labelled with `addBetweenActionLabel`. It calls `add` with `{ after: itemKey }`.
 - `addActionAlignment` (`start`, `center` or `end`) places the add button.
 - `simple` gives each item one field. Render it beside its buttons where space allows, keeping its label as an accessible name without showing it.
+- `table` supplies the [responsive columns](infolists#repeating-a-schema) instead of a card per item. Include one column per immediate component in the item body, including any action you place there, such as Edit. The repeater adds its own column for item controls. A column's `required` mark only affects the heading. Configure validation on the field itself.
 
 Hide unavailable controls without disabling the fields inside the items. The backend also checks whether each operation is allowed.
 
@@ -264,6 +265,28 @@ After each processed form write, `surfaces` replaces that Form's own definitions
 Disposing an owner or navigating away aborts dependent browser work. Queued writes are guarded against removed owners, and disposed instances cannot merge late results into replacements. Cancellation never rolls back server side effects. Mount arguments and record selectors remain untrusted; applications must authorize callbacks and handle conflicting record edits.
 
 For backend configuration, see the action guides for [Laravel PHP](../../laravel-php/docs/03-schemas/03-actions.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/05-actions.md) and [Laravel Go](../../laravel-go/docs/03-schemas/05-actions.md).
+
+## Rendering a custom collection
+
+Render `children` to show a collection field's `collection-item` schemas without any repeater controls. To add a custom wrapper per item, set the item type on the backend and [register a renderer](custom-components) for it alongside the field. The renderer receives `item` and your item props, including the results of browser expressions:
+
+```tsx
+import { type CollectionItemProps, registerComponents } from '@filament-hq/ui/react'
+
+interface TaskProps extends CollectionItemProps {
+    done: boolean
+}
+
+registerComponents({
+    tasks: (_props, children) => <section aria-label="Tasks">{children}</section>,
+    task: ({ done }: TaskProps, children) => (
+        <fieldset>
+            <legend>{done ? 'Done' : 'Pending'}</legend>
+            {children}
+        </fieldset>
+    ),
+})
+```
 
 ## Handling failed requests
 

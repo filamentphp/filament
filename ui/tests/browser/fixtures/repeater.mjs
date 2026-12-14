@@ -102,7 +102,7 @@ export async function renderRepeater(
 
         return route.fulfill({
             contentType: 'text/html',
-            body: `<!doctype html><html lang="en" dir="${direction}"><title>Repeater</title><body ${strict ? 'data-strict' : ''}><div id="root"></div></body></html>`,
+            body: `<!doctype html><html lang="en" dir="${direction}"><title>Repeater</title><body ${strict ? 'data-strict' : ''}><header><h1>Teams</h1></header><main id="root"></main></body></html>`,
         })
     })
     await page.goto('http://filament.test/')

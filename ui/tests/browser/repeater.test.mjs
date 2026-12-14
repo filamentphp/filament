@@ -1,3 +1,4 @@
+import axe from 'axe-core'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { expect } from 'playwright/test'
@@ -12,6 +13,14 @@ import {
     surfaceContent,
     surfaceField,
 } from './fixtures/repeater.mjs'
+
+const memberColumn = {
+    label: 'Member',
+    alignment: 'start',
+    width: null,
+    hiddenHeaderLabel: false,
+    wrapHeader: false,
+}
 
 for (const [operation, item, expected] of [
     ['add', null, ['ada', 'grace', 'linus', 'added']],
@@ -1116,12 +1125,13 @@ test('a disabled `RepeaterField` hides item actions, disables its fields and pre
         context,
         (route) => {
             disabled = !disabled
+            const component = repeater(['ada'], { disabled })
+            component.props.table = [memberColumn]
+
             return route.fulfill({
                 json: {
                     result: null,
-                    nodes: {
-                        'settings.members': repeater(['ada'], { disabled }),
-                    },
+                    nodes: { 'settings.members': component },
                 },
             })
         },
@@ -1144,12 +1154,15 @@ test('a disabled `RepeaterField` hides item actions, disables its fields and pre
     await expect(name).toBeEnabled()
     await expect(add).toBeEnabled()
     await expect(group.getByRole('toolbar')).toHaveCount(1)
+    await expect(group.getByRole('columnheader')).toHaveCount(2)
     await expect(name).toHaveValue('Ada')
     await name.fill('Ada edited')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(name).toBeDisabled()
     await expect(add).toBeDisabled()
     await expect(group.getByRole('toolbar')).toHaveCount(0)
+    await expect(group.getByRole('columnheader')).toHaveCount(1)
+    await expect(group.getByRole('cell')).toHaveCount(1)
     await expect(name).toHaveValue('Ada edited')
 })
 
@@ -1310,6 +1323,227 @@ test('`RepeaterField` inserts an item between two others, focuses it and aligns 
         requests.map((request) => [request.method, request.arguments]),
         [['add', { after: 'ada' }]],
     )
+})
+
+test('a custom collection renders ordinary children or its own item renderer without repeater controls', async (context) => {
+    const component = repeater(['ada', 'grace'])
+    component.type = 'tasks'
+    component.schema[0].type = 'collection-item'
+    const task = component.schema[1]
+    task.type = 'task'
+    task.expressions = { done: { filled: { state: 'members.ada.name' } } }
+    const page = await renderRepeater(
+        context,
+        (route) => route.fulfill({ json: { result: null } }),
+        {
+            component,
+            state: {
+                members: ['ada', 'grace'],
+                'members.ada.name': 'Ada',
+                'members.grace.name': 'Grace',
+            },
+        },
+    )
+    const tasks = page.getByRole('region', { name: 'Tasks' })
+    await expect(
+        tasks.getByRole('group', { name: 'Done' }).getByRole('textbox'),
+    ).toHaveValue('Grace')
+    await expect(tasks.getByRole('button')).toHaveCount(0)
+    await tasks.getByRole('textbox').first().clear()
+    await expect(tasks.getByRole('group', { name: 'Pending' })).toBeVisible()
+    const submitted = page.waitForRequest(
+        (request) => request.method() === 'POST',
+    )
+    await page.getByRole('button', { name: 'Save' }).click()
+    assert.deepEqual((await submitted).postDataJSON().state, {
+        members: ['ada', 'grace'],
+        'members.ada.name': '',
+        'members.grace.name': 'Grace',
+    })
+})
+
+test('a table repeater keeps its fields, validation and action focus when its container stacks the cells', async (context) => {
+    const members = ['ada', 'grace']
+    const table = (items) => {
+        const component = repeater(items, { addBetween: true })
+        component.props.table = [{ ...memberColumn, required: true }]
+        for (const row of component.schema) {
+            row.schema[0].props.required = true
+            row.expressions = {
+                duplicable: { filled: { state: row.schema[0].props.name } },
+            }
+        }
+        return component
+    }
+    const requests = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            if (request.method === 'submit') {
+                return route.fulfill({
+                    json: {
+                        result: null,
+                        errors: { 'members.new.name': 'Enter a member.' },
+                    },
+                })
+            }
+            const items =
+                request.method === 'add' ? ['ada', 'new', 'grace'] : members
+            return route.fulfill({
+                json: {
+                    result: null,
+                    state: { members: items },
+                    nodes: { 'settings.members': table(items) },
+                },
+            })
+        },
+        {
+            component: table(members),
+            state: {
+                members,
+                'members.ada.name': 'Ada',
+                'members.grace.name': 'Grace',
+            },
+        },
+    )
+    await addTheme(page)
+    const grid = page.getByRole('table', { name: 'Members' })
+    const heading = grid.getByRole('columnheader', {
+        name: 'Member required',
+        exact: true,
+    })
+    const names = grid.getByRole('textbox', { name: 'Member name' })
+    await expect(heading).toBeVisible()
+    await grid.getByRole('button', { name: /^Insert between/ }).click()
+    await expect(names.nth(1)).toBeFocused()
+    assert.deepEqual(requests[0].arguments, { after: 'ada' })
+    const duplicate = grid.getByRole('button', {
+        name: 'Duplicate item 2 of members',
+    })
+    await expect(duplicate).toHaveCount(0)
+    await names.nth(1).fill('Linus')
+    await expect(duplicate).toBeVisible()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addScriptTag({ content: axe.source })
+    for (const width of [576, 575]) {
+        await page.evaluate((width) => {
+            document.querySelector('main').style.width = `${width}px`
+            document.documentElement.classList.toggle('dark', width < 576)
+        }, width)
+        await expect(heading).toHaveCount(1)
+        await expect(names.nth(1)).toBeFocused()
+        await expect(names.nth(1)).toHaveValue('Linus')
+        assert.deepEqual(
+            await page.evaluate(async () =>
+                (await window.axe.run()).violations.flatMap(({ nodes }) =>
+                    nodes.map(({ html, failureSummary }) => [
+                        html,
+                        failureSummary,
+                    ]),
+                ),
+            ),
+            [],
+        )
+    }
+    await names.nth(1).clear()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(names.nth(1)).toBeFocused()
+    await expect(names.nth(1)).toHaveAccessibleDescription('Enter a member.')
+    await grid.getByRole('button', { name: 'Delete item 2 of members' }).click()
+    await expect(names).toHaveCount(2)
+    await expect(
+        grid.getByRole('button', { name: 'Move up item 2 of members' }),
+    ).toBeFocused()
+    assert.deepEqual(
+        requests.map(({ method }) => method),
+        ['add', 'submit', 'delete'],
+    )
+})
+
+test('a table repeater scopes both an Edit column and a customized toolbar action to the row', async (context) => {
+    const component = confirmedRepeater(['ada'])
+    component.props.label = 'Teams'
+    component.props.itemIdentity = '_record'
+    component.props.table = [
+        memberColumn,
+        { ...memberColumn, label: 'Role' },
+        { ...memberColumn, label: 'Edit' },
+    ]
+    const [row] = component.schema
+    row.props.duplicable = false
+    row.schema.push(
+        {
+            type: 'text-input',
+            key: `${row.key}.role`,
+            props: {
+                name: 'members.ada.role',
+                label: 'Role',
+                type: 'text',
+                live: null,
+            },
+        },
+        modalButton(`${row.key}.edit`),
+    )
+    const requests = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            if (request.method === 'prepareSurface') {
+                return route.fulfill({
+                    json: {
+                        result: surfaceContent({ name: 'Ada' }, [
+                            surfaceField(),
+                        ]),
+                    },
+                })
+            }
+            return route.fulfill({
+                json: {
+                    result: true,
+                    state: { members: [] },
+                    nodes: { [component.key]: { ...component, schema: [] } },
+                },
+            })
+        },
+        {
+            component,
+            state: {
+                members: ['ada'],
+                'members.ada._record': 11,
+                'members.ada.name': 'Ada',
+                'members.ada.role': 'Writer',
+            },
+        },
+    )
+    const table = page.getByRole('table', { name: 'Teams' })
+    const cells = table.getByRole('cell')
+    await expect(cells).toHaveCount(4)
+    await cells.nth(1).getByRole('textbox', { name: 'Role' }).fill('Editor')
+    const edit = cells.nth(2).getByRole('button', { name: 'Edit' })
+    await edit.click()
+    const dialog = page.getByRole('dialog', { name: 'Edit' })
+    await expect(dialog.getByRole('textbox')).toHaveValue('Ada')
+    assert.equal(requests[0].component, `${row.key}.edit`)
+    assert.deepEqual(requests[0].arguments.mount, { identity: 11 })
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(edit).toBeFocused()
+
+    const toolbar = cells.nth(3).getByRole('toolbar')
+    await toolbar
+        .getByRole('button', { name: 'Remove item 1 of teams' })
+        .click()
+    await page
+        .getByRole('alertdialog')
+        .getByRole('button', { name: 'Remove member' })
+        .click()
+    await expect(table).toHaveCount(0)
+    assert.equal(requests[1].method, 'delete')
+    assert.deepEqual(requests[1].arguments, { item: 'ada', identity: 11 })
+    assert.equal(requests[1].state['members.ada.role'], 'Editor')
 })
 
 test('a simple `RepeaterField` puts each field before its actions, keeps its label as its name and focuses added fields', async (context) => {

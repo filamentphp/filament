@@ -5,7 +5,6 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Concerns\HasItemLimit;
 use Filament\Forms\FormState;
 use Filament\Forms\HookState;
 use Filament\Forms\Items;
@@ -16,6 +15,7 @@ use Filament\Schemas\ActionInterrupted;
 use Filament\Schemas\ActionResult;
 use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Concerns\HasItemLimit;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
 use Illuminate\Support\Arr;
@@ -970,7 +970,9 @@ class Form extends Component
             $response['surfaces'] = (object) $surfaces;
         }
 
-        return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $subjectsChanged || $result instanceof Submission)];
+        $forceFullRender = $subjectsChanged || $result instanceof Submission || ($method !== null && $tree->hasDisplayItems());
+
+        return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $forceFullRender)];
     }
 
     /** @return array{FormState, Tree, array<string, true>, array<string, true>} */
@@ -1381,7 +1383,7 @@ class Form extends Component
      * @param  list<string>  $updated
      * @return array<string, mixed>
      */
-    protected function renderAfter(Context $context, FormState $state, string $key, array $updated, ?string $methodKey, bool $forceFull): array
+    protected function renderAfter(Context $context, FormState $state, string $key, array $updated, ?string $methodKey, bool $forceFullRender = false): array
     {
         if ($updated === [] && $methodKey === null) {
             return [];
@@ -1392,8 +1394,9 @@ class Form extends Component
         $full = $methodKey !== null;
         $methodEntry = $methodKey === null ? null : $tree->find($methodKey);
 
-        if (! $forceFull && $methodEntry?->component instanceof Field && $methodEntry->component->getItemSchema() !== null) {
-            $full = false;
+        if (! $forceFullRender && $methodEntry?->component instanceof Field && $methodEntry->component->getItemSchema() !== null) {
+            // A dynamic schema can introduce a preview that wasn't present before the write.
+            $full = $tree->hasDisplayItems();
             $targets[$methodEntry->key] = $methodEntry;
 
             foreach ([...$methodEntry->ancestors, $methodEntry] as $ancestor) {
@@ -1418,6 +1421,15 @@ class Form extends Component
             foreach ($keys as $target) {
                 $relativeParent = substr($entry->parentKey, strlen($key) + 1);
                 $target = $tree->find($key . '.' . FormState::relative($relativeParent, $target));
+
+                if ($target?->component instanceof Item && $target->ancestors !== []) {
+                    $owner = $target->ancestors[array_key_last($target->ancestors)];
+
+                    // A schema callback may have removed the collection's previous headings.
+                    if ($owner->component instanceof Field && ($owner->component->shouldRenderWithItem() || $owner->isFromDynamicSchema())) {
+                        $target = ($owner->component->getKey() ?? '') !== '' ? $owner : null;
+                    }
+                }
 
                 if ($target === null) {
                     $full = true;

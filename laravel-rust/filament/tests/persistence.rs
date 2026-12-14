@@ -19,7 +19,7 @@ use filament::forms::{
     BoxFuture, Field, FieldBase, FieldName, Form, Repeater, ResolvedField, Select, SelectOption,
     TextInput,
 };
-use filament::infolists::TextEntry;
+use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Props;
 use filament::schemas::{Action, Component, Method, Modal, Section};
@@ -223,6 +223,69 @@ async fn relationship_item_selectors_are_visible_only_to_the_item_schema_and_its
         );
     })
     .await;
+}
+
+#[laravel::test]
+async fn repeatable_entries_display_native_relationship_results_without_mapping_or_serializing_them()
+ {
+    let notes = RepeatableEntry::new("notes")
+        .state(|context: Context| async move {
+            context
+                .subject::<Article>()?
+                .expect("article")
+                .notes()
+                .get()
+                .await
+        })
+        .schema(
+            [TextEntry::new("body").state(|context: Context| async move {
+                let note = context.subject::<Note>()?.expect("note");
+                let article = context.parent_subject::<Article>()?.expect("article");
+                assert_eq!(note.article_id, article.id);
+                Ok(json!(format!("{}: {}", article.title, note.body)))
+            })],
+        );
+    let form = Form::new("settings")
+        .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
+        .schema([notes]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+            .with_migrations(migrations())
+            .create();
+
+    app.scope(async || {
+        let article = Article::create()
+            .title("Release")
+            .owner("private-owner")
+            .await
+            .expect("article");
+        article.notes().create().body("Ready").await.expect("note");
+        let response = app.get(PAGE).await;
+        response
+            .assert_ok()
+            .assert_inertia()
+            .equals(
+                "page.schema.0.schema.0.schema.0.schema.0.props.state",
+                "Release: Ready",
+            )
+            .equals("page.schema.0.props.state", json!({}));
+        assert!(!response.text().contains("private-owner"));
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn repeatable_entries_reject_owned_relationship_mappings_at_startup() {
+    let details = Section::new("Details")
+        .state_path("details")
+        .relationship(Article::details);
+    let page = Page::new("settings").schema([RepeatableEntry::new("articles").schema([details])]);
+    let error = common::configure([Panel::new("admin").pages([page])])
+        .create()
+        .boot()
+        .await
+        .expect_err("invalid display mapping");
+    assert!(error.to_string().contains("persistence mappings"));
 }
 
 #[laravel::test]

@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use filament::expression;
-use filament::forms::{BoxFuture, Field, FieldBase, Form, ResolvedField, Select, TextInput};
+use filament::forms::{
+    BoxFuture, Field, FieldBase, Form, Repeater, ResolvedField, Select, TextInput,
+};
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
 use filament::schemas::{Component, Gap, Method};
@@ -394,7 +396,14 @@ impl Field for Tasks {
 
     fn item_props<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Props> {
         Box::pin(async move {
-            Ok(Props::new().insert("done", context.get_string("done").as_deref() == Some("yes")))
+            Props::new()
+                .insert("done", context.get_string("done").as_deref() == Some("yes"))
+                .prop::<bool>(
+                    "item",
+                    &expression::state("title").is("Write").into(),
+                    context,
+                )
+                .await
         })
     }
 }
@@ -428,6 +437,8 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
             "page.schema.0.schema.0.columnSpan",
             json!({ "default": "full" }),
         )
+        .equals("page.schema.0.schema.0.schema.0.type", "collection-item")
+        .missing("page.schema.0.schema.0.schema.0.expressions.item")
         .equals(
             "page.schema.0.schema.0.schema.0.schemaLayout",
             json!({ "columns": { "lg": 2 }, "gap": "compact" }),
@@ -444,6 +455,42 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
             "page.schema.0.schema.0.schema.1.props",
             json!({ "item": "1", "done": false }),
         );
+}
+
+#[laravel::test]
+async fn custom_collections_and_plain_repeaters_refresh_only_the_targeted_items() {
+    let tasks = Tasks {
+        field: FieldBase::new("tasks", "tasks"),
+        identity: None,
+        schema: Prop::fixed(Schema::new([TextInput::new("title")])),
+    };
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(TextInput::new("project").live(true).renders_only(
+                |_: Context| async { Ok(vec!["/tasks.a".to_owned(), "/members.b".to_owned()]) },
+            )),
+            tasks.into(),
+            Repeater::new("members")
+                .schema([TextInput::new("name")])
+                .into(),
+        ]),
+    );
+    let values = json!({"project":"Design", "tasks":["a"], "members":["b"]});
+    let response = app
+        .post(METHODS)
+        .json(common::update("project", &values))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        response["nodes"]["settings.tasks.a"]["type"],
+        "collection-item"
+    );
+    assert_eq!(
+        response["nodes"]["settings.members.b"]["type"],
+        "repeater-item"
+    );
+    assert_eq!(common::rendered_keys(&response).len(), 2);
 }
 
 #[laravel::test]
@@ -468,6 +515,10 @@ async fn a_custom_identity_is_a_literal_item_key_in_browser_state_and_expression
         .equals(
             "page.schema.0.props.state",
             json!({ "tasks": ["0"], "tasks.0.@odata.id": "Tasks(7)" }),
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.0.props",
+            json!({ "item": "0", "done": false }),
         )
         .equals("page.schema.0.schema.0.schema.0.schema.0.props.state", true);
 }
@@ -524,6 +575,10 @@ impl Field for Tags {
         Some(&self.schema)
     }
 
+    fn item_kind(&self) -> &'static str {
+        "tag-item"
+    }
+
     fn simple_item(&self) -> Option<&str> {
         Some("tag")
     }
@@ -543,10 +598,14 @@ async fn a_custom_field_with_simple_items_fills_and_submits_a_flat_list() {
             .schema([Component::from(tags)]),
     );
 
-    app.get(PAGE).await.assert_inertia().equals(
-        "page.schema.0.props.state",
-        json!({ "tags": ["0", "1"], "tags.0.tag": "news", "tags.1.tag": "rust" }),
-    );
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.0.type", "tag-item")
+        .equals(
+            "page.schema.0.props.state",
+            json!({ "tags": ["0", "1"], "tags.0.tag": "news", "tags.1.tag": "rust" }),
+        );
     app.post(METHODS)
         .json(common::submit(
             json!({ "tags": ["1", "0"], "tags.0.tag": "news", "tags.1.tag": "go" }),

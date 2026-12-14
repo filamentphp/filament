@@ -397,6 +397,82 @@ it('preserves source objects for custom `toBrowser()` conversions', function ():
         ->assertJsonPath('props.page.schema.0.props.state.email', 'ada@example.com');
 });
 
+it('keeps custom collection item types and props separate from repeater actions while protecting item identity', function (): void {
+    $field = new class('tasks') extends Field
+    {
+        public function getType(): string
+        {
+            return 'tasks';
+        }
+
+        public function getItemSchema(?Context $context = null): ?Schema
+        {
+            return $this->getSchema($context);
+        }
+
+        public function getItemIdentity(): ?string
+        {
+            return '_record';
+        }
+
+        public function getItemType(): string
+        {
+            return 'task';
+        }
+
+        public function getItemProps(Context $context): array
+        {
+            return [
+                'item' => $context->prop('item', Expression::when(Expression::all(), 'ignored', 'other')),
+                'done' => $context->prop('done', Expression::state('status')->is('done')),
+            ];
+        }
+    };
+    $form = Form::make('edit')->fillUsing(static fn (): array => ['tasks' => ['first' => ['_record' => 5, 'status' => 'done']]])
+        ->schema([$field->schema([TextInput::make('status')])]);
+    $node = Schema::render([$form], new Context(Request::create('/')))[0];
+    $item = $node['schema'][0]['schema'][0];
+    expect($node['props']['state']->{'tasks.first._record'})->toBe(5)
+        ->and($item['type'])->toBe('task')
+        ->and($item['key'])->toBe('edit.tasks.first')
+        ->and((array) $item['expressions'])->toBe(['done' => Expression::state('status')->is('done')->toArray('tasks.first')])
+        ->and((array) $item['props'])->toBe(['item' => 'first', 'done' => true]);
+});
+
+it('refreshes a nested collection when a custom field builds its item schema from context', function (): void {
+    $teams = new class('teams') extends Field
+    {
+        public function getType(): string
+        {
+            return 'teams';
+        }
+
+        public function hasDynamicSchema(): bool
+        {
+            return true;
+        }
+
+        public function getItemSchema(?Context $context = null): Schema
+        {
+            return Schema::make()->components($context === null ? [] : [
+                Repeater::make('members')->schema([TextInput::make('name')]),
+            ]);
+        }
+    };
+    $form = Form::make('edit')->schema([
+        TextInput::make('mode')->live()->rendersOnly(['/teams.a.members.b']),
+        $teams,
+    ]);
+    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+
+    $nodes = $this->postJson('/admin/teams', [
+        'component' => 'edit', 'method' => 'afterStateUpdated', 'updated' => ['mode'],
+        'state' => ['mode' => 'cards', 'teams' => ['a'], 'teams.a.members' => ['b'], 'teams.a.members.b.name' => 'Ada'],
+    ])->assertOk()->assertJsonMissingPath('schema')->json('nodes');
+
+    expect(array_keys($nodes))->toBe(['edit.teams.a.members']);
+});
+
 it('rejects custom simple collections with record identity during requests', function (string $method): void {
     $field = new class('tags') extends Field
     {

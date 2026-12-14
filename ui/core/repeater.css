@@ -57,6 +57,18 @@
     }
 }
 
+.fi-repeatable-table-actions > .fi-fo-repeater-item-actions {
+    min-height: var(--fi-control-min-height);
+
+    @container fi-repeatable (width >= 36rem) {
+        @apply w-max whitespace-nowrap;
+    }
+
+    @container fi-repeatable (36rem <= width < 46rem) {
+        @apply max-w-40;
+    }
+}
+
 .fi-fo-repeater-add {
     @apply flex;
 

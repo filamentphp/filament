@@ -13,14 +13,16 @@ import type {
     MethodResponse,
     RepeaterFieldProps,
     RepeaterItemProps,
+    SchemaComponent,
 } from '../core/contract'
 import { sameValue } from '../core/expression'
 import { ButtonScope } from './action'
-import { DisabledFieldsetContext } from './disclosure'
-import { type OperationOptions, OperationScopeContext } from './operation-scope'
 import { useField } from './component-methods'
+import { DisabledFieldsetContext } from './disclosure'
 import { useFormContext } from './form'
 import type { MethodGuard } from './form-updates'
+import { type OperationOptions, OperationScopeContext } from './operation-scope'
+import { RepeatableTable, RepeatableTableCells } from './repeatable-table'
 import { Schema } from './schema'
 
 type FocusAfter = { deleted: string } | 'added'
@@ -38,6 +40,7 @@ interface RepeaterContextValue {
     addBetween: boolean
     addBetweenActionLabel: string
     simple: boolean
+    table: RepeaterFieldProps['table']
     run: (
         execute: () => Promise<MethodResponse>,
         component: string,
@@ -79,11 +82,14 @@ export function RepeaterField({
     addBetweenActionLabel,
     addActionAlignment,
     simple,
+    table,
     itemIdentity,
+    schema,
     children,
     slots = {},
 }: RepeaterFieldProps & {
     componentKey: string
+    schema: SchemaComponent[]
     children?: ReactNode
     slots?: Record<string, ReactNode>
 }) {
@@ -160,7 +166,7 @@ export function RepeaterField({
             const next = typeof key === 'string' ? elements.get(key) : undefined
             // The item's own actions, not those of a repeater inside it.
             const action = next?.querySelector<HTMLElement>(
-                ':scope > .fi-fo-repeater-item-actions .fi-fo-repeater-item-action',
+                ':scope > .fi-fo-repeater-item-actions .fi-fo-repeater-item-action, :scope > td > .fi-fo-repeater-item-actions .fi-fo-repeater-item-action',
             )
             ;(action ?? addButton.current ?? fieldset.current)?.focus()
             return
@@ -280,6 +286,7 @@ export function RepeaterField({
                     addBetween,
                     addBetweenActionLabel,
                     simple,
+                    table,
                     run,
                     elements,
                 }}
@@ -288,7 +295,19 @@ export function RepeaterField({
                     <DisabledFieldsetContext.Provider
                         value={inDisabledFieldset || disabled}
                     >
-                        <div className="fi-fo-repeater-items">{children}</div>
+                        {table?.length ? (
+                            <RepeatableTable
+                                label={label}
+                                columns={table}
+                                actions={!disabled && !inDisabledFieldset}
+                            >
+                                <Schema schema={schema} unwrapped />
+                            </RepeatableTable>
+                        ) : (
+                            <div className="fi-fo-repeater-items">
+                                {children}
+                            </div>
+                        )}
                     </DisabledFieldsetContext.Provider>
                 )}
             </RepeaterContext.Provider>
@@ -345,9 +364,11 @@ export function RepeaterItem({
     item,
     deletable = true,
     duplicable = true,
+    schema,
     children,
     slots = {},
 }: RepeaterItemProps & {
+    schema: SchemaComponent[]
     children?: ReactNode
     slots?: Record<string, ReactNode>
 }) {
@@ -368,6 +389,7 @@ export function RepeaterItem({
         addBetween,
         addBetweenActionLabel,
         simple,
+        table,
         run,
         elements,
     } = repeater
@@ -489,57 +511,83 @@ export function RepeaterItem({
             </Toolbar>
         )
 
-    return (
-        <>
-            <div
-                ref={(element) => {
-                    if (element) {
-                        elements.set(item, element)
-                        return () => {
-                            elements.delete(item)
-                        }
-                    }
-                }}
-                className="fi-fo-repeater-item"
-                data-simple={simple || undefined}
-            >
-                {!simple && toolbar}
-                <OperationScopeContext.Provider
+    const register = (element: HTMLElement | null) => {
+        if (element) {
+            elements.set(item, element)
+
+            return () => {
+                elements.delete(item)
+            }
+        }
+    }
+    const insert = !disabled &&
+        addable &&
+        addBetween &&
+        items[index + 1] !== undefined &&
+        slots.addBetweenButton !== null && (
+            <div className="fi-fo-repeater-add-between">
+                <ButtonScope
                     value={{
-                        disabled,
                         busy,
                         arguments: identity,
                         lifetime,
                         isCurrent,
+                        labelSuffix: `items ${index + 1} and ${index + 2} of ${label.toLowerCase()}`,
+                        run: (execute, component, options) =>
+                            run(execute, component, 'added', options),
                     }}
                 >
-                    {children}
-                </OperationScopeContext.Provider>
+                    {control(slots, 'addBetweenButton', {
+                        label: addBetweenActionLabel,
+                        action: action('add', { after: item }),
+                    })}
+                </ButtonScope>
+            </div>
+        )
+    const content = (
+        <OperationScopeContext.Provider
+            value={{ disabled, busy, arguments: identity, lifetime, isCurrent }}
+        >
+            {table?.length ? (
+                <RepeatableTableCells schema={schema} />
+            ) : (
+                children
+            )}
+        </OperationScopeContext.Provider>
+    )
+
+    if (table?.length) {
+        return (
+            <>
+                <tr ref={register}>
+                    {content}
+                    {!disabled && (
+                        <td className="fi-repeatable-table-actions">
+                            {toolbar}
+                        </td>
+                    )}
+                </tr>
+                {insert && (
+                    <tr>
+                        <td colSpan={table.length + 1}>{insert}</td>
+                    </tr>
+                )}
+            </>
+        )
+    }
+
+    return (
+        <>
+            <div
+                ref={register}
+                className="fi-fo-repeater-item"
+                data-simple={simple || undefined}
+            >
+                {!simple && toolbar}
+                {content}
                 {simple && toolbar}
             </div>
-            {!disabled &&
-                addable &&
-                addBetween &&
-                items[index + 1] !== undefined && (
-                    <div className="fi-fo-repeater-add-between">
-                        <ButtonScope
-                            value={{
-                                busy,
-                                arguments: identity,
-                                lifetime,
-                                isCurrent,
-                                labelSuffix: `items ${index + 1} and ${index + 2} of ${label.toLowerCase()}`,
-                                run: (execute, component, options) =>
-                                    run(execute, component, 'added', options),
-                            }}
-                        >
-                            {control(slots, 'addBetweenButton', {
-                                label: addBetweenActionLabel,
-                                action: action('add', { after: item }),
-                            })}
-                        </ButtonScope>
-                    </div>
-                )}
+            {insert}
         </>
     )
 }

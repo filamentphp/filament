@@ -183,6 +183,8 @@ use filament::schemas::Component;
 
 Keys are relative to the components around the field, as its own key is, such as `["city"]` for a sibling, or `["address.city"]` for a field inside a sibling section with `key("address")`. Each leading `../` leaves one keyed component, such as a repeater item, and a leading `/` starts from the form. A section needs a [key](../schemas/sections#giving-a-section-a-key) to render again on its own.
 
+Targeting a repeater item normally refreshes only that item. In a [table repeater](repeater#editing-items-in-a-table), targeting a whole row refreshes the repeater so its headers and cells stay in sync. Filament also refreshes the whole collection field if a `schema()` callback builds it, since the callback might have removed the table. Targeting a field inside an item still refreshes just that field.
+
 When only the field's own settings read its value, you may render only the field by passing `true` to the `renders_only_itself()` method. It combines with `renders_only()`.
 
 <DynamicSetting language="rust" methods="renders_only() renders_only_itself()" expressions="server" />

@@ -24,7 +24,7 @@ Repeater::make('members')
 
 Use [`columns()` and `gap()`](../03-schemas/01-overview.md#configuring-the-layout) to arrange the fields inside each item, not the list of items.
 
-Users can add, delete, duplicate and reorder items with buttons. Table layouts and drag-and-drop ordering are not implemented yet.
+Users can add, delete, duplicate and reorder items with buttons. Drag-and-drop ordering is not implemented yet. Use a [repeatable entry](../05-infolists/02-repeatable-entry.md) to display a read-only list, grid or table, including a [preview of the repeater](../05-infolists/02-repeatable-entry.md#previewing-a-repeater).
 
 ## Choosing each item's fields
 
@@ -107,6 +107,40 @@ When throwing a [validation exception from the form's submit handler](01-overvie
 Calling `simple()` replaces the `schema()`, and calling `schema()` replaces `simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
 
 Nested simple repeaters keep the same unframed layout. Use an ordinary outer repeater if users need visually distinct groups.
+
+## Editing items in a table
+
+Pass one `TableColumn` per immediate component in `schema()` in the same order, including hidden components. A section occupies one cell regardless of how many fields it contains. Don't include a column for the item buttons:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\TableColumn;
+
+Repeater::make('members')
+    ->table([
+        TableColumn::make('Member')
+            ->markAsRequired(),
+        TableColumn::make('Role')
+            ->width('12rem'),
+    ])
+    ->schema([
+        TextInput::make('name')
+            ->label('Member')
+            ->required(),
+        Select::make('role')
+            ->options(['member' => 'Member', 'lead' => 'Team lead']),
+    ]);
+```
+
+`markAsRequired()` marks the heading only. Use `required()` on the field to enforce validation. Keep meaningful field labels for the stacked layout in narrow containers. The [column settings](../05-infolists/02-repeatable-entry.md#displaying-items-in-a-table) are shared with repeatable entries.
+
+<DynamicSetting language="php" methods="table() markAsRequired()" expressions="none" />
+
+The `table()` callback resolves once per rendered repeater, not per row. `$state` holds the repeater's items. Filament checks fixed columns and schemas at startup. If a callback builds the repeater, Filament checks the counts when rendering, after filling values and defaults. A fixed item schema must match the headings even when the repeater is empty. For a `schema()` callback, each rendered row must match.
+
+`simple()` replaces the table and schema. Passing nonempty columns or a callback to `table()` after `simple()` keeps the field but switches back to items containing named values, even if the callback returns no columns. `table(null)` and `table([])` clear the table without changing the current item shape.
 
 ## Reading and changing item state
 

@@ -138,6 +138,15 @@ registerComponents({
     'surface-writer': (props: { queued: boolean }, _children, _schema, key) => (
         <SurfaceWriter componentKey={key} queued={props.queued} />
     ),
+    tasks: (_props, children) => (
+        <section aria-label="Tasks">{children}</section>
+    ),
+    task: (props: { done: boolean }, children) => (
+        <fieldset>
+            <legend>{props.done ? 'Done' : 'Pending'}</legend>
+            {children}
+        </fieldset>
+    ),
 })
 
 const example = (

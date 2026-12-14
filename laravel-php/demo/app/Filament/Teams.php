@@ -9,6 +9,8 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
 use Filament\Heroicon;
+use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Schema;
 use Filament\Schemas\Components\Action;
@@ -16,6 +18,7 @@ use Filament\Schemas\Components\ActionGroup;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Modal;
+use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 
@@ -48,6 +51,28 @@ class Teams extends Page
                                     TextInput::make('name')->label('Team name')->required()->maxLength(80),
                                     $this->members(),
                                 ]),
+                            Section::make('Directory preview')
+                                ->schema(Schema::make()->fromState()->components([
+                                    RepeatableEntry::make('teams')
+                                        ->hiddenLabel()
+                                        ->grid(2)
+                                        ->placeholder('No teams')
+                                        ->schema([
+                                            TextEntry::make('name')->label('Team')->placeholder('Untitled team'),
+                                            RepeatableEntry::make('members')
+                                                ->placeholder('No members')
+                                                ->table([TableColumn::make('Member'), TableColumn::make('Role')])
+                                                ->schema([
+                                                    TextEntry::make('name')->label('Member')->placeholder('Unnamed member'),
+                                                    TextEntry::make('role')
+                                                        ->state(Expression::switch(
+                                                            Expression::state('role'),
+                                                            cases: [['member', 'Member'], ['lead', 'Team lead']],
+                                                            otherwise: null,
+                                                        )),
+                                                ]),
+                                        ]),
+                                ])),
                         ]),
                     $this->shortcuts(),
                     Section::make('Demo controls')->columns(3)->schema([
@@ -199,7 +224,11 @@ class Teams extends Page
                     ->cancelActionLabel('Keep member')
                     ->cancelActionUsing(static fn (Action $action) => $action->link())
                     ->submitActionLabel('Remove member')))
-            ->columns(2)
+            ->table([
+                TableColumn::make('Member')->markAsRequired(),
+                TableColumn::make('Role')->markAsRequired(),
+                TableColumn::make('Edit'),
+            ])
             ->schema([$name, $role, $editor]);
     }
 }

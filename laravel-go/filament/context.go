@@ -98,13 +98,14 @@ func (c *Context) AncestorDraft(level int) *FormState {
 // preserving the request, subject and relative paths without sharing writes.
 func (c *Context) Clone() *Context { return newContext(c, c.State) }
 
-// ItemKey returns the stable key in item schema, subject, guard and action
-// callbacks, or an empty string outside those scopes.
+// ItemKey returns the key in item schema, subject, guard and action callbacks
+// or inside a display item. Check ItemIndex to distinguish an empty map key
+// from no item.
 func (c *Context) ItemKey() string { return c.itemKey }
 
 // ItemIndex returns that item's zero-based position, or -1 outside an item.
 func (c *Context) ItemIndex() int {
-	if c.itemKey == "" {
+	if c.itemKey == "" && !c.where.entryScope.displayItem {
 		return -1
 	}
 
@@ -172,7 +173,14 @@ func (c *Context) Set(path string, value any) {
 // newContext returns the context of a callback for the request ctx, with its
 // own copy of state, for the component that ctx is for, if any.
 func newContext(ctx context.Context, state *FormState) *Context {
-	return at(ctx, whereOf(ctx), copyState(state))
+	place := whereOf(ctx)
+	if state == nil {
+		// A callback without form state must not see browser-supplied item
+		// keys through the resolved tree either.
+		place.tree = nil
+	}
+
+	return at(ctx, place, copyState(state))
 }
 
 // at returns the context for the component where, with state as it is,

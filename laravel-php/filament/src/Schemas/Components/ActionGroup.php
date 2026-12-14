@@ -22,9 +22,9 @@ class ActionGroup extends ActionTrigger
         return 'action-group';
     }
 
-    public function getSchema(?Context $context = null): Schema
+    public function getSchema(?Context $context = null, array $parameters = []): Schema
     {
-        $schema = parent::getSchema($context);
+        $schema = parent::getSchema($context, $parameters);
 
         foreach ($schema->getComponents() as $child) {
             if (! $child instanceof Action && ! $child instanceof self) {

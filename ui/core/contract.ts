@@ -79,10 +79,13 @@ export interface SchemaComponentProps {
     'footer-action': { form: string; action: string }
     'action-group': ActionGroupProps
     'text-entry': EntryProps
+    'repeatable-entry': RepeatableEntryProps
+    'repeatable-item': Record<string, never>
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
     select: SelectFieldProps
+    'collection-item': CollectionItemProps
     repeater: RepeaterFieldProps
     'repeater-item': RepeaterItemProps
 }
@@ -395,18 +398,39 @@ export interface TextProps {
     badge: boolean
 }
 
-/** A labelled read-only value. Entries have no field name or form state. */
-export interface EntryProps {
+/** The label and empty state shared by scalar and collection entries. */
+export interface EntryLabelProps {
     label: string
-    /** Includes any default. Only null displays the placeholder. */
-    state: string | number | boolean | null
     placeholder: string | null
     hiddenLabel: boolean
     inlineLabel: boolean
+}
+
+/** A labelled read-only value. Entries have no field name or form state. */
+export interface EntryProps extends EntryLabelProps {
+    /** Includes any default. Only null displays the placeholder. */
+    state: string | number | boolean | null
     alignment: Alignment
     tooltip: string | null
     url: string | null
     openUrlInNewTab: boolean
+}
+
+/** A collection of keyed `repeatable-item` schemas, without the underlying records. */
+export interface RepeatableEntryProps extends EntryLabelProps {
+    contained: boolean
+    /** One heading per immediate component in the item schema, including hidden cells. */
+    table: TableColumn[] | null
+}
+
+export interface TableColumn {
+    label: string
+    /** Marks the heading without changing field validation. */
+    required?: boolean
+    hiddenHeaderLabel: boolean
+    wrapHeader: boolean
+    alignment: Alignment
+    width: string | null
 }
 
 /** The `props` of an `unordered-list`. Each component in its `schema` is one item. */
@@ -627,6 +651,14 @@ export interface RepeaterFieldProps extends FieldProps {
     addActionAlignment: Alignment
     /** Whether each item holds one field, shown beside its actions where space allows, without its label. */
     simple: boolean
+    /** One heading per immediate component in the item schema, excluding the actions. */
+    table?: TableColumn[]
+}
+
+export interface CollectionItemProps {
+    [key: string]: unknown
+    /** @pattern ^[a-zA-Z0-9_-]{1,64}$ */
+    item: string
 }
 
 /**
@@ -634,11 +666,7 @@ export interface RepeaterFieldProps extends FieldProps {
  * whether the user can delete or duplicate it, which are allowed when left
  * out. Record-backed items send `duplicable: false`.
  */
-export interface RepeaterItemProps {
-    /** Custom collection fields may supply additional item props. */
-    [key: string]: unknown
-    /** @pattern ^[a-zA-Z0-9_-]{1,64}$ */
-    item: string
+export interface RepeaterItemProps extends CollectionItemProps {
     deletable?: boolean
     duplicable?: boolean
 }

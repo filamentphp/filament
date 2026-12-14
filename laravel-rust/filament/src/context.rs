@@ -351,11 +351,11 @@ impl Context {
     }
 
     /// The same request and state, for a component inside the container whose state path has
-    /// the levels `container`. Item selectors belong to the item schema, not its components.
+    /// the levels `container`. Display items keep their selectors throughout their schema.
     pub(crate) fn at(&self, container: &[String]) -> Self {
         Self {
             container: Arc::from(container),
-            item: None,
+            item: self.item.clone().filter(|_| self.entry_scope.display_only),
             ..self.clone()
         }
     }
@@ -394,6 +394,23 @@ impl Context {
             }
         };
         (value, Some(path))
+    }
+
+    // Only an actual, visible collection field supplies row keys. Never bind the raw
+    // item as a subject: it can include hidden fields and record identity metadata.
+    pub(crate) fn entry_items_at(&self, path: &str, limit: usize) -> Vec<String> {
+        let path = relative(&self.container, &[], path);
+        if !self.items.contains(&path)
+            || self
+                .paths
+                .as_ref()
+                .is_none_or(|paths| paths.withheld.contains(&path))
+        {
+            return Vec::new();
+        }
+        get_path(&self.state.snapshot(), &path).map_or_else(Vec::new, |value| {
+            item_keys(value).take(limit.saturating_add(1)).collect()
+        })
     }
 
     /// The value at the state path `path` relative to the component's container as the browser

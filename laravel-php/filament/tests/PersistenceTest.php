@@ -8,6 +8,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -1467,6 +1468,41 @@ it('keeps related records and owners in policies when schemas bind arrays during
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['comments' => []]])
         ->assertOk()->assertJsonStructure(['submitted']);
     expect(PersistedReply::count())->toBe(0);
+});
+
+it('reads nested related models once without mapping display rows into persistence', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'Comment']);
+    $comment->replies()->create(['body' => 'Reply']);
+    $schemas = 0;
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        RepeatableEntry::make('comments')->schema(static function (PersistedComment $subject, PersistedPost $parentSubject) use (&$schemas): array {
+            $schemas++;
+            expect($subject->post_id)->toBe($parentSubject->id);
+
+            return [
+                TextEntry::make('body'),
+                RepeatableEntry::make('replies')->schema([
+                    TextEntry::make('body')->tooltip(static fn (PersistedComment $parentSubject): string => $parentSubject->body),
+                ]),
+            ];
+        }),
+    ]));
+    expect($schemas)->toBe(0);
+
+    DB::enableQueryLog();
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state', ['title' => 'Original'])
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.schema.0.props.state', 'Comment')
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.schema.1.schema.0.schema.0.props.state', 'Reply')
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.schema.1.schema.0.schema.0.props.tooltip', 'Comment');
+    expect($schemas)->toBe(1)->and(DB::getQueryLog())->toHaveCount(2);
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Changed', 'comments' => [],
+    ]])->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->title)->toBe('Changed')->and($comment->fresh()->body)->toBe('Comment');
 });
 
 it('reads entries from each related subject and its immediate parent, not the editable item state', function (): void {

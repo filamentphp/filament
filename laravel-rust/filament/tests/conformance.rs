@@ -181,6 +181,7 @@ fn fixture() -> Panel {
         section_slots::page(),
         actions::page(),
         entries::page(),
+        entries::repeatable(),
         subjects::page(),
         Page::new("numbers").title("Numbers").schema([numbers()]),
         persistence::page(),

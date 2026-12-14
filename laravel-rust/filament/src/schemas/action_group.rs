@@ -47,8 +47,7 @@ impl ActionGroup {
         Self {
             component: CustomComponent::new("action-group", ())
                 .key(name)
-                .with_disabled_prop()
-                .with_item_context(),
+                .with_action_behavior(),
             settings: GroupSettings::default(),
         }
         .parent_form(true)

@@ -85,7 +85,7 @@ func (s *Schema) Components(components []Component) *Schema {
 // restoring the default. [Columns] sets individual breakpoints instead.
 // Empty maps, unknown breakpoints and non-positive counts panic.
 func (s *Schema) Columns[V int | Columns](columns V) *Schema {
-	s.layout.Columns = columnCounts(columns)
+	s.layout.Columns = NewColumns(columns)
 
 	return s
 }
@@ -125,6 +125,7 @@ type entryScope struct {
 	fromState   bool
 	subjectPath string
 	inlineLabel bool
+	displayItem bool
 }
 
 func (s *Schema) entryScope(parent entryScope) entryScope {
@@ -163,7 +164,8 @@ func (s *Schema) wireLayout() schemaLayout {
 	return s.layout
 }
 
-func columnCounts[V int | Columns](columns V) Columns {
+// NewColumns validates and snapshots the column counts used by [Schema.Columns].
+func NewColumns[V int | Columns](columns V) Columns {
 	switch columns := any(columns).(type) {
 	case int:
 		checkCount(columns)

@@ -27,6 +27,8 @@ forms.NewRepeater("members").
 
 Use [`Columns()` and `Gap()`](../schemas/overview#setting-columns) to arrange fields inside each item, not the list of items.
 
+To display a collection without editing it or to preview these items as the user edits them, use a [repeatable entry](../infolists/repeatable-entry).
+
 ## Choosing each item's fields
 
 Pass a callback to `Schema()` to choose fields from the current item's values. Make controlling fields live to show changes immediately:
@@ -105,6 +107,40 @@ The form's `FillUsing()` fills it from a list of values, such as `[]any{"dan@exa
 Calling `Simple()` replaces the `Schema()`, and calling `Schema()` replaces `Simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
 
 Nested simple repeaters keep the same unframed layout. Use an ordinary outer repeater if users need visually distinct groups.
+
+## Editing items in a table
+
+Use `Table()` to line up fields under shared headings. Pass one `schemas.TableColumn` per immediate component in the item schema, in order, including hidden components. Don't include a column for the item buttons. Filament checks fixed item schemas at startup when available and when rendering the repeater, even if it's empty. If a callback defines each item's schema, Filament checks each row when rendering it, after filling values and defaults:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewRepeater("members").
+	Table([]schemas.TableColumn{
+		schemas.NewTableColumn("Member").
+			MarkAsRequired(true),
+		schemas.NewTableColumn("Role").
+			Width("12rem"),
+	}).
+	Schema([]filament.Component{
+		forms.NewTextInput("name").
+			Label("Member").
+			Required(true),
+		forms.NewSelect("role").
+			Options([]forms.SelectOption{
+				forms.NewSelectOption("member", "Member"),
+				forms.NewSelectOption("lead", "Team lead"),
+			}),
+	})
+```
+
+`MarkAsRequired(true)` marks the heading only. Use `Required(true)` on the field for validation. Keep meaningful field labels for the stacked layout in narrow containers. The [same column settings](../infolists/repeatable-entry#displaying-a-table) apply to read-only tables.
+
+Pass `nil` or an empty slice to `Table()` to remove the table without changing how items are stored. Calling `Simple()` replaces the table with a [flat list](#repeating-one-field). Configuring a nonempty table after `Simple()` keeps that field but submits each item as a map again.
 
 ## Setting the add button's label
 

@@ -1,5 +1,31 @@
 package filament
 
+// ItemSchemaValidator checks the number of immediate components, including
+// hidden ones, in a collection or display item. Fixed schemas are checked at
+// startup when available and when rendering the collection, even if empty.
+// Dynamic schemas are checked when each item renders.
+type ItemSchemaValidator interface {
+	ValidateItemSchema(componentCount int) error
+}
+
+func validateFixedItemSchema(component Component, setting *Prop[*Schema]) error {
+	if setting != nil {
+		if schema, fixed := setting.Value(); fixed {
+			return validateItemSchema(component, len(schema.children()))
+		}
+	}
+
+	return nil
+}
+
+func validateItemSchema(component Component, componentCount int) error {
+	if validator, ok := component.(ItemSchemaValidator); ok {
+		return validator.ValidateItemSchema(componentCount)
+	}
+
+	return nil
+}
+
 // CollectionBase gives a field a schema for each keyed item in its state.
 type CollectionBase[Self any] struct {
 	FieldBase[Self]
@@ -15,7 +41,7 @@ func NewCollectionBase[Self any](self Self, kind, name string) CollectionBase[Se
 // Columns overrides [Schema.Columns] inside each item, even when Schema is
 // set later or returns a schema from a callback.
 func (r *CollectionBase[Self]) Columns[V int | Columns](columns V) Self {
-	r.itemLayout.columns = new(columnCounts(columns))
+	r.itemLayout.columns = new(NewColumns(columns))
 
 	return r.self
 }

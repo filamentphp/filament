@@ -5,9 +5,9 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Concerns\HasItemLimit;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Concerns\HasItemLimit;
 use Filament\Schemas\Concerns\HasName;
 use Filament\Schemas\Slot;
 use Illuminate\Support\Arr;
@@ -36,14 +36,28 @@ abstract class Field extends Component
         return $this->attribute ?? $this->getName();
     }
 
-    /** The context is inside the item; null checks fixed configuration without running callbacks. */
+    /**
+     * The context is inside the item; `null` checks fixed configuration without running callbacks.
+     * Override `hasDynamicSchema()` too if you build children from context outside `schema()`.
+     */
     public function getItemSchema(?Context $context = null): ?Schema
     {
         return null;
     }
 
+    public function getItemType(): string
+    {
+        return 'collection-item';
+    }
+
+    /** Whether a partial render targeting an item must refresh the collection as a whole. */
+    public function shouldRenderWithItem(): bool
+    {
+        return false;
+    }
+
     /**
-     * The props of one item's `repeater-item` node besides its `item` key, for a field with an item schema. The
+     * The props of one item's node besides its `item` key, for a field with an item schema. The
      * context is inside the item, so `$context->get('status')` reads its fields. Settings sent with `$context->prop()`
      * send their expressions too.
      *

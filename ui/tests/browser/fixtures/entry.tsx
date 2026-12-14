@@ -4,6 +4,7 @@ import {
     Entry,
     type EntryProps,
     registerComponents,
+    RepeatableTableCells,
     Schema,
     type SchemaComponent,
     TextEntry,
@@ -22,6 +23,11 @@ function Refresh({ componentKey }: { componentKey: string }) {
 }
 
 registerComponents({
+    office: ({ region }: { region: string }, _children, schema) => (
+        <tr aria-label={region}>
+            <RepeatableTableCells schema={schema} />
+        </tr>
+    ),
     summary: (props: EntryProps, children, _schema, key) => (
         <TextEntry {...props}>
             {children}

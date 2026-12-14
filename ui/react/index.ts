@@ -2,6 +2,7 @@
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export type {
     Alignment,
+    CollectionItemProps,
     Color,
     ActionGroupProps,
     ActionProps,
@@ -16,6 +17,7 @@ export type {
     Expression,
     CustomSchemaComponent,
     DisclosureProps,
+    EntryLabelProps,
     EntryProps,
     FieldProps,
     FormProps,
@@ -26,6 +28,9 @@ export type {
     NavigationItem,
     Page,
     Panel,
+    RepeatableEntryProps,
+    RepeaterFieldProps,
+    RepeaterItemProps,
     Responsive,
     SchemaComponent,
     SchemaComponentProps,
@@ -33,6 +38,7 @@ export type {
     SectionProps,
     SelectFieldProps,
     SelectOption,
+    TableColumn,
     TextInputFieldProps,
     TextProps,
     TextSize,
@@ -60,7 +66,9 @@ export { Confirmation } from './confirmation'
 export { SurfaceOwner, useSurface } from './use-surface'
 export { Section } from './section'
 export { Text } from './text'
-export { Entry } from './infolists/entry'
+export { Entry, EntryLayout } from './infolists/entry'
+export { RepeatableEntry } from './infolists/repeatable-entry'
+export { RepeatableTable, RepeatableTableCells } from './repeatable-table'
 export { TextEntry } from './infolists/text-entry'
 export { UnorderedList } from './unordered-list'
 export { Button, type ButtonProps } from './button'

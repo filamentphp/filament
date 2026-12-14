@@ -123,6 +123,49 @@ A component that only shows content doesn't need to embed `ComponentBase`. If it
 
 <DynamicSetting language="go" methods="Schema()" expressions="none" />
 
+### Displaying a read-only schema for each item
+
+Implement `filament.DisplayItemComponent` to repeat a component's `Schema()` without adding fields to a form. `Node()` selects the outer renderer and `ItemType()` selects the wrapper around each item's children. For example, preview a collection field's rows in a directory:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+type Directory struct {
+	filament.ComponentBase[*Directory]
+}
+
+var _ filament.DisplayItemComponent = (*Directory)(nil)
+
+func NewDirectory() *Directory {
+	directory := &Directory{}
+	directory.ComponentBase = filament.NewComponentBase(directory)
+
+	return directory.Schema([]filament.Component{
+		infolists.NewTextEntry("name"),
+		infolists.NewTextEntry("role"),
+	})
+}
+
+func (*Directory) Node() filament.Node { return filament.Node{Type: "directory"} }
+
+func (*Directory) ItemType() string { return "directory-row" }
+
+func (*Directory) DisplayItems(ctx *filament.Context) (filament.DisplayItems, error) {
+	return ctx.DisplayItemsFromState("members")
+}
+```
+
+Register [React renderers](../../../ui/docs/03-custom-components.md#rendering-a-component) for both types. Each wrapper receives the rendered children, not the raw source or its key. Filament scopes the schema callback and child callbacks to each item, including `ctx.ItemKey()` and `ctx.ItemIndex()`. Item schemas can't contain fields, forms, actions, action groups, surfaces, components with server methods or persistence relationships. Named slots on the directory render once outside the items.
+
+`ctx.DisplayItemsFromState()` previews only a declared collection sent to the browser. It follows changes to item order and membership and enables [form state lookups](../infolists/overview#showing-a-form-summary) for child entries. Use `"/members"` for the form root or `"../members"` to leave one container. A dotted path counts as one level when a child reads `"../../"` to reach the collection's siblings. Treat form values and keys as untrusted. In an `ItemLimit()` callback, the preview is always empty.
+
+For server-owned data, return `filament.NewDisplayItems(records)` instead. Pass a slice, array or string-keyed map of maps or structs. Each item becomes the subject for its children. Authorize the data you display and bound the number of rows before returning them. Use `items.Len()` to check the count. Set `items.Columns = filament.NewColumns(2)` to arrange the rows in a grid; `Columns()` on the component arranges the children inside each row.
+
+If your renderer requires a particular number of cells, implement `filament.ItemSchemaValidator` with `ValidateItemSchema(componentCount int) error`. Filament counts immediate components, including hidden ones. It checks fixed item schemas at startup when available and when rendering the collection, even if it's empty. If a callback defines each item's schema, Filament checks it when rendering that item. This also works for [custom collection fields](../forms/custom-fields#holding-a-list-of-items).
+
 ## Hiding and disabling a custom component
 
 A component that embeds [`ComponentBase`](#holding-other-components) has the `Hidden()`, `Visible()` and `Disabled()` methods. They work as a [section's](overview#hiding-components) do:

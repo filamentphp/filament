@@ -842,6 +842,7 @@ impl Form {
         self.check_collection_keys(&tree, &input)?;
 
         let submitting = component == key && name == SUBMIT;
+        let mut collection_write = false;
         let write = if component == key && matches!(name.as_str(), AFTER_STATE_UPDATED | SUBMIT) {
             dispatch.check(MethodMode::Write)?;
 
@@ -879,6 +880,10 @@ impl Form {
                 return Ok(Some(response.into()));
             }
 
+            collection_write = index
+                .and_then(|index| tree.entries[index].field())
+                .and_then(Field::item_schema)
+                .is_some();
             Some(Write {
                 input: &input,
                 component,
@@ -900,7 +905,7 @@ impl Form {
                 write,
             )
             .await?;
-        let Some((mut response, render, written, convert_all)) = ran else {
+        let Some((mut response, mut render, written, convert_all)) = ran else {
             return Ok(None);
         };
 
@@ -923,9 +928,13 @@ impl Form {
 
         // A hook can reveal rows the browser retained. They aren't in the old
         // tree or the response delta, which includes only changed values.
-        let tree = self.tree(context, key, &after).await?;
-        let mut held = Self::flat(&tree, &after);
-        self.render_surfaces(&mut response, &tree, context, &after)
+        let settled = self.tree(context, key, &after).await?;
+        // A dynamic schema can remove or introduce a preview, so check both trees.
+        if collection_write && (tree.has_display_items() || settled.has_display_items()) {
+            render = Render::Form;
+        }
+        let mut held = Self::flat(&settled, &after);
+        self.render_surfaces(&mut response, &settled, context, &after)
             .await?;
         held.extend(changes);
         self.render_into(&mut response, render, context, key, &held)
@@ -1301,19 +1310,16 @@ impl Form {
             .await?;
         let tree = self.tree(context, key, &rendered).await?;
 
-        match render {
-            Render::Keys(keys) if keys.iter().all(|key| tree.index_of(key).is_some()) => {
-                response["nodes"] =
-                    Value::Object(tree.render_keys(&keys, context, &rendered).await?);
-            }
-            // A component that the change removed renders with the whole form.
-            _ => {
-                response["schema"] =
-                    serde_json::to_value(tree.render_all(&tree.roots, context, &rendered).await?)
-                        .map_err(|error| {
+        if let Render::Keys(keys) = render
+            && let Some(nodes) = tree.render_keys(&keys, context, &rendered).await?
+        {
+            response["nodes"] = Value::Object(nodes);
+        } else {
+            response["schema"] =
+                serde_json::to_value(tree.render_all(&tree.roots, context, &rendered).await?)
+                    .map_err(|error| {
                         laravel::Error::msg(format!("the form doesn't serialize to JSON: {error}"))
                     })?;
-            }
         }
 
         Ok(())

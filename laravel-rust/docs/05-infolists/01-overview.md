@@ -19,7 +19,7 @@ Page::new("account")
 
 `state()` sets the displayed value. The name supplies a label, here `Account owner`, and a path into [structured data](#reading-structured-data) or, if you opt in, [form state](#showing-a-form-summary).
 
-An entry doesn't register a field, validate input or add anything to the submitted data. Fields you place inside an entry still belong to the surrounding form. The entry has no [component key](../schemas/overview#setting-component-keys) unless you set one with `key()`.
+An entry doesn't register a field, validate input or add anything to the submitted data. Fields you place inside a `TextEntry` still belong to the surrounding form. A [repeatable entry](repeatable-entry) displays a read-only schema for each item in a collection and doesn't allow fields inside its rows. An entry has no [component key](../schemas/overview#setting-component-keys) unless you set one with `key()`.
 
 Authorize the user before returning data. A fixed `hidden(true)` or a server callback that hides the entry withholds its props and children. A [visibility expression](../schemas/overview#hiding-components) hides content **already sent to the browser**. Never use a browser expression or untrusted form state to protect a value, link or tooltip.
 
@@ -44,7 +44,7 @@ For request-specific data, use `Subject::of::<serde_json::Value>().resolve_using
 
 Entry names can't contain empty or whitespace-only segments. The last segment of a name must produce a nonblank label, so `customer.___` is invalid. List indices are unsigned decimal numbers without leading zeros, such as `0` or `12`. A segment like `01` or `+1` misses a list item but can match a literal object key.
 
-An entry displays a string, number, boolean or `null`. Selecting an object or list fails the request. Select a scalar property or calculate a value instead.
+A `TextEntry` displays a string, number, boolean or `null`. Selecting an object or list fails the request. Select a scalar property, calculate a value or display a collection with `RepeatableEntry` instead.
 
 Integers outside the range `-9007199254740991` to `9007199254740991` reach the browser as decimal strings so JavaScript doesn't round them. Rust callbacks still receive the original integer through `context.entry_state()`.
 
@@ -203,7 +203,7 @@ Form::new("edit")
 
 Both the entry and the `state("city")` expression use the full field path, including any slot or repeater item. A preview doesn't replace the subject in callbacks. Use `from_state(false)` on a child schema to read the subject again. Binding a new subject on a schema turns off inherited preview mode unless you also set `from_state(true)` on that schema, in either order. A component's `subject()` keeps the surrounding preview mode.
 
-Only declared fields sent to the browser can supply a direct preview value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to the subject.
+Only declared fields sent to the browser can supply a direct preview value. For a `TextEntry`, undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to the subject. To [preview a repeater](repeatable-entry#previewing-a-repeater), use a `RepeatableEntry` with the same path.
 
 While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `resolve_state()` treats a direct `from_state(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `context.get("city")`.
 

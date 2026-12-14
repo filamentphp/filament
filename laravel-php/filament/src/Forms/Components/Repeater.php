@@ -11,13 +11,17 @@ use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Concerns\HasTable;
 use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
+use Filament\Schemas\TableColumn;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
 class Repeater extends Field
 {
+    use HasTable;
+
     protected bool $hasRecordIdentity = false;
 
     protected ?string $simpleItem = null;
@@ -205,6 +209,17 @@ class Repeater extends Field
         return 'repeater';
     }
 
+    public function getItemType(): string
+    {
+        return 'repeater-item';
+    }
+
+    public function shouldRenderWithItem(): bool
+    {
+        // Resolve the headings and check every row against them in the same render.
+        return $this->table !== null && $this->table !== [];
+    }
+
     public function validate(): void
     {
         if ($this->default !== null) {
@@ -230,8 +245,22 @@ class Repeater extends Field
      */
     public function simple(Field $field): static
     {
+        $this->table = null;
         $this->schema([$field]);
         $this->simpleItem = $field->getName();
+
+        return $this;
+    }
+
+    /** @param list<TableColumn> | Closure(mixed ...): (list<TableColumn> | null) | null $columns */
+    public function table(array | Closure | null $columns): static
+    {
+        // The item shape cannot depend on a callback's result at render time.
+        if ($columns !== null && $columns !== []) {
+            $this->simpleItem = null;
+        }
+
+        $this->table = $columns;
 
         return $this;
     }
@@ -331,6 +360,7 @@ class Repeater extends Field
     public function getProps(Context $context): array
     {
         $props = parent::getProps($context);
+        $table = $this->getTableProps($context);
 
         return [
             ...$props,
@@ -341,6 +371,7 @@ class Repeater extends Field
             'addBetweenActionLabel' => $this->getLabelProp($context, 'addBetweenActionLabel', $this->addBetweenActionLabel, 'Insert between'),
             'addActionAlignment' => Alignment::resolve($this->addActionAlignment, $context, 'addActionAlignment', $this),
             'simple' => $this->simpleItem !== null,
+            ...($table === null ? [] : ['table' => $table]),
         ];
     }
 
@@ -348,8 +379,9 @@ class Repeater extends Field
     public function getItemProps(Context $context): array
     {
         $props = [];
+        $duplicable = $this->getItemIdentity() === null ? $this->isDuplicable : false;
 
-        foreach (['deletable' => $this->isDeletable, 'duplicable' => $this->isDuplicable] as $name => $setting) {
+        foreach (['deletable' => $this->isDeletable, 'duplicable' => $duplicable] as $name => $setting) {
             if ($setting !== true) {
                 $props[$name] = $this->evaluateBoolean($setting, $context, $name, ['state' => $context->get('../')]);
             }

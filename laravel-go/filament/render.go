@@ -37,14 +37,19 @@ func hiddenNode(kind string) wireNode {
 	return wireNode{Type: kind, Hidden: true, Props: struct{}{}}
 }
 
-// renderItem returns the repeater item entry, with the props its field
-// works out inside it, as `RepeaterItemProps` in `ui/core/contract.ts` types
-// them.
+// The collection owns the item's presentation, but not its key.
 func (t *tree) renderItem(here *Context, entry *entry, state *FormState) (wireNode, error) {
 	inside := here.where
 	inside.container = with(entry.container, entry.item)
 
 	field := t.entries[entry.parent].field
+	// During fill an item can still be missing the values that choose its
+	// fields. Check the settled row here, even when rendered by key alone.
+	if entry.dynamic && !here.where.rendersHidden {
+		if err := validateItemSchema(field.Field, len(entry.children)); err != nil {
+			return wireNode{}, err
+		}
+	}
 
 	settings, err := field.ItemProps(at(here, inside, copyState(state)))
 	if err != nil {
@@ -61,14 +66,9 @@ func (t *tree) renderItem(here *Context, entry *entry, state *FormState) (wireNo
 	}
 
 	props["item"] = entry.item
+	delete(exprs, "item")
 
-	// Record-backed items aren't copied until the application defines how.
-	if field.ItemIdentity() != "" {
-		props["duplicable"] = false
-		delete(exprs, "duplicable")
-	}
-
-	return wireNode{Type: "repeater-item", Props: props, Expressions: exprs}, nil
+	return wireNode{Type: field.ItemType(), Props: props, Expressions: exprs}, nil
 }
 
 func (t *tree) renderRoots(ctx context.Context, state *FormState) ([]wireNode, error) {
@@ -102,6 +102,18 @@ func (t *tree) renderKeys(ctx context.Context, keys []string, state *FormState) 
 			return nil, fmt.Errorf("filament: no component has the key %q to render again", key)
 		}
 
+		// A schema callback may have changed the headings or switched the
+		// collection out of table mode entirely. Only promote whole items.
+		if item := &t.entries[index]; item.item != "" {
+			owner := &t.entries[item.parent]
+			if owner.fromDynamicSchema || owner.field.ShouldRenderWithItem() {
+				index, key = item.parent, owner.key
+			}
+		}
+		if _, rendered := nodes[key]; rendered {
+			continue
+		}
+
 		node, err := t.render(ctx, index, state)
 		if err != nil {
 			return nil, err
@@ -131,9 +143,11 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		return form.render(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, t.fillTargets[entry.key])
 	}
 
+	layout := entry.schemaLayout
 	var (
 		node       wireNode
 		hiddenWhen *expressionNode
+		rows       []wireNode
 	)
 
 	switch component := entry.component.(type) {
@@ -160,6 +174,23 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		}
 
 		hiddenWhen = flags.hiddenWhen
+		if display, ok := component.(DisplayItemComponent); ok {
+			if err := validateFixedItemSchema(display, &display.componentBase().schema); err != nil {
+				return wireNode{}, err
+			}
+			items, err := display.DisplayItems(here.Clone())
+			if err != nil {
+				return wireNode{}, err
+			}
+			layout.Columns = items.Columns
+			if items.values.IsValid() {
+				here.where.entryState = items.values.Interface()
+			}
+			rows, err = renderDisplayItems(here, entry, display, items)
+			if err != nil {
+				return wireNode{}, err
+			}
+		}
 
 		if node, err = renderNode(component, at(here, here.where, copyState(state))); err != nil {
 			return wireNode{}, err
@@ -193,7 +224,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		return node, nil
 	}
 
-	node.SchemaLayout = entry.schemaLayout
+	node.SchemaLayout = layout
 
 	if node.Surfaces, err = entry.surfaces.render(here); err != nil {
 		return wireNode{}, err
@@ -207,9 +238,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		return wireNode{}, err
 	}
 
-	if len(children) > 0 {
-		node.Schema = children
-	}
+	node.Schema = append(children, rows...)
 
 	return node, nil
 }
@@ -288,6 +317,10 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	// its props.
 	if where.rendersHidden || ownHidden && hiddenWhen == nil {
 		return hiddenNode(f.kind), nil
+	}
+
+	if err := validateFixedItemSchema(f.Field, f.ItemSchema()); err != nil {
+		return wireNode{}, err
 	}
 
 	// Settings isolate their callbacks; only visible custom props need a copy.

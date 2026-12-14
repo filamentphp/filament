@@ -247,8 +247,7 @@ impl Action {
             label: default_label(&name).into(),
             component: CustomComponent::new("button", ())
                 .key(name)
-                .with_disabled_prop()
-                .with_item_context(),
+                .with_action_behavior(),
             settings: Box::default(),
             lifecycle: Box::default(),
             arguments: None,

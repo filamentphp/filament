@@ -13,6 +13,7 @@ use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
 use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -28,6 +29,7 @@ use Filament\Schemas\Gap;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
 use Filament\Schemas\Modal;
+use Filament\Schemas\TableColumn;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\ValidationException;
@@ -426,7 +428,34 @@ class ConformanceFixture
             Page::make('text-colors')->schema([static::textColors()]),
             static::customColors(),
             static::entriesPage(),
+            static::repeatableEntriesPage(),
         ]);
+    }
+
+    protected static function repeatableEntriesPage(): Page
+    {
+        $schema = Schema::make()->subject(['account' => ['teams' => [
+            ['name' => 'Design', 'private' => 'secret', 'members' => [['name' => 'Ada'], ['name' => 'Grace']]],
+            ['name' => 'Sales', 'members' => []],
+        ]]]);
+
+        return Page::make('repeatable-entries')->schema($schema->components([
+            RepeatableEntry::make('account.teams')->grid(2)->columns(2)->schema([
+                TextEntry::make('name'),
+                RepeatableEntry::make('members')->contained(false)->placeholder('Nobody')->schema([TextEntry::make('name')]),
+            ]),
+            Form::make('edit')->fillUsing(static fn (): array => ['teams' => [['name' => 'Marketing']]])
+                ->schema(Schema::make()->fromState()->components([
+                    Repeater::make('teams')->table([TableColumn::make('Team')->markAsRequired()])->schema([TextInput::make('name')]),
+                    RepeatableEntry::make('teams')->table([TableColumn::make('Team')])->placeholder('Empty')->schema([TextEntry::make('name')]),
+                ])),
+            Form::make('conditional')->schema(Schema::make()->fromState()->components([
+                Repeater::make('teams')->schema([TextInput::make('name')]),
+                Section::make('Directory')->schema(static fn (Get $get): array => $get('teams')
+                    ? [RepeatableEntry::make('teams')->schema([TextEntry::make('name')])]
+                    : [Text::make('Empty')]),
+            ])),
+        ]));
     }
 
     protected static function entriesPage(): Page

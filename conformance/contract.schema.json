@@ -249,12 +249,7 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
-                            }
-                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -314,12 +309,7 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
-                            }
-                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -368,12 +358,7 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
-                            }
-                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -422,12 +407,7 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
-                            }
-                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -490,12 +470,7 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
-                            }
-                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -544,12 +519,7 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
-                            }
-                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -598,12 +568,108 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
                         },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "repeatable-entry"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/RepeatableEntryProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "repeatable-item"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "not": {}
+                            }
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -652,12 +718,7 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
-                            }
-                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -706,12 +767,7 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
-                            }
-                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -760,12 +816,7 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
-                            }
-                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -814,12 +865,56 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
                         },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "collection-item"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/CollectionItemProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -868,12 +963,7 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
-                            }
-                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -922,12 +1012,7 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
-                            }
-                        },
+                        "schema": {},
                         "surfaces": {
                             "type": "object",
                             "additionalProperties": {
@@ -948,7 +1033,15 @@
                     "additionalProperties": false
                 }
             ],
-            "description": "One component of a schema: its `type`, which selects the React component that renders it, that component's `props`, and any child components."
+            "description": "One component of a schema: its `type`, which selects the React component that renders it, that component's `props`, and any child components.",
+            "properties": {
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                }
+            }
         },
         "Expression": {
             "anyOf": [
@@ -1784,15 +1877,6 @@
                 "label": {
                     "type": "string"
                 },
-                "state": {
-                    "type": [
-                        "string",
-                        "number",
-                        "boolean",
-                        "null"
-                    ],
-                    "description": "Includes any default. Only null displays the placeholder."
-                },
                 "placeholder": {
                     "type": [
                         "string",
@@ -1804,6 +1888,15 @@
                 },
                 "inlineLabel": {
                     "type": "boolean"
+                },
+                "state": {
+                    "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                    ],
+                    "description": "Includes any default. Only null displays the placeholder."
                 },
                 "alignment": {
                     "$ref": "#/definitions/Alignment"
@@ -1825,18 +1918,100 @@
                 }
             },
             "required": [
-                "label",
-                "state",
-                "placeholder",
+                "alignment",
                 "hiddenLabel",
                 "inlineLabel",
-                "alignment",
+                "label",
+                "openUrlInNewTab",
+                "placeholder",
+                "state",
                 "tooltip",
-                "url",
-                "openUrlInNewTab"
+                "url"
             ],
             "additionalProperties": false,
             "description": "A labelled read-only value. Entries have no field name or form state."
+        },
+        "RepeatableEntryProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "inlineLabel": {
+                    "type": "boolean"
+                },
+                "contained": {
+                    "type": "boolean"
+                },
+                "table": {
+                    "anyOf": [
+                        {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/TableColumn"
+                            }
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "One heading per immediate component in the item schema, including hidden cells."
+                }
+            },
+            "required": [
+                "contained",
+                "hiddenLabel",
+                "inlineLabel",
+                "label",
+                "placeholder",
+                "table"
+            ],
+            "additionalProperties": false,
+            "description": "A collection of keyed `repeatable-item` schemas, without the underlying records."
+        },
+        "TableColumn": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "required": {
+                    "type": "boolean",
+                    "description": "Marks the heading without changing field validation."
+                },
+                "hiddenHeaderLabel": {
+                    "type": "boolean"
+                },
+                "wrapHeader": {
+                    "type": "boolean"
+                },
+                "alignment": {
+                    "$ref": "#/definitions/Alignment"
+                },
+                "width": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "label",
+                "hiddenHeaderLabel",
+                "wrapHeader",
+                "alignment",
+                "width"
+            ],
+            "additionalProperties": false
         },
         "UnorderedListProps": {
             "type": "object",
@@ -2362,6 +2537,19 @@
             },
             "description": "Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback."
         },
+        "CollectionItemProps": {
+            "type": "object",
+            "properties": {
+                "item": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                }
+            },
+            "required": [
+                "item"
+            ],
+            "additionalProperties": {}
+        },
         "RepeaterFieldProps": {
             "type": "object",
             "properties": {
@@ -2444,6 +2632,13 @@
                 "simple": {
                     "type": "boolean",
                     "description": "Whether each item holds one field, shown beside its actions where space allows, without its label."
+                },
+                "table": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TableColumn"
+                    },
+                    "description": "One heading per immediate component in the item schema, excluding the actions."
                 }
             },
             "required": [
@@ -2481,9 +2676,6 @@
             "required": [
                 "item"
             ],
-            "additionalProperties": {
-                "description": "Custom collection fields may supply additional item props."
-            },
             "description": "The `props` of a `repeater-item` component: its key in its repeater, and whether the user can delete or duplicate it, which are allowed when left out. Record-backed items send `duplicable: false`."
         },
         "CustomSchemaComponent": {
@@ -2500,10 +2692,13 @@
                             "footer-action",
                             "action-group",
                             "text-entry",
+                            "repeatable-entry",
+                            "repeatable-item",
                             "unordered-list",
                             "form",
                             "text-input",
                             "select",
+                            "collection-item",
                             "repeater",
                             "repeater-item"
                         ]
@@ -2632,6 +2827,15 @@
                 "text-entry": {
                     "$ref": "#/definitions/EntryProps"
                 },
+                "repeatable-entry": {
+                    "$ref": "#/definitions/RepeatableEntryProps"
+                },
+                "repeatable-item": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "not": {}
+                    }
+                },
                 "unordered-list": {
                     "$ref": "#/definitions/UnorderedListProps"
                 },
@@ -2643,6 +2847,9 @@
                 },
                 "select": {
                     "$ref": "#/definitions/SelectFieldProps"
+                },
+                "collection-item": {
+                    "$ref": "#/definitions/CollectionItemProps"
                 },
                 "repeater": {
                     "$ref": "#/definitions/RepeaterFieldProps"
@@ -2659,10 +2866,13 @@
                 "footer-action",
                 "action-group",
                 "text-entry",
+                "repeatable-entry",
+                "repeatable-item",
                 "unordered-list",
                 "form",
                 "text-input",
                 "select",
+                "collection-item",
                 "repeater",
                 "repeater-item"
             ],
@@ -2810,6 +3020,34 @@
                 "result"
             ],
             "description": "Application results and successful UI completion have separate meanings."
+        },
+        "EntryLabelProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "inlineLabel": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label",
+                "placeholder",
+                "hiddenLabel",
+                "inlineLabel"
+            ],
+            "additionalProperties": false,
+            "description": "The label and empty state shared by scalar and collection entries."
         },
         "FieldProps": {
             "type": "object",

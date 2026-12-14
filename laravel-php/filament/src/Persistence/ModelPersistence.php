@@ -10,6 +10,7 @@ use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
 use Filament\Subject;
@@ -771,7 +772,7 @@ class ModelPersistence
         }
 
         foreach (($schema instanceof Schema ? $schema->getComponents() : $schema) as $component) {
-            if ($component instanceof Form) {
+            if ($component instanceof Form || ($component instanceof HasDisplayItems && $component->getSlots() === [])) {
                 continue;
             }
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
@@ -889,7 +890,8 @@ class ModelPersistence
             if (! $reconstruct && $here !== null && $component->getHiddenExpression() === null) {
                 $childSchemasHidden = $childSchemasHidden || $component->isHidden($here);
             }
-            $children = $this->mapping($childContext, $loading, $component->getSchema($childSchemasHidden && ! $reconstruct ? null : $here), $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled, $childSchemasHidden, $component->getSlots(), $owner);
+            $childSchema = $component instanceof HasDisplayItems ? [] : $component->getSchema($childSchemasHidden && ! $reconstruct ? null : $here);
+            $children = $this->mapping($childContext, $loading, $childSchema, $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled, $childSchemasHidden, $component->getSlots(), $owner);
             $attributes = array_replace($attributes, $children['attributes']);
 
             if (array_intersect_key($relationships, $children['relationships']) !== []) {

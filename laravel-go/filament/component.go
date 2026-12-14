@@ -117,7 +117,7 @@ func (c *ComponentBase[Self]) ColumnSpanFull() Self {
 // Columns overrides [Schema.Columns] for the immediate children, even when
 // Schema is set later or returns a schema from a callback. Slots are independent.
 func (c *ComponentBase[Self]) Columns[V int | Columns](columns V) Self {
-	c.childLayout.columns = new(columnCounts(columns))
+	c.childLayout.columns = new(NewColumns(columns))
 
 	return c.self
 }

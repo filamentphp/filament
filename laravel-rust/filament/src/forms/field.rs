@@ -179,7 +179,7 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// items, such as a [`Repeater`](super::Repeater), or `None` for a field with one value, as
     /// by default. The form then holds the value as items keyed in order, fills them from a
     /// list or an object, sends the browser the item keys in order at the field's state path
-    /// and each item's values under `<state path>.<item key>`, renders a `repeater-item` node
+    /// and each item's values under `<state path>.<item key>`, renders a [`Field::item_kind`] node
     /// for each item, and submits them as a list. [`Field::browser_state`],
     /// [`Field::default_state`] and [`Field::submitted_state`] aren't called.
     /// Return `Some` even for an empty schema to keep collection semantics. Its columns and gap
@@ -187,6 +187,33 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// item, with its subject and current values, and is skipped during startup checks.
     fn item_schema(&self) -> Option<&Prop<Schema>> {
         None
+    }
+
+    /// The frontend type of each item wrapper, which receives its `item` key and
+    /// [`Field::item_props`].
+    fn item_kind(&self) -> &'static str {
+        "collection-item"
+    }
+
+    /// Whether a partial render targeting a whole item should refresh the field
+    /// instead, so its props and item schemas are resolved and checked together.
+    fn should_render_with_item(&self) -> bool {
+        false
+    }
+
+    /// Checks the immediate child count, including hidden children. Fixed schemas are
+    /// checked without props at startup. Rendering supplies the field's resolved
+    /// props, once for a fixed schema or for each dynamically resolved schema.
+    ///
+    /// # Errors
+    /// Return a configuration error if the schema doesn't fit the field.
+    fn validate_item_schema(
+        &self,
+        component_count: usize,
+        props: Option<&Map<String, Value>>,
+    ) -> laravel::Result<()> {
+        let _ = (component_count, props);
+        Ok(())
     }
 
     /// The name of the one field each item holds, for a field with [`Field::item_schema`] whose
@@ -197,7 +224,7 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         None
     }
 
-    /// The props of one item's `repeater-item` node besides its `item` key, for a field with
+    /// The props of one item's node besides its `item` key, for a field with
     /// [`Field::item_schema`], built with [`Props`] so the browser follows their
     /// [`Expression`](crate::expression::Expression)s. `context` is inside the item, so
     /// [`Context::get`] reads its fields, such as `context.get("status")`. None by default.

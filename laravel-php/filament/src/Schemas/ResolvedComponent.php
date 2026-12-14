@@ -44,12 +44,16 @@ class ResolvedComponent
         public array $ancestors,
         public string $location,
         protected Tree $tree,
+        protected bool $inDisplayItem = false,
     ) {}
 
     public function context(Context $context, FormState $state, bool $writing = false, mixed $old = null, bool $resolvingSchema = false): Context
     {
         $state = $writing ? $state : clone $state;
-        $context = $context->withoutItem();
+
+        if (! $this->inDisplayItem) {
+            $context = $context->withoutItem();
+        }
 
         // An action can address its row, but ordinary descendant callbacks don't own the item selector.
         if ($this->component instanceof ActionTrigger) {
@@ -99,6 +103,18 @@ class ResolvedComponent
         }
 
         return $identities;
+    }
+
+    public function isFromDynamicSchema(): bool
+    {
+        if ($this->ancestors === []) {
+            return false;
+        }
+
+        $parent = $this->ancestors[array_key_last($this->ancestors)];
+
+        // A named slot has its own schema, independent of its owner's child schema.
+        return (! $this->component instanceof Slot && $parent->component->hasDynamicSchema()) || $parent->isFromDynamicSchema();
     }
 
     public function isServerHidden(Context $context, FormState $state): bool

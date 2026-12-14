@@ -10,6 +10,41 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
+func repeatableEntriesConformancePage() *filament.Page {
+	return filament.NewPage("repeatable-entries").Schema(filament.NewSchema([]filament.Component{
+		infolists.NewRepeatableEntry("account.teams").Grid(2).Columns(2).Schema([]filament.Component{
+			infolists.NewTextEntry("name"),
+			infolists.NewRepeatableEntry("members").Contained(false).Placeholder("Nobody").Schema([]filament.Component{
+				infolists.NewTextEntry("name"),
+			}),
+		}),
+		forms.NewForm("edit").FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"teams": []map[string]any{{"name": "Marketing"}}}, nil
+		}).Schema(filament.NewSchema([]filament.Component{
+			forms.NewRepeater("teams").Table([]schemas.TableColumn{schemas.NewTableColumn("Team").MarkAsRequired(true)}).
+				Schema([]filament.Component{forms.NewTextInput("name")}),
+			infolists.NewRepeatableEntry("teams").Table([]schemas.TableColumn{schemas.NewTableColumn("Team")}).
+				Placeholder("Empty").Schema([]filament.Component{infolists.NewTextEntry("name")}),
+		}).FromState(true)),
+		forms.NewForm("conditional").Schema(filament.NewSchema([]filament.Component{
+			forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("name")}),
+			schemas.NewSection("Directory").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+				items, _ := ctx.Get("teams").(filament.Items)
+				if len(items) == 0 {
+					return []filament.Component{schemas.NewText("Empty")}, nil
+				}
+
+				return []filament.Component{infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewTextEntry("name")})}, nil
+			}),
+		}).FromState(true)),
+	}).Subject(filament.NewMapSubject(map[string]any{
+		"account": map[string]any{"teams": []map[string]any{
+			{"name": "Design", "private": "secret", "members": []map[string]any{{"name": "Ada"}, {"name": "Grace"}}},
+			{"name": "Sales", "members": []map[string]any{}},
+		}},
+	})))
+}
+
 func entriesConformancePage() *filament.Page {
 	return filament.NewPage("entries").Schema(filament.NewSchema([]filament.Component{
 		infolists.NewTextEntry("customer.contacts.0.display_name").Key("customer").

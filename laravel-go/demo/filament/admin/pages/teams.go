@@ -3,6 +3,7 @@ package pages
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
@@ -28,6 +29,24 @@ func Teams() *filament.Page {
 				forms.NewTextInput("name").Label("Team name").Required(true).MaxLength(80),
 				teamMembers(),
 			}),
+			schemas.NewSection("Directory preview").Schema(filament.NewSchema([]filament.Component{
+				infolists.NewRepeatableEntry("teams").HiddenLabel(true).Grid(2).Placeholder("No teams").
+					Schema([]filament.Component{
+						infolists.NewTextEntry("name").Label("Team").Placeholder("Untitled team"),
+						infolists.NewRepeatableEntry("members").Placeholder("No members").
+							Table([]schemas.TableColumn{
+								schemas.NewTableColumn("Member"),
+								schemas.NewTableColumn("Role"),
+							}).
+							Schema([]filament.Component{
+								infolists.NewTextEntry("name").Label("Member").Placeholder("Unnamed member"),
+								infolists.NewTextEntry("role").State(filament.Switch(filament.State("role"), "",
+									filament.Case("member", "Member"),
+									filament.Case("lead", "Team lead"),
+								)),
+							}),
+					}),
+			}).FromState(true)),
 		})
 
 	return filament.NewPage("teams").Title("Teams").Schema([]filament.Component{
@@ -146,5 +165,10 @@ func teamMembers() *forms.Repeater {
 					CancelActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() }).
 					SubmitActionLabel("Remove member"))
 		}).
-		Columns(2).Schema([]filament.Component{name, role, editor})
+		Table([]schemas.TableColumn{
+			schemas.NewTableColumn("Member").MarkAsRequired(true),
+			schemas.NewTableColumn("Role").MarkAsRequired(true),
+			schemas.NewTableColumn("Edit"),
+		}).
+		Schema([]filament.Component{name, role, editor})
 }

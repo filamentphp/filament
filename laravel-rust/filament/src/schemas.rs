@@ -2,10 +2,12 @@
 
 mod action;
 mod action_group;
+mod display_items;
 mod layout;
 mod modal;
 mod section;
 mod surface;
+mod table_column;
 mod text;
 mod unordered_list;
 
@@ -28,11 +30,13 @@ use crate::{Context, Subject};
 
 pub use action::{Action, ActionSize, IconPosition, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
+pub use display_items::{DisplayItem, DisplayItems};
 pub(crate) use layout::SchemaLayout;
 pub use layout::{Breakpoint, Gap, Responsive, Span};
 pub use modal::{Modal, ModalConfiguration, ModalWidth, SlideOverPosition};
 pub use section::{HeadingLevel, Section};
 pub(crate) use surface::{Dispatch, Surfaces};
+pub use table_column::TableColumn;
 pub use text::{Text, TextSize, TextWeight};
 pub use unordered_list::UnorderedList;
 
@@ -142,6 +146,7 @@ impl Schema {
                 parent.subject_path.clone()
             },
             inline_label: self.inline_label.unwrap_or(parent.inline_label),
+            display_only: parent.display_only,
         }
     }
 }
@@ -262,6 +267,41 @@ where
 macro_rules! component_builders {
     ($type:ty) => {
         $crate::__persistence_component_builders!($type);
+        $crate::component_builders!(@display $type);
+        impl $type {
+            /// Nests fields and entries inside the component under `path`, as
+            /// [`CustomComponent::state_path`]($crate::schemas::CustomComponent::state_path) does.
+            #[must_use]
+            pub fn state_path(mut self, path: impl Into<String>) -> Self {
+                self.component = self.component.state_path(path);
+                self
+            }
+
+            /// Runs `hook` after a field inside the component changes, as
+            /// [`CustomComponent::after_state_updated`]($crate::schemas::CustomComponent::after_state_updated)
+            /// does.
+            #[must_use]
+            pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<()>>
+                    + Send
+                    + 'static,
+            {
+                self.component = self.component.after_state_updated(hook);
+                self
+            }
+
+            /// Sets whether every field inside the component is disabled, as
+            /// [`CustomComponent::disabled`]($crate::schemas::CustomComponent::disabled) takes it.
+            #[must_use]
+            pub fn disabled(mut self, disabled: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.component = self.component.disabled(disabled);
+                self
+            }
+        }
+    };
+    (@display $type:ty) => {
         impl $type {
             /// Replaces or removes a named modal owned by this component.
             #[must_use]
@@ -308,14 +348,6 @@ macro_rules! component_builders {
                 self
             }
 
-            /// Nests fields and entries inside the component under `path`, as
-            /// [`CustomComponent::state_path`]($crate::schemas::CustomComponent::state_path) does.
-            #[must_use]
-            pub fn state_path(mut self, path: impl Into<String>) -> Self {
-                self.component = self.component.state_path(path);
-                self
-            }
-
             /// Sets the components inside this one: an array, a vector, or a closure that
             /// works them out from the [`Context`]($crate::Context), as
             /// [`CustomComponent::schema`]($crate::schemas::CustomComponent::schema) describes.
@@ -357,21 +389,6 @@ macro_rules! component_builders {
                 self
             }
 
-            /// Runs `hook` after a field inside the component changes, as
-            /// [`CustomComponent::after_state_updated`]($crate::schemas::CustomComponent::after_state_updated)
-            /// does.
-            #[must_use]
-            pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<()>>
-                    + Send
-                    + 'static,
-            {
-                self.component = self.component.after_state_updated(hook);
-                self
-            }
-
             /// Sets whether the component and everything inside it are hidden: a `bool`, a
             /// closure, or an [`Expression`]($crate::expression::Expression) that the browser follows as the user
             /// changes the form, such as `!state("has_company").is_true()`, as
@@ -386,14 +403,6 @@ macro_rules! component_builders {
             #[must_use]
             pub fn visible(mut self, visible: impl Into<$crate::props::Prop<bool>>) -> Self {
                 self.component = self.component.visible(visible);
-                self
-            }
-
-            /// Sets whether every field inside the component is disabled, as
-            /// [`CustomComponent::disabled`]($crate::schemas::CustomComponent::disabled) takes it.
-            #[must_use]
-            pub fn disabled(mut self, disabled: impl Into<$crate::props::Prop<bool>>) -> Self {
-                self.component = self.component.disabled(disabled);
                 self
             }
         }
@@ -433,13 +442,14 @@ pub struct CustomComponent {
     pub(crate) state_path: Option<String>,
     pub(crate) props: NodeProps,
     pub(crate) schema: Prop<Schema>,
+    pub(crate) display_items: Option<Arc<DisplayItems>>,
     pub(crate) columns: Option<Responsive<usize>>,
     pub(crate) gap: Option<Gap>,
     pub(crate) slots: Vec<Component>,
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) surfaces: Surfaces,
     pub(crate) uses_item_context: bool,
-    pub(crate) renders_disabled: bool,
+    pub(crate) is_action: bool,
     parent_form: Option<ParentForm>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
     pub(crate) authorized: Option<Arc<Prop<bool>>>,
@@ -485,13 +495,14 @@ impl CustomComponent {
             state_path: None,
             props: props.into().0,
             schema: Prop::fixed(Schema::default()),
+            display_items: None,
             columns: None,
             gap: None,
             slots: Vec::new(),
             methods: BTreeMap::new(),
             surfaces: Surfaces::default(),
             uses_item_context: false,
-            renders_disabled: false,
+            is_action: false,
             parent_form: None,
             after_state_updated: None,
             authorized: None,
@@ -505,9 +516,9 @@ impl CustomComponent {
         self
     }
 
-    fn with_disabled_prop(mut self) -> Self {
-        self.renders_disabled = true;
-        self
+    fn with_action_behavior(mut self) -> Self {
+        self.is_action = true;
+        self.with_item_context()
     }
 
     /// Replaces or removes a named modal owned by this keyed component.
@@ -725,6 +736,15 @@ impl CustomComponent {
     #[must_use]
     pub fn schema<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
         self.schema = components.into().0;
+        self
+    }
+
+    /// Renders [`Self::schema`] once per read-only item instead of once for the component.
+    /// Slots still render once outside the items. Items cannot contain fields, forms,
+    /// actions, surfaces, persistence mappings or component methods.
+    #[must_use]
+    pub fn display_items(mut self, items: DisplayItems) -> Self {
+        self.display_items = Some(Arc::new(items));
         self
     }
 

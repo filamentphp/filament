@@ -81,7 +81,7 @@ type Field interface {
 	// cloning its components. The form then holds its value as [Items], fills
 	// them from a list or a map, sends the browser the item keys in order at
 	// the field's state path and each item's values under
-	// `<state path>.<item key>`, renders a `repeater-item` node for each, and
+	// `<state path>.<item key>`, renders an item node for each, and
 	// submits them as a list; BrowserState, DefaultState and SubmittedState
 	// aren't called. A callback resolves inside each item with its subject
 	// and current values, and is skipped during startup checks.
@@ -92,7 +92,14 @@ type Field interface {
 	// default. The form fills each item from one value, holding it under this
 	// name, and submits each item as its value.
 	SimpleItem() string
-	// ItemProps returns the props of one item's `repeater-item` node besides
+	// ItemType selects the renderer for each item, `collection-item` by default.
+	ItemType() string
+	// ShouldRenderWithItem requests the whole field when a partial render
+	// targets an item, for example to refresh shared headings with its cells.
+	// An enclosing schema callback can replace the field, so in that case
+	// Filament always renders it with the item.
+	ShouldRenderWithItem() bool
+	// ItemProps returns the props of one item's node besides
 	// its `item` key, for a field with an ItemSchema, as a map whose [Prop]
 	// values the browser follows as Props' do. ctx is inside the item, so
 	// ctx.Get("status") reads its fields. None by default.
@@ -619,6 +626,12 @@ func (f *FieldBase[Self]) ItemSchema() *Prop[*Schema] { return nil }
 
 // SimpleItem returns "": by default a field's items are maps of their values.
 func (f *FieldBase[Self]) SimpleItem() string { return "" }
+
+// ItemType selects the default collection item renderer.
+func (f *FieldBase[Self]) ItemType() string { return "collection-item" }
+
+// ShouldRenderWithItem allows partial renders of individual items by default.
+func (f *FieldBase[Self]) ShouldRenderWithItem() bool { return false }
 
 // ItemProps returns no props for a field's items, as fields do by default.
 func (f *FieldBase[Self]) ItemProps(*Context) (map[string]any, error) { return nil, nil }

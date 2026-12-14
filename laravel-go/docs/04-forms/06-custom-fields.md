@@ -174,11 +174,11 @@ The form submits the items as an ordered list without their keys. Each collectio
 
 <DynamicSetting language="go" methods="ItemLimit()" expressions="none" />
 
-Each item renders as a `repeater-item` node. Return its props from `ItemProps()`, where `ctx.Get()` reads the item's fields. The repeater sends its `deletable` and `duplicable` settings this way. Items with a record identity always send `duplicable: false`.
+Each item renders as a `collection-item` node. Render `children` in your [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component) to show the item's schema without repeater controls. For a custom wrapper, implement `ItemType() string` on the field and register a renderer for the returned type. Return extra props from `ItemProps()`, where `ctx.Get()` reads the item's fields. Filament supplies `item` with the item's key. You can't replace it with a prop or expression.
 
-The built-in `repeater-item` renderer requires the built-in repeater. In a custom [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component), use the raw `schema` argument instead of rendering `children` directly. For each visible item, render its child `schema` with its `schemaLayout` and use its item key to preserve its identity when reordering.
+By default, [targeting an item](live-updates#rendering-only-some-components-again) refreshes only that item unless the collection comes from a schema callback. Return `true` from `ShouldRenderWithItem() bool` on your field to always refresh the whole collection with the item, for example when the field supplies shared headings.
 
-Raw item props contain the values the server resolved. Your renderer must handle the item's own expressions if those props need to change as the user types. Fields you render through `Schema` still follow their own expressions automatically.
+The [repeater](repeater#editing-related-records) disables duplication for record-backed items. Custom fields define their own actions and must enforce their rules on the server. Never copy a record selector into a new item or trust browser-supplied keys or selectors as authorization.
 
 For a flat list of values, use `Simple()` on `CollectionBase` or return the single field's name from `SimpleItem()` on a custom `FieldBase`. As with a [simple repeater](repeater#repeating-one-field), the form fills each item from one value, held under that name, and submits each item as its value. A flat list can't carry record identities or map a relationship.
 

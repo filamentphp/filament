@@ -21,6 +21,7 @@ use crate::forms::{
     item_keys, join, keyed_items,
 };
 use crate::infolists::EntryScope;
+use crate::props::{Prop, Props};
 use crate::schemas::{
     Component, CustomComponent, Inner, Method, Node, NodeProps, Responsive, SchemaLayout, Surfaces,
 };
@@ -53,6 +54,8 @@ pub(crate) struct Entry {
     /// A repeater item's key.
     pub(crate) item: Option<String>,
     item_scope: Option<Arc<(String, usize)>>,
+    /// The item's schema size before adding action slots, which aren't table cells.
+    item_component_count: usize,
     /// The absolute key, or `None` for a component without a key.
     pub(crate) key: Option<String>,
     /// The levels of the absolute key of the keyed components around it, which its relative
@@ -73,6 +76,8 @@ pub(crate) struct Entry {
     schema_layout: SchemaLayout,
     /// Whether the components inside it come from a `schema()` callback.
     pub(crate) dynamic: bool,
+    /// Whether an enclosing schema callback can replace this component.
+    from_dynamic_schema: bool,
     /// Whether this collection or one around it could opt into submission while hidden.
     pub(crate) may_submit_when_hidden: bool,
     // Construction lacks settled item paths, so final withholding evaluates
@@ -97,6 +102,7 @@ impl Entry {
             component: component.cloned(),
             item: None,
             item_scope: None,
+            item_component_count: 0,
             key: None,
             keys: keys.to_vec(),
             container: container.to_vec(),
@@ -106,6 +112,7 @@ impl Entry {
             children: Vec::new(),
             schema_layout: SchemaLayout::default(),
             dynamic: false,
+            from_dynamic_schema: false,
             may_submit_when_hidden: false,
             hidden_by_closure: None,
         }
@@ -245,7 +252,7 @@ impl Entry {
             Some(Inner::Node(node)) => &node.kind,
             Some(Inner::Form(_)) => "form",
             Some(Inner::Field(_)) => "field",
-            None => "repeater-item",
+            None => "collection-item",
         }
     }
 }
@@ -372,6 +379,11 @@ impl Tree {
     /// The context for the form's own settings, which reads the values of fields with items,
     /// and those the browser doesn't get, as expressions do.
     pub(crate) fn root(&self, context: &Context) -> Context {
+        // A display row has no fields of its own. Its entries preview the enclosing
+        // form's settled browser paths, including any fields withheld from the client.
+        if context.entry_scope.display_only {
+            return context.clone();
+        }
         context.with_paths(Arc::clone(&self.items), Some(Arc::clone(&self.paths)))
     }
 
@@ -852,6 +864,14 @@ impl Tree {
             .any(|index| self.entries[index].hook().is_some())
     }
 
+    pub(crate) fn has_display_items(&self) -> bool {
+        // A subject-backed item can contain a preview that only resolves at render time.
+        self.entries.iter().any(|entry| {
+            matches!(entry.component.as_ref().map(|component| &*component.0),
+                Some(Inner::Node(node)) if node.display_items.is_some())
+        })
+    }
+
     /// The absolute keys that more than one component has, once each, without those inside a
     /// component that is already reported, whose keys repeat with it.
     pub(crate) fn duplicate_keys(&self) -> Vec<&str> {
@@ -889,20 +909,39 @@ impl Tree {
         Ok(nodes)
     }
 
-    /// The components with these absolute keys, as the frontend receives them, by key. A key
-    /// that no component has fails the request.
+    /// Returns `None` if a target disappeared or its owner cannot be patched by key.
     pub(crate) async fn render_keys(
         &self,
         keys: &[String],
         context: &Context,
         state: &FormState,
-    ) -> laravel::Result<Map<String, Value>> {
-        let mut nodes = Map::new();
-
+    ) -> laravel::Result<Option<Map<String, Value>>> {
+        let mut targets = Vec::with_capacity(keys.len());
         for key in keys {
-            let index = self.index_of(key).ok_or_else(|| {
-                laravel::Error::msg(format!("no component has the key `{key}` to render again"))
-            })?;
+            let Some(mut index) = self.index_of(key) else {
+                return Ok(None);
+            };
+            let entry = &self.entries[index];
+            // A schema callback may have replaced the field and removed settings the
+            // browser still has. Refresh the owner even if the new field doesn't opt in.
+            if entry.item.is_some()
+                && let Some(parent) = entry.parent
+                && let Some(field) = self.entries[parent].field()
+                && (field.should_render_with_item() || self.entries[parent].from_dynamic_schema)
+            {
+                index = parent;
+            }
+            let Some(target) = &self.entries[index].key else {
+                return Ok(None);
+            };
+            targets.push((index, target));
+        }
+
+        let mut nodes = Map::new();
+        for (index, key) in targets {
+            if nodes.contains_key(key) {
+                continue;
+            }
             let node = self.render(index, context, state).await?;
             nodes.insert(
                 key.clone(),
@@ -912,7 +951,7 @@ impl Tree {
             );
         }
 
-        Ok(nodes)
+        Ok(Some(nodes))
     }
 
     /// The entry `index` as the frontend receives it, with the values `state`.
@@ -932,7 +971,7 @@ impl Tree {
                     .parent
                     .and_then(|parent| self.entries[parent].field())
                     .ok_or_else(|| {
-                        laravel::Error::msg("a repeater item isn't inside a field with items")
+                        laravel::Error::msg("a collection item isn't inside a field with items")
                     })?;
                 let inside = at
                     .at(&[entry.container.as_slice(), std::slice::from_ref(&item)].concat())
@@ -940,15 +979,10 @@ impl Tree {
                     .with_state(state.snapshot());
                 let mut props = field.item_props(&inside).await?;
                 props.values.insert("item".to_owned(), json!(item));
-
-                // Record-backed items aren't copied until the application defines how.
-                if field.item_identity().is_some() {
-                    props.values.insert("duplicable".to_owned(), json!(false));
-                    props.expressions.remove("duplicable");
-                }
+                props.expressions.remove("item");
 
                 return Ok(Node {
-                    kind: "repeater-item".to_owned(),
+                    kind: field.item_kind().to_owned(),
                     surfaces: Map::new(),
                     key: entry.key.clone(),
                     hidden: false,
@@ -979,20 +1013,17 @@ impl Tree {
                         });
                     }
 
-                    let (mut props, mut expressions) = match &node.props {
-                        NodeProps::Invalid(error) => return Err(laravel::Error::msg(*error)),
-                        NodeProps::Static(props) => (props.clone(), Map::new()),
-                        NodeProps::Render(render) => {
-                            let rendered = render(at.with_state(state.snapshot())).await?;
-                            (rendered.values, rendered.expressions)
-                        }
-                    };
+                    let (mut props, schema, schema_layout) = self
+                        .render_content(node, entry, &at, context, state)
+                        .await?;
 
-                    if node.renders_disabled {
+                    if node.is_action {
                         let disabled = own.disabled || inherited.disabled;
-                        props.insert("disabled".to_owned(), Value::Bool(disabled));
+                        props
+                            .values
+                            .insert("disabled".to_owned(), Value::Bool(disabled));
                         if let Some(expression) = inherited.disabled_expression(&own) {
-                            expressions.insert("disabled".to_owned(), expression);
+                            props.expressions.insert("disabled".to_owned(), expression);
                         }
                     }
 
@@ -1002,12 +1033,10 @@ impl Tree {
                         key: entry.key.clone(),
                         hidden: false,
                         hidden_when: own.hidden_when,
-                        props,
-                        expressions,
-                        schema: self.render_all(&entry.children, context, state).await?,
-                        schema_layout: entry
-                            .schema_layout
-                            .with_overrides(node.columns.as_ref(), node.gap),
+                        props: props.values,
+                        expressions: props.expressions,
+                        schema,
+                        schema_layout,
                         column_span: node.column_span.clone(),
                     })
                 }
@@ -1026,6 +1055,20 @@ impl Tree {
                         .await?;
 
                     if !node.hidden {
+                        if let Some(schema) = field.item_schema().and_then(Prop::value) {
+                            field
+                                .validate_item_schema(schema.components.len(), Some(&node.props))?;
+                        } else if entry.dynamic {
+                            for &index in &entry.children {
+                                let item = &self.entries[index];
+                                if item.item.is_some() {
+                                    field.validate_item_schema(
+                                        item.item_component_count,
+                                        Some(&node.props),
+                                    )?;
+                                }
+                            }
+                        }
                         node.surfaces = field.base().surfaces.render(&at.sharing(state)).await?;
                         node.schema = self.render_all(&entry.children, context, state).await?;
                     }
@@ -1034,6 +1077,31 @@ impl Tree {
                 }
             }
         })
+    }
+
+    async fn render_content(
+        &self,
+        node: &CustomComponent,
+        entry: &Entry,
+        at: &Context,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<(Props, Vec<Node>, SchemaLayout)> {
+        let props = match &node.props {
+            NodeProps::Invalid(error) => return Err(laravel::Error::msg(*error)),
+            NodeProps::Static(props) => props.clone().into(),
+            NodeProps::Render(render) => render(at.with_state(state.snapshot())).await?,
+        };
+        let schema = self.render_all(&entry.children, context, state).await?;
+        if let Some(items) = &node.display_items {
+            return items
+                .render(node, entry, &at.with_state(state.snapshot()), props, schema)
+                .await;
+        }
+        let layout = entry
+            .schema_layout
+            .with_overrides(node.columns.as_ref(), node.gap);
+        Ok((props, schema, layout))
     }
 }
 
@@ -1398,15 +1466,7 @@ fn walk<'f>(
                 None => position.to_string(),
             };
 
-            if matches!(mode, Mode::Live { .. })
-                && let Inner::Field(field) = &*component.0
-                && field.simple_item().is_some()
-                && field.item_identity().is_some()
-            {
-                return Err(laravel::Error::msg(
-                    "a simple collection cannot have item identity, which needs items that are objects",
-                ));
-            }
+            check_component(component, children.defaults.display_only, mode)?;
 
             #[cfg(feature = "database")]
             check_relationship(entries, component, parent)?;
@@ -1416,6 +1476,9 @@ fn walk<'f>(
             // Item actions use the resolved item's subject and defaults, just like its guards.
             let slot = position < children.slots.len()
                 && parent.is_none_or(|parent| entries[parent].item.is_none());
+            here.from_dynamic_schema = parent.is_some_and(|parent| {
+                entries[parent].from_dynamic_schema || (!slot && entries[parent].dynamic)
+            });
             here.defaults = if slot {
                 children.inherited.clone()
             } else {
@@ -1485,6 +1548,46 @@ fn walk<'f>(
     })
 }
 
+fn check_component(
+    component: &Component,
+    display_only: bool,
+    mode: Mode<'_>,
+) -> laravel::Result<()> {
+    if matches!(mode, Mode::Live { .. })
+        && let Inner::Field(field) = &*component.0
+        && field.simple_item().is_some()
+        && field.item_identity().is_some()
+    {
+        return Err(laravel::Error::msg(
+            "a simple collection cannot have item identity, which needs items that are objects",
+        ));
+    }
+    #[cfg(feature = "database")]
+    if let Inner::Node(node) = &*component.0
+        && (display_only || node.display_items.is_some())
+        && (node.relationship.is_some() || node.relationship_condition.is_some())
+    {
+        return Err(laravel::Error::msg(
+            "display items cannot contain persistence mappings",
+        ));
+    }
+    if !display_only {
+        return Ok(());
+    }
+
+    let Inner::Node(node) = &*component.0 else {
+        return Err(laravel::Error::msg(
+            "display items cannot contain fields or forms",
+        ));
+    };
+    if node.is_action || !node.methods.is_empty() || !node.surfaces.is_empty() {
+        return Err(laravel::Error::msg(
+            "display items cannot contain actions, component methods or surfaces",
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(feature = "database")]
 fn check_relationship(
     entries: &[Entry],
@@ -1540,7 +1643,7 @@ async fn walk_node(
 ) -> laravel::Result<()> {
     let key = node.key.as_deref().filter(|key| !key.is_empty());
     let state_path = node.state_path.as_deref().filter(|path| !path.is_empty());
-    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
+    let mut inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
     let inner_state = state_path.map_or_else(|| state.to_vec(), |path| with(state, path));
     let absolute = key.map(|_| inner_keys.join("."));
     let path = state_path.map(|_| inner_state.join("."));
@@ -1553,6 +1656,40 @@ async fn walk_node(
             ..here
         },
     );
+
+    let mut inherited = entries[index].defaults.clone();
+    let mut slots = node.slots.as_slice();
+    if let Some(items) = &node.display_items {
+        if let (Mode::Static, Some(schema)) = (mode, node.schema.value()) {
+            items.validate_schema(schema.components.len(), None)?;
+        }
+        if !slots.is_empty() {
+            let body = Schema::default();
+            let children = Children::new(
+                slots,
+                &body,
+                &inherited,
+                entries[index].may_submit_when_hidden,
+            );
+            walk(
+                entries,
+                &children,
+                &inner_keys,
+                &inner_state,
+                Some(index),
+                mode,
+            )
+            .await?;
+            slots = &[];
+        }
+        // Rows are display projections, not part of fill, validation, method routing or
+        // persistence. Resolve them only when rendering a visible component.
+        if matches!(mode, Mode::Live { .. }) {
+            return Ok(());
+        }
+        inherited.display_only = true;
+        inner_keys.push(format!("display-{}", entries[index].location));
+    }
 
     let schema = match (node.schema.value(), mode) {
         (Some(schema), _) => schema.clone(),
@@ -1572,7 +1709,6 @@ async fn walk_node(
         }
     };
     entries[index].schema_layout = schema.layout.clone();
-    let mut inherited = entries[index].defaults.clone();
     if let Some(path) = state_path
         && entries[index].subject.is_some()
         && node.subject_binding().is_none()
@@ -1581,7 +1717,7 @@ async fn walk_node(
             Some(join(inherited.subject_path.as_deref().unwrap_or_default(), path).into());
     }
     let children = Children::new(
-        &node.slots,
+        slots,
         &schema,
         &inherited,
         entries[index].may_submit_when_hidden,
@@ -1663,38 +1799,41 @@ async fn walk_field(
             ..here
         },
     );
-    if field.item_schema().is_some() {
-        let slots = entries[index].field_slots(field, mode, None);
-        if !slots.is_empty() {
-            let body = Schema::default();
-            let children = Children::new(
-                &slots,
-                &body,
-                &entries[index].defaults,
-                entries[index].may_submit_when_hidden,
-            );
-            walk(entries, &children, &keys, &state, Some(index), mode).await?;
-        }
+    let Some(schema) = field.item_schema() else {
+        return Ok(());
+    };
+    let slots = entries[index].field_slots(field, mode, None);
+    if !slots.is_empty() {
+        let body = Schema::default();
+        let children = Children::new(
+            &slots,
+            &body,
+            &entries[index].defaults,
+            entries[index].may_submit_when_hidden,
+        );
+        walk(entries, &children, &keys, &state, Some(index), mode).await?;
     }
-    walk_items(entries, index, field, &keys, &state, mode).await
+    walk_items(entries, index, field, schema, &keys, &state, mode).await
 }
 
 async fn walk_items(
     entries: &mut Vec<Entry>,
     index: usize,
     field: &dyn Field,
+    schema: &Prop<Schema>,
     keys: &[String],
     path: &[String],
     mode: Mode<'_>,
 ) -> laravel::Result<()> {
-    let Some(schema) = field.item_schema() else {
-        return Ok(());
-    };
+    if let (Mode::Static, Some(schema)) = (mode, schema.value()) {
+        field.validate_item_schema(schema.components.len(), None)?;
+    }
 
     let dynamic = schema.value().is_none();
     entries[index].dynamic = dynamic;
     entries[index].may_submit_when_hidden |=
         field.base().submitted_when_hidden.value() != Some(&false);
+    let may_submit_when_hidden = entries[index].may_submit_when_hidden;
     let location = entries[index].location.clone();
     let items: Vec<String> = match mode {
         Mode::Static => vec!["*".to_owned()],
@@ -1704,7 +1843,7 @@ async fn walk_items(
     let hidden = dynamic
         && !items.is_empty()
         && hidden_while_resolving(entries, index, mode).await?
-        && !entries[index].may_submit_when_hidden;
+        && !may_submit_when_hidden;
 
     let count = items.len();
     // Browser item keys identify form state, never a branch of a subject.
@@ -1758,12 +1897,7 @@ async fn walk_items(
             }
         };
         let slots = entries[index].field_slots(field, mode, Some((&item, position, count)));
-        let children = Children::new(
-            &slots,
-            &schema,
-            &inherited,
-            entries[index].may_submit_when_hidden,
-        );
+        let children = Children::new(&slots, &schema, &inherited, may_submit_when_hidden);
         let item_index = push(
             entries,
             Entry {
@@ -1771,9 +1905,11 @@ async fn walk_items(
                 defaults: children.defaults.clone(),
                 item: Some(item.clone()),
                 item_scope: Some(Arc::new((item.clone(), position))),
+                item_component_count: schema.components.len(),
                 key: Some(item_keys.join(".")),
                 path: Some(item_state.join(".")),
                 dynamic,
+                from_dynamic_schema: entries[index].from_dynamic_schema,
                 schema_layout: schema.layout.clone(),
                 ..Entry::new(None, keys, path, format!("{location}/{item}"), Some(index))
             },

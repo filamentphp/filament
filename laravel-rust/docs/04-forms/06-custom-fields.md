@@ -172,7 +172,13 @@ The schema configures the components and [columns](../schemas/overview#setting-c
 
 <DynamicSetting language="rust" methods="item_limit()" expressions="none" />
 
-Each item renders as a `repeater-item` node. To send props with each, such as whether the user may delete it, return them from `item_props()`, which works them out inside the item, so `context.get()` reads its fields. Settings among them follow their expressions in the browser, as a field's own props do. The repeater sends its `deletable` and `duplicable` settings this way. Items with a record identity always send `duplicable: false`.
+Each item renders as a `collection-item` node. To use your own [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component), override `fn item_kind(&self) -> &'static str` with its registered type. Filament supplies the `item` prop with the item's key. Return additional props from `item_props()`, where `context.get()` reads the item's fields. Settings among them follow their expressions in the browser, as a field's own props do.
+
+The built-in repeater uses `repeater-item` and supplies its own `deletable` and `duplicable` settings. A custom field with `item_identity()` must enforce its own copying rules in its methods. Neither a browser item key nor a record selector grants access to a record.
+
+Override `validate_item_schema()` if your renderer needs a particular number of immediate children. Filament passes the count, including hidden components, and `None` for the props when checking a fixed schema at startup. At render time it supplies the field's resolved props, once for a fixed schema even when the collection is empty, or for each dynamically resolved item schema. Return an error for an invalid configuration.
+
+By default, [targeting an item](live-updates#rendering-only-some-components-again) refreshes only that item unless a `schema()` callback builds the collection field. Return `true` from `should_render_with_item()` to always refresh the whole collection field instead, for example when you need to check the item schema against the field's current props.
 
 When each item holds one field and the field's value should be a flat list of that field's values, as a [simple repeater](repeater#repeating-one-field)'s is, return the field's name from `simple_item()` too. The form then fills each item from one value, held under that name, and submits each item as its value.
 

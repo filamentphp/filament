@@ -1,6 +1,7 @@
 import {
     createRef,
     type CSSProperties,
+    Fragment,
     type ReactNode,
     useContext,
     useMemo,
@@ -25,8 +26,10 @@ import {
 import { Form, FormContext } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
+import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
+import { RepeatableItem } from './repeatable-table'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
@@ -69,6 +72,29 @@ registerBuiltIns({
         <TextEntry {...props} slots={slots}>
             {children}
         </TextEntry>
+    ),
+    'repeatable-entry': (
+        props: SchemaComponentProps['repeatable-entry'],
+        _children,
+        schema,
+        _key,
+        layout,
+        slots,
+    ) => (
+        <RepeatableEntry
+            {...props}
+            schema={schema}
+            layout={layout}
+            slots={slots}
+        />
+    ),
+    'repeatable-item': Object.assign(
+        (
+            _props: SchemaComponentProps['repeatable-item'],
+            children: ReactNode,
+            schema: SchemaComponent[],
+        ) => <RepeatableItem schema={schema}>{children}</RepeatableItem>,
+        { hideWhenEmpty: true },
     ),
     'unordered-list': Object.assign(
         (
@@ -128,17 +154,23 @@ registerBuiltIns({
         ) => <SelectField {...props} componentKey={key} />,
         { convertValue: convertSelectValue },
     ),
+    'collection-item': (_props, children) => children,
     repeater: Object.assign(
-        ((props, children, _schema, key, _layout, slots) => (
-            <RepeaterField {...props} componentKey={key} slots={slots}>
+        ((props, children, schema, key, _layout, slots) => (
+            <RepeaterField
+                {...props}
+                componentKey={key}
+                schema={schema}
+                slots={slots}
+            >
                 {children}
             </RepeaterField>
         )) satisfies ComponentRenderer<SchemaComponentProps['repeater']>,
         { preserveEmptySlots: true },
     ),
     'repeater-item': Object.assign(
-        ((props, children, _schema, _key, _layout, slots) => (
-            <RepeaterItem {...props} slots={slots}>
+        ((props, children, schema, _key, _layout, slots) => (
+            <RepeaterItem {...props} schema={schema} slots={slots}>
                 {children}
             </RepeaterItem>
         )) satisfies ComponentRenderer<SchemaComponentProps['repeater-item']>,
@@ -253,33 +285,11 @@ function gridStyle(
     return style
 }
 
-/**
- * Renders the components of a schema that a Filament page sends, applying
- * their expressions to the values of the form around them that the server
- * shows.
- */
-export function Schema({
-    schema,
-    layout,
-    list,
-    className,
-}: {
-    schema: SchemaComponent[]
-    layout?: SchemaLayout
-    list?: 'ul' | 'ol'
-    className?: string
-}) {
+/** Applies the same visibility rules to raw schema rows and ordinary components. */
+export function useSchemaVisibility() {
     const values = useContext(FormContext)?.shownValues ?? noValues
-    const targets = useContext(FormTargetsContext)
-    const scope = useContext(OperationScopeContext)
-    const Root = list ?? 'div'
-    const Item = list ? 'li' : 'div'
 
-    const { items, registrations } = useMemo(
-        () => prepareSchema(schema),
-        [schema],
-    )
-    function isVisible(node: SchemaComponent): node is Node {
+    return function isVisible(node: SchemaComponent): node is Node {
         if (
             node.hidden ||
             (node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
@@ -292,7 +302,38 @@ export function Schema({
             ) ?? false
         )
     }
+}
 
+/**
+ * Renders the components of a schema that a Filament page sends, applying
+ * their expressions to the values of the form around them that the server
+ * shows.
+ */
+export function Schema({
+    schema,
+    layout,
+    list,
+    className,
+    unwrapped,
+}: {
+    schema: SchemaComponent[]
+    layout?: SchemaLayout
+    list?: 'ul' | 'ol'
+    className?: string
+    /** Render directly into a parent that owns the layout, such as a table body. */
+    unwrapped?: boolean
+}) {
+    const values = useContext(FormContext)?.shownValues ?? noValues
+    const isVisible = useSchemaVisibility()
+    const targets = useContext(FormTargetsContext)
+    const scope = useContext(OperationScopeContext)
+    const Root = list ?? 'div'
+    const Item = list ? 'li' : 'div'
+
+    const { items, registrations } = useMemo(
+        () => prepareSchema(schema),
+        [schema],
+    )
     const rendered = items.map(
         ({ component, key, body, slots: namedSlots, anchor }) => {
             const render = components.get(component.type) as
@@ -354,6 +395,10 @@ export function Schema({
                     {content}
                 </SurfaceOwner>
             )
+            if (unwrapped) {
+                return <Fragment key={key}>{owned}</Fragment>
+            }
+
             return (
                 <Item
                     key={key}
@@ -414,16 +459,18 @@ export function Schema({
                     </OperationScopeContext.Provider>
                 )
             })}
-            {rendered.some(Boolean) && (
-                <Root
-                    className={`fi-sc${className ? ` ${className}` : ''}`}
-                    data-gap={layout?.gap}
-                    data-columns={layout?.columns && ''}
-                    style={layout?.columns && gridStyle(layout.columns)}
-                >
-                    {rendered}
-                </Root>
-            )}
+            {unwrapped
+                ? rendered
+                : rendered.some(Boolean) && (
+                      <Root
+                          className={`fi-sc${className ? ` ${className}` : ''}`}
+                          data-gap={layout?.gap}
+                          data-columns={layout?.columns && ''}
+                          style={layout?.columns && gridStyle(layout.columns)}
+                      >
+                          {rendered}
+                      </Root>
+                  )}
         </>
     )
     return targets ? body : <FormTargets>{body}</FormTargets>

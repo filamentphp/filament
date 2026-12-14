@@ -12,6 +12,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\ActionTrigger;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Subject\SubjectScope;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -57,10 +58,11 @@ class Tree
     }
 
     /** @param list<Component> | Schema $components */
-    public function __construct(array | Schema $components, Context $context, FormState $state, string $root = '', protected bool $isDisabled = false, protected int $itemLimit = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null)
+    public function __construct(array | Schema $components, Context $context, FormState $state, string $root = '', protected bool $isDisabled = false, protected int $itemLimit = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null)
     {
         $schema = Schema::from($components);
-        $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state), $root, ''), $state, $root, '', [], '');
+        $container = $entryFields === null ? '' : $context->getContainer();
+        $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state, $container), $root, $container), $state, $root, $container, [], '');
         $keys = [];
 
         foreach ($this->entries as $entry) {
@@ -109,6 +111,7 @@ class Tree
         $owner = $parent->persistenceOwner ?? $this->persistenceOwner;
 
         foreach ($components as $index => $component) {
+            DisplayItems::validateComponent($component, $this->entryFields !== null);
             $component->validate();
 
             if ($component instanceof Field && $component->getSimpleItem() !== null && $component->getItemIdentity() !== null) {
@@ -130,7 +133,7 @@ class Tree
             // A layout's `subject()` changes its callbacks, not the record that owns a relationship.
             $binding = $isRelationship && $owner !== null ? $context->withSubjectScope($owner) : $context;
             $bound = $component instanceof Form ? $context : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $componentLocation);
-            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $componentLocation, $this);
+            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $componentLocation, $this->entryFields ?? $this, inDisplayItem: $this->entryFields !== null);
             $entry->subject = ($isRelationship && $component instanceof Field ? $context : $bound)->getSubjectScope();
             $entry->entryScope = $bound->getEntryScope();
             $entry->persistenceOwner = $owner;
@@ -157,6 +160,11 @@ class Tree
 
             if (! $component instanceof Item) {
                 $this->resolve($component->getSlots(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
+            }
+
+            // Display rows are built only when rendering, after all previewable fields are known.
+            if ($component instanceof HasDisplayItems) {
+                continue;
             }
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
@@ -326,8 +334,36 @@ class Tree
         return isset($this->byPath[$path]) && ! isset($this->itemLimits[$path]);
     }
 
+    /** @return list<string> */
+    public function getEntryItemKeys(Context $context, string $path): array
+    {
+        foreach ($this->byPath[$path] ?? [] as $entry) {
+            if ($entry->component instanceof Field && $entry->component->getItemSchema() !== null && ! $entry->isServerHidden($context, $context->state)) {
+                $keys = [];
+
+                foreach ($this->children[$entry->location] ?? [] as $child) {
+                    if ($child->component instanceof Item) {
+                        $keys[] = (string) $child->component->getKey();
+                    }
+                }
+
+                return $keys;
+            }
+        }
+
+        return [];
+    }
+
+    public function hasDisplayItems(): bool
+    {
+        return array_any($this->entries, fn ($entry) => $entry->component instanceof HasDisplayItems);
+    }
+
     public function expressionValue(Context $context, FormState $state, string $path): mixed
     {
+        // A display item's selectors must not affect the source fields' visibility.
+        $context = $context->withoutItem();
+
         foreach ($this->byPath[$path] ?? [] as $entry) {
             if (! $entry->isServerHidden($context, $state)) {
                 /** @var Field $field */
@@ -374,13 +410,19 @@ class Tree
 
     /**
      * @param  array<string, list<string>>  $formFill
+     * @param  array<string, mixed>  $parentProps
      * @return list<array<string, mixed>>
      */
-    public function render(Context $context, FormState $state, ?ResolvedComponent $parent = null, array $formFill = []): array
+    public function render(Context $context, FormState $state, ?ResolvedComponent $parent = null, array $formFill = [], array $parentProps = []): array
     {
         $nodes = [];
 
         foreach ($this->children[$parent->location ?? ''] ?? [] as $entry) {
+            if ($entry->component instanceof Item) {
+                $components = array_filter($this->children[$entry->location] ?? [], static fn (ResolvedComponent $child): bool => ! $child->component instanceof Slot);
+                $parent?->component->validateItemSchema(count($components), $parentProps);
+            }
+
             $nodes[] = $this->renderNode($entry, $context, $state, $formFill);
         }
 
@@ -422,7 +464,12 @@ class Tree
             $here = $here->inside((string) $component->getKey())->withItem((string) $component->getKey(), $component->getIndex());
         }
 
-        $props = $component->getProps($here);
+        if ($component instanceof HasDisplayItems) {
+            $display = $component->getDisplayItems($here);
+            $itemType = $component->getItemType();
+        }
+
+        $props = $display->props ?? $component->getProps($here);
         $expressions = $here->getExpressions();
 
         if ($component instanceof Field) {
@@ -466,7 +513,30 @@ class Tree
         }
 
         $node += $entry->schemaLayoutProps;
-        $children = $this->render($context, $state, $entry, $formFill);
+        $children = $this->render($context, $state, $entry, $formFill, $props);
+
+        if (isset($display, $itemType)) {
+            if ($display->columns !== []) {
+                $node['schemaLayout'] = ['columns' => $display->columns];
+            }
+
+            $owner = isset($node['key']) ? "key:{$entry->key}" : "location:{$entry->location}";
+
+            foreach (array_keys($display->items) as $index => $itemKey) {
+                $key = ltrim($entry->key . '.display-' . hash('sha256', $owner . "\0" . $itemKey), '.');
+                $itemContext = $display->itemContext($here, (string) $itemKey, $index);
+                $schema = $component->getSchema($itemContext->inside(''), ['state' => $display->items]);
+                $component->validateItemSchema(count($schema->getComponents()), $props);
+                $contents = new self($schema, $itemContext, $itemContext->state, $key, entryFields: $this->entryFields ?? $this)->render($itemContext, $itemContext->state);
+                $children[] = [
+                    'type' => $itemType,
+                    'key' => $key,
+                    'props' => (object) [],
+                    ...$schema->getLayoutProps(),
+                    ...($contents === [] ? [] : ['schema' => $contents]),
+                ];
+            }
+        }
 
         if ($children !== []) {
             $node['schema'] = $children;
