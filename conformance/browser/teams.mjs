@@ -114,8 +114,13 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         context.after(() => browser.close())
         const page = await browser.newPage()
         await page.goto(url)
-        const members = page.getByRole('group', { name: 'Members' })
+        const members = page
+            .getByRole('group', { name: 'Members', exact: true })
+            .filter({ has: button(page, 'Add member') })
         const names = memberNames(members)
+        const preview = page
+            .getByRole('region', { name: 'Directory preview' })
+            .getByRole('group', { name: 'Member', exact: true })
 
         async function expectOrder(...values) {
             await expect(names).toHaveCount(values.length)
@@ -195,6 +200,8 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
             'Remove member',
         )
         await expectOrder('Grace', 'Ada', 'Margaret')
+        await expect(preview).toHaveCount(3)
+        await expect(preview).toContainText(['Grace', 'Ada', 'Margaret'])
 
         await button(page, 'Save teams').click()
         await expect(page.getByRole('main').getByRole('status')).toHaveText(
