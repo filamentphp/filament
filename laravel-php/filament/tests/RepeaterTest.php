@@ -95,6 +95,20 @@ it('restores protected collection subtrees before descendants without exposing h
     expect($submitted)->toBe(['members' => [['name' => 'Ada']]]);
 });
 
+it('uses the repeater label for the add action and `validationAttribute()` for errors', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            Repeater::make('keys')->label('API keys')->validationAttribute('credentials')->required(),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.addActionLabel', 'Add to API keys');
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['keys' => []]])
+        ->assertOk()->assertJsonPath('errors.keys', 'The credentials field is required.');
+});
+
 it('validates descendants of unsubmitted collections but skips descendants of omitted parents', function (): void {
     $submitted = null;
     Panel::make('admin')->pages([Page::make('settings')->schema([
