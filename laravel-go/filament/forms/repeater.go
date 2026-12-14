@@ -44,8 +44,10 @@ const (
 	repeaterReorder   = "reorder"
 )
 
-var _ filament.Field = (*Repeater)(nil)
-var _ filament.ItemSchemaValidator = (*Repeater)(nil)
+var (
+	_ filament.Field               = (*Repeater)(nil)
+	_ filament.ItemSchemaValidator = (*Repeater)(nil)
+)
 
 // NewRepeater returns a repeater for the form value name. Until
 // [Repeater.Label] sets one, its label comes from the name.

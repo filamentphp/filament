@@ -19,8 +19,10 @@ type RepeatableEntry struct {
 	table     schemas.TableColumns
 }
 
-var _ filament.DisplayItemComponent = (*RepeatableEntry)(nil)
-var _ filament.ItemSchemaValidator = (*RepeatableEntry)(nil)
+var (
+	_ filament.DisplayItemComponent = (*RepeatableEntry)(nil)
+	_ filament.ItemSchemaValidator  = (*RepeatableEntry)(nil)
+)
 
 // NewRepeatableEntry uses name as the collection path and the source of its label.
 func NewRepeatableEntry(name string) *RepeatableEntry {
