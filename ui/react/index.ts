@@ -4,6 +4,7 @@ export type {
     Color,
     ActionGroupProps,
     ActionProps,
+    ActionReplacement,
     ModalProps,
     ModalSurfaceDefinition,
     SurfaceContent,
@@ -48,6 +49,7 @@ export {
     DisclosureScope,
     DisclosureTrigger,
 } from './disclosure'
+export { Icon, type IconProps, hasIcon } from './icon'
 export { Modal } from './modal'
 export { Action } from './action'
 export { openAction } from './action-effects'

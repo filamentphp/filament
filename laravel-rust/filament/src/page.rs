@@ -84,6 +84,10 @@ impl Page {
     /// `schema()` callback returns aren't checked.
     pub(crate) async fn problems(&self) -> laravel::Result<Vec<String>> {
         let tree = tree::resolve(&self.schema.components, &[], &[], Mode::Static).await?;
+        Self::tree_problems(&tree).await
+    }
+
+    pub(crate) async fn tree_problems(tree: &Tree) -> laravel::Result<Vec<String>> {
         let mut problems = Vec::new();
 
         for entry in &tree.entries {
@@ -122,7 +126,7 @@ impl Page {
     /// Runs a component's method for `request` and returns the response, or `None` when the
     /// page has no such component or method, or the component is hidden. A component in a
     /// form runs with the values the browser sent for it, as [`Form::call`](crate::forms::Form)
-    /// describes. Outside a form, it has no values, and only returns its `result`.
+    /// describes. Outside a form, it has no values.
     pub(crate) async fn call(
         &self,
         context: Context,
@@ -237,14 +241,14 @@ impl Page {
         if method.mode.writes() {
             called = called.writing();
         }
-        let result = method
+        let response = method
             .call(called.clone(), request.arguments.unwrap_or_default())
             .await?;
-        if method.mode != MethodMode::Apply || result.get("submitted").is_some() {
+        if method.mode != MethodMode::Apply || response.result.get("submitted").is_some() {
             let _ = called.publish_subject();
         }
 
-        Ok(Some(json!({ "result": result })))
+        Ok(Some(response.into()))
     }
 }
 

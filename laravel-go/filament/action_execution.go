@@ -56,6 +56,16 @@ func (a *Action) After(after func(*Context) error) *Action {
 
 type actionOutcome string
 
+type actionReplacement struct {
+	Action    string         `json:"action"`
+	Arguments map[string]any `json:"arguments,omitempty"`
+}
+
+type actionResult struct {
+	result      any
+	replacement *actionReplacement
+}
+
 func (a *Action) execute(ctx *Context, arguments map[string]any) (any, error) {
 	if len(a.limits) > 0 {
 		request := ctx.Request()
@@ -72,6 +82,7 @@ func (a *Action) execute(ctx *Context, arguments map[string]any) (any, error) {
 	run := func(transaction context.Context) (any, error) {
 		here := *ctx
 		here.Context = transaction
+		here.actionReplacement = nil
 		if a.before != nil {
 			if err := a.before(&here); err != nil {
 				return nil, err
@@ -80,6 +91,9 @@ func (a *Action) execute(ctx *Context, arguments map[string]any) (any, error) {
 		result, err := a.handler.call(&here, arguments)
 		if err == nil && a.after != nil {
 			err = a.after(&here)
+		}
+		if err == nil && here.actionReplacement != nil {
+			return actionResult{result: result, replacement: here.actionReplacement}, nil
 		}
 
 		return result, err

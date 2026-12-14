@@ -1,15 +1,10 @@
 .fi-modal {
     @apply bg-fi-surface p-fi-section gap-fi-schema grid;
 
-    --fi-modal-width: var(--container-lg, 32rem);
-    --fi-modal-action-alignment: end;
-
     inset: 0;
     margin: auto;
-    width: min(
-        var(--fi-modal-width),
-        calc(100vw - var(--spacing, 0.25rem) * 8)
-    );
+    width: var(--container-lg, 32rem);
+    max-width: calc(100vw - var(--spacing, 0.25rem) * 8);
     height: fit-content;
     max-height: calc(100dvh - var(--spacing, 0.25rem) * 8);
     overflow-y: auto;
@@ -20,47 +15,47 @@
     color: var(--fi-text-color);
 
     &[data-fi-width='sm'] {
-        --fi-modal-width: var(--container-sm, 24rem);
+        width: var(--container-sm, 24rem);
     }
 
     &[data-fi-width='md'] {
-        --fi-modal-width: var(--container-md, 28rem);
+        width: var(--container-md, 28rem);
     }
 
     &[data-fi-width='xl'] {
-        --fi-modal-width: var(--container-xl, 36rem);
+        width: var(--container-xl, 36rem);
     }
 
     &[data-fi-width='2xl'] {
-        --fi-modal-width: var(--container-2xl, 42rem);
+        width: var(--container-2xl, 42rem);
     }
 
     &[data-fi-width='4xl'] {
-        --fi-modal-width: var(--container-4xl, 56rem);
+        width: var(--container-4xl, 56rem);
     }
 
     &[data-fi-width='full'] {
-        --fi-modal-width: 100vw;
+        width: 100vw;
     }
 
-    &[data-fi-alignment='start'] {
-        --fi-modal-action-alignment: start;
-    }
+    &[data-fi-alignment='center'] .fi-modal-header-content {
+        @apply justify-items-center text-center;
 
-    &[data-fi-alignment='center'] {
-        --fi-modal-action-alignment: center;
-
-        & .fi-modal-header-content {
-            @apply justify-items-center text-center;
-
-            &:has(.fi-modal-close) {
-                padding-inline-start: var(--fi-control-min-height);
-            }
+        &:has(.fi-modal-close) {
+            padding-inline-start: var(--fi-control-min-height);
         }
     }
 
     &[data-fi-alignment='end'] .fi-modal-header-content {
         @apply justify-items-end text-end;
+    }
+
+    &[data-fi-sticky-header] {
+        @apply pt-0;
+    }
+
+    &[data-fi-sticky-footer]:has(> .fi-modal-footer) {
+        @apply pb-0;
     }
 
     &[data-fi-sticky-header] > .fi-modal-header,
@@ -69,13 +64,13 @@
     }
 
     &[data-fi-sticky-header] > .fi-modal-header {
-        @apply -mt-fi-section top-0;
+        @apply top-0;
 
         border-bottom: var(--fi-border-width) solid var(--fi-divider-color);
     }
 
     &[data-fi-sticky-footer] > .fi-modal-footer {
-        @apply -mb-fi-section bottom-0;
+        @apply bottom-0;
 
         border-top: var(--fi-border-width) solid var(--fi-divider-color);
     }
@@ -85,7 +80,7 @@
     inset-inline-start: auto;
     inset-inline-end: 0;
     margin: 0;
-    width: min(var(--fi-modal-width), 100vw);
+    max-width: 100vw;
     height: 100dvh;
     max-height: 100dvh;
     border-radius: 0;
@@ -125,10 +120,6 @@
     width: var(--fi-control-min-height);
     height: var(--fi-control-min-height);
 
-    & > svg {
-        @apply size-5;
-    }
-
     &:hover {
         @apply bg-fi-hover text-fi-text;
     }
@@ -141,10 +132,6 @@
 
 .fi-modal-icon {
     @apply bg-fi-hover text-fi-label grid size-10 place-items-center rounded-full;
-
-    & > svg {
-        @apply size-6;
-    }
 }
 
 .fi-modal-eyebrow {
@@ -177,8 +164,10 @@
 
 .fi-modal-footer {
     @apply gap-fi-action flex min-w-0 flex-wrap;
+}
 
-    justify-content: var(--fi-modal-action-alignment);
+.fi-sc-item:has(> .fi-modal-footer-action:empty) {
+    @apply hidden;
 }
 
 .fi-surface-content {
@@ -190,15 +179,27 @@
 
     & > .fi-sc-item > .fi-sc:not([data-columns], [data-gap]) {
         @apply gap-fi-action flex flex-wrap;
+    }
+}
 
-        justify-content: var(--fi-modal-action-alignment);
+.fi-modal-footer,
+.fi-modal-footer > .fi-sc > .fi-sc-item > .fi-sc:not([data-columns], [data-gap]),
+.fi-sc-actions {
+    .fi-modal & {
+        justify-content: end;
+    }
+
+    .fi-modal[data-fi-alignment='start'] & {
+        justify-content: start;
+    }
+
+    .fi-modal[data-fi-alignment='center'] & {
+        justify-content: center;
     }
 }
 
 .fi-modal .fi-sc-actions {
     @apply flex-wrap;
-
-    justify-content: var(--fi-modal-action-alignment);
 
     & > .fi-btn {
         @apply shrink-0;

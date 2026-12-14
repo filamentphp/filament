@@ -1,17 +1,20 @@
 import { createContext } from 'react'
 
-import type { SurfaceResponse } from '../core/contract'
+import type { ActionReplacement, SurfaceResponse } from '../core/contract'
 import type { FormTransport } from './form'
 
 export interface SurfaceActivity {
     readonly applyForm: string | null
+    readonly closing: boolean
     beginWrite: () => () => void
-    beginSubmit: (guardParent?: boolean) => () => void
+    beginSubmit: (formKey: string | null) => () => void
     isBusy: () => boolean
     dirty: (owner: object, check: (() => boolean) | null) => void
     close: () => boolean
     childOpened: () => void
-    cancellation: (target: string | true) => (() => void) | undefined
+    cancellation: (
+        target: string | true,
+    ) => ((replacement?: ActionReplacement) => void) | undefined
     submit: (submitArguments?: Record<string, unknown>) => Promise<void>
     completed: (response: SurfaceResponse, repeat?: boolean) => void
 }

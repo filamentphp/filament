@@ -7,16 +7,36 @@ use Closure;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Schema\Concerns\HasIcon;
 use Illuminate\Support\Str;
 use LogicException;
 
 abstract class ActionTrigger extends Component
 {
+    use HasIcon;
+
     protected string | Expression | Closure $label;
 
-    protected string | Expression | Closure | null $icon = null;
-
     protected string | BackedEnum | Expression | Closure | null $color = null;
+
+    protected string | bool $parentForm = true;
+
+    public function parentForm(string | bool $form = true): static
+    {
+        $this->parentForm = $form;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function getParentForm(?string $primary): ?string
+    {
+        return match ($this->parentForm) {
+            true => $primary,
+            false => null,
+            default => $this->parentForm,
+        };
+    }
 
     public function __construct(string $key)
     {
@@ -33,14 +53,6 @@ abstract class ActionTrigger extends Component
     public function label(string | Expression | Closure $label): static
     {
         $this->label = $label;
-
-        return $this;
-    }
-
-    /** @param string | Expression<string> | Closure | null $icon */
-    public function icon(string | Expression | Closure | null $icon): static
-    {
-        $this->icon = $icon;
 
         return $this;
     }
@@ -66,7 +78,7 @@ abstract class ActionTrigger extends Component
 
         return [
             'label' => $context->prop('label', $this->label, $this),
-            ...($this->icon === null ? [] : ['icon' => $context->prop('icon', $this->icon, $this)]),
+            ...$this->getIconProps($context, $this),
             ...($this->color !== null ? ['color' => $color === null ? null : Color::resolveName($color, 'action')] : []),
             'disabled' => $this->isDisabled($context),
         ];

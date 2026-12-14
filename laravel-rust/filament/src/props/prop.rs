@@ -7,10 +7,10 @@ use laravel::validation::Rule;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::Context;
 use crate::expression::{Expression, Node};
 use crate::forms::{CallbackFuture, FormState, relative};
 use crate::schema::Component;
+use crate::{Context, Heroicon};
 
 type UsingFn<T> = Arc<dyn Fn(Context) -> CallbackFuture<T> + Send + Sync>;
 type FromJson<T> = fn(Value) -> laravel::Result<T>;
@@ -240,6 +240,30 @@ impl From<Option<f64>> for Prop<Option<f64>> {
 impl From<&str> for Prop<String> {
     fn from(value: &str) -> Self {
         Self::fixed(value.to_owned())
+    }
+}
+
+impl From<Heroicon> for String {
+    fn from(icon: Heroicon) -> Self {
+        icon.as_str().to_owned()
+    }
+}
+
+impl From<Heroicon> for Option<String> {
+    fn from(icon: Heroicon) -> Self {
+        Some(icon.into())
+    }
+}
+
+impl From<Heroicon> for Prop<String> {
+    fn from(icon: Heroicon) -> Self {
+        Self::fixed(icon.into())
+    }
+}
+
+impl From<Heroicon> for Prop<Option<String>> {
+    fn from(icon: Heroicon) -> Self {
+        Self::fixed(icon.into())
     }
 }
 

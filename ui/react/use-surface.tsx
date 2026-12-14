@@ -1,8 +1,10 @@
 import {
     createContext,
     type ReactNode,
+    type RefObject,
     useContext,
     useEffect,
+    useImperativeHandle,
     useLayoutEffect,
     useMemo,
     useRef,
@@ -11,6 +13,7 @@ import {
 
 import type {
     ActionProps,
+    ActionReplacement,
     FormProps,
     FormValue,
     ModalSurfaceDefinition,
@@ -20,15 +23,17 @@ import type {
 } from '../core/contract'
 import { evaluate } from '../core/expression'
 import { ButtonScopeContext } from './action'
+import { NotificationsContext } from './action-effects'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
 import { Confirmation } from './confirmation'
 import { FormContext, type FormTransport } from './form'
-import { FormTargets } from './form-targets'
+import { FormTargets, FormTargetsContext } from './form-targets'
 import { failureMessage, hasValidationErrors } from './form-updates'
 import { ModalSurface } from './modal-surface'
 import {
     invocationArguments,
+    type OperationOptions,
     type OperationScope,
     OperationScopeContext,
 } from './operation-scope'
@@ -46,15 +51,18 @@ type OpeningAction = Pick<
 
 interface Invocation extends OpeningAction {
     id: number
+    source?: string
     name: string
     key: string
     arguments: Record<string, unknown>
     scope: OperationScope
-    confirmation: { trigger: HTMLElement | null }
+    confirmation: NonNullable<OperationOptions['confirmation']>
     values: Record<string, FormValue>
     content: SurfaceContent | null
     restoreFocus: boolean
-    cancelParent?: () => void
+    version: number
+    replacement?: ActionReplacement
+    cancelParent?: (replacement?: ActionReplacement) => void
     color?: string | null
     succeeded?: (result: unknown, repeat?: boolean) => void
     failed?: () => void
@@ -62,7 +70,7 @@ interface Invocation extends OpeningAction {
         signal: AbortSignal,
         confirmation: Invocation['confirmation'],
         submitArguments?: Record<string, unknown>,
-    ) => Promise<void | 'halt' | 'cancel'>
+    ) => Promise<void | 'halt' | 'cancel' | ActionReplacement>
 }
 
 /** Each opening owns its baseline, including values captured before lazy preparation. */
@@ -141,7 +149,7 @@ function initializeContent(
 }
 
 type OpeningOptions = OpeningAction &
-    Pick<Invocation, 'action' | 'color' | 'succeeded' | 'failed'> & {
+    Pick<Invocation, 'action' | 'color' | 'succeeded' | 'failed' | 'source'> & {
         trigger?: HTMLElement
     }
 
@@ -152,10 +160,37 @@ interface SurfaceOwnerValue {
         name: string,
         mountArguments?: Record<string, unknown>,
         options?: OpeningOptions,
-    ) => void
+    ) => boolean
 }
 
 const SurfaceOwnerContext = createContext<SurfaceOwnerValue | null>(null)
+
+export type SurfaceAnchor = RefObject<SurfaceOwnerValue['open'] | null>
+
+/** A layout can remove a trigger without unmounting the dialog it opened. */
+export function SurfaceTrigger({
+    componentKey,
+    anchor,
+    children,
+}: {
+    componentKey: string
+    anchor: SurfaceAnchor
+    children: ReactNode
+}) {
+    const parent = useContext(SurfaceOwnerContext)
+    return (
+        <SurfaceOwnerContext.Provider
+            value={{
+                componentKey,
+                parent,
+                open: (...parameters) =>
+                    anchor.current?.(...parameters) ?? false,
+            }}
+        >
+            {children}
+        </SurfaceOwnerContext.Provider>
+    )
+}
 
 /** Opens a named surface registered on this schema component, including custom components. */
 export function useSurface(componentKey: string) {
@@ -169,7 +204,7 @@ export function useSurface(componentKey: string) {
         ) => {
             if (!owner)
                 throw new Error('This component has no registered surfaces.')
-            owner.open(name, mountArguments, options)
+            return owner.open(name, mountArguments, options)
         },
     }
 }
@@ -179,14 +214,17 @@ export function SurfaceOwner({
     definitions,
     children,
     lifetime,
+    anchor,
 }: {
     componentKey: string
     definitions: Record<string, ModalSurfaceDefinition>
     children: ReactNode
     lifetime?: string
+    anchor?: SurfaceAnchor
 }) {
     const parent = useContext(SurfaceOwnerContext)
     const activity = useContext(SurfaceActivityContext)
+    const actions = useContext(FormTargetsContext)?.actions
     const scope = useContext(OperationScopeContext)
     const form = useContext(FormContext)
     const [instances, setInstances] = useState<Invocation[]>([])
@@ -228,56 +266,54 @@ export function SurfaceOwner({
             return remaining.length === current.length ? current : remaining
         })
     }, [definitions])
+    const open: SurfaceOwnerValue['open'] = (
+        name,
+        mountArguments = {},
+        { trigger, ...opening } = {},
+    ) => {
+        const definition = definitions[name]
+        if (!definition)
+            throw new Error(`The surface \`${name}\` is not registered.`)
+        if (
+            activity?.closing ||
+            scope.disabled ||
+            scope.busy ||
+            active.has(name)
+        )
+            return false
+        const values = structuredClone(form?.shownValues ?? {})
+        const instance: Invocation = {
+            id: nextId.current++,
+            name,
+            key: definition.key,
+            arguments: structuredClone(
+                invocationArguments(mountArguments, scope.arguments),
+            ),
+            scope,
+            ...opening,
+            values,
+            content: definition.content
+                ? initializeContent(definition.content, values)
+                : null,
+            restoreFocus: true,
+            version: actions ? ++actions.version : 0,
+            confirmation: {
+                trigger:
+                    trigger ??
+                    (document.activeElement instanceof HTMLElement
+                        ? document.activeElement
+                        : null),
+            },
+        }
+        activity?.childOpened()
+        for (const previous of retiring) previous.restoreFocus = false
+        active.set(name, instance)
+        setInstances((current) => [...current, instance])
+        return true
+    }
+    useImperativeHandle(anchor, () => open)
     return (
-        <SurfaceOwnerContext.Provider
-            value={{
-                componentKey,
-                parent,
-                open: (
-                    name,
-                    mountArguments = {},
-                    { trigger, ...opening } = {},
-                ) => {
-                    const definition = definitions[name]
-                    if (!definition)
-                        throw new Error(
-                            `The surface \`${name}\` is not registered.`,
-                        )
-                    if (scope.disabled || scope.busy || active.has(name)) return
-                    const values = structuredClone(form?.shownValues ?? {})
-                    const instance: Invocation = {
-                        id: nextId.current++,
-                        name,
-                        key: definition.key,
-                        arguments: structuredClone(
-                            invocationArguments(
-                                mountArguments,
-                                scope.arguments,
-                            ),
-                        ),
-                        scope,
-                        ...opening,
-                        values,
-                        content: definition.content
-                            ? initializeContent(definition.content, values)
-                            : null,
-                        restoreFocus: true,
-                        confirmation: {
-                            trigger:
-                                trigger ??
-                                (document.activeElement instanceof HTMLElement
-                                    ? document.activeElement
-                                    : null),
-                        },
-                    }
-                    activity?.childOpened()
-                    for (const previous of retiring)
-                        previous.restoreFocus = false
-                    active.set(name, instance)
-                    setInstances((current) => [...current, instance])
-                },
-            }}
-        >
+        <SurfaceOwnerContext.Provider value={{ componentKey, parent, open }}>
             {children}
             {instances.map(
                 (instance) =>
@@ -317,6 +353,8 @@ function MountedSurface({
     const ownerForm = useContext(FormContext)
     const operation = useContext(OperationScopeContext)
     const parentActivity = useContext(SurfaceActivityContext)
+    const actions = useContext(FormTargetsContext)?.actions
+    const notify = useContext(NotificationsContext)
     const latest = useRef({
         methods,
         ownerForm,
@@ -336,6 +374,7 @@ function MountedSurface({
     const writes = useRef(0)
     const submissions = useRef(0)
     const childVersion = useRef(0)
+    const cancelOnSuccess = useRef<Invocation['cancelParent']>(undefined)
     const dirties = useRef(new Map<object, () => boolean>()).current
     const controller = useRef(new AbortController())
     const closeWhenSettled = useRef<'submitted' | 'cancelled' | null>(null)
@@ -349,21 +388,36 @@ function MountedSurface({
             throw new DOMException('The surface owner changed.', 'AbortError')
         }
     }
+    const replace = (replacement: ActionReplacement) => {
+        actions?.replace({
+            source: invocation.source ?? componentKey,
+            actionName: invocation.actionName,
+            lifetime: invocation.scope.lifetime,
+            replacement,
+            trigger: invocation.confirmation.trigger ?? undefined,
+            version: invocation.version,
+            unavailable: () => {
+                invocation.restoreFocus = true
+                notify?.error('The next action is unavailable.')
+            },
+        })
+    }
     const disposeCurrent = (
         reason: 'submitted' | 'cancelled' | 'dismissed',
     ) => {
-        const target =
-            reason === 'submitted'
-                ? invocation.cancelParentActions
-                : reason === 'dismissed'
-                  ? invocation.cancelParentActionsOnClose
-                  : undefined
-        if (target)
-            invocation.cancelParent = parentActivity?.cancellation(target)
-        if (invocation.cancelParent) invocation.restoreFocus = false
+        if (reason === 'submitted')
+            invocation.cancelParent = cancelOnSuccess.current
+        if (reason === 'dismissed' && invocation.cancelParentActionsOnClose)
+            invocation.cancelParent = parentActivity?.cancellation(
+                invocation.cancelParentActionsOnClose,
+            )
+        if (invocation.cancelParent || invocation.replacement)
+            invocation.restoreFocus = false
         controller.current.abort()
         deactivate()
         setOpen(false)
+        if (!invocation.cancelParent && invocation.replacement)
+            replace(invocation.replacement)
     }
     const finish = () => {
         if (activity.isBusy() || controller.current.signal.aborted) return false
@@ -382,6 +436,13 @@ function MountedSurface({
             get applyForm() {
                 return latest.current.definition.applyForm ?? null
             },
+            get closing(): boolean {
+                return (
+                    !!closeWhenSettled.current ||
+                    controller.current.signal.aborted ||
+                    !!parentActivity?.closing
+                )
+            },
             beginWrite: () => {
                 writes.current++
                 const releaseParent = parentActivity?.beginWrite()
@@ -391,12 +452,19 @@ function MountedSurface({
                     if (closeWhenSettled.current) finish()
                 }
             },
-            beginSubmit: (guardParent = true) => {
+            beginSubmit: (formKey) => {
+                // A sibling can open during the request or in a success listener.
+                if (
+                    formKey === activity.applyForm &&
+                    invocation.cancelParentActions
+                )
+                    cancelOnSuccess.current = parentActivity?.cancellation(
+                        invocation.cancelParentActions,
+                    )
                 submissions.current++
                 setPending(true)
-                const releaseParent = guardParent
-                    ? parentActivity?.beginWrite()
-                    : undefined
+                const releaseParent =
+                    formKey !== null ? parentActivity?.beginWrite() : undefined
                 return () => {
                     submissions.current--
                     releaseParent?.()
@@ -414,6 +482,7 @@ function MountedSurface({
             close: finish,
             childOpened: () => {
                 childVersion.current++
+                parentActivity?.childOpened()
             },
             cancellation: (target) => {
                 const matched = invocation.actionName === target
@@ -428,13 +497,14 @@ function MountedSurface({
                     return undefined
                 // Another opener can mount a new draft while this child exits.
                 const version = childVersion.current
-                return () => {
+                return (replacement) => {
                     if (
                         controller.current.signal.aborted ||
                         version !== childVersion.current
                     )
                         return
                     invocation.cancelParent = above
+                    invocation.replacement = replacement
                     closeWhenSettled.current = 'cancelled'
                     if (!finish()) setPending(true)
                 }
@@ -445,7 +515,7 @@ function MountedSurface({
                     throw new Error('Wait for the current change to finish.')
                 if (!invocation.action)
                     throw new Error('This surface has no opening operation.')
-                const release = activity.beginSubmit(false)
+                const release = activity.beginSubmit(null)
                 try {
                     const outcome = await invocation.action(
                         controller.current.signal,
@@ -457,9 +527,12 @@ function MountedSurface({
                     if (outcome === 'cancel')
                         closeWhenSettled.current = 'cancelled'
                     else if (
+                        outcome ||
                         latest.current.definition.closeAfterSubmit !== false
-                    )
+                    ) {
+                        invocation.replacement = outcome || undefined
                         closeWhenSettled.current = 'submitted'
+                    }
                 } finally {
                     release()
                 }
@@ -470,8 +543,16 @@ function MountedSurface({
                 else {
                     if (!response.completion || response.outcome === 'halt')
                         return
-                    invocation.succeeded?.(response.result, repeat)
-                    if (repeat || !response.completion.close) return
+                    invocation.succeeded?.(
+                        response.result,
+                        repeat || !!response.replacement,
+                    )
+                    if (
+                        repeat ||
+                        (!response.completion.close && !response.replacement)
+                    )
+                        return
+                    invocation.replacement = response.replacement
                     closeWhenSettled.current = 'submitted'
                 }
                 finish()
@@ -479,6 +560,10 @@ function MountedSurface({
         }),
         [],
     )
+    // A queued confirmation can outlive the trigger removed by its own write.
+    useLayoutEffect(() => {
+        invocation.confirmation.closeAfterSubmit = definition.closeAfterSubmit
+    }, [invocation, definition.closeAfterSubmit])
     useLayoutEffect(() => {
         if (controller.current.signal.aborted)
             controller.current = new AbortController()
@@ -581,17 +666,31 @@ function MountedSurface({
                                 {
                                     signal: execution.signal,
                                     isCurrent: invocation.scope.isCurrent,
-                                    onDetached: ({ result }) => {
+                                    onDetached: (response) => {
                                         const applied =
-                                            result as SurfaceResponse
+                                            response.result as SurfaceResponse
                                         if (
                                             applied?.completion &&
-                                            !applied.outcome
-                                        )
+                                            !applied.outcome &&
+                                            !hasValidationErrors(response)
+                                        ) {
                                             invocation.succeeded?.(
                                                 applied.result,
-                                                repeat,
+                                                repeat || !!applied.replacement,
                                             )
+                                            if (
+                                                !repeat &&
+                                                (applied.completion.close ||
+                                                    applied.replacement)
+                                            ) {
+                                                const cancel =
+                                                    cancelOnSuccess.current
+                                                if (cancel)
+                                                    cancel(applied.replacement)
+                                                else if (applied.replacement)
+                                                    replace(applied.replacement)
+                                            }
+                                        }
                                     },
                                 },
                             )
@@ -649,7 +748,9 @@ function MountedSurface({
                                     onClosed={() => {
                                         // Release the child's focus trap before closing the next dialog.
                                         latest.current.dispose()
-                                        invocation.cancelParent?.()
+                                        invocation.cancelParent?.(
+                                            invocation.replacement,
+                                        )
                                     }}
                                     props={props}
                                     submitActionColor={invocation.color}
@@ -660,15 +761,12 @@ function MountedSurface({
                                         activity.close()
                                         return false
                                     }}
-                                    finalFocus={
-                                        invocation.restoreFocus
-                                            ? () =>
-                                                  invocation.confirmation
-                                                      .trigger?.isConnected
-                                                      ? invocation.confirmation
-                                                            .trigger
-                                                      : null
-                                            : 'none'
+                                    finalFocus={() =>
+                                        invocation.restoreFocus &&
+                                        invocation.confirmation.trigger
+                                            ?.isConnected
+                                            ? invocation.confirmation.trigger
+                                            : null
                                     }
                                 >
                                     <p role={error ? 'alert' : 'status'}>
@@ -698,8 +796,10 @@ function MountedSurface({
                                 <Confirmation
                                     open={discarding}
                                     onOpenChange={(next) => {
-                                        if (!next)
+                                        if (!next) {
                                             closeWhenSettled.current = null
+                                            invocation.replacement = undefined
+                                        }
                                         setDiscarding(next)
                                     }}
                                     heading="Discard changes?"

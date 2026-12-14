@@ -7,6 +7,12 @@ import (
 	"slices"
 )
 
+// FooterAction is an [Action] or [ActionGroup] in a modal footer.
+type FooterAction interface {
+	baseComponent
+	footerForm(primary string) string
+}
+
 // Modal presents an independently mounted schema as a dialog or slideover.
 type Modal struct {
 	options                                                    actionOptions
@@ -14,7 +20,7 @@ type Modal struct {
 	schema                                                     Prop[*Schema]
 	actionForm                                                 *Action
 	footer                                                     *Schema
-	extraFooterActions                                         []*Action
+	extraFooterActions                                         []FooterAction
 	submitActionUsing, cancelActionUsing                       func(*Action) *Action
 	fill                                                       map[string]map[string]any
 	lazy                                                       *bool
@@ -53,7 +59,7 @@ func (m *Modal) Footer[V []Component | *Schema](schema V) *Modal {
 }
 
 // ExtraFooterActions replaces the actions between the default cancel and submit controls.
-func (m *Modal) ExtraFooterActions(actions ...*Action) *Modal {
+func (m *Modal) ExtraFooterActions(actions ...FooterAction) *Modal {
 	m.extraFooterActions = slices.Clone(actions)
 
 	return m
@@ -214,6 +220,21 @@ func (m *Modal) hasBody() bool {
 	return m.actionForm != nil || m.schema.dynamic() || len(m.schema.value.children()) > 0
 }
 
+func parentFormTarget[V bool | string](target V) *string {
+	if key, ok := any(target).(string); ok {
+		if key == "" {
+			panic("filament: a parent form key cannot be empty")
+		}
+
+		return &key
+	}
+	if any(target) == false {
+		return new(string)
+	}
+
+	return nil
+}
+
 type modalDefinition struct {
 	Key                 string                     `json:"key"`
 	Props               map[string]any             `json:"props"`
@@ -239,7 +260,7 @@ func (m *Modal) defaultLabels() (heading, confirm, cancel string) {
 
 func (m *Modal) footerSchema() *Schema {
 	if m.footer != nil {
-		return m.footer
+		return m.footer.snapshot()
 	}
 	actions := make([]Component, 0, len(m.extraFooterActions)+2)
 	add := func(action *Action, configure func(*Action) *Action) {

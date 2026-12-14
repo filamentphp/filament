@@ -17,8 +17,8 @@ import {
 } from 'react'
 
 import type { ActionGroupProps } from '../core/contract'
-import { ActionIcon } from './action-icon'
 import { Button, type ButtonProps } from './button'
+import { Icon } from './icon'
 import { OperationScopeContext } from './operation-scope'
 import { type SurfaceActivity, SurfaceActivityContext } from './surface-context'
 
@@ -98,16 +98,14 @@ export function ActionGroup({
 
     const title = (
         <>
-            {icon && <ActionIcon icon={icon} />}
+            {icon && <Icon name={icon} className="fi-btn-icon" />}
             {label}
-            <svg
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                aria-hidden="true"
-            >
-                <path d={parent ? 'm6 4 4 4-4 4' : 'm4 6 4 4 4-4'} />
-            </svg>
+            <Icon
+                name={
+                    parent ? 'heroicon-chevron-right' : 'heroicon-chevron-down'
+                }
+                size="sm"
+            />
         </>
     )
     const unavailable = blocked || operation.busy

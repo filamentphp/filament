@@ -16,7 +16,7 @@ filament.NewAction("viewProjects").
 
 Choose `Button()` (the default), `Link()` or `IconButton()` independently of the operation. A URL renders a link even when styled as a button. A link-styled server action still renders a button. Use only trusted destinations. An action's `Schema()` belongs to its modal, not inside the button. Buttons don't accept slots.
 
-`Icon()` adds an icon beside the label. `IconButton()` requires an icon and uses the label as its accessible name. The built-in icons are `plus`, `trash`, `copy`, `arrow-up`, `arrow-down`, `arrow-right` and `external-link`. Unknown icons fall back to visible text.
+`Icon()` adds an icon beside the label. Use a Heroicon constant such as `filament.HeroiconTrash` or `filament.HeroiconOutlinedTrash` for the outlined version. `IconButton()` requires an icon and uses the label as its accessible name.
 
 Use `Color()` on a button, link or icon button to choose a semantic color such as `filament.ColorDanger`, a Tailwind palette such as `filament.ColorIndigo`, or a [custom stylesheet color](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces) such as `filament.Color("navy")`. Call `WithoutColor()` to restore the default for that action. Keep the label meaningful without relying on color alone.
 
@@ -39,7 +39,7 @@ filament.NewActionGroup("tools").
 	Label("Team tools").
 	Schema([]filament.Component{
 		filament.NewAction("help").
-			Icon("arrow-right").
+			Icon(filament.HeroiconArrowRight).
 			URL("/help"),
 		filament.NewAction("home").
 			URL("/"),
@@ -102,6 +102,8 @@ Return a Laravel `*auth.Denial`, for example from `auth.Allow(false)` or a polic
 
 Use `ValidateParentForm(true)` only on a writing action (`filament.NewWriteMethod()`) inside a form. It validates and transforms that form's submission before execution without saving or calling its submit handler. Invalid input halts the action and returns field errors to the owning form. Successful validation clears those errors. `ctx.ParentData()` returns a copy of the validated, transformed data. `ctx.Get()` still reads the draft.
 
+If the action opens a confirmation or another modal, Filament first sends pending changes and validates the owning form. Invalid input keeps the modal closed. This check doesn't run the action's `Before()`, handler or `After()`, or count toward its `RateLimit()`. Filament validates again at execution, so keep submission transformations free of side effects.
+
 `RateLimit()` accepts Laravel rate limits and counts executions per page path and local action key for each signed-in user or guest IP. Use a shared cache store in production. Throttled requests return HTTP 429.
 
 `Before()` and `After()` take `func(ctx *filament.Context) error` and share the handler's draft. The first runs after form validation; the second runs only if the handler succeeded. Return `filament.ErrHalt` from a hook or as the handler error to stop and leave the editor open, or `filament.ErrCancel` to dismiss it. Neither reports success.
@@ -133,7 +135,7 @@ A configured modal opens by default. A false condition skips a simple confirmati
 
 The default Confirm or Apply button inherits the opening action's color, including when the action collects form input. If you replace the footer, set the color on each footer action separately.
 
-Opening a preloaded confirmation or cancelling sends no request. Confirmation runs the configured operation. The dialog contains keyboard focus, returns it on dismissal and blocks repeated confirmation while pending. A failed request leaves the dialog open.
+Opening a preloaded confirmation sends no request unless you use `ValidateParentForm(true)`. Cancelling sends no request. Confirmation runs the configured operation. The dialog contains keyboard focus, returns it on dismissal and blocks repeated confirmation while pending. A failed request leaves the dialog open.
 
 Callbacks prepare presentation text in the owner's scope when the server renders the schema. Expressions follow draft values in the browser. **Even a closed lazy modal exposes this text.** Never use a closed dialog to conceal protected information.
 
@@ -200,6 +202,46 @@ filament.NewAction("copyTitle").
 
 Return a [validation error](../forms/overview#returning-validation-errors-from-the-submit-handler) to reject an edit, not `false`, which is a successful result. Rejection discards draft writes and subject replacements made by the handoff, but can't undo database writes, other side effects or in-place changes to objects.
 
+## Opening another action after success
+
+Call `ctx.ReplaceAction()` with a sibling action's local key and its opening arguments. For example, collect an email address and replace the editor with a read-only preview:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewActionGroup("tools").
+	Schema([]filament.Component{
+		filament.NewAction("invite").
+			Schema([]filament.Component{
+				filament.NewTextInput("email").
+					Email().
+					Required(true),
+			}).
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
+				ctx.ReplaceAction("review", map[string]any{"email": data["email"]})
+
+				return nil, nil
+			})),
+		filament.NewAction("review").
+			Trigger(false).
+			Modal(filament.NewModal().
+				Heading("Invitation preview").
+				Icon(filament.HeroiconEnvelope)).
+			Schema([]filament.Component{
+				filament.NewText("").
+					Content(func(ctx *filament.Context) (string, error) {
+						email, _ := ctx.MountArguments()["email"].(string)
+
+						return "Prepared for " + email, nil
+					}),
+			}),
+	})
+```
+
+`Trigger(false)` removes the dialog's button without hiding the action. `Trigger(true)` restores it. Keep the preview lazy so its content can read `ctx.MountArguments()`. These values pass through the browser, even when they came from a validated form. Authorize the target independently and check any record selectors before loading data.
+
+You can request a replacement from an action handler or its `Before()` or `After()` hook. Pass `nil` for no arguments. The last request applies only to that invocation. It doesn't change the result, skip hooks or interrupt a transaction. Errors, `filament.ErrHalt` and `filament.ErrCancel` prevent replacement. A submit button with `CreateAnother()` resets the editor instead of opening the replacement.
+
 ## Editing an isolated draft in a modal
 
 Use `Modal()` with explicit forms for dynamic layouts, independent submissions or persistence. Fields in `Modal.Schema()` must belong to a form. The schema callback reads a copy of the owner draft, without running pending owner hooks during preparation. Capture any owner values you need here:
@@ -250,7 +292,7 @@ Use `StickyHeader(true)` and `StickyFooter(true)` for long content. `CloseButton
 
 The default footer reserves the `submit` key for the primary action, even if you remove it. Give extra actions distinct keys so pressing Enter never triggers an alternative submission.
 
-The default footer offers Cancel and Confirm for a confirmation, Cancel and Apply for an editor with a handoff, otherwise Close. Use `CancelActionUsing()` and `SubmitActionUsing()` to modify the supplied actions. `ExtraFooterActions()` places additional actions between them:
+The default footer offers Cancel and Confirm for a confirmation, Cancel and Apply for an editor with a handoff, otherwise Close. Use `CancelActionUsing()` and `SubmitActionUsing()` to modify the supplied actions. `ExtraFooterActions()` places additional actions and action groups between them:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -297,9 +339,35 @@ filament.NewModal().
 	})
 ```
 
-`RequiresConfirmation(true)` opens a second modal before submitting `editor`. Cancelling the confirmation returns to the untouched draft. Confirming submits the editor and, by default, success closes both modals. A footer action with its own `Action()` instead runs independently: success closes its confirmation and leaves the editor open.
+`RequiresConfirmation(true)` opens a second modal before submitting `editor`. Cancelling the confirmation returns to the untouched draft. Confirming submits the editor and, by default, success closes both modals.
 
-Add this footer to the explicit editor above. `Submit("editor")` targets that exact local key. `Submit()` runs the opening operation or submits the primary form configured by the action's `Schema()` or the modal's `ApplyUsing()`. An ordinary body or footer action outside a form has no implicit access to a sibling draft. `Close()` dismisses only the current surface and honors `UnsavedChangesAlert(true)`.
+Add this footer to the explicit editor above. `Submit("editor")` targets that exact local key. `Submit()` runs the opening operation or submits the primary form configured by the action's `Schema()` or the modal's `ApplyUsing()`. `Close()` dismisses only the current surface and honors `UnsavedChangesAlert(true)`.
+
+### Using a modal draft in footer actions
+
+Each action or action group you place directly in `ExtraFooterActions()` or `Footer()` inherits the modal's primary form, except `Submit()` and `Close()` commands. A footer action with its own handler can change that draft without submitting it or closing the editor. For example, add this action to the title editor to validate the title before asking for confirmation:
+
+```go
+import (
+	"strings"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+filament.NewAction("capitalize").
+	ValidateParentForm(true).
+	RequiresConfirmation(true).
+	Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
+		title, _ := ctx.ParentData()["title"].(string)
+		ctx.Set("title", strings.ToUpper(title))
+
+		return true, nil
+	}))
+```
+
+Use `ParentForm("other")` to choose a form by its exact local key, including any keyed layout prefix. Set it on the group to select the form for all its children. `ParentForm(false)` keeps an action or group independent, and `ParentForm(true)` restores inheritance. Without a primary form, Filament doesn't infer one, even if the modal contains just one form. A body action outside a form doesn't inherit a sibling draft.
+
+Reserve the `modalFooter` key in forms with footer actions. For example, the action above has the absolute key `editor.modalFooter.capitalize` in the explicit editor, but reads and writes `title` without a prefix.
 
 ### Cancelling parent actions
 
@@ -323,7 +391,7 @@ Set `OpenFromURL(true)` on the opening action to let `?action=tools.invite` open
 
 <DynamicSetting language="go" methods="OpenFromURL()" expressions="browser" />
 
-A body schema or callback defaults to lazy preparation. `Lazy(false)` includes the content in the owner's response, with no opening arguments, so opening needs no request. It increases the payload and exposes content even while closed. Use lazy preparation for argument-dependent schemas, fresh server reads or fill transformations. `Lazy(true)` also requests preparation for a confirmation without a body. For read-only content, use `Schema()` with `NewText()` and omit the form.
+A body schema or callback defaults to lazy preparation. `Lazy(false)` includes the content in the owner's response, with no opening arguments, so opening skips the preparation request. It doesn't skip parent validation. Preloading increases the payload and exposes content even while closed. Use lazy preparation for argument-dependent schemas, fresh server reads or fill transformations. `Lazy(true)` also requests preparation for a confirmation without a body. For read-only content, use `Schema()` with `NewText()` and omit the form.
 
 `SlideOver(true)` presents the same modal at the end edge of the screen. Successful submission closes the surface unless you set `CloseAfterSubmit(false)`. A form without persistence keeps its normalized draft without rerunning `FillUsing()`. A form using [model persistence](../forms/persistence) reloads the saved record and related rows, including their new record selectors. To keep editing a newly created record, make sure `RecordUsing()` can select it on the next request.
 

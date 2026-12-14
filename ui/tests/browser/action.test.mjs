@@ -8,6 +8,7 @@ import {
     defaultFooter,
     modalButton,
     renderRepeater,
+    repeater,
     surfaceContent,
     surfaceField,
 } from './fixtures/repeater.mjs'
@@ -320,47 +321,54 @@ test('a repeat submitter retains selected values without leaking its arguments t
     ])
 })
 
-test('a repeat submission that removes its trigger publishes its result without redirecting', async (context) => {
-    const editor = modalButton('settings.invite')
-    editor.props.successRedirectUrl = '#finished'
-    editor.props.dispatch = 'invited'
-    const content = surfaceContent({ name: 'Ada' }, [surfaceField()])
-    content.schema[1].schema[0].props.createAnother = []
-    editor.surfaces.modal.content = content
-    const page = await renderRepeater(
-        context,
-        (route) =>
-            route.fulfill({
-                json: {
-                    schema: [surfaceField('settings')],
-                    result: {
-                        result: 42,
-                        submitted: {
-                            state: { name: 'Ada' },
-                            schema: [surfaceField()],
+for (const repeat of [true, false]) {
+    test(`a detached ${repeat ? 'repeat' : 'primary'} submission publishes its result and ${repeat ? 'skips' : 'opens'} the replacement instead of redirecting`, async (context) => {
+        const editor = modalButton('settings.invite')
+        editor.props.successRedirectUrl = '#finished'
+        editor.props.dispatch = 'invited'
+        const content = surfaceContent({ name: 'Ada' }, [surfaceField()])
+        if (repeat) content.schema[1].schema[0].props.createAnother = []
+        editor.surfaces.modal.content = content
+        const page = await renderRepeater(
+            context,
+            (route) =>
+                route.fulfill({
+                    json: {
+                        schema: [
+                            surfaceField('settings'),
+                            reviewAction('settings.review'),
+                        ],
+                        result: {
+                            result: 42,
+                            replacement: { action: 'review' },
+                            submitted: {
+                                state: { name: 'Ada' },
+                                schema: [surfaceField()],
+                            },
+                            completion: { close: true },
                         },
-                        completion: { close: true },
                     },
-                },
-            }),
-        { component: editor, state: { name: 'Team' } },
-    )
-    await page.evaluate(() => {
-        window.results = []
-        window.addEventListener('invited', (event) =>
-            window.results.push(event.detail),
+                }),
+            { component: editor, state: { name: 'Team' } },
         )
+        await page.evaluate(() => {
+            window.results = []
+            window.addEventListener('invited', (event) =>
+                window.results.push(event.detail),
+            )
+        })
+        const trigger = page.locator('[data-fi-action="settings.invite"]')
+        await trigger.click()
+        await page
+            .getByRole('dialog')
+            .getByRole('button', { name: 'Apply' })
+            .click()
+        await expect(trigger).toHaveCount(0)
+        await expect(page.getByRole('alertdialog')).toHaveCount(repeat ? 0 : 1)
+        assert.deepEqual(await page.evaluate(() => window.results), [42])
+        assert.equal(new URL(page.url()).hash, '')
     })
-    const trigger = page.locator('[data-fi-action="settings.invite"]')
-    await trigger.click()
-    await page
-        .getByRole('dialog')
-        .getByRole('button', { name: 'Apply' })
-        .click()
-    await expect(trigger).toHaveCount(0)
-    assert.deepEqual(await page.evaluate(() => window.results), [42])
-    assert.equal(new URL(page.url()).hash, '')
-})
+}
 
 test('Enter follows a customized primary submitter without bypassing confirmation', async (context) => {
     const editor = modalButton('edit')
@@ -497,22 +505,50 @@ test('parent validation blocks direct and modal actions and preserves the editor
     ).toBeVisible()
 })
 
-test('a write can remove its own trigger and still dispatch the accepted result once', async (context) => {
+test('a write can remove its own trigger, dispatch the result once and open a newly available dialog', async (context) => {
     const page = await renderRepeater(
         context,
         (route) =>
             route.fulfill({
-                json: { result: 17, schema: [surfaceField('settings')] },
+                json: {
+                    result: 17,
+                    replacement: { action: 'next.review' },
+                    schema: [
+                        {
+                            type: 'section',
+                            props: { heading: 'Drafts', collapsible: true },
+                            schema: [
+                                {
+                                    type: 'unordered-list',
+                                    props: {},
+                                    schema: [
+                                        {
+                                            type: 'action-group',
+                                            props: { label: 'Tools' },
+                                            schema: [
+                                                reviewAction(
+                                                    'settings.tools.next.review',
+                                                ),
+                                            ],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
             }),
         {
             state: { name: 'Draft' },
             component: {
                 type: 'button',
-                key: 'settings.publish',
+                key: 'settings.tools.draft.publish',
                 props: {
+                    actionName: 'draft.publish',
                     label: 'Publish',
                     action: { method: 'action', writing: true },
                     dispatch: 'published',
+                    successRedirectUrl: '/unwanted',
                 },
             },
         },
@@ -525,7 +561,14 @@ test('a write can remove its own trigger and still dispatch the accepted result 
     })
     const publish = page.getByRole('button', { name: 'Publish' })
     await publish.click()
+    await expect(page.getByRole('alertdialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await expect(publish).toHaveCount(0)
+    await expect(
+        page.getByRole('button', { name: /Tools|Drafts/ }),
+    ).toHaveCount(0)
+    await expect(page.getByRole('list')).toHaveCount(0)
     assert.deepEqual(await page.evaluate(() => window.results), [17])
 })
 
@@ -736,6 +779,186 @@ test('confirmation schemas support nested modals and confirmed custom footer but
     )
 })
 
+for (const name of ['', 'Ada']) {
+    test(`opening a validating action from the URL checks the ${name ? 'valid' : 'invalid'} draft once`, async (context) => {
+        const review = confirmedButton(
+            'settings.review',
+            {
+                label: 'Review',
+                openFromUrl: true,
+                validateParentForm: true,
+                action: { method: 'action', writing: true },
+            },
+            { props: { heading: 'Review name?' } },
+        )
+        const component = {
+            type: 'section',
+            props: { heading: 'Details' },
+            schema: [surfaceField('settings'), review],
+        }
+        const requests = []
+        const page = await renderRepeater(
+            context,
+            (route) => {
+                requests.push(route.request().postDataJSON().method)
+                return route.fulfill({
+                    json: {
+                        result: null,
+                        schema: [component],
+                        errors: name ? {} : { name: 'Enter a name.' },
+                        ...(name ? {} : { outcome: 'halt' }),
+                    },
+                })
+            },
+            {
+                state: { name },
+                component,
+                strict: true,
+                query: '?action=settings.review',
+            },
+        )
+        if (name) {
+            await expect(page.getByRole('alertdialog')).toBeVisible()
+        } else {
+            await expect(page.getByRole('textbox')).toBeFocused()
+            await expect(page.getByRole('alertdialog')).toHaveCount(0)
+        }
+        assert.deepEqual(requests, ['validateParentForm'])
+    })
+}
+
+test('grouped validation follows menu focus restoration and ignores a changed modal key', async (context) => {
+    const review = confirmedButton(
+        'settings.tools.review',
+        {
+            label: 'Review',
+            validateParentForm: true,
+            action: { method: 'action', writing: true },
+        },
+        { props: { heading: 'Review name?' } },
+    )
+    const component = {
+        type: 'section',
+        props: { heading: 'Details' },
+        schema: [
+            surfaceField('settings'),
+            {
+                type: 'action-group',
+                key: 'settings.tools',
+                props: { label: 'Tools' },
+                schema: [
+                    review,
+                    {
+                        type: 'button',
+                        key: 'settings.tools.check',
+                        props: {
+                            label: 'Check',
+                            action: { method: 'action', writing: true },
+                        },
+                    },
+                ],
+            },
+        ],
+    }
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const { state } = route.request().postDataJSON()
+            if (state.name) review.surfaces.modal.key = 'replacement'
+            return route.fulfill({
+                json: {
+                    result: null,
+                    schema: [component],
+                    errors: state.name ? {} : { name: 'Enter a name.' },
+                    ...(state.name ? {} : { outcome: 'halt' }),
+                },
+            })
+        },
+        { state: { name: '' }, component, strict: true },
+    )
+    await addTheme(page)
+    const tools = page.getByRole('button', { name: 'Tools' })
+    const item = page.getByRole('menuitem', { name: 'Review' })
+    const field = page.getByRole('textbox')
+    await tools.press('ArrowDown')
+    await page.getByRole('menuitem', { name: 'Check' }).press('Enter')
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+    await expect(field).toBeFocused()
+    await field.fill(' ')
+    await field.fill('')
+    await tools.press('ArrowDown')
+    await item.press('Enter')
+    await expect(field).toBeFocused()
+    await field.fill('Ada')
+    await tools.click()
+    await item.click()
+    await expect(field).not.toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await tools.click()
+    await item.click()
+    await expect(page.getByRole('alertdialog')).toBeVisible()
+})
+
+test('an earlier action cannot borrow a later menu command’s focus after a correction', async (context) => {
+    const component = {
+        type: 'section',
+        props: { heading: 'Details' },
+        schema: [
+            surfaceField('settings'),
+            {
+                type: 'action-group',
+                key: 'settings.tools',
+                props: { label: 'Tools' },
+                schema: ['Check', 'Preview'].map((label) => ({
+                    type: 'button',
+                    key: `settings.tools.${label.toLowerCase()}`,
+                    props: {
+                        label,
+                        action: { method: 'action', writing: true },
+                    },
+                })),
+            },
+        ],
+    }
+    const first = Promise.withResolvers()
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            const { state } = route.request().postDataJSON()
+            if (!state.name) await first.promise
+            return route.fulfill({
+                json: {
+                    result: null,
+                    schema: [component],
+                    ...(state.name
+                        ? { state: { name: 'Ada Lovelace' }, errors: {} }
+                        : {
+                              errors: { name: 'Enter a name.' },
+                              outcome: 'halt',
+                          }),
+                },
+            })
+        },
+        { state: { name: '' }, component },
+    )
+    await addTheme(page)
+    const tools = page.getByRole('button', { name: 'Tools' })
+    const field = page.getByRole('textbox')
+    const started = page.waitForRequest(
+        (request) => request.method() === 'POST',
+    )
+    await tools.click()
+    await page.getByRole('menuitem', { name: 'Check' }).press('Enter')
+    await started
+    await field.fill('Ada')
+    await tools.click()
+    await page.getByRole('menuitem', { name: 'Preview' }).press('Enter')
+    await expect(tools).toBeFocused()
+    first.resolve()
+    await expect(field).toHaveValue('Ada Lovelace')
+    await expect(tools).toBeFocused()
+})
+
 function editorWithFooter(...extras) {
     const editor = modalButton('settings.edit')
     const content = surfaceContent({ name: 'Ada' }, [surfaceField()])
@@ -747,6 +970,270 @@ function editorWithFooter(...extras) {
     })
     return editor
 }
+
+test('a footer confirmation validates the live draft, keeps newer edits and replaces itself with an independent sibling', async (context) => {
+    const action = 'editor.modalFooter.check'
+    const check = confirmedButton(
+        action,
+        {
+            label: 'Check draft',
+            action: { method: 'action', writing: true },
+            validateParentForm: true,
+        },
+        {
+            props: {
+                heading: 'Check name?',
+                submitActionLabel: 'Proceed',
+                cancelActionLabel: 'Back',
+            },
+        },
+    )
+    check.expressions = {
+        disabled: { eq: [{ state: 'name' }, { value: 'Locked' }] },
+    }
+    const editor = editorWithFooter(
+        {
+            type: 'footer-action',
+            key: 'footer.check',
+            props: { form: 'editor', action },
+        },
+        reviewAction('footer.review'),
+    )
+    const schema = editor.surfaces.modal.content.schema[0].schema
+    schema.push({
+        type: 'slot',
+        key: 'editor.modalFooter',
+        props: { slot: 'modalFooter' },
+        schema: [check],
+    })
+    const calls = []
+    const held = Promise.withResolvers()
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            const {
+                arguments: { request },
+            } = route.request().postDataJSON()
+            calls.push(request)
+            if (request.state.name === 'Slow') await held.promise
+            const result =
+                request.component === 'footer.review'
+                    ? { result: null }
+                    : request.method === 'action'
+                      ? {
+                            result: true,
+                            schema,
+                            state: { name: 'Reviewed' },
+                            replacement: { action: 'review' },
+                        }
+                      : request.state.name
+                        ? { result: null, schema, errors: {} }
+                        : {
+                              result: null,
+                              schema,
+                              errors: { name: 'Enter a name.' },
+                              outcome: 'halt',
+                          }
+            await route.fulfill({ json: { result } })
+        },
+        { inForm: false, strict: true, component: editor },
+    )
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    await addTheme(page)
+    await button('Edit').click()
+    const field = page.getByRole('textbox')
+    const trigger = button('Check draft')
+    await field.fill('Locked')
+    await expect(trigger).toBeDisabled()
+    await field.fill('')
+    await trigger.click()
+    await expect(field).toBeFocused()
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await field.fill('Slow')
+    await trigger.click()
+    await expect.poll(() => calls.length).toBe(2)
+    await field.fill('Grace')
+    held.resolve()
+    await expect(trigger).toBeEnabled()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await trigger.click()
+    await button('Back').click()
+    await expect(trigger).toBeFocused()
+    await expect(field).toHaveValue('Grace')
+    await expect(field).not.toHaveAttribute('aria-invalid', 'true')
+    await trigger.click()
+    await button('Proceed').click()
+    await button('Publish').click()
+    await expect(field).toHaveValue('Reviewed')
+    assert.deepEqual(
+        calls.map(({ component, method, state }) => [
+            component,
+            method,
+            state.name,
+        ]),
+        [
+            [action, 'validateParentForm', ''],
+            [action, 'validateParentForm', 'Slow'],
+            [action, 'validateParentForm', 'Grace'],
+            [action, 'validateParentForm', 'Grace'],
+            [action, 'action', 'Grace'],
+            ['footer.review', 'action', undefined],
+        ],
+    )
+})
+
+function reviewAction(key) {
+    return confirmedButton(
+        key,
+        {
+            label: 'Review',
+            trigger: false,
+            arguments: { source: 'draft', record: 1 },
+            action: { method: 'action', writing: true },
+        },
+        {
+            props: {
+                heading: 'Publish now?',
+                submitActionLabel: 'Publish',
+                cancelActionLabel: 'Not yet',
+            },
+        },
+    )
+}
+
+for (const cancelParentActions of [false, true]) {
+    test(`replacing a footer confirmation opens a triggerless sibling ${cancelParentActions ? 'of the cancelled parent' : 'inside the dirty editor'}`, async (context) => {
+        const create = confirmedButton(
+            'footer.create',
+            {
+                label: 'Create',
+                action: { method: 'action', writing: true },
+                ...(cancelParentActions && { cancelParentActions }),
+            },
+            {
+                props: {
+                    heading: 'Create post?',
+                    submitActionLabel: 'Create post',
+                    cancelActionLabel: 'Back',
+                },
+            },
+        )
+        const editor = editorWithFooter(create, reviewAction('footer.review'))
+        const calls = []
+        const page = await renderRepeater(
+            context,
+            (route) => {
+                const request = route.request().postDataJSON()
+                const nested = request.method === 'surface'
+                calls.push(nested ? request.arguments.request : request)
+                const response =
+                    calls.length === 1
+                        ? {
+                              result: 42,
+                              replacement: {
+                                  action: 'review',
+                                  arguments: { record: 42 },
+                              },
+                          }
+                        : { result: true }
+                return route.fulfill({
+                    json: nested ? { result: response } : response,
+                })
+            },
+            {
+                inForm: false,
+                strict: true,
+                component: {
+                    type: 'section',
+                    props: { heading: 'Drafts' },
+                    schema: [editor, reviewAction('settings.review')],
+                },
+            },
+        )
+        const button = (name) => page.getByRole('button', { name, exact: true })
+        await addTheme(page)
+        await button('Edit').click()
+        await page.getByRole('textbox').fill('Keep this draft')
+        await expect(button('Review')).toHaveCount(0)
+        await button('Create').click()
+        await button('Create post').click()
+        await expect(button('Not yet')).toBeFocused()
+        await expect(
+            page.getByRole('alertdialog', { includeHidden: true }),
+        ).toHaveCount(1)
+        assert.equal(calls.length, 1)
+        if (!cancelParentActions) await assertAccessible(page)
+        await button('Publish').click()
+        await expect(
+            button(cancelParentActions ? 'Edit' : 'Create'),
+        ).toBeFocused()
+        if (!cancelParentActions)
+            await expect(page.getByRole('textbox')).toHaveValue(
+                'Keep this draft',
+            )
+        assert.deepEqual(
+            calls.map(({ component }) => component),
+            [
+                'footer.create',
+                cancelParentActions ? 'settings.review' : 'footer.review',
+            ],
+        )
+        assert.deepEqual(calls[1].arguments, { source: 'draft', record: 42 })
+    })
+}
+
+test('a direct replacement uses the current row and never runs an unavailable destination', async (context) => {
+    const calls = []
+    const members = repeater(['ada', 'grace'])
+    members.props.itemIdentity = 'id'
+    for (const row of members.schema)
+        row.schema.push(reviewAction(`${row.key}.review`))
+    const start = {
+        type: 'button',
+        key: 'settings.members.ada.start',
+        props: { label: 'Start', action: { method: 'action', writing: true } },
+    }
+    members.schema[0].schema.push(start)
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            calls.push([request.component, request.arguments.identity])
+            return route.fulfill({
+                json: {
+                    result: null,
+                    replacement: {
+                        action: calls.length === 1 ? 'review' : 'start',
+                        arguments: request.arguments,
+                    },
+                },
+            })
+        },
+        {
+            component: members,
+            state: {
+                members: ['ada', 'grace'],
+                'members.ada.id': { team: 7, id: 42 },
+                'members.grace.id': 17,
+                'members.ada.name': 'Ada',
+                'members.grace.name': 'Grace',
+            },
+        },
+    )
+    const startButton = page.getByRole('button', { name: 'Start' })
+    await startButton.click()
+    await page.getByRole('button', { name: 'Publish' }).click()
+    await expect(
+        page.getByText('The next action is unavailable.').first(),
+    ).toBeVisible()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await expect(startButton).toBeFocused()
+    assert.deepEqual(calls, [
+        ['settings.members.ada.start', { team: 7, id: 42 }],
+        ['settings.members.ada.review', { team: 7, id: 42 }],
+    ])
+})
 
 test('a successful footer delete cancels the dirty editor without submitting it, but dismissal and failure preserve it', async (context) => {
     const requests = []
@@ -807,6 +1294,72 @@ test('a successful footer delete cancels the dirty editor without submitting it,
     }
 })
 
+test('a delayed direct response cannot replace a newer draft or open a disabled dialog', async (context) => {
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const rename = modalButton('rename', { label: 'Rename' })
+    rename.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [
+        surfaceField(),
+    ])
+    const blocked = reviewAction('blocked')
+    blocked.props.disabled = true
+    let calls = 0
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            await release.promise
+            return route.fulfill({
+                json: {
+                    result: true,
+                    replacement: {
+                        action: ++calls === 1 ? 'review' : 'blocked',
+                    },
+                },
+            })
+        },
+        {
+            inForm: false,
+            component: {
+                type: 'section',
+                props: { heading: 'Actions' },
+                schema: [
+                    {
+                        type: 'button',
+                        key: 'check',
+                        props: {
+                            label: 'Check',
+                            action: { method: 'action', writing: false },
+                        },
+                    },
+                    rename,
+                    reviewAction('review'),
+                    blocked,
+                ],
+            },
+        },
+    )
+    const check = page.getByRole('button', {
+        name: 'Check',
+        includeHidden: true,
+    })
+    await check.click()
+    await expect(check).toBeDisabled()
+    await page.getByRole('button', { name: 'Rename' }).click()
+    const draft = page.getByRole('textbox')
+    await draft.fill('Grace')
+    release.resolve()
+    await expect(check).toBeEnabled()
+    await expect(draft).toHaveValue('Grace')
+    await page.keyboard.press('Escape')
+    await expect(draft).toHaveCount(0)
+    await check.click()
+    await expect(
+        page.getByText('The next action is unavailable.').first(),
+    ).toBeVisible()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    assert.equal(calls, 2)
+})
+
 test('a direct footer action cannot cancel a sibling draft opened after its request started', async (context) => {
     const release = Promise.withResolvers()
     context.after(() => release.resolve())
@@ -851,6 +1404,195 @@ test('a direct footer action cannot cancel a sibling draft opened after its requ
     await expect(button('Rename')).toBeFocused()
     await button('Archive').click()
     await expect(button('Edit')).toBeFocused()
+})
+
+for (const confirmation of [true, false]) {
+    test(`a pending ${confirmation ? 'confirmation' : 'editor'} cannot cancel a newer sibling draft on success`, async (context) => {
+        const release = Promise.withResolvers()
+        context.after(() => release.resolve())
+        const rename = modalButton('footer.rename', { label: 'Rename' })
+        rename.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [
+            surfaceField(),
+        ])
+        const archive = confirmation
+            ? confirmedButton(
+                  'footer.archive',
+                  {
+                      label: 'Archive',
+                      action: { method: 'action', writing: true },
+                  },
+                  {
+                      props: {
+                          heading: 'Archive?',
+                          submitActionLabel: 'Apply',
+                      },
+                  },
+              )
+            : modalButton('footer.archive', { label: 'Archive' })
+        archive.props.cancelParentActions = true
+        if (!confirmation) archive.surfaces.modal.content = surfaceContent()
+        const page = await renderRepeater(
+            context,
+            async (route) => {
+                await release.promise
+                return route.fulfill({
+                    json: {
+                        result: {
+                            result: confirmation
+                                ? true
+                                : {
+                                      result: true,
+                                      submitted: { state: {}, schema: [] },
+                                      completion: { close: true },
+                                  },
+                        },
+                    },
+                })
+            },
+            { inForm: false, component: editorWithFooter(archive, rename) },
+        )
+        const button = (name) => page.getByRole('button', { name, exact: true })
+        await button('Edit').click()
+        await button('Archive').click()
+        const dialog = page.getByRole(confirmation ? 'alertdialog' : 'dialog', {
+            name: /Archive/,
+            includeHidden: true,
+        })
+        const pending = page.waitForRequest(
+            (request) => request.method() === 'POST',
+        )
+        await dialog.getByRole('button', { name: 'Apply' }).click()
+        await pending
+        await page.evaluate(() =>
+            window.dispatchEvent(
+                new CustomEvent('filament:open-action', {
+                    cancelable: true,
+                    detail: { key: 'footer.rename' },
+                }),
+            ),
+        )
+        const draft = page
+            .getByRole('dialog', { name: 'Rename' })
+            .getByRole('textbox')
+        await draft.fill('New draft')
+        release.resolve()
+        await expect(dialog).toHaveCount(0)
+        await expect(draft).toHaveValue('New draft')
+        await page.keyboard.press('Escape')
+        await expect(button('Archive')).toBeVisible()
+    })
+}
+
+test('a queued confirmation that removes itself respects the refreshed stay-open setting', async (context) => {
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const archive = confirmedButton(
+        'editor.archive',
+        {
+            label: 'Archive',
+            action: { method: 'action', writing: true },
+            cancelParentActions: true,
+        },
+        {
+            props: { heading: 'Archive?', submitActionLabel: 'Proceed' },
+        },
+    )
+    const field = surfaceField()
+    field.props.live = { debounce: 0 }
+    const editor = modalButton('edit')
+    editor.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [
+        field,
+        archive,
+    ])
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            const request = route.request().postDataJSON().arguments.request
+            if (request.method === 'afterStateUpdated') {
+                await release.promise
+                archive.surfaces.modal.closeAfterSubmit = false
+                return route.fulfill({
+                    json: {
+                        result: { result: null, schema: [field, archive] },
+                    },
+                })
+            }
+            return route.fulfill({
+                json: { result: { result: true, schema: [field] } },
+            })
+        },
+        { inForm: false, component: editor },
+    )
+    await page.getByRole('button', { name: 'Edit' }).click()
+    const draft = page.getByRole('textbox')
+    const pending = page.waitForRequest(
+        (request) => request.method() === 'POST',
+    )
+    await draft.fill('New draft')
+    await pending
+    await page.getByRole('button', { name: 'Archive' }).click()
+    const proceed = page.getByRole('button', { name: 'Proceed' })
+    await proceed.click()
+    await expect(proceed).toBeDisabled()
+    release.resolve()
+    await expect(
+        page.getByRole('alertdialog', { includeHidden: true }),
+    ).toHaveCount(0)
+    await expect(draft).toHaveValue('New draft')
+    await expect(page.getByRole('button', { name: 'Archive' })).toHaveCount(0)
+})
+
+test('an editor waiting to close after a footer action refuses new drafts until its live update settles', async (context) => {
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const archive = {
+        type: 'button',
+        key: 'footer.archive',
+        props: {
+            label: 'Archive',
+            action: { method: 'action', writing: true },
+            cancelParentActions: true,
+        },
+    }
+    const editor = editorWithFooter(archive)
+    const body = editor.surfaces.modal.content.schema[0].schema
+    body[0].props.live = { debounce: 0 }
+    const rename = modalButton('editor.rename', { label: 'Rename' })
+    rename.surfaces.modal.content = surfaceContent()
+    body.push(rename)
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            if (
+                route.request().postDataJSON().arguments.request.method ===
+                'afterStateUpdated'
+            )
+                await release.promise
+            return route.fulfill({ json: { result: { result: true } } })
+        },
+        { inForm: false, component: editor },
+    )
+    const edit = page.getByRole('button', { name: 'Edit', exact: true })
+    await edit.click()
+    const pending = page.waitForRequest(
+        (request) => request.method() === 'POST',
+    )
+    await page.getByRole('textbox').fill('Grace')
+    await pending
+    await page.getByRole('button', { name: 'Archive' }).click()
+    await expect(page.getByRole('textbox')).toBeDisabled()
+    const accepted = await page.evaluate(
+        () =>
+            !window.dispatchEvent(
+                new CustomEvent('filament:open-action', {
+                    cancelable: true,
+                    detail: { key: 'editor.rename' },
+                }),
+            ),
+    )
+    assert.equal(accepted, false)
+    release.resolve()
+    await expect(edit).toBeFocused()
 })
 
 test('dismissal cancels through the nearest named action only, and an unknown success target cancels nothing', async (context) => {

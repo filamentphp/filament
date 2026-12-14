@@ -5,7 +5,10 @@ use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::{CustomComponent, Method, MethodMode, Modal, Schema, SchemaLayout};
+use super::{
+    Component, CustomComponent, Inner, Method, MethodMode, MethodResponse, Modal, ParentForm,
+    Schema, SchemaLayout,
+};
 use crate::expression::Operand;
 use crate::panel::MethodRequest;
 use crate::props::Prop;
@@ -69,11 +72,13 @@ impl Surfaces {
             }
             modal.validate_footer()?;
             if startup {
-                let schema = Surface::content(
+                let tree = Box::pin(modal.surface.tree(
                     modal.surface.schema.value().cloned().unwrap_or_default(),
                     modal.footer_schema(),
-                );
-                let problems = Box::pin(Page::new(name).schema(schema).problems()).await?;
+                    Mode::Static,
+                ))
+                .await?;
+                let problems = Box::pin(Page::tree_problems(&tree)).await?;
                 if !problems.is_empty() {
                     return Err(laravel::Error::msg(format!(
                         "surface `{name}`{}",
@@ -143,7 +148,10 @@ impl Surfaces {
                     };
                     let owner = context.with_arguments(mount);
                     if prepare {
-                        return surface.prepare(&owner, modal.footer_schema()).await;
+                        return surface
+                            .prepare(&owner, modal.footer_schema())
+                            .await
+                            .map(Into::into);
                     }
                     let request = arguments
                         .remove("request")
@@ -164,6 +172,7 @@ impl Surfaces {
                     };
                     Page::dispatch(&tree, mounted, request, dispatch)
                         .await?
+                        .map(Into::into)
                         .ok_or_else(|| laravel::abort(404))
                 })
             }),
@@ -190,12 +199,108 @@ impl Surface {
             .is_none_or(|schema| !schema.components.is_empty())
     }
 
-    fn content(mut schema: Schema, actions: Schema) -> Schema {
+    fn footer_target<'a>(&'a self, node: &'a CustomComponent) -> Option<&'a String> {
+        match &node.parent_form {
+            Some(ParentForm::Inherit(true)) => self.apply.as_ref().map(|(key, _)| key),
+            Some(ParentForm::Named(key)) => Some(key),
+            _ => None,
+        }
+    }
+
+    fn validate_action_owners(&self, tree: &Tree) -> laravel::Result<()> {
+        let footer = tree.index_of("footer");
+        for (index, entry) in tree.entries.iter().enumerate() {
+            let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+            else {
+                continue;
+            };
+            if !node.methods.values().any(|method| method.validate_parent) {
+                continue;
+            }
+            // Fixed declarations are checked before projection, so a bound footer root
+            // also supplies a form for every action in its group.
+            let owned = tree.with_ancestors(index).into_iter().any(|index| {
+                let ancestor = &tree.entries[index];
+                ancestor.form().is_some()
+                    || ancestor.parent == footer
+                        && matches!(ancestor.component.as_ref().map(|component| &*component.0),
+                        Some(Inner::Node(root)) if self.footer_target(root).is_some())
+            });
+            if !owned {
+                return Err(laravel::Error::msg(
+                    "validate_parent_form() requires a surrounding form",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    async fn tree(
+        &self,
+        mut schema: Schema,
+        mut actions: Schema,
+        mode: Mode<'_>,
+    ) -> laravel::Result<Tree> {
+        let mut bound: BTreeMap<String, Vec<Component>> = BTreeMap::new();
+        for component in Arc::make_mut(&mut actions.components) {
+            let Inner::Node(node) = &*component.0 else {
+                continue;
+            };
+            let (Some(form), Some(name)) = (self.footer_target(node), &node.key) else {
+                continue;
+            };
+            bound
+                .entry(form.clone())
+                .or_default()
+                .push(component.clone());
+            // At startup walk the real declarations even if a callback supplies the form.
+            if matches!(mode, Mode::Live { .. }) {
+                *component = CustomComponent::new(
+                    "footer-action",
+                    json!({"form":form, "action":format!("{form}.modalFooter.{name}")}),
+                )
+                .key(name)
+                .column_span(node.column_span.clone())
+                .into();
+            }
+        }
         let footer = CustomComponent::new("slot", json!({"slot":"footer"}))
             .key("footer")
             .schema(actions);
         Arc::make_mut(&mut schema.components).push(footer.into());
-        schema
+        let mut tree = tree::resolve(&schema.components, &[], &[], mode).await?;
+        self.validate_action_owners(&tree)?;
+
+        for (key, children) in bound {
+            let index = tree.index_of(&key);
+            if matches!(mode, Mode::Static)
+                && index.is_none()
+                && !key.is_empty()
+                && (self.schema.value().is_none() || tree.may_be_dynamic(&key))
+            {
+                continue;
+            }
+            if tree.index_of(&format!("{key}.modalFooter")).is_some() {
+                return Err(laravel::Error::msg(format!(
+                    "form `{key}` reserves the modalFooter key for footer actions"
+                )));
+            }
+
+            // The same declaration can be reused by other surfaces and requests.
+            let Some(Inner::Form(form)) = index
+                .and_then(|index| tree.entries[index].component.as_mut())
+                .map(|component| Arc::make_mut(&mut component.0))
+            else {
+                return Err(laravel::Error::msg(format!(
+                    "parent_form() must address a local form `{key}`"
+                )));
+            };
+            let slot = CustomComponent::new("slot", json!({"slot":"modalFooter"}))
+                .key("modalFooter")
+                .schema(children);
+            Arc::make_mut(&mut form.schema.components).push(slot.into());
+        }
+        Ok(tree)
     }
 
     async fn resolve(
@@ -204,19 +309,20 @@ impl Surface {
         mounted: &mut Context,
         footer: Schema,
     ) -> laravel::Result<(Tree, SchemaLayout)> {
-        let schema = Self::content(self.schema.resolve(owner).await?, footer);
-        let tree = tree::resolve(
-            &schema.components,
-            &[],
-            &[],
-            Mode::Live {
-                context: mounted,
-                state: mounted.state(),
-                discover_hidden_schemas: false,
-                schemas_hidden: false,
-            },
-        )
-        .await?;
+        let schema = self.schema.resolve(owner).await?;
+        let layout = schema.layout.clone();
+        let tree = self
+            .tree(
+                schema,
+                footer,
+                Mode::Live {
+                    context: mounted,
+                    state: mounted.state(),
+                    discover_hidden_schemas: false,
+                    schemas_hidden: false,
+                },
+            )
+            .await?;
         if tree.fields().next().is_some() {
             return Err(laravel::Error::msg(
                 "surface fields must belong to an explicit form",
@@ -248,7 +354,7 @@ impl Surface {
             Arc::make_mut(&mut mounted.fill_paths)
                 .insert(key.clone(), fields.keys().cloned().collect());
         }
-        Ok((tree, schema.layout))
+        Ok((tree, layout))
     }
 
     pub(super) async fn prepare(&self, owner: &Context, footer: Schema) -> laravel::Result<Value> {
@@ -355,7 +461,7 @@ impl Dispatch<'_> {
         self,
         values: Map<String, Value>,
         result: Value,
-    ) -> laravel::Result<Value> {
+    ) -> laravel::Result<MethodResponse> {
         match self {
             Self::Mounted {
                 mode: MethodMode::Apply,
@@ -365,8 +471,8 @@ impl Dispatch<'_> {
                 let (_, apply) = surface.apply.as_ref().ok_or_else(|| laravel::abort(403))?;
                 apply.call(owner.with_result(result), values).await
             }
-            Self::Page => Ok(Value::Null),
-            Self::Mounted { .. } => Ok(result),
+            Self::Page => Ok(Value::Null.into()),
+            Self::Mounted { .. } => Ok(result.into()),
         }
     }
 }

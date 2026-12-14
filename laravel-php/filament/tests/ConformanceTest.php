@@ -1547,13 +1547,24 @@ class ConformanceFixture
                         ->width('lg')->alignment('center')->slideOverPosition('start')
                         ->stickyHeader()->stickyFooter()->closeButton(false)->closeByClickingAway(false)
                         ->closeByEscaping(false)->autofocus(false)->icon('pencil')->eyebrow('Settings')
-                        ->footer([Action::make('apply')->submit(), Action::make('cancel')->close()]))
-                    ->schema([
-                        TextInput::make('title')->required()->label(static function (Context $context): string {
-                            abort_if($context->get('title') === 'Unrenderable', 403);
+                        ->footer([
+                            Action::make('apply')->submit(),
+                            Action::make('cancel')->close(),
+                            Action::make('review')->requiresConfirmation()->validateParentForm()->action(static function (Context $context, array $parentData): string {
+                                $context->set('title', 'Reviewed');
 
-                            return 'Title';
-                        }),
+                                return $parentData['title'];
+                            }),
+                            Action::make('independent')->parentForm(false)->action(static fn (): bool => true),
+                        ]))
+                    ->schema([
+                        Section::make('Details')->schema([
+                            TextInput::make('title')->required()->label(static function (Context $context): string {
+                                abort_if($context->get('title') === 'Unrenderable', 403);
+
+                                return 'Title';
+                            }),
+                        ])->afterStateUpdated(static fn (Context $context) => $context->set('title', ltrim($context->getString('title'), '#'))),
                         Action::make('rename')->schema([TextInput::make('title')->required()])
                             ->action(static function (Context $context, array $data, array $arguments): array {
                                 $previous = $context->get('title');
@@ -1592,6 +1603,10 @@ class ConformanceFixture
                                     if (! array_key_exists('format', $arguments)) {
                                         $context->set('title', 'Discarded');
                                         $action->halt();
+                                    }
+
+                                    if ($arguments['format'] === 'review') {
+                                        $action->replace('preview', ['format' => 'csv']);
                                     }
 
                                     return $arguments['format'];

@@ -151,7 +151,7 @@ Buttons share `label`, `presentation` (`button`, `link` or `icon`), optional `ic
 
 For a simple operation, `requiresConfirmation: false` skips the dialog and runs the operation directly. An expression can change this decision as the user edits the draft. Omit the prop to always open a configured surface. The backends omit it for actions with a body schema or a primary form, so a condition cannot bypass input or validation.
 
-Opening and cancelling a prepared confirmation make no request. Agreeing runs the configured operation through the form's write queue when inside a form, without submitting it. Item controls also send the captured record selector as `arguments.identity`; Laravel PHP rejects it if pending hooks replace the target before the default operation. This selector is not authorization. A failed or refused default operation stays open with an error. The default configured repeater actions return a boolean indicating whether they applied a change; custom actions may complete without changing the list. The dialog blocks duplicate confirmation and dismissal while the request is pending.
+Opening a prepared confirmation makes no request unless the action requires parent validation. Cancelling makes no request. Agreeing runs the configured operation through the form's write queue when inside a form, without submitting it. Item controls also send the captured record selector as `arguments.identity`; Laravel PHP rejects it if pending hooks replace the target before the default operation. This selector is not authorization. A failed or refused default operation stays open with an error. The default configured repeater actions return a boolean indicating whether they applied a change; custom actions may complete without changing the list. The dialog blocks duplicate confirmation and dismissal while the request is pending.
 
 Schema actions use the same [theme colors](06-colors.md) as `Button`. An explicit `color` also sets the default confirm or apply button's color when you open a modal. Cancel stays neutral. Set colors on custom footer actions individually.
 
@@ -216,6 +216,14 @@ export function Invite() {
 
 With `openFromUrl` enabled, visiting `?action=tools.invite` opens the page action's dialog. Keep the preparation callback read-only. Treat all arguments as browser input, resolve records on the server and check access before returning data or writing. A submitter can override arguments for its submission without changing later submissions.
 
+### Replacing an action after success
+
+A successful action can return `replacement: { action: 'review', arguments: { record: 42 } }` beside its `result`. For `applySurface`, these belong to the completed inner response. Filament looks up the key relative to the action's owner in the updated schema. It merges the supplied arguments over the next dialog's defaults and opens it without running its handler. Set `trigger: false` to register a dialog without rendering its button. Unlike a hidden action, it remains available to `openAction()` and replacements.
+
+A nested replacement keeps its parent draft. If the action cancels parents on success, Filament looks for the next action beside the outermost cancelled parent instead. A replacement takes precedence over a success redirect. Validation errors, `halt`, `cancel` and repeat submissions prevent replacement. A missing, disabled or direct target cannot open and never runs automatically.
+
+### Configuring triggers
+
 `keyBindings` uses UI SDK shortcut syntax, such as `mod+enter`. A custom trigger can supply `id`, `class`, `title`, `aria-describedby` and non-reserved `data-*` attributes through `extraAttributes`. `postToUrl` submits a native same-origin form. When the application uses a form CSRF token, expose it in a `csrf-token` meta tag. A regular URL renders a link unless an operation must run first.
 
 ### Routing descendant operations
@@ -239,7 +247,9 @@ When a modal form hides its built-in submit button, pressing Enter in a single-l
 
 All three implementations render a named `Action` through the `button` renderer. An action form sets `applyForm`; the server exposes the handler only through validation. In a footer, `submit: 'editor'` targets that exact local form. `submit: true` submits `applyForm` if configured, otherwise it runs the opening operation. It never chooses an adjacent form by position. `close: true` requests local dismissal. The default footer is Cancel and Confirm for an opening operation, Cancel and Apply with a primary form, otherwise Close. Default labels resolve in the owner's state scope. Custom footer actions have surface-local scopes.
 
-Body or footer actions outside an explicit form can run server operations, but have no editable form state and do not rerender other content. Use a targeted submit to validate or apply an editor draft; a footer action does not implicitly inherit the editor's `Get` or `Set` scope.
+Direct footer actions and groups use the primary form unless you select a different local form or opt out. Without a primary form, there is no implicit draft. A `footer-action` node marks the position of a control owned by the form's `modalFooter` slot. Its expressions, requests and nested surfaces use the form's current draft. Keep using `footer.<name>` for `openAction()` and `data-fi-action`, even when the form owns the action.
+
+With `validateParentForm: true`, opening the action queues a `validateParentForm` write with the current changes. The parent displays any errors without opening the child. The server validates again when the action runs. Neither validation submits the parent. Other preloaded confirmations still open locally.
 
 The server sends the footer as a `footer` slot, including the defaults. `modalLabel: 'cancel'` or `'submit'` selects the corresponding owner-scoped label. An explicitly customized label uses the action's own scope. The standard `footer.submit` inherits the opening action's color unless you override it. An extra footer action can open another modal without submitting the parent.
 

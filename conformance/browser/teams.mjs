@@ -27,6 +27,7 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         await page.goto(url.href)
         const tools = button(page, 'Team tools')
         await tools.click()
+        await expect(page.getByRole('menuitem')).toHaveCount(2)
         await page.getByRole('menuitem', { name: 'More' }).press('ArrowRight')
         const guide = page.getByRole('menuitem', { name: 'Team guide' })
         await expect(guide).toHaveAttribute('target', '_blank')
@@ -37,6 +38,15 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
             exact: true,
         })
         const email = dialog.getByRole('textbox', { name: 'Email' })
+        const preview = page.getByRole('dialog', { name: 'Invitation preview' })
+        await expect(email).toBeVisible()
+        const preparations = []
+        page.on('request', (request) => {
+            if (request.method() !== 'POST') return
+            const body = request.postDataJSON()
+            if (body.method === 'prepareSurface')
+                preparations.push(body.component)
+        })
         const another = button(dialog, 'Invite and add another')
         await another.click()
         await expect(email).toHaveAttribute('aria-invalid', 'true')
@@ -58,12 +68,18 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         ).toBeVisible()
         await email.fill('grace@example.com')
         await expect(button(dialog, 'Invite')).toBeEnabled()
+        expect(preparations).toEqual([])
         const second = nextInvitation()
         await email.press('Enter')
         expect(
             (await second).postDataJSON().arguments.request.state.email,
         ).toBe('grace@example.com')
         await expect(dialog).toBeHidden()
+        await expect(preview).toContainText('Prepared for grace@example.com')
+        await expect(preview.locator('svg path').first()).toBeVisible()
+        expect(preparations).toEqual(['shortcuts.tools.review'])
+        await page.keyboard.press('Escape')
+        await expect(preview).toBeHidden()
         await expect(tools).toBeFocused()
         await button(page, 'Help').hover()
         await expect(page.getByRole('tooltip')).toHaveText('View team help')
@@ -127,9 +143,16 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
             name: 'Edit member',
             exact: true,
         })
+        await memberNames(editor).fill('Ada Byron')
         await button(editor, 'Edit name separately').click()
         const nested = page.getByRole('dialog', { name: 'Edit member name' })
-        await expect(memberNames(nested)).toHaveValue('Ada Lovelace')
+        await expect(memberNames(nested)).toHaveValue('Ada Byron')
+        await memberNames(nested).fill('Discard this name')
+        await button(nested, 'Cancel').click()
+        await expect(nested).toBeHidden()
+        await expect(memberNames(editor)).toHaveValue('Ada Byron')
+        await button(editor, 'Edit name separately').click()
+        await expect(memberNames(nested)).toHaveValue('Ada Byron')
         await memberNames(nested).fill('')
         const rejected = page.waitForResponse(
             (response) =>
@@ -145,6 +168,7 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         await expect(nested.getByRole('alert')).toHaveText(/\S/)
         await memberNames(nested).fill('Ada')
         await button(nested, 'Apply name').click()
+        await expect(nested).toBeHidden()
         await expect(memberNames(editor)).toHaveValue('Ada')
         await button(editor, 'Apply').click()
         await expectOrder('Ada')

@@ -20,3 +20,24 @@ func TestSavingTeamsAndResettingTheDemoOnlyChangesThisSession(t *testing.T) {
 	client.PostJSON(page, map[string]any{"component": "reset-teams", "method": "action"}).AssertOK()
 	client.Get(page).AssertProp(teams, []string{"0"})
 }
+
+func TestTeamsPreviewsTheSubmittedInvitationEmail(t *testing.T) {
+	const page = "/admin/teams"
+	const review = "page.schema.0.schema.1.schema.0.schema.1."
+	client := tests.New(t)
+	client.Get(page).AssertOK().AssertProp(review+"key", "shortcuts.tools.review").AssertProp(review+"props.trigger", false).
+		AssertProp(review+"surfaces.modal.props.heading", "Invitation preview").AssertPropMissing(review + "surfaces.modal.content")
+	client.PostJSON(page, map[string]any{
+		"component": "shortcuts.tools.invite", "method": "applySurface",
+		"arguments": map[string]any{
+			"surface": "modal", "key": "modal", "mount": map[string]any{"email": "original@example.com"},
+			"request": map[string]any{
+				"component": "form", "method": "submit", "arguments": map[string]any{}, "state": map[string]any{"email": "ada@example.com"},
+			},
+		},
+	}).AssertOK().AssertJSONPath("result.replacement.action", "review").AssertJSONPath("result.replacement.arguments.email", "ada@example.com")
+	client.PostJSON(page, map[string]any{
+		"component": "shortcuts.tools.review", "method": "prepareSurface",
+		"arguments": map[string]any{"surface": "modal", "mount": map[string]any{"email": "ada@example.com"}},
+	}).AssertOK().AssertJSONPath("result.schema.0.props.content", "Prepared for ada@example.com")
+}

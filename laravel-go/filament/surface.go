@@ -69,11 +69,17 @@ type surfaceContent struct {
 	Fill         map[string]map[string]*expressionNode `json:"fill,omitempty"`
 }
 
-func (m *Modal) components(schema *Schema, owner *Context) []Component {
-	footer := &slot{name: "footer"}
-	footer.ComponentBase = NewComponentBase(footer)
-	footer.Key("footer").Schema(m.footerSchema())
+type footerActionReference struct {
+	ComponentBase[*footerActionReference]
+	form string
+}
 
+func (r *footerActionReference) Node() Node {
+	return Node{Type: "footer-action", Props: map[string]any{"form": r.form, "action": r.form + ".modalFooter." + r.key}}
+}
+
+func (m *Modal) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree, error) {
+	components := schema.children()
 	if action := m.actionForm; action != nil {
 		form := NewForm("form").Schema(action.actionSchema).SubmitActionLabel("")
 		if action.fillUsing != nil && owner != nil {
@@ -81,11 +87,67 @@ func (m *Modal) components(schema *Schema, owner *Context) []Component {
 				return action.fillUsing(newContext(owner, owner.State))
 			})
 		}
-
-		return []Component{form, footer}
+		components = []Component{form}
 	}
 
-	return append(slices.Clip(schema.children()), footer)
+	// Leave only references in the footer so each action is resolved, rendered
+	// and called exclusively in its form's state and subject scope.
+	footer := m.footerSchema()
+	bound := map[string][]Component{}
+	for index, component := range footer.components {
+		action, ok := component.(FooterAction)
+		if !ok {
+			continue
+		}
+		key := action.footerForm(m.applyForm)
+		if key == "" {
+			continue
+		}
+		bound[key] = append(bound[key], action)
+		reference := &footerActionReference{form: key}
+		reference.ComponentBase = NewComponentBase(reference)
+		reference.columnSpan = action.componentBase().columnSpan
+		footer.components[index] = reference.Key(action.componentBase().key)
+	}
+	components = append(slices.Clip(components), modalSlot("footer", footer))
+	resolved, err := resolveTree(components, nil, mode)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(bound)) {
+		index := resolved.indexOf(key)
+		if index < 0 && !mode.live && (m.schema.dynamic() || resolved.mayBeDynamic(key)) {
+			// Check the fixed actions at startup without calling a dynamic body.
+			index = resolved.push(entry{component: NewForm(key), key: key, parent: -1})
+		}
+		if index < 0 || resolved.entries[index].form() == nil {
+			return nil, fmt.Errorf("filament: ParentForm must address a local form: %q", key)
+		}
+		projected := modalSlot("modalFooter", NewSchema(bound[key]))
+		form := *resolved.entries[index].form()
+		form.schema = append(slices.Clip(form.schema), projected)
+		resolved.entries[index].component = &form
+		// Live trees enter each form separately, but startup has already walked it.
+		if !mode.live {
+			if err := resolved.walk([]Component{projected}, levels(key), nil, index, mode); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if !mode.live && len(bound) > 0 {
+		resolved.index()
+	}
+
+	return resolved, nil
+}
+
+// Unlike a component slot, a modal slot namespaces keys but not state paths.
+func modalSlot(name string, schema *Schema) *slot {
+	child := &slot{name: name}
+	child.ComponentBase = NewComponentBase(child)
+
+	return child.Key(name).Schema(schema)
 }
 
 func (m *Modal) mount(ctx *Context, mount map[string]any) (*Context, *tree, schemaLayout, error) {
@@ -99,7 +161,7 @@ func (m *Modal) mount(ctx *Context, mount map[string]any) (*Context, *tree, sche
 	memoOf(local).request = ctx.Request()
 	memoOf(local).owner = ctx
 	local.mount = mount
-	resolved, err := resolveTree(m.components(schema, &owner), nil, resolveMode{live: true, ctx: local, state: local.State})
+	resolved, err := m.resolve(schema, &owner, resolveMode{live: true, ctx: local, state: local.State})
 	if err != nil {
 		return nil, nil, schemaLayout{}, err
 	}

@@ -7,10 +7,14 @@ use laravel::rate_limit::{self, Limit};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Component, CustomComponent, Method, Modal, NodeProps, Responsive, Schema, Span};
+use super::{
+    ActionGroupItem, Component, CustomComponent, Method, MethodMode, Modal, NodeProps, Responsive,
+    Schema, Span,
+};
 use crate::expression::Operand;
 use crate::forms::{Form, default_label, non_empty};
 use crate::props::{Prop, Props};
+use crate::tree::lock;
 use crate::{Color, Context};
 
 /// Button size or breakpoint at which a label appears.
@@ -67,28 +71,26 @@ impl Lifecycle {
                 let lifecycle = Arc::clone(&lifecycle);
                 let method = method.clone();
                 Box::pin(async move {
-                    let context = if validated {
+                    let mut context = if validated {
                         context
                     } else {
                         context.with_arguments(arguments.clone())
                     };
-                    if lifecycle.validate_parent && context.parent_data().is_none() {
-                        return Err(laravel::Error::msg(
-                            "validate_parent_form() requires a surrounding form",
-                        ));
-                    }
                     if let Some((key, limit)) = &lifecycle.limit {
                         rate_limit::attempt(&key.resolve(&context).await?, *limit).await??;
                     }
+                    let replacement = Arc::default();
+                    context.action_replacement = Some(Arc::clone(&replacement));
                     let execute = async {
                         if let Some(before) = &lifecycle.before {
                             before.call(context.clone(), Map::new()).await?;
                         }
-                        let result = method.call(context.clone(), arguments).await?;
+                        let mut response = method.call(context.clone(), arguments).await?;
                         if let Some(after) = &lifecycle.after {
                             after.call(context.clone(), Map::new()).await?;
                         }
-                        Ok(result)
+                        response.replacement = lock(&replacement).take();
+                        Ok(response)
                     };
                     #[cfg(feature = "database")]
                     if lifecycle.transaction {
@@ -129,6 +131,33 @@ impl From<&str> for ParentActions {
     }
 }
 
+/// The local form that owns an action or group in a modal footer.
+#[derive(Clone, Debug)]
+pub enum ParentForm {
+    /// Use the primary form when true, or stay independent when false.
+    Inherit(bool),
+    /// Use this exact local form key, including any layout prefix.
+    Named(String),
+}
+
+impl From<bool> for ParentForm {
+    fn from(inherit: bool) -> Self {
+        Self::Inherit(inherit)
+    }
+}
+
+impl From<String> for ParentForm {
+    fn from(key: String) -> Self {
+        Self::Named(key)
+    }
+}
+
+impl From<&str> for ParentForm {
+    fn from(key: &str) -> Self {
+        Self::Named(key.to_owned())
+    }
+}
+
 #[derive(Clone, Debug)]
 enum Operation {
     Call(Method, Option<&'static str>),
@@ -163,6 +192,7 @@ pub struct Action {
     icon: Prop<String>,
     color: Option<Prop<Color>>,
     presentation: Presentation,
+    trigger: bool,
     operation: Option<Operation>,
     schema: Option<Schema>,
     fill: Option<Fill>,
@@ -220,6 +250,7 @@ impl Action {
             icon: "".into(),
             color: None,
             presentation: Presentation::Button,
+            trigger: true,
             operation: None,
             schema: None,
             fill: None,
@@ -228,6 +259,7 @@ impl Action {
             cancel_parent_actions: ParentActions::All(false),
             cancel_parent_actions_on_close: ParentActions::All(false),
         }
+        .parent_form(true)
     }
 
     /// Sets public defaults sent back by the browser. Never trust their values.
@@ -266,7 +298,15 @@ impl Action {
         self
     }
 
-    /// Validates the owner form without submitting or saving it.
+    /// Selects the local form for this modal footer action, or `false` to stay independent.
+    /// Submit and close actions never inherit a form.
+    #[must_use]
+    pub fn parent_form(mut self, form: impl Into<ParentForm>) -> Self {
+        self.component.parent_form = Some(form.into());
+        self
+    }
+
+    /// Validates the owner before opening a modal and before execution, without saving it.
     #[must_use]
     pub fn validate_parent_form(mut self, enabled: bool) -> Self {
         self.lifecycle.validate_parent = enabled;
@@ -316,10 +356,6 @@ impl Action {
     pub(super) fn footer_key(mut self, key: &'static str) -> Self {
         self.component.key = Some(key.to_owned());
         self
-    }
-
-    pub(super) fn key(&self) -> Option<&str> {
-        self.component.key.as_deref()
     }
 
     /// Sets the button's span in its parent schema.
@@ -383,6 +419,13 @@ impl Action {
     #[must_use]
     pub fn icon_button(mut self) -> Self {
         self.presentation = Presentation::Icon;
+        self
+    }
+
+    /// Shows the dialog's trigger. Hiding it still allows another action to open the dialog.
+    #[must_use]
+    pub fn trigger(mut self, enabled: bool) -> Self {
+        self.trigger = enabled;
         self
     }
 
@@ -514,7 +557,10 @@ impl Action {
 
     /// Replaces the extra actions in the default footer.
     #[must_use]
-    pub fn extra_modal_footer_actions(self, actions: impl IntoIterator<Item = Action>) -> Self {
+    pub fn extra_modal_footer_actions(
+        self,
+        actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
+    ) -> Self {
         self.configure_modal(|modal| modal.extra_footer_actions(actions))
     }
 
@@ -612,8 +658,39 @@ impl Action {
         Ok(())
     }
 
-    fn configure(&mut self) -> Result<(), &'static str> {
+    fn configure(&mut self) -> Result<Props, &'static str> {
         self.validate()?;
+        let validate_parent = self.lifecycle.validate_parent;
+        self.configure_operation()?;
+        if matches!(
+            self.operation,
+            Some(Operation::Submit(_) | Operation::Close)
+        ) {
+            self.component.parent_form = None;
+        }
+
+        let mut props = Props::new();
+        if self.component.surfaces.has_modal() {
+            props = props.insert("surface", "modal");
+            if !self.trigger {
+                props = props.insert("trigger", false);
+            }
+            if validate_parent {
+                props = props.insert("validateParentForm", true);
+                self.component.methods.insert(
+                    "validateParentForm".to_owned(),
+                    Method {
+                        mode: MethodMode::Write,
+                        validate_parent: true,
+                        function: Arc::new(|_, _| Box::pin(async { Ok(Value::Null.into()) })),
+                    },
+                );
+            }
+        }
+        Ok(props)
+    }
+
+    fn configure_operation(&mut self) -> Result<(), &'static str> {
         if let Some(Operation::Call(method, _)) = &mut self.operation {
             *method = mem::take(&mut self.lifecycle).wrap(method.clone(), self.schema.is_some());
         }
@@ -693,21 +770,27 @@ impl Action {
 
 impl From<Action> for Component {
     fn from(mut action: Action) -> Self {
-        if let Err(error) = action.configure() {
-            action.component.props = NodeProps::Invalid(error);
-            return action.component.into();
-        }
-        let mut base = Props::new();
+        let mut base = match action.configure() {
+            Ok(props) => props,
+            Err(error) => {
+                action.component.props = NodeProps::Invalid(error);
+                return action.component.into();
+            }
+        };
         if let Some(arguments) = action.arguments {
             base = base.insert("arguments", arguments);
         }
         if let Some(paths) = action.create_another {
             base = base.insert("createAnother", paths);
         }
-        if action.component.surfaces.has_modal() {
-            base = base
-                .insert("surface", "modal")
-                .insert("actionName", &action.component.key);
+        if action.component.surfaces.has_modal()
+            || action
+                .component
+                .key
+                .as_deref()
+                .is_some_and(|key| key.contains('.'))
+        {
+            base = base.insert("actionName", &action.component.key);
         }
         if let Some(label) = action.modal_label {
             base = base.insert("modalLabel", label);

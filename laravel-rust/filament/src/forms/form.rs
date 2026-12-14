@@ -24,8 +24,8 @@ use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::Prop;
 use crate::schema::{
-    Breakpoint, Component, Dispatch, Gap, Inner, Method, MethodMode, Modal, Node, Responsive,
-    ResultSerializationError, Span, Surfaces,
+    Breakpoint, Component, Dispatch, Gap, Inner, Method, MethodMode, MethodResponse, Modal, Node,
+    Responsive, ResultSerializationError, Span, Surfaces,
 };
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
@@ -386,7 +386,7 @@ impl Form {
             .await?
         {
             Submission::Accepted(data) => {
-                action.parent_data = Some(Arc::new(data));
+                action.parent_data = Some(Arc::new(data.result));
                 Ok(None)
             }
             Submission::AfterCommitFailed(error) => Err(error),
@@ -635,7 +635,7 @@ impl Form {
         }
 
         let Some(dispatch) = dispatch else {
-            return Ok(Submission::Accepted(Value::Object(values)));
+            return Ok(Submission::Accepted(Value::Object(values).into()));
         };
         let writing = context.with_state(values.clone()).writing();
         let result = async {
@@ -801,14 +801,14 @@ impl Form {
     /// the form has no such component or method, or the component is hidden.
     ///
     /// A reading method, such as a select's `search`, may run alongside the form's other
-    /// requests, so its changes to the values are dropped, and the response holds only its
-    /// `result`.
+    /// requests, so its changes to the values are dropped.
     ///
     /// The form's `afterStateUpdated` and `submit`, and the writing methods of the components
     /// inside it, such as a repeater's `add`, send the user's changes: the
     /// `after_state_updated()` hooks of the fields in `request.updated` run in order, then the
-    /// writing method, then the hooks of the components around what changed, each once. The
-    /// response holds the `state` they changed, by state path. The form renders again, as its
+    /// writing method, then the hooks of the components around what changed, each once.
+    /// Actions that validate the form run pending ancestor hooks before validation instead.
+    /// The response holds the `state` they changed, by state path. The form renders again, as its
     /// `schema`, or as `nodes` by absolute key when everything that changed renders partially.
     /// `submit` then validates the values and returns `errors` by state path, or runs the
     /// form's submit handler and returns `submitted` with the form's state and schema as they load
@@ -870,10 +870,10 @@ impl Form {
 
             if !method.mode.writes() {
                 let at = index.map_or_else(|| tree.root(context), |index| tree.at(context, index));
-                let result = method
+                let response = method
                     .call(at.with_state(state.snapshot()), arguments)
                     .await?;
-                return Ok(Some(json!({"result":result})));
+                return Ok(Some(response.into()));
             }
 
             Some(Write {
@@ -881,6 +881,7 @@ impl Form {
                 component,
                 name,
                 mode: method.mode,
+                validate_parent: method.validate_parent,
                 identities: index.map(|index| tree.identities(index, &state)),
                 arguments,
             })
@@ -950,7 +951,7 @@ impl Form {
 
     /// Runs the changes of a request in the state of `called`, whose components for the values
     /// before them are `tree`: the hooks of the fields at the state paths in `updated`, with
-    /// their values before the change in `old`, then the writing method `write`, if any, then
+    /// their values before the change in `old`, the writing method `write`, if any, and
     /// the hooks of the components around what changed. Returns the method's result and what
     /// renders again, or `None` when the hooks removed or hid the method's component.
     async fn run_changes(
@@ -963,27 +964,20 @@ impl Form {
         write: Option<Write<'_>>,
     ) -> laravel::Result<Option<(Value, Render)>> {
         // A field changed more than once counts in the place of its last change.
-        let updated = last_changes(tree, updated);
-
-        // Each hook may change which fields there are, so the form resolves again after each,
-        // and the browser decides how many there are.
-        let hooked = updated
-            .iter()
-            .filter(|path| tree.fields_at(path).any(|(index, _)| tree.has_hooks(index)))
-            .count();
-
-        if hooked > MAX_HOOKED_CHANGES {
-            return Err(InvalidInput::new()
-                .with("updated", "Too many fields changed at once.")
-                .into());
-        }
-
+        let updated = last_changes(tree, updated)?;
         self.run_hooks(called, key, &updated, old).await?;
         let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
         let mut render = Render::after(tree, &updated, called).await?;
         let mut response = json!({"result":null});
 
         if let Some(write) = write {
+            let mut bubbled = Vec::new();
+            if write.validate_parent && !bubbling.is_empty() {
+                bubbled = self
+                    .run_bubbled(called, key, &bubbling, Some(&write.component))
+                    .await?;
+                bubbling.clear();
+            }
             let tree = self.tree(called, key, called.state()).await?;
             let Some((method, index)) = self.resolve_write(&tree, called, key, &write).await?
             else {
@@ -999,25 +993,23 @@ impl Form {
                     .validate_parent(called, key, &write, &mut writing)
                     .await?
                 {
-                    self.run_bubbled(called, key, &bubbling).await?;
                     return Ok(Some((invalid, Render::Form)));
                 }
                 response["errors"] = json!({});
             }
-            match method.call(writing.clone(), write.arguments).await {
+            let mut method_response = match method.call(writing.clone(), write.arguments).await {
                 Err(ref error) if let Some(stop) = error.downcast_ref::<ActionStop>() => {
                     response["outcome"] = Value::from(stop.0);
+                    Value::Null.into()
                 }
-                result => response["result"] = result?,
-            }
+                result => result?,
+            };
             let applying = method.mode == MethodMode::Apply;
-            let rejected = applying && response["result"].get("submitted").is_none()
+            let rejected = applying && method_response.result.get("submitted").is_none()
                 || response.get("outcome").is_some();
-            if rejected {
-                called.state().restore(before.clone(), write_count);
-            }
             // Preserve the writing scope while the item check resolves the changed state.
             let rollback = if rejected {
+                called.state().restore(before.clone(), write_count);
                 None
             } else {
                 writing.publish_subject()
@@ -1039,14 +1031,15 @@ impl Form {
                 }
                 called.state().restore(before.clone(), write_count);
                 if applying && !rejected {
-                    reject_handoff(&mut response["result"]);
+                    reject_handoff(&mut method_response.result);
                 } else if !applying {
-                    response["result"] = Value::Null;
+                    method_response = Value::Null.into();
                 }
                 false
             } else {
                 rollback.is_some()
             };
+            method_response.write_to(&mut response);
 
             // A method that changed nothing, such as deleting an item another request already
             // deleted, runs no hooks.
@@ -1056,6 +1049,7 @@ impl Form {
                 bubbling.push(Changed::Component {
                     tree: Arc::clone(&tree),
                     index,
+                    bubbled,
                 });
             }
 
@@ -1075,7 +1069,9 @@ impl Form {
             );
         }
 
-        self.run_bubbled(called, key, &bubbling).await?;
+        if !bubbling.is_empty() {
+            self.run_bubbled(called, key, &bubbling, None).await?;
+        }
 
         Ok(Some((response, render)))
     }
@@ -1091,7 +1087,7 @@ impl Form {
         let Some((method, index)) = self.method(tree, key, &write.component, &write.name) else {
             return Ok(None);
         };
-        if method.mode != write.mode {
+        if method.mode != write.mode || method.validate_parent != write.validate_parent {
             return Ok(None);
         }
         if let Some(index) = index
@@ -1230,7 +1226,7 @@ impl Form {
                 if dispatch.applies() {
                     context.mark_saved(key);
                 }
-                response["result"] = result;
+                result.write_to(response);
             }
         }
 
@@ -1385,7 +1381,7 @@ impl From<Form> for Component {
 enum Submission {
     Invalid(SubmissionErrors),
     AfterCommitFailed(laravel::Error),
-    Accepted(Value),
+    Accepted(MethodResponse),
 }
 
 #[derive(Default)]
@@ -1428,6 +1424,7 @@ struct Write<'a> {
     component: String,
     name: String,
     mode: MethodMode,
+    validate_parent: bool,
     identities: Option<Map<String, Value>>,
     arguments: Map<String, Value>,
 }
@@ -1489,6 +1486,7 @@ fn reject_handoff(result: &mut Value) {
             response.insert("schema".to_owned(), submitted["schema"].clone());
         }
         response.remove("completion");
+        response.remove("replacement");
         response.insert("result".to_owned(), Value::Null);
         response.insert(
             "formErrors".to_owned(),

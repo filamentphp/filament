@@ -55,8 +55,19 @@
                                                     "content": {
                                                         "fill": { "form": { "title": { "state": "title" } } },
                                                         "schema": [
-                                                            { "$etc": true, "key": "form", "props": { "$etc": true, "submitActionLabel": null }, "schema": ["$any", { "$etc": true, "key": "form.rename", "surfaces": { "modal": { "$etc": true, "applyForm": "form" } } }] },
-                                                            { "$etc": true, "type": "slot", "schema": [{ "$etc": true, "key": "footer.apply", "props": { "$etc": true, "submit": true } }, { "$etc": true, "key": "footer.cancel", "props": { "$etc": true, "close": true } }] }
+                                                            { "$etc": true, "key": "form", "props": { "$etc": true, "submitActionLabel": null }, "schema": [
+                                                                "$any",
+                                                                { "$etc": true, "key": "form.rename", "surfaces": { "modal": { "$etc": true, "applyForm": "form" } } },
+                                                                { "key": "form.modalFooter", "type": "slot", "props": { "slot": "modalFooter" }, "schema": [
+                                                                    { "$etc": true, "key": "form.modalFooter.review", "props": { "$etc": true, "validateParentForm": true, "surface": "modal" } }
+                                                                ] }
+                                                            ] },
+                                                            { "$etc": true, "type": "slot", "schema": [
+                                                                { "$etc": true, "key": "footer.apply", "props": { "$etc": true, "submit": true } },
+                                                                { "$etc": true, "key": "footer.cancel", "props": { "$etc": true, "close": true } },
+                                                                { "key": "footer.review", "type": "footer-action", "props": { "form": "form", "action": "form.modalFooter.review" } },
+                                                                { "$etc": true, "key": "footer.independent", "type": "button" }
+                                                            ] }
                                                         ]
                                                     }
                                                 }

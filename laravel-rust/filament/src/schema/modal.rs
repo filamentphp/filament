@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::surface::Surface;
-use super::{Action, ComponentSchema, Method, Schema};
+use super::{Action, ActionGroupItem, Component, ComponentSchema, Inner, Method, Schema};
 use crate::Context;
 use crate::expression::Operand;
 use crate::forms::{Alignment, non_empty};
@@ -77,7 +77,7 @@ pub struct Modal {
     cancel_action_label: Option<Prop<String>>,
     submit_action: Option<Customize>,
     cancel_action: Option<Customize>,
-    extra_footer_actions: Vec<Action>,
+    extra_footer_actions: Vec<Component>,
     settings: Box<ModalSettings>,
 }
 
@@ -188,10 +188,13 @@ impl Modal {
         self
     }
 
-    /// Replaces the actions between cancel and submit in the default footer.
+    /// Replaces the actions and groups between cancel and submit in the default footer.
     #[must_use]
-    pub fn extra_footer_actions(mut self, actions: impl IntoIterator<Item = Action>) -> Self {
-        self.extra_footer_actions = actions.into_iter().collect();
+    pub fn extra_footer_actions(
+        mut self,
+        actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
+    ) -> Self {
+        self.extra_footer_actions = actions.into_iter().map(|item| item.into().0).collect();
         self
     }
 
@@ -284,7 +287,7 @@ impl Modal {
             && self
                 .extra_footer_actions
                 .iter()
-                .any(|action| action.key() == Some("submit"))
+                .any(|action| matches!(&*action.0, Inner::Node(node) if node.key.as_deref() == Some("submit")))
         {
             return Err(laravel::Error::msg(
                 "the default footer reserves the submit key for its primary action",
@@ -318,8 +321,9 @@ impl Modal {
         Schema::new(
             cancel
                 .into_iter()
+                .map(Component::from)
                 .chain(self.extra_footer_actions.iter().cloned())
-                .chain(submit),
+                .chain(submit.map(Component::from)),
         )
     }
 

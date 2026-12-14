@@ -59,11 +59,12 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 // methodResponse is what a component's method sends back, as
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
-	Outcome    string                     `json:"outcome,omitempty"`
-	Surfaces   map[string]modalDefinition `json:"surfaces,omitempty"`
-	Completion *completion                `json:"completion,omitempty"`
-	Result     any                        `json:"result"`
-	State      map[string]any             `json:"state,omitempty"`
+	Outcome     string                     `json:"outcome,omitempty"`
+	Replacement *actionReplacement         `json:"replacement,omitempty"`
+	Surfaces    map[string]modalDefinition `json:"surfaces,omitempty"`
+	Completion  *completion                `json:"completion,omitempty"`
+	Result      any                        `json:"result"`
+	State       map[string]any             `json:"state,omitempty"`
 	*submissionErrors
 	Submitted *submittedForm      `json:"submitted,omitempty"`
 	Schema    []wireNode          `json:"schema,omitzero"`
@@ -77,6 +78,8 @@ type submissionErrors struct {
 
 func (r *methodResponse) setResult(result any, method string) {
 	switch value := result.(type) {
+	case actionResult:
+		r.Result, r.Replacement = value.result, value.replacement
 	case actionOutcome:
 		r.Outcome = string(value)
 	case *submissionErrors:

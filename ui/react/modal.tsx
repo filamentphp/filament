@@ -26,7 +26,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import type { ModalProps } from '../core/contract'
-import { ActionIcon, hasIcon } from './action-icon'
+import { Icon, hasIcon } from './icon'
 
 export const modalFieldSelector =
     ':is(input:not([type="hidden"]), textarea, select, [role="combobox"]):not(:disabled, [aria-disabled="true"])'
@@ -152,19 +152,12 @@ export function Modal({
                                             className="fi-modal-close"
                                             aria-label="Close"
                                         >
-                                            <svg
-                                                viewBox="0 0 24 24"
-                                                stroke="currentColor"
-                                                strokeWidth="1.5"
-                                                aria-hidden="true"
-                                            >
-                                                <path d="M6 6l12 12M18 6 6 18" />
-                                            </svg>
+                                            <Icon name="heroicon-x-mark" />
                                         </Close>
                                     )}
                                     {hasIcon(icon) && (
                                         <span className="fi-modal-icon">
-                                            <ActionIcon icon={icon} />
+                                            <Icon name={icon} size="lg" />
                                         </span>
                                     )}
                                     {eyebrow && (

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"go.laravel.com/rate"
 )
@@ -25,6 +26,8 @@ type Action struct {
 	handler                                         Method
 	submit                                          any
 	close                                           bool
+	parentForm                                      *string
+	withoutTrigger                                  bool
 	requiresConfirmation                            *Prop[bool]
 	actionSchema                                    *Schema
 	fill                                            map[string]any
@@ -194,6 +197,13 @@ func (a *Action) CreateAnother(retain []string) *Action {
 	return a
 }
 
+// Trigger controls whether a dialog action renders its own button. Unlike
+// Hidden, disabling the trigger leaves the dialog available to other actions.
+func (a *Action) Trigger(enabled bool) *Action {
+	a.withoutTrigger = !enabled
+	return a
+}
+
 // OpenFromURL permits opening the dialog by its absolute key in the action query parameter.
 func (a *Action) OpenFromURL[V flagSetting](open V) *Action {
 	a.options.set("openFromUrl", NewProp[bool](open))
@@ -271,6 +281,13 @@ func (a *Action) Close() *Action {
 	return a
 }
 
+// ParentForm selects a local form for a modal footer action. Pass false for
+// an independent action or true to inherit the primary form again.
+func (a *Action) ParentForm[V bool | string](target V) *Action {
+	a.parentForm = parentFormTarget(target)
+	return a
+}
+
 // RequiresConfirmation controls whether a simple operation opens its modal.
 // It never bypasses a schema or removes presentation settings.
 func (a *Action) RequiresConfirmation[V bool | func(*Context) (bool, error) | Expression[bool]](required V) *Action {
@@ -304,7 +321,7 @@ func (a *Action) ModalCancelActionLabel[V string | func(*Context) (string, error
 }
 
 // ExtraModalFooterActions replaces the actions between the default controls.
-func (a *Action) ExtraModalFooterActions(actions ...*Action) *Action {
+func (a *Action) ExtraModalFooterActions(actions ...FooterAction) *Action {
 	return a.Modal(a.modalCopy().ExtraFooterActions(actions...))
 }
 
@@ -372,18 +389,22 @@ func (a *Action) Node() Node { return Node{Type: "button"} }
 
 // Methods never exposes a direct route around validation of a required form.
 func (a *Action) Methods() map[string]Method {
-	if a.actionSchema != nil || a.handler.call == nil {
-		return nil
+	methods := map[string]Method{}
+	if a.validateParent && a.handler.writes && a.opensModal() {
+		// The form runs validation before invoking the method, without executing the action.
+		methods["validateParentForm"] = Method{writes: true, call: func(*Context, map[string]any) (any, error) { return nil, nil }}
+	}
+	if a.actionSchema == nil && a.handler.call != nil {
+		method := a.handler
+		method.call = func(ctx *Context, arguments map[string]any) (any, error) {
+			ctx.mount = arguments
+
+			return a.execute(ctx, arguments)
+		}
+		methods["action"] = method
 	}
 
-	method := a.handler
-	method.call = func(ctx *Context, arguments map[string]any) (any, error) {
-		ctx.mount = arguments
-
-		return a.execute(ctx, arguments)
-	}
-
-	return map[string]Method{"action": method}
+	return methods
 }
 
 // Render prepares presentation separately from the operation descriptor.
@@ -422,9 +443,17 @@ func (a *Action) Render(ctx *Context) (Node, error) {
 		// Explicitly withhold the direct method when validation is required.
 		props["action"] = nil
 	}
+	if a.opensModal() || strings.Contains(a.key, ".") {
+		props["actionName"] = a.key
+	}
 	if a.opensModal() {
 		props["surface"] = "modal"
-		props["actionName"] = a.key
+		if a.validateParent && a.handler.writes {
+			props["validateParentForm"] = true
+		}
+		if a.withoutTrigger {
+			props["trigger"] = false
+		}
 		modal := a.surfaces["modal"]
 		if a.requiresConfirmation != nil && a.hasOperation() && a.actionSchema == nil && (modal == nil || (!modal.hasBody() && modal.apply == nil)) {
 			props["requiresConfirmation"] = *a.requiresConfirmation
@@ -447,6 +476,17 @@ func (a *Action) Render(ctx *Context) (Node, error) {
 	}
 
 	return Node{Type: "button", Props: props}, nil
+}
+
+func (a *Action) footerForm(primary string) string {
+	if a.submit != nil || a.close {
+		return ""
+	}
+	if a.parentForm != nil {
+		return *a.parentForm
+	}
+
+	return primary
 }
 
 func parentActionTarget[V bool | string](target V) any {

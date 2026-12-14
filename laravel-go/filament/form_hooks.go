@@ -79,6 +79,10 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 type change struct {
 	path       string
 	components []*entry
+	// Track the hooked levels around each start even when a validating
+	// action must wait for field changes to bubble before it can write.
+	pendingMethod bool
+	ran           [][2]int
 }
 
 // starts returns, for each component that holds the change now, it and the
@@ -132,10 +136,6 @@ func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
 // another at that level. Hooks that keep adding
 // components with hooks around a change fail the request.
 func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
-	// ran holds each run component, as the change, which component holding
-	// it, and how many hooked components outside it.
-	var ran [][3]int
-
 	runs, limit := 0, -1
 
 	for {
@@ -173,9 +173,12 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 		var pending []int
 
 		for _, held := range chains {
+			if changed[held.change].pendingMethod {
+				continue
+			}
 			for level, index := range held.chain {
 				entry := &resolved.entries[index]
-				if entry.hook() == nil || slices.Contains(ran, [3]int{held.change, held.start, level}) {
+				if slices.Contains(changed[held.change].ran, [2]int{held.start, level}) {
 					continue
 				}
 
@@ -208,7 +211,7 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 		for _, held := range chains {
 			for level, index := range held.chain {
 				if index == next {
-					ran = append(ran, [3]int{held.change, held.start, level})
+					changed[held.change].ran = append(changed[held.change].ran, [2]int{held.start, level})
 				}
 			}
 		}

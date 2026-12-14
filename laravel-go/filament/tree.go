@@ -346,7 +346,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 		here.surfaces = surfaces
 		if len(surfaces) > 0 {
 			for _, modal := range surfaces {
-				if modal.footer == nil && slices.ContainsFunc(modal.extraFooterActions, func(action *Action) bool { return action.key == "submit" }) {
+				if modal.footer == nil && slices.ContainsFunc(modal.extraFooterActions, func(action FooterAction) bool { return action.componentBase().key == "submit" }) {
 					return errors.New("filament: the default footer reserves the submit key for its primary action")
 				}
 			}

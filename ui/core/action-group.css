@@ -5,8 +5,6 @@
 .fi-action-group-menu {
     @apply rounded-fi-overlay bg-fi-surface text-fi-text p-fi-option-list m-0 min-w-44 overflow-y-auto;
 
-    --fi-color-surface: var(--fi-surface-bg);
-
     max-width: min(24rem, var(--available-width));
     max-height: var(--available-height);
     border: 0;

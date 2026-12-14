@@ -34,8 +34,9 @@ type Context struct {
 	// as one from [TextInput.AfterStateUpdated], changes in it.
 	State *FormState
 
-	mount      map[string]any
-	parentData *FormState
+	mount             map[string]any
+	parentData        *FormState
+	actionReplacement *actionReplacement
 
 	// Old is, in an after-state-updated hook, the field's value before the
 	// change: the value the server last saw, or nil when the browser didn't
@@ -57,6 +58,16 @@ func (c *Context) MountArguments() map[string]any {
 	arguments, _ := cloneValue(c.mount).(map[string]any)
 
 	return arguments
+}
+
+// ReplaceAction asks the browser to open a sibling dialog after this action
+// succeeds. Pass a nonempty local key and nil for no arguments. The last call wins.
+func (c *Context) ReplaceAction(action string, arguments map[string]any) {
+	if action == "" {
+		panic("filament: a replacement action key cannot be empty")
+	}
+	copied, _ := cloneValue(arguments).(map[string]any)
+	c.actionReplacement = &actionReplacement{Action: action, Arguments: copied}
 }
 
 // ParentData returns a copy of the enclosing form's validated, transformed

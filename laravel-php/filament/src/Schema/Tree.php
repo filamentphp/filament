@@ -9,6 +9,7 @@ use Filament\Forms\Components\Item;
 use Filament\Forms\Items;
 use Filament\Forms\State;
 use Filament\Schema;
+use Filament\Schema\Components\Action;
 use Filament\Schema\Components\Component;
 use Filament\Subject\SubjectScope;
 use Illuminate\Validation\ValidationException;
@@ -58,6 +59,10 @@ class Tree
         $keys = [];
 
         foreach ($this->entries as $entry) {
+            if ($root === '' && $entry->component instanceof Action && $entry->component->shouldValidateParentForm()) {
+                throw new LogicException('validateParentForm() requires a writing action inside a form.');
+            }
+
             if ($entry->component->getKey() === null || $entry->component->getKey() === '') {
                 continue;
             }
@@ -258,7 +263,7 @@ class Tree
 
     /**
      * @param  array{component: string, method: string, arguments: array<string, mixed>}  $request
-     * @return array{result: mixed}
+     * @return array{result: mixed, outcome?: string, replacement?: array{action: string, arguments?: object}}
      */
     public function callComponent(Context $context, State $state, array $request, bool $readOnly = false): array
     {
@@ -279,7 +284,7 @@ class Tree
         }
 
         try {
-            return ['result' => $method->call($here, $request['arguments'], $entry->component)];
+            return ActionResult::response($method->call($here, $request['arguments'], $entry->component));
         } catch (ActionInterrupted $interruption) {
             return ['result' => null, 'outcome' => $interruption->outcome];
         }

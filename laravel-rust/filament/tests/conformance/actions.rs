@@ -45,18 +45,40 @@ fn title_editor() -> Action {
                 .lazy(false)
                 .unsaved_changes_alert(true)
                 .close_after_submit(false)
-                .footer([Action::new("apply").submit(), Action::new("cancel").close()]),
+                .footer([
+                    Action::new("apply").submit(),
+                    Action::new("cancel").close(),
+                    Action::new("review")
+                        .requires_confirmation(true)
+                        .validate_parent_form(true)
+                        .action(Method::write(|context, _: IgnoredAny| async move {
+                            let previous = context.parent_data().unwrap()["title"].clone();
+                            context.set("title", "Reviewed");
+                            Ok(previous)
+                        })),
+                    Action::new("independent")
+                        .parent_form(false)
+                        .action(Method::write(|_, _: IgnoredAny| async { Ok(true) })),
+                ]),
         )
         .fill_form([("title", state("title"))])
         .schema([
-            Component::from(TextInput::new("title").required(true).label(
-                |context: Context| async move {
-                    if context.get("title") == "Unrenderable" {
-                        return Err(laravel::abort(403));
-                    }
-                    Ok("Title".to_owned())
-                },
-            )),
+            Component::from(
+                Section::new("Details")
+                    .schema([TextInput::new("title").required(true).label(
+                        |context: Context| async move {
+                            if context.get("title") == "Unrenderable" {
+                                return Err(laravel::abort(403));
+                            }
+                            Ok("Title".to_owned())
+                        },
+                    )])
+                    .after_state_updated(|context| async move {
+                        let title = context.get_string("title").unwrap_or_default();
+                        context.set("title", title.trim_start_matches('#'));
+                        Ok(())
+                    }),
+            ),
             Action::new("rename")
                 .schema([TextInput::new("title").required(true)])
                 .action(Method::write(|context: Context, data: Rename| async move {
@@ -151,12 +173,14 @@ fn settings() -> Form {
                         .arguments([("format", "csv")])
                         .action(Method::write(
                             |context: Context, _: IgnoredAny| async move {
-                                let format = context.arguments().get("format").cloned();
-                                if format.is_none() {
+                                let Some(format) = context.arguments().get("format") else {
                                     context.set("title", "Discarded");
                                     return Err(context.halt());
+                                };
+                                if format == "review" {
+                                    context.replace_action("preview", json!({"format":"csv"}))?;
                                 }
-                                Ok(format)
+                                Ok(format.clone())
                             },
                         ))],
                 )])

@@ -75,6 +75,8 @@ export interface SchemaComponentProps {
     }
     text: TextProps
     button: ActionProps
+    /** A footer position for an action or group rendered against a local form. */
+    'footer-action': { form: string; action: string }
     'action-group': ActionGroupProps
     'unordered-list': UnorderedListProps
     form: FormProps
@@ -194,13 +196,17 @@ export type Expression =
 export type SchemaComponent =
     BuiltInSchemaComponent | CustomSchemaComponent | HiddenSchemaComponent
 
-/**
- * What the server sends back from a component's method: only its `result`,
- * except from a form's `afterStateUpdated` and `submit`.
- */
+/** A successful action can open a sibling dialog with fresh opening arguments. */
+export interface ActionReplacement {
+    action: string
+    arguments?: Record<string, unknown>
+}
+
+/** The application result is independent of form updates and action transitions. */
 export interface MethodResponse<Result = unknown> {
     result: Result
     outcome?: 'halt' | 'cancel'
+    replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
     /** Validation messages by state path, from a form's `submit` that didn't save. */
@@ -318,6 +324,8 @@ export interface ActionGroupProps {
 /** A schema button, styled independently of whether it navigates or runs a method. */
 export interface ActionProps {
     label: string
+    /** Register the dialog without rendering a control. */
+    trigger?: false
     arguments?: Record<string, unknown>
     size?: 'sm' | 'md' | 'lg'
     outlined?: boolean
@@ -337,7 +345,7 @@ export interface ActionProps {
     failureNotificationTitle?: string | null
     successRedirectUrl?: string | null
     dispatch?: string | null
-    /** The local key of the action opening a modal, independent of its absolute address. */
+    /** Local key for dialogs and actions whose own key contains a dot. */
     actionName?: string
     modalLabel?: 'submit' | 'cancel'
     cancelParentActions?: true | string
@@ -364,6 +372,8 @@ export interface ActionProps {
     surface?: string | null
     /** Only simple operations may skip their confirmation. Input schemas always open. */
     requiresConfirmation?: boolean
+    /** Validate the enclosing draft before opening as well as on execution. */
+    validateParentForm?: boolean
     /** A local form key, or true to submit the primary form or run the opening operation. */
     submit?: string | true | null
     close?: boolean

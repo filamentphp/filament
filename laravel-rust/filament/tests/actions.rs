@@ -5,10 +5,10 @@ mod common;
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, RepeaterAction, TextInput};
 use filament::schema::{
-    Action, ActionGroup, ActionSize, Component, CustomComponent, Gap, IconPosition, Method, Modal,
-    ModalWidth, Section, Text,
+    Action, ActionGroup, ActionGroupItem, ActionSize, Component, CustomComponent, Gap,
+    IconPosition, Method, Modal, ModalWidth, Section, Text,
 };
-use filament::{Color, Context, Page, Panel, Schema, Subject};
+use filament::{Color, Context, Heroicon, Page, Panel, Schema, Subject};
 #[cfg(feature = "database")]
 use laravel::db;
 use laravel::rate_limit::Limit;
@@ -60,6 +60,43 @@ async fn action_colors_resolve_on_the_opening_action_and_can_be_cleared() {
             "success",
         );
     assert!(page.prop("page.schema.0.schema.3.props.color").is_none());
+}
+
+#[laravel::test]
+async fn actions_groups_and_dialogs_accept_heroicons_and_icon_expressions() {
+    let icon = when(
+        state("title").is("Draft"),
+        Heroicon::Trash,
+        Heroicon::OutlinedTrash,
+    );
+    let app = common::form_app(
+        Form::new("settings").schema([ActionGroup::new("tools").icon(Heroicon::Plus).schema([
+            Action::new("remove")
+                .icon(icon.clone())
+                .modal(Modal::new().icon(icon)),
+            Action::new("copy")
+                .icon(Heroicon::DocumentDuplicate)
+                .modal(Modal::new().icon(Heroicon::Envelope)),
+        ])]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let group = page.prop("page.schema.0.schema.0").unwrap();
+    assert_eq!(group["props"]["icon"], "heroicon-plus");
+    let remove = &group["schema"][0];
+    for component in [remove, &remove["surfaces"]["modal"]] {
+        assert_eq!(component["props"]["icon"], "heroicon-o-trash");
+        assert_eq!(
+            component["expressions"]["icon"]["if"][1]["value"],
+            "heroicon-trash"
+        );
+    }
+    let copy = &group["schema"][1];
+    assert_eq!(copy["props"]["icon"], "heroicon-document-duplicate");
+    assert_eq!(
+        copy["surfaces"]["modal"]["props"]["icon"],
+        "heroicon-envelope"
+    );
 }
 
 #[laravel::test]
@@ -144,12 +181,15 @@ async fn confirmation_and_parent_cancellation_settings_can_be_replaced_or_cleare
         Form::new("settings").schema([
             Action::new("visit")
                 .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }))
+                .trigger(false)
                 .modal(Modal::new().heading("Keep this heading"))
+                .trigger(true)
                 .requires_confirmation(true)
                 .cancel_parent_actions("editor")
                 .cancel_parent_actions(true)
                 .cancel_parent_actions_on_close("editor"),
             Action::new("back")
+                .trigger(false)
                 .requires_confirmation(true)
                 .requires_confirmation(false)
                 .cancel_parent_actions(true)
@@ -157,6 +197,7 @@ async fn confirmation_and_parent_cancellation_settings_can_be_replaced_or_cleare
                 .cancel_parent_actions_on_close("editor")
                 .cancel_parent_actions_on_close(false),
             Action::new("rename")
+                .trigger(false)
                 .schema([TextInput::new("title")])
                 .requires_confirmation(false)
                 .action(Method::write(|_, _: Rename| async { Ok(()) })),
@@ -170,9 +211,11 @@ async fn confirmation_and_parent_cancellation_settings_can_be_replaced_or_cleare
         "Keep this heading"
     );
     assert_eq!(actions[0]["props"]["requiresConfirmation"], true);
+    assert!(actions[0]["props"].get("trigger").is_none());
     assert_eq!(actions[0]["props"]["cancelParentActions"], true);
     assert_eq!(actions[0]["props"]["cancelParentActionsOnClose"], "editor");
     for name in [
+        "trigger",
         "surface",
         "actionName",
         "cancelParentActions",
@@ -181,6 +224,7 @@ async fn confirmation_and_parent_cancellation_settings_can_be_replaced_or_cleare
         assert!(actions[1]["props"].get(name).is_none());
     }
     assert_eq!(actions[2]["props"]["actionName"], "rename");
+    assert_eq!(actions[2]["props"]["trigger"], false);
     assert_eq!(actions[2]["surfaces"]["modal"]["applyForm"], "form");
     assert!(actions[2]["props"].get("requiresConfirmation").is_none());
 }
@@ -375,6 +419,109 @@ async fn default_footer_customizations_keep_local_keys_and_skip_unused_callbacks
 }
 
 #[laravel::test]
+async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
+    let editor = Form::new("editor").schema([TextInput::new("title").default("Draft")]);
+    let tools = ActionGroup::new("tools")
+        .parent_form(false)
+        .parent_form("details.editor")
+        .column_span_full()
+        .hidden(state("title").is("Hidden"))
+        .disabled(state("title").is("Locked"))
+        .schema([Action::new("reset")
+            .parent_form(false)
+            .label(|context: Context| async move { Ok(context.get_string("title").unwrap()) })
+            .action(Method::write(|context, _: IgnoredAny| async move {
+                let previous = context.get("title");
+                context.set("title", "Reset");
+                context.replace_action("preview", json!({}))?;
+                Ok(previous)
+            }))]);
+    let details = Section::new("Details")
+        .key("details")
+        .schema(|_: Context| async {
+            Ok(vec![
+                Form::new("editor")
+                    .schema([TextInput::new("title").default("Other")])
+                    .into(),
+            ])
+        });
+    let edit = Action::new("edit")
+        .modal(
+            Modal::new()
+                .lazy(false)
+                .schema([Component::from(editor.clone()), details.into()])
+                .apply_using("editor", |_, _: Rename| async { Ok(()) }),
+        )
+        .extra_modal_footer_actions([
+            ActionGroupItem::from(
+                Action::new("check")
+                    .parent_form("missing")
+                    .parent_form(true),
+            ),
+            tools.into(),
+            Action::new("another").submit_form("editor").into(),
+        ]);
+    let app = common::form_app(
+        Form::new("settings").schema([
+            edit,
+            Action::new("view").modal(
+                Modal::new()
+                    .lazy(false)
+                    .schema([editor])
+                    .footer([Action::new("check")]),
+            ),
+        ]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let actions = page.prop("page.schema.0.schema").unwrap();
+    let body = &actions[0]["surfaces"]["modal"]["content"]["schema"];
+    assert_eq!(
+        body[0]["schema"][1]["schema"][0]["key"],
+        "editor.modalFooter.check"
+    );
+    let group = &body[1]["schema"][0]["schema"][1]["schema"][0];
+    assert_eq!(group["type"], "action-group");
+    assert_eq!(group["schema"][0]["props"]["label"], "Other");
+    let footer = &body[2]["schema"];
+    assert_eq!(footer[0]["props"]["close"], true);
+    assert_eq!(footer[1]["props"]["form"], "editor");
+    assert_eq!(
+        footer[2]["props"]["action"],
+        "details.editor.modalFooter.tools"
+    );
+    assert_eq!(footer[2]["columnSpan"], json!({"default":"full"}));
+    assert_eq!(footer[3]["props"]["submit"], "editor");
+    assert_eq!(footer[4]["props"]["submit"], true);
+    let view = &actions[1]["surfaces"]["modal"]["content"]["schema"];
+    assert_eq!(view[0]["schema"].as_array().unwrap().len(), 1);
+    assert_eq!(view[1]["schema"][0]["type"], "button");
+
+    let reset = |title: &str| {
+        common::call(
+            "settings.edit",
+            "surface",
+            json!({
+                "surface":"modal", "key":"modal",
+                "request":common::call("details.editor.modalFooter.tools.reset", "action", json!({}), json!({"title":title}))
+            }),
+            json!({}),
+        )
+    };
+    for (title, status) in [("Locked", 403), ("Hidden", 404)] {
+        app.post(METHODS)
+            .json(reset(title))
+            .await
+            .assert_status(status);
+    }
+    let response = app.post(METHODS).json(reset("Edited")).await;
+    let result = &response.assert_ok().json()["result"];
+    assert_eq!(result["result"], "Edited");
+    assert_eq!(result["state"], json!({"title":"Reset"}));
+    assert_eq!(result["replacement"], json!({"action":"preview"}));
+}
+
+#[laravel::test]
 async fn an_action_decodes_transformed_input_separately_from_mount_and_method_arguments() {
     let action = Action::new("rename")
         .schema([TextInput::new("previous")])
@@ -455,6 +602,118 @@ async fn actions_validate_without_saving_the_parent_and_limit_executions_after_v
 }
 
 #[laravel::test]
+async fn opening_an_action_form_validates_pending_changes_without_executing_the_action() {
+    let submitted = common::Submitted::default();
+    let edit = Action::new("edit")
+        .validate_parent_form(true)
+        .rate_limit("edit", Limit::per_minute(1))
+        .schema([TextInput::new("title").required(true)])
+        .before(|context| async move { context.replace_action("preview", json!({})) })
+        .action(Method::write(|context, data: Rename| async move {
+            context.set("title", data.title);
+            Ok(context.parent_data().unwrap()["title"].clone())
+        }));
+    let app = common::form_app(
+        submitted.form().schema([
+            Component::from(TextInput::new("title").required(true)),
+            TextInput::new("name")
+                .after_state_updated(|context| async move {
+                    context.set("title", context.get("name"));
+                    Ok(())
+                })
+                .into(),
+            edit.into(),
+        ]),
+    );
+    let open = |name: &str| {
+        json!({
+            "component":"settings.edit", "method":"validateParentForm", "arguments":{},
+            "state":{"title":"Old", "name":name}, "updated":["name"]
+        })
+    };
+    let invalid = app.post(METHODS).json(open("")).await;
+    let body = invalid.assert_ok().json();
+    assert_eq!(body["outcome"], "halt");
+    assert!(body["errors"]["title"].is_string());
+    let valid = app.post(METHODS).json(open("Draft")).await;
+    let body = valid.assert_ok().json();
+    assert_eq!(body["errors"], json!({}));
+    assert_eq!(body["state"], json!({"title":"Draft"}));
+    assert_eq!(body["schema"][2]["props"]["validateParentForm"], true);
+    assert!(body["result"].is_null());
+    assert!(body.get("replacement").is_none());
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            "settings.edit",
+            "applySurface",
+            json!({
+                "surface":"modal", "key":"modal",
+                "request":common::call("form", "submit", json!({}), json!({"title":"Final"}))
+            }),
+            json!({"title":"Changed"}),
+        ))
+        .await;
+    let body = response.assert_ok().json();
+    assert_eq!(body["result"]["result"], "Changed");
+    assert_eq!(body["state"]["title"], "Final");
+    assert!(submitted.get().is_none());
+}
+
+#[laravel::test]
+async fn validating_actions_resolve_after_pending_ancestor_hooks_and_bubble_only_once() {
+    let review = Action::new("review")
+        .requires_confirmation(true)
+        .validate_parent_form(true)
+        .disabled(state("city").is("Locked"))
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            let city = context.parent_data().unwrap()["city"].clone();
+            context.set("city", "Reviewed");
+            Ok(city)
+        }));
+    let app = common::form_app(
+        Form::new("settings").schema([Section::new("Location")
+            .schema([
+                Component::from(TextInput::new("country")),
+                TextInput::new("city").required(true).into(),
+                Section::new("Tools")
+                    .schema([review])
+                    .after_state_updated(|context| async move {
+                        context.set("status", "Done");
+                        Ok(())
+                    })
+                    .into(),
+                TextInput::new("status").into(),
+            ])
+            .after_state_updated(|context| async move {
+                context.set("city", context.get("country"));
+                Ok(())
+            })]),
+    );
+    let request = |method: &str, country: &str| {
+        json!({
+            "component":"settings.review", "method":method, "arguments":{},
+            "state":{"city":"Old", "country":country, "status":""}, "updated":["country"]
+        })
+    };
+    for method in ["validateParentForm", "action"] {
+        let response = app.post(METHODS).json(request(method, "")).await;
+        let body = response.assert_ok().json();
+        assert_eq!(body["outcome"], "halt");
+        assert!(body["errors"]["city"].is_string());
+        assert_eq!(body["state"], json!({"city":""}));
+        app.post(METHODS)
+            .json(request(method, "Locked"))
+            .await
+            .assert_status(403);
+    }
+    let response = app.post(METHODS).json(request("action", "New")).await;
+    let body = response.assert_ok().json();
+    assert_eq!(body["result"], "New");
+    assert_eq!(body["state"], json!({"city":"Reviewed", "status":"Done"}));
+}
+
+#[laravel::test]
 async fn denied_actions_are_hidden_and_cannot_be_opened_or_called() {
     let app = common::form_app(
         Form::new("form").schema([Action::new("remove")
@@ -481,12 +740,73 @@ async fn denied_actions_are_hidden_and_cannot_be_opened_or_called() {
 }
 
 #[laravel::test]
+async fn a_nested_editor_only_replaces_the_action_that_succeeded() {
+    let editor = Action::new("rename")
+        .schema([TextInput::new("title").required(true)])
+        .action(Method::write(|context, data: Rename| async move {
+            if data.title != "Skip" {
+                context.replace_action("review", json!({"title":data.title}))?;
+            }
+            if data.title == "Taken" {
+                return Err(InvalidInput::new().with("title", "Unavailable").into());
+            }
+            Ok(false)
+        }));
+    let app =
+        common::form_app(Form::new("settings").surface("details", Modal::new().schema([editor])));
+    for title in ["Draft", "Skip", "Taken"] {
+        let apply = common::call(
+            "rename",
+            "applySurface",
+            json!({
+                "surface":"modal", "key":"modal",
+                "request":common::call("form", "submit", json!({}), json!({"title":title}))
+            }),
+            json!({}),
+        );
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "settings",
+                "surface",
+                json!({
+                    "surface":"details", "key":"details", "request":apply
+                }),
+                json!({}),
+            ))
+            .await;
+        let body = response.assert_ok().json();
+        assert!(body.get("replacement").is_none());
+        assert!(body["result"].get("replacement").is_none());
+        let submitted = &body["result"]["result"];
+        if title == "Draft" {
+            assert_eq!(
+                submitted["replacement"],
+                json!({"action":"review", "arguments":{"title":"Draft"}})
+            );
+        } else {
+            assert!(submitted.get("replacement").is_none());
+        }
+        if title == "Taken" {
+            assert_eq!(submitted["errors"]["title"], "Unavailable");
+            assert!(submitted.get("completion").is_none());
+        } else {
+            assert_eq!(submitted["result"], false);
+            assert_eq!(submitted["completion"], json!({"close":true}));
+        }
+    }
+}
+
+#[laravel::test]
 async fn stopped_actions_discard_changes_and_signal_the_executing_surface_only() {
     let app = common::form_app(
         Form::new("form").schema([
             Component::from(TextInput::new("title").required(true)),
             Action::new("stop")
-                .before(|context| async move { Err(context.halt()) })
+                .before(|context| async move {
+                    context.replace_action("review", json!({}))?;
+                    Err(context.halt())
+                })
                 .action(Method::write::<_, (), _, _>(|_, _: IgnoredAny| async {
                     panic!("halted action ran")
                 }))
@@ -497,7 +817,7 @@ async fn stopped_actions_discard_changes_and_signal_the_executing_surface_only()
                 .action(Method::write(|context, data: Rename| async move {
                     assert_eq!(context.parent_data().unwrap()["title"], "Draft");
                     context.set("title", data.title);
-                    Ok(())
+                    context.replace_action("review", json!({}))
                 }))
                 .after(|context| async move { Err(context.cancel()) })
                 .into(),
@@ -514,6 +834,7 @@ async fn stopped_actions_discard_changes_and_signal_the_executing_surface_only()
         .await;
     let body = response.assert_ok().json();
     assert_eq!(body["outcome"], "halt");
+    assert!(body.get("replacement").is_none());
     assert!(body["result"].is_null());
     assert!(body["schema"].is_array());
     assert!(body.get("state").is_none());
@@ -543,6 +864,7 @@ async fn stopped_actions_discard_changes_and_signal_the_executing_surface_only()
 #[laravel::test]
 async fn a_transaction_commits_the_action_and_hooks_together_unless_stopped() {
     let publish = Action::new("publish")
+        .requires_confirmation(true)
         .database_transaction(true)
         .before(|_| async {
             db::query!("INSERT INTO persisted_articles (title, owner) VALUES ('Before', 'server')")
@@ -550,17 +872,18 @@ async fn a_transaction_commits_the_action_and_hooks_together_unless_stopped() {
                 .await?;
             Ok(())
         })
-        .action(Method::write(|_, _: IgnoredAny| async {
+        .action(Method::write(|context, _: IgnoredAny| async move {
             db::query!("INSERT INTO persisted_articles (title, owner) VALUES ('Action', 'server')")
                 .insert()
                 .await?;
-            Ok(())
+            context.replace_action("review", json!({"id":42}))?;
+            Ok("published")
         }))
         .after(|context| async move {
             if context.arguments()["cancel"] == true {
                 return Err(context.cancel());
             }
-            Ok(())
+            context.replace_action("summary", json!({}))
         });
     let app =
         common::configure([Panel::new("admin").pages([Page::new("settings").schema([publish])])])
@@ -569,9 +892,16 @@ async fn a_transaction_commits_the_action_and_hooks_together_unless_stopped() {
     let request =
         |cancel: bool| common::call("publish", "action", json!({"cancel":cancel}), json!({}));
     let cancelled = app.post(METHODS).json(request(true)).await;
-    assert_eq!(cancelled.assert_ok().json()["outcome"], "cancel");
+    assert_eq!(
+        cancelled.assert_ok().json(),
+        json!({"result":null, "outcome":"cancel"})
+    );
     app.assert_database_count("persisted_articles", 0).await;
-    app.post(METHODS).json(request(false)).await.assert_ok();
+    let published = app.post(METHODS).json(request(false)).await;
+    assert_eq!(
+        published.assert_ok().json(),
+        json!({"result":"published", "replacement":{"action":"summary"}})
+    );
     app.assert_database_count("persisted_articles", 2).await;
 }
 
@@ -1055,6 +1385,83 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
             common::app([Panel::new("admin").pages([Page::new("settings").schema([component])])]);
         let _ = app.boot().await.expect_err("invalid configuration");
     }
+}
+
+#[laravel::test]
+async fn footer_targets_must_resolve_to_local_forms() {
+    for key in ["", "settings", "heading"] {
+        let modal = Modal::new()
+            .schema([Section::new("Heading").key("heading")])
+            .footer([ActionGroup::new("tools").parent_form(key)]);
+        let app = common::form_app(Form::new("settings").surface("editor", modal));
+        let error = app.boot().await.expect_err("invalid footer target");
+        assert!(error.to_string().contains("parent_form()"));
+    }
+
+    let modal = Modal::new()
+        .schema(|context: Context| async move {
+            if context.arguments().contains_key("edit") {
+                return Ok(vec![Component::from(Form::new("draft"))]);
+            }
+            Ok(vec![])
+        })
+        .footer([Action::new("reset").parent_form("draft")]);
+    let app = common::form_app(Form::new("settings").surface("editor", modal));
+    let prepare = |mount| {
+        common::call(
+            "settings",
+            "prepareSurface",
+            json!({"surface":"editor", "mount":mount}),
+            json!({}),
+        )
+    };
+    let response = app.post(METHODS).json(prepare(json!({"edit":true}))).await;
+    assert_eq!(
+        response.assert_ok().json()["result"]["schema"][0]["schema"][0]["key"],
+        "draft.modalFooter"
+    );
+    app.post(METHODS)
+        .json(prepare(json!({})))
+        .await
+        .assert_server_error();
+}
+
+#[laravel::test]
+async fn validating_footer_actions_need_a_form_even_in_groups_and_dynamic_layouts() {
+    let review = Action::new("review")
+        .validate_parent_form(true)
+        .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }));
+    let modal = Modal::new()
+        .schema([Form::new("editor")])
+        .apply_using("editor", |_, _: IgnoredAny| async { Ok(()) });
+    for invalid in [
+        Modal::new().footer([review.clone()]),
+        modal.clone().footer([review.clone().parent_form(false)]),
+        modal
+            .clone()
+            .extra_footer_actions([ActionGroup::new("tools")
+                .parent_form(false)
+                .schema([review.clone()])]),
+    ] {
+        let app = common::form_app(Form::new("settings").surface("edit", invalid));
+        let error = app.boot().await.expect_err("missing footer form");
+        assert!(error.to_string().contains("validate_parent_form()"));
+    }
+    let dynamic = modal.footer([Section::new("Tools").schema(move |_: Context| {
+        let review = review.clone();
+        async move { Ok(vec![Component::from(review)]) }
+    })]);
+    let app = common::form_app(Form::new("settings").surface("edit", dynamic));
+    app.boot().await.expect("dynamic footer");
+    app.post(METHODS)
+        .json(common::call(
+            "settings",
+            "prepareSurface",
+            json!({"surface":"edit"}),
+            json!({}),
+        ))
+        .await
+        .assert_server_error();
 }
 
 #[laravel::test]

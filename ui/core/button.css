@@ -90,7 +90,7 @@
     line-height: var(--fi-line-height-lg);
 }
 
-.fi-btn svg {
+.fi-btn svg:not(.fi-icon, .fi-icon *) {
     @apply size-4 shrink-0;
 }
 
@@ -113,6 +113,11 @@
 
 .fi-btn-label {
     @apply hidden;
+
+    /* While the icon is unavailable, its fallback already shows the label. */
+    .fi-btn:not(:has(.fi-btn-icon)) & {
+        @apply hidden;
+    }
 
     &[data-from='sm'] {
         @apply sm:inline;

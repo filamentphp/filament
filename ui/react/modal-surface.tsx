@@ -6,6 +6,7 @@ import type {
     SurfaceContent,
 } from '../core/contract'
 import { ButtonScopeContext } from './action'
+import { FooterTargets } from './footer-action'
 import { Modal, modalFieldSelector } from './modal'
 import { OperationScopeContext } from './operation-scope'
 import { Schema } from './schema'
@@ -73,7 +74,7 @@ export function ModalSurface({
             finalFocus={finalFocus}
         >
             {content ? (
-                <>
+                <FooterTargets busy={pending}>
                     {body.length > 0 && (
                         <fieldset
                             ref={fieldset}
@@ -99,7 +100,7 @@ export function ModalSurface({
                             </ButtonScopeContext.Provider>
                         </div>
                     </OperationScopeContext.Provider>
-                </>
+                </FooterTargets>
             ) : (
                 children
             )}

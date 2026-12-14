@@ -47,6 +47,10 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{filament.NewForm("parent").Schema([]filament.Component{filament.NewAction("edit").Modal(filament.NewModal().Schema([]filament.Component{filament.NewAction("footer")}))}), `more than one component has the key "footer"`},
 		{filament.NewAction("edit").Modal(filament.NewModal().Schema(dynamic).Footer([]filament.Component{filament.NewAction("done"), filament.NewAction("done")})), `more than one component has the key "footer.done"`},
 		{filament.NewAction("edit").Modal(filament.NewModal().Schema(dynamic).ExtraFooterActions(filament.NewAction("cancel"))), `more than one component has the key "footer.cancel"`},
+		{filament.NewAction("edit").ExtraModalFooterActions(filament.NewAction("review").ParentForm("missing")), "ParentForm must address a local form"},
+		{filament.NewAction("edit").Schema([]filament.Component{filament.NewSection("Other").Key("other")}).ExtraModalFooterActions(filament.NewActionGroup("tools").ParentForm("other")), "ParentForm must address a local form"},
+		{filament.NewAction("edit").Schema([]filament.Component{filament.NewTextInput("modalFooter")}).Action(handler).ExtraModalFooterActions(filament.NewAction("review")), `more than one component has the key "form.modalFooter"`},
+		{filament.NewAction("edit").Schema([]filament.Component{}).Action(handler).ExtraModalFooterActions(filament.NewAction("review").ParentForm(false).ValidateParentForm(true).Action(handler)), "requires a surrounding form"},
 		{filament.NewAction("edit").Submit().Modal(filament.NewModal().SubmitActionUsing(func(*filament.Action) *filament.Action { return nil }).ExtraFooterActions(filament.NewAction("submit").Submit())), "reserves the submit key"},
 		{filament.NewAction("save").RequiresConfirmation(true).Submit("editor").CancelParentActions(true), "only an independent action"},
 		{filament.NewSection("Details").Surface("details", filament.NewModal()), "needs a key"},
@@ -123,6 +127,7 @@ func TestDirectAndValidatedActionsAuthorizeThrottleAndRollBackInterruptedTransac
 				}).
 				Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (string, error) {
 					events = append(events, "handler")
+					ctx.ReplaceAction("review", map[string]any{"title": data["title"]})
 					if ctx.MountArguments()["stop"] == "halt" {
 						return "", filament.ErrHalt
 					}
@@ -163,14 +168,18 @@ func TestDirectAndValidatedActionsAuthorizeThrottleAndRollBackInterruptedTransac
 			}
 			for _, outcome := range []string{"halt", "cancel"} {
 				client.PostJSON(methodsURL, request(outcome)).AssertOK().AssertJSONPath(prefix+"outcome", outcome).
-					AssertJSONMissingPath(prefix + "submitted").AssertJSONMissingPath(prefix + "completion")
+					AssertJSONMissingPath(prefix + "submitted").AssertJSONMissingPath(prefix + "completion").AssertJSONMissingPath(prefix + "replacement")
 				client.AssertDatabaseCount("persisted_articles", 0)
 			}
 			want := "browser"
 			if validated {
 				want = "editor"
 			}
-			client.PostJSON(methodsURL, request("continue")).AssertOK().AssertJSONPath(prefix+"result", want)
+			response := client.PostJSON(methodsURL, request("continue")).AssertOK().AssertJSONPath(prefix+"result", want).
+				AssertJSONPath(prefix+"replacement.action", "review").AssertJSONPath(prefix+"replacement.arguments.title", want)
+			if validated {
+				response.AssertJSONMissingPath("replacement").AssertJSONPath("result.completion.close", true)
+			}
 			client.PostJSON(methodsURL, request("continue")).AssertStatus(http.StatusTooManyRequests)
 			client.AssertDatabaseCount("persisted_articles", 1)
 			assertJSONEqual(t, events, []string{"before", "handler", "before", "handler", "after", "before", "handler", "after"})
@@ -178,9 +187,34 @@ func TestDirectAndValidatedActionsAuthorizeThrottleAndRollBackInterruptedTransac
 	}
 }
 
+func TestAConfirmedActionOnlyReplacesItsOwnInvocationInsideASurface(t *testing.T) {
+	confirm := filament.NewAction("confirm").RequiresConfirmation(true).
+		Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
+			if ctx.MountArguments()["review"] == true {
+				ctx.ReplaceAction("review", map[string]any{})
+			}
+
+			return false, nil
+		}))
+	client := newPage(t, filament.NewAction("open").Schema([]filament.Component{
+		confirm, filament.NewAction("review").Trigger(false).ModalHeading("Review"),
+	}))
+	arguments := map[string]any{"review": true}
+	request := call("open", "readSurface", map[string]any{
+		"surface": "modal", "key": "modal", "request": call("confirm", "action", arguments, map[string]any{}),
+	}, nil)
+	client.PostJSON(methodsURL, request).AssertOK().AssertExactJSON(map[string]any{
+		"result": map[string]any{"result": false, "replacement": map[string]any{"action": "review"}},
+	})
+	arguments["review"] = false
+	client.PostJSON(methodsURL, request).AssertOK().AssertExactJSON(map[string]any{"result": map[string]any{"result": false}})
+}
+
 func TestAnActionValidatesTheParentDraftWithoutSavingOrSharingWrites(t *testing.T) {
 	var submitted map[string]any
+	executions := 0
 	handler := filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+		executions++
 		if ctx.String("title") != "Draft" {
 			t.Error("the parent draft was transformed")
 		}
@@ -191,6 +225,10 @@ func TestAnActionValidatesTheParentDraftWithoutSavingOrSharingWrites(t *testing.
 		filament.NewTextInput("title").Required(true).SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 			title, _ := value.(string)
 			return strings.ToUpper(title), nil
+		}).AfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("title", strings.TrimPrefix(ctx.String("title"), "Prefix"))
+
+			return nil
 		}),
 		filament.NewAction("check").ValidateParentForm(true).Action(handler),
 		filament.NewAction("edit").ValidateParentForm(true).Schema([]filament.Component{
@@ -198,10 +236,24 @@ func TestAnActionValidatesTheParentDraftWithoutSavingOrSharingWrites(t *testing.
 				ctx.AncestorDraft(1).Set("title", "changed")
 				return ctx.AncestorDraft(1).String("title"), nil
 			}),
-		}).Action(handler),
+		}).Action(handler).RateLimit(rate.PerDay(1)),
 	}))
 	state := map[string]any{"title": "Draft"}
 	arguments := map[string]any{"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, map[string]any{})}
+	client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.schema.1.props.validateParentForm").
+		AssertProp("page.schema.0.schema.2.props.validateParentForm", true)
+	client.PostJSON(methodsURL, call("form.check", "validateParentForm", nil, state)).AssertNotFound()
+	client.PostJSON(methodsURL, call("form.edit", "action", nil, state)).AssertNotFound()
+	validationRequest := call("form.edit", "validateParentForm", nil, map[string]any{"title": "Prefix"})
+	validationRequest["updated"] = []string{"title"}
+	client.PostJSON(methodsURL, validationRequest).AssertOK().AssertJSONStructure(map[string]any{"errors": []any{"title"}}).
+		AssertJSONPath("outcome", "halt").AssertJSONPath("result", nil)
+	validationRequest["state"] = map[string]any{"title": "PrefixDraft"}
+	client.PostJSON(methodsURL, validationRequest).AssertOK().AssertJSONPath("errors", map[string]any{}).
+		AssertJSONPath("state.title", "Draft").AssertJSONPath("result", nil).AssertJSONMissingPath("outcome").AssertJSONMissingPath("submitted")
+	if executions != 0 {
+		t.Errorf("got %d executions before opening, want 0", executions)
+	}
 	client.PostJSON(methodsURL, call("form.edit", "prepareSurface", arguments, state)).AssertOK().AssertJSONPath("result.schema.0.schema.0.props.label", "Draft")
 	client.PostJSON(methodsURL, call("form.edit", "applySurface", arguments, map[string]any{})).AssertOK().AssertJSONStructure(map[string]any{"errors": []any{"title"}}).
 		AssertJSONPath("result.outcome", "halt").AssertJSONPath("result.result", nil).AssertJSONMissingPath("outcome")
@@ -211,6 +263,85 @@ func TestAnActionValidatesTheParentDraftWithoutSavingOrSharingWrites(t *testing.
 	client.PostJSON(methodsURL, call("form.check", "action", map[string]any{}, state)).AssertOK().AssertJSONPath("result", "DRAFT").AssertJSONPath("errors", map[string]any{})
 	if submitted != nil {
 		t.Error("the parent submitted")
+	}
+}
+
+func TestParentValidationRunsPendingAncestorHooksOnceAndResolvesTheActionAgain(t *testing.T) {
+	var events []string
+	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewSection("Address").Schema([]filament.Component{
+			filament.NewTextInput("country").AfterStateUpdated(func(*filament.Context) error {
+				events = append(events, "field")
+
+				return nil
+			}),
+			filament.NewTextInput("city").Required(true),
+			filament.NewSection("Actions").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+				city := ctx.String("city")
+				if city == "Unavailable" {
+					return nil, nil
+				}
+
+				return []filament.Component{filament.NewAction("review").RequiresConfirmation(true).ValidateParentForm(true).
+					Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+						events = append(events, "review "+city)
+						ctx.Set("city", "Reviewed")
+
+						return ctx.ParentData()["city"], nil
+					}))}, nil
+			}).AfterStateUpdated(func(*filament.Context) error {
+				events = append(events, "actions")
+
+				return nil
+			}),
+		}).AfterStateUpdated(func(ctx *filament.Context) error {
+			events = append(events, "address")
+			ctx.Set("city", strings.TrimPrefix(ctx.String("city"), "Old"))
+
+			return nil
+		}),
+	}))
+	state := map[string]any{"country": "France", "city": "Old"}
+	request := call("form.review", "action", nil, state)
+	request["updated"] = []string{"country"}
+	for _, method := range []string{"validateParentForm", "action"} {
+		events = nil
+		request["method"] = method
+		state["city"] = "Old"
+		client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("outcome", "halt").AssertJSONStructure(map[string]any{"errors": []any{"city"}})
+		assertJSONEqual(t, events, []string{"field", "address"})
+		state["city"] = "OldUnavailable"
+		client.PostJSON(methodsURL, request).AssertNotFound()
+	}
+	events = nil
+	state["city"] = "OldParis"
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result", "Paris").AssertJSONPath("state.city", "Reviewed")
+	assertJSONEqual(t, events, []string{"field", "address", "review Paris", "actions"})
+}
+
+func TestAnActionCannotChangeItsParentValidationRequirementDuringPendingHooks(t *testing.T) {
+	toggle := func(ctx *filament.Context) error {
+		ctx.Set("validate", strconv.FormatBool(ctx.String("validate") != "true"))
+
+		return nil
+	}
+	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
+		filament.NewTextInput("validate"),
+		filament.NewTextInput("field").AfterStateUpdated(toggle),
+		filament.NewSection("Details").Schema([]filament.Component{filament.NewTextInput("nested")}).AfterStateUpdated(toggle),
+		filament.NewActionGroup("tools").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			return []filament.Component{filament.NewAction("review").ValidateParentForm(ctx.String("validate") == "true").
+				Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) {
+					t.Error("replacement action executed")
+
+					return true, nil
+				}))}, nil
+		}),
+	}))
+	for _, test := range []struct{ path, validate string }{{"field", "true"}, {"field", "false"}, {"nested", "true"}} {
+		request := call("form.tools.review", "action", nil, map[string]any{"validate": test.validate, test.path: "changed"})
+		request["updated"] = []string{test.path}
+		client.PostJSON(methodsURL, request).AssertNotFound()
 	}
 }
 
@@ -338,6 +469,7 @@ func TestARejectedHandoffKeepsTheEditorDraftAndRollsBackTheOwnerAtEitherItemLimi
 					members["second"] = map[string]any{"name": data["guest"]}
 				}
 				ctx.Set("members", members)
+				ctx.ReplaceAction("review", nil)
 
 				return true, nil
 			}))
@@ -347,10 +479,12 @@ func TestARejectedHandoffKeepsTheEditorDraftAndRollsBackTheOwnerAtEitherItemLimi
 			child["updated"] = []string{"name"}
 			request := call("settings.invite", "applySurface", map[string]any{"surface": "modal", "key": "modal", "request": child}, map[string]any{"members": []string{}})
 			client.PostJSON(methodsURL, request).AssertOK().AssertJSONMissingPath("state.members").AssertJSONMissingPath("result.submitted").
-				AssertJSONMissingPath("result.completion").AssertJSONPath("result.formErrors.0", "The change exceeds the form item limit.").AssertJSONPath("result.state.slug", "grace")
+				AssertJSONMissingPath("result.completion").AssertJSONMissingPath("result.replacement").
+				AssertJSONPath("result.formErrors.0", "The change exceeds the form item limit.").AssertJSONPath("result.state.slug", "grace")
 			state["slug"], state["guest"] = "grace", ""
 			child["updated"] = []string{"guest"}
-			client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.completion.close", true).AssertJSONPath("state.members", []string{"first"})
+			client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.completion.close", true).AssertJSONPath("state.members", []string{"first"}).
+				AssertJSONPath("result.replacement", map[string]any{"action": "review"})
 		})
 	}
 }
@@ -434,11 +568,14 @@ func TestAnActionBelongsToTheFormWithTheLongestMatchingPrefix(t *testing.T) {
 	client.PostJSON(methodsURL, call("settings.profile.preview", "action", nil, map[string]any{"name": "Ada"})).AssertOK().AssertJSONPath("result", "Ada")
 }
 
-func TestModalAndParentActionKeysCannotBeEmpty(t *testing.T) {
+func TestModalAndActionTargetKeysCannotBeEmpty(t *testing.T) {
 	for name, configure := range map[string]func(){
-		"modal":     func() { filament.NewModal().Key("") },
-		"success":   func() { filament.NewAction("delete").CancelParentActions("") },
-		"dismissal": func() { filament.NewAction("delete").CancelParentActionsOnClose("") },
+		"modal":       func() { filament.NewModal().Key("") },
+		"action form": func() { filament.NewAction("review").ParentForm("") },
+		"group form":  func() { filament.NewActionGroup("tools").ParentForm("") },
+		"success":     func() { filament.NewAction("delete").CancelParentActions("") },
+		"dismissal":   func() { filament.NewAction("delete").CancelParentActionsOnClose("") },
+		"replacement": func() { new(filament.Context).ReplaceAction("", nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
@@ -449,6 +586,21 @@ func TestModalAndParentActionKeysCannotBeEmpty(t *testing.T) {
 			configure()
 		})
 	}
+}
+
+func TestOnlyDialogActionsCanOmitTheirTriggerWithoutHidingTheDialog(t *testing.T) {
+	client := newPage(t,
+		filament.NewAction("review").Trigger(false).Schema([]filament.Component{filament.NewText("Preview")}),
+		filament.NewAction("confirm").RequiresConfirmation(true).Trigger(false).Trigger(true),
+		filament.NewAction("visit").Trigger(false).URL("/admin"),
+		filament.NewAction("hidden").ModalHeading("Hidden").Hidden(true),
+	)
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.trigger", false).
+		AssertProp("page.schema.0.surfaces.modal.key", "modal").AssertPropMissing("page.schema.1.props.trigger").
+		AssertPropMissing("page.schema.2.props.trigger").AssertProp("page.schema.3.hidden", true)
+	client.PostJSON(methodsURL, call("review", "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertOK().
+		AssertJSONPath("result.schema.0.props.content", "Preview")
+	client.PostJSON(methodsURL, call("hidden", "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertNotFound()
 }
 
 func TestConfirmationIsIndependentOfModalSettingsAndCannotBypassRequiredInput(t *testing.T) {
@@ -517,6 +669,81 @@ func TestOnlyUsedDefaultFooterActionsAreCustomizedAndKeepTheirKeys(t *testing.T)
 		AssertProp("page.schema.1"+footer+"0.props.label", "Close").AssertPropMissing("page.schema.1"+footer+"1").
 		AssertProp("page.schema.2"+footer+"0.key", "footer.done").AssertPropMissing("page.schema.2"+footer+"1").
 		AssertProp("page.schema.3"+footer+"0.props.modalLabel", "cancel").AssertPropMissing("page.schema.3" + footer + "1")
+}
+
+func TestModalFooterActionsUseTheChosenLocalFormWithoutChangingSharedSchemas(t *testing.T) {
+	editor := filament.NewForm("editor").Schema([]filament.Component{filament.NewTextInput("title").Required(true)})
+	other := filament.NewForm("other").Schema([]filament.Component{filament.NewTextInput("title").Default("Other").Required(true)})
+	group := filament.NewActionGroup("tools").ParentForm(false).ParentForm("details.other").
+		Disabled(filament.State("title").Is("Locked")).Hidden(filament.State("title").Is("Hidden")).
+		Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			return []filament.Component{
+				filament.NewAction("review").Label(ctx.String("title")).RequiresConfirmation(true).ValidateParentForm(true).
+					Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+						ctx.ReplaceAction("preview", nil)
+						ctx.Set("title", "Reviewed")
+
+						return ctx.ParentData()["title"], nil
+					})),
+				filament.NewAction("preview").Trigger(false).ModalHeading("Preview"),
+			}, nil
+		})
+	reset := filament.NewAction("reset").ParentForm("missing").ParentForm(true).
+		Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+			return ctx.String("title"), nil
+		}))
+	modal := filament.NewModal().Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+		if ctx.MountArguments()["omit"] == true {
+			return []filament.Component{editor}, nil
+		}
+
+		return []filament.Component{editor, filament.NewSection("Details").Key("details").Schema([]filament.Component{other})}, nil
+	}).ApplyUsing("editor", func(*filament.Context, struct{}, any) (any, error) { return nil, nil })
+	client := newPage(t,
+		filament.NewAction("edit").Modal(modal).ExtraModalFooterActions(reset, group, filament.NewAction("another").Submit()),
+		filament.NewAction("plain").Modal(filament.NewModal().Schema([]filament.Component{editor}).Footer([]filament.Component{reset})),
+	)
+	arguments := map[string]any{"surface": "modal", "key": "modal"}
+	client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil)).AssertOK().
+		AssertJSONPath("result.schema.0.schema.1.schema.0.key", "editor.modalFooter.reset").
+		AssertJSONPath("result.schema.1.schema.0.schema.1.schema.0.schema.0.props.label", "Other").
+		AssertJSONPath("result.schema.2.schema.1.props.form", "editor").
+		AssertJSONPath("result.schema.2.schema.2.props.action", "details.other.modalFooter.tools").
+		AssertJSONPath("result.schema.2.schema.3.props.submit", true)
+	client.PostJSON(methodsURL, call("plain", "prepareSurface", arguments, nil)).AssertOK().
+		AssertJSONMissingPath("result.schema.0.schema.1").AssertJSONPath("result.schema.1.schema.0.type", "button")
+	state := map[string]any{"title": "Draft"}
+	arguments["request"] = call("editor.modalFooter.reset", "action", map[string]any{}, state)
+	client.PostJSON(methodsURL, call("edit", "surface", arguments, nil)).AssertOK().AssertJSONPath("result.result", "Draft")
+	client.PostJSON(methodsURL, call("plain", "surface", arguments, nil)).AssertNotFound()
+	arguments["request"] = call("footer.reset", "action", map[string]any{}, state)
+	client.PostJSON(methodsURL, call("plain", "surface", arguments, nil)).AssertOK().AssertJSONPath("result.result", "")
+	client.PostJSON(methodsURL, call("edit", "surface", arguments, nil)).AssertNotFound()
+	const review = "details.other.modalFooter.tools.review"
+	arguments["request"] = call(review, "action", map[string]any{}, state)
+	client.PostJSON(methodsURL, call("edit", "surface", arguments, nil)).AssertOK().AssertJSONPath("result.result", "Draft").
+		AssertJSONPath("result.state.title", "Reviewed").AssertJSONPath("result.replacement.action", "preview")
+	arguments["request"] = call(review, "validateParentForm", map[string]any{}, state)
+	client.PostJSON(methodsURL, call("edit", "readSurface", arguments, nil)).AssertForbidden()
+	state["title"] = "Locked"
+	client.PostJSON(methodsURL, call("edit", "surface", arguments, nil)).AssertForbidden()
+	state["title"] = "Hidden"
+	client.PostJSON(methodsURL, call("edit", "surface", arguments, nil)).AssertNotFound()
+	arguments["mount"] = map[string]any{"omit": true}
+	client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil)).AssertStatus(http.StatusInternalServerError)
+}
+
+func TestAnIndependentFooterGroupCannotValidateAFormFromItsDynamicChildren(t *testing.T) {
+	group := filament.NewActionGroup("tools").ParentForm(false).Schema(func(*filament.Context) ([]filament.Component, error) {
+		return []filament.Component{filament.NewAction("review").ValidateParentForm(true).
+			Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil }))}, nil
+	})
+	client := newPage(t, filament.NewAction("edit").Schema([]filament.Component{filament.NewTextInput("title")}).
+		Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })).ExtraModalFooterActions(group))
+	response := client.PostJSON(methodsURL, call("edit", "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertStatus(http.StatusInternalServerError)
+	if len(response.Reported) != 1 || !strings.Contains(response.Reported[0].Error(), "requires a surrounding form") {
+		t.Errorf("got %v, want a missing parent form error", response.Reported)
+	}
 }
 
 func TestServerDisabledAncestorsLockAnAction(t *testing.T) {

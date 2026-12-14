@@ -21,7 +21,7 @@ class Submission implements JsonSerializable
         /** @var array{schema: list<array<string, mixed>>} $submitted */
         $submitted = $this->response['submitted'];
         $this->response['schema'] = $submitted['schema'];
-        unset($this->response['submitted'], $this->response['completion']);
+        unset($this->response['submitted'], $this->response['completion'], $this->response['replacement']);
         $this->response['result'] = null;
         $this->response['formErrors'] = [$message];
     }

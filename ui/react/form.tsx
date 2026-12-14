@@ -20,6 +20,7 @@ import type {
 import { Button } from './button'
 import { sameValue } from '../core/expression'
 import { callMethod, MethodsUrlContext } from './call-method'
+import { FormFooter } from './footer-action'
 import {
     failureMessage,
     FormUpdates,
@@ -41,6 +42,15 @@ export type FormTransport = (
     mode?: 'read' | 'isolated' | 'write',
     repeat?: boolean,
 ) => Promise<MethodResponse<unknown>>
+
+export interface FormWriteOptions extends WriteOptions {
+    menuTrigger?: HTMLElement | null
+}
+
+interface FocusRequest {
+    focused: Element | null
+    menuTrigger?: HTMLElement | null
+}
 
 interface FormContextValue {
     /** Changes when a successful submission reloads the form's input. */
@@ -79,7 +89,7 @@ interface FormContextValue {
         key: string,
         method: string,
         methodArguments: Record<string, unknown>,
-        options?: WriteOptions,
+        options?: FormWriteOptions,
     ) => Promise<MethodResponse<unknown>>
 }
 
@@ -134,8 +144,17 @@ export function Form({
     >('idle')
     const [failure, setFailure] = useState<string | null>(null)
     const [schema, setSchema] = useState(initialSchema)
-    const revealsInvalidFields = useRef(false)
-    const pendingFocus = useRef<{ focused: Element | null } | null>(null)
+    const last = schema.at(-1)
+    const footer =
+        last?.type === 'slot' && last.props.slot === 'modalFooter'
+            ? last
+            : undefined
+    const body = useMemo(
+        () => (footer ? schema.filter((node) => node !== footer) : schema),
+        [schema, footer],
+    )
+    const revealsInvalidFields = useRef<FocusRequest | null>(null)
+    const pendingFocus = useRef<FocusRequest | null>(null)
     const [resetVersion, setResetVersion] = useState(0)
     const [surfaces, setSurfaces] = useState(initialSurfaces)
     const latestSurfaces = useRef(initialSurfaces)
@@ -248,16 +267,13 @@ export function Form({
 
     // Reveal invalid fields' disclosure ancestors before trying to focus them.
     useEffect(() => {
-        if (!revealsInvalidFields.current) {
-            return
-        }
-
-        revealsInvalidFields.current = false
+        const request = revealsInvalidFields.current
+        revealsInvalidFields.current = null
+        if (!request || request !== pendingFocus.current) return
 
         const form = element.current
         if (!form) return
 
-        const request = pendingFocus.current
         const invalidFields = form.querySelectorAll<HTMLElement>(
             '[aria-invalid="true"]',
         )
@@ -278,9 +294,9 @@ export function Form({
         void Promise.all(reveals).then(() => {
             if (
                 cancelled ||
-                !request ||
                 pendingFocus.current !== request ||
-                form.ownerDocument.activeElement !== request.focused
+                (form.ownerDocument.activeElement !== request.focused &&
+                    form.ownerDocument.activeElement !== request.menuTrigger)
             ) {
                 return
             }
@@ -336,6 +352,12 @@ export function Form({
                         )
                     }
 
+                    const focus = {
+                        focused: document.activeElement,
+                        menuTrigger: options?.menuTrigger,
+                    }
+                    pendingFocus.current = focus
+
                     return pending
                         .write(key, method, methodArguments, options)
                         .then((response) => {
@@ -346,7 +368,7 @@ export function Form({
                                 setErrors(response.errors ?? {})
                                 setFormErrors(response.formErrors ?? [])
                                 revealsInvalidFields.current =
-                                    hasValidationErrors(response)
+                                    hasValidationErrors(response) ? focus : null
                             }
                             return response
                         })
@@ -396,12 +418,14 @@ export function Form({
                         // The server runs the pending changes' hooks, validates
                         // and saves in one request, which waits for the updates
                         // before it. When it fails, the form shows the failure.
-                        pendingFocus.current = {
+                        const focus = {
                             focused:
                                 event.currentTarget.ownerDocument.activeElement,
                         }
+                        pendingFocus.current = focus
                         setStatus('saving')
-                        const releaseSubmit = activity?.beginSubmit()
+                        const releaseSubmit =
+                            activity?.beginSubmit(componentKey)
                         const submitter = submitters.get(event.currentTarget)
                         const retained = submitter?.createAnother
                         const nextDraft = retained && {
@@ -429,7 +453,7 @@ export function Form({
                                         baseline.current = latestValues.current
                                         setStatus('savedWithoutReload')
                                     } else if (hasValidationErrors(response)) {
-                                        revealsInvalidFields.current = true
+                                        revealsInvalidFields.current = focus
                                         setStatus('idle')
                                     } else {
                                         if (response.submitted) {
@@ -473,7 +497,7 @@ export function Form({
                             }}
                         />
                     )}
-                    <Schema schema={schema} layout={layout} />
+                    <Schema schema={body} layout={layout} />
                     <div className="fi-sc-actions">
                         {submitActionLabel !== null && (
                             <Button
@@ -503,6 +527,9 @@ export function Form({
                         </div>
                     </div>
                 </form>
+                {footer && !footer.hidden && footer.schema && (
+                    <FormFooter form={componentKey} actions={footer.schema} />
+                )}
             </SurfaceOwner>
         </FormContext.Provider>
     )

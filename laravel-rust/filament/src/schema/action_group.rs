@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
-use super::{Action, Component, CustomComponent, NodeProps, Responsive, Span};
+use super::{Action, Component, CustomComponent, NodeProps, ParentForm, Responsive, Span};
 use crate::forms::default_label;
 use crate::props::{Prop, Props};
 use crate::{Color, Context};
 
-/// A group accepts only actions and other action groups.
+/// An action or group in an action group or the default modal footer.
 #[derive(Clone, Debug)]
-pub struct ActionGroupItem(Component);
+pub struct ActionGroupItem(pub(super) Component);
 
 impl From<Action> for ActionGroupItem {
     fn from(action: Action) -> Self {
@@ -49,7 +49,15 @@ impl ActionGroup {
             component: CustomComponent::new("action-group", ()).key(name),
             settings: GroupSettings::default(),
         }
+        .parent_form(true)
         .label(label)
+    }
+
+    /// Selects one local form for the whole modal footer group, or `false` to stay independent.
+    #[must_use]
+    pub fn parent_form(mut self, form: impl Into<ParentForm>) -> Self {
+        self.component.parent_form = Some(form.into());
+        self
     }
 
     /// Replaces the group's actions and nested groups.

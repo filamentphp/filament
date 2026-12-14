@@ -39,6 +39,8 @@ class Action extends ActionTrigger
 
     protected bool $closesSurface = false;
 
+    protected bool $hasTrigger = true;
+
     protected string $presentation = 'button';
 
     protected string | Expression | Closure | null $url = null;
@@ -129,6 +131,13 @@ class Action extends ActionTrigger
     public function openFromUrl(bool $condition = true): static
     {
         return $this->option('openFromUrl', $condition);
+    }
+
+    public function trigger(bool $condition = true): static
+    {
+        $this->hasTrigger = $condition;
+
+        return $this;
     }
 
     public function successNotificationTitle(string | Expression | Closure | null $title): static
@@ -230,7 +239,7 @@ class Action extends ActionTrigger
         return $this->modal((clone $this->configuredModal())->cancelActionLabel($label));
     }
 
-    /** @param list<Action> $actions */
+    /** @param list<Action | ActionGroup> $actions */
     public function extraModalFooterActions(array $actions): static
     {
         return $this->modal((clone $this->configuredModal())->extraFooterActions($actions));
@@ -328,6 +337,11 @@ class Action extends ActionTrigger
         return $this;
     }
 
+    public function getParentForm(?string $primary): ?string
+    {
+        return ($this->submitsForm !== null || $this->closesSurface) ? null : parent::getParentForm($primary);
+    }
+
     public function getType(): string
     {
         return 'button';
@@ -410,12 +424,20 @@ class Action extends ActionTrigger
         if (isset($this->methods['action'])) {
             throw new LogicException('The action method is reserved for the action handler.');
         }
+
+        if (isset($this->methods['validateParentForm'])) {
+            throw new LogicException('The validateParentForm method is reserved for parent validation.');
+        }
     }
 
     public function getMethods(): array
     {
         // Form handlers must only be reachable after validation through `applySurface`.
-        return [...parent::getMethods(), ...($this->actionSchema === null && ($method = $this->actionMethod()) !== null ? ['action' => $method] : [])];
+        return [
+            ...parent::getMethods(),
+            ...($this->actionSchema === null && ($method = $this->actionMethod()) !== null ? ['action' => $method] : []),
+            ...($this->shouldValidateParentForm() && $this->hasModal() ? ['validateParentForm' => Method::write(static fn (): null => null)] : []),
+        ];
     }
 
     public function getProps(Context $context): array
@@ -431,7 +453,8 @@ class Action extends ActionTrigger
             $props[$name] = in_array($name, ['arguments', 'extraAttributes'], true) ? (object) $value : $value;
         }
 
-        $conditional = $this->requiresConfirmation !== null && $this->hasModal() && $this->hasOperation() && $this->actionSchema === null
+        $hasModal = $this->hasModal();
+        $conditional = $this->requiresConfirmation !== null && $hasModal && $this->hasOperation() && $this->actionSchema === null
             && (! isset($this->surfaces['modal']) || ! $this->configuredModal()->hasBody());
 
         return [
@@ -444,7 +467,10 @@ class Action extends ActionTrigger
                 'writing' => $this->action->isWriting(),
                 ...($this->repeaterOperation === null ? [] : ['repeaterOperation' => $this->repeaterOperation]),
             ] : null,
-            ...($this->hasModal() ? ['surface' => 'modal', 'actionName' => $this->getKey()] : []),
+            ...($hasModal ? ['surface' => 'modal'] : []),
+            ...($hasModal && $this->shouldValidateParentForm() ? ['validateParentForm' => true] : []),
+            ...($hasModal || str_contains($this->getKey() ?? '', '.') ? ['actionName' => $this->getKey()] : []),
+            ...(! $this->hasTrigger && $hasModal ? ['trigger' => false] : []),
             ...($conditional ? ['requiresConfirmation' => $context->prop('requiresConfirmation', $this->requiresConfirmation, $this)] : []),
             ...($this->cancelParentActions !== false ? ['cancelParentActions' => $this->cancelParentActions] : []),
             ...($this->cancelParentActionsOnClose !== false ? ['cancelParentActionsOnClose' => $this->cancelParentActionsOnClose] : []),

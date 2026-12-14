@@ -5,6 +5,7 @@
 @import './utilities.css';
 @import './tokens.css' layer(filament.tokens);
 @import './reset.css' layer(filament.base);
+@import './icon.css' layer(filament.components);
 @import './text-input.css' layer(filament.components);
 @import './select.css' layer(filament.components);
 @import './repeater.css' layer(filament.components);

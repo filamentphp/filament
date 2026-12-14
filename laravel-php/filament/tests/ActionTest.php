@@ -4,17 +4,30 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
 use Filament\Forms\Set;
+use Filament\Heroicon;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schema\Components\Action;
 use Filament\Schema\Components\ActionGroup;
+use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
 use Filament\Schema\Method;
 use Filament\Schema\Modal;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+
+enum TeamIcon: string
+{
+    case Invite = 'heroicon-envelope';
+}
+
+enum NumericIcon: int
+{
+    case Invite = 1;
+}
 
 it('renders nested action groups and keeps submitter defaults separate from opening arguments', function (): void {
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
@@ -56,6 +69,43 @@ it('renders nested action groups and keeps submitter defaults separate from open
         'component' => 'tools.more.invite', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal'],
     ])->assertOk()->assertJsonPath('result.schema.1.schema.1.props.createAnother', [])
         ->assertJsonPath('result.schema.1.schema.1.props.arguments', ['another' => true]);
+});
+
+it('resolves string-backed icons on actions, groups and dialogs', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        ActionGroup::make('tools')->icon(TeamIcon::Invite)->schema([
+            Action::make('remove')->iconButton()->icon(static fn (): Heroicon => Heroicon::Trash)
+                ->modal(Modal::make()->icon(Expression::when(Expression::state('mode')->is('archive'), then: 'archive', otherwise: Heroicon::OutlinedTrash))),
+            Action::make('invite')->icon(TeamIcon::Invite)->icon(null)->modal(Modal::make()->icon(static fn (): TeamIcon => TeamIcon::Invite)),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.icon', 'heroicon-envelope')
+        ->assertJsonPath('props.page.schema.0.schema.0.props.icon', 'heroicon-trash')
+        ->assertJsonPath('props.page.schema.0.schema.0.surfaces.modal.props.icon', 'heroicon-o-trash')
+        ->assertJsonPath('props.page.schema.0.schema.0.surfaces.modal.expressions.icon.if.1.value', 'archive')
+        ->assertJsonPath('props.page.schema.0.schema.0.surfaces.modal.expressions.icon.if.2.value', 'heroicon-o-trash')
+        ->assertJsonMissingPath('props.page.schema.0.schema.1.props.icon')
+        ->assertJsonPath('props.page.schema.0.schema.1.surfaces.modal.props.icon', 'heroicon-envelope');
+
+    expect(fn () => Action::make('invite')->icon(NumericIcon::Invite)->getProps(app(Context::class)))
+        ->toThrow(LogicException::class, 'string-backed enum');
+});
+
+it('omits only the dialog trigger without hiding its content from preparation', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('review')->trigger(false)->schema([Text::make('Details')]),
+        Action::make('help')->modalHeading('Help')->trigger(false)->trigger(),
+        Action::make('home')->trigger(false)->url('/'),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.trigger', false)
+        ->assertJsonMissingPath('props.page.schema.1.props.trigger')
+        ->assertJsonMissingPath('props.page.schema.2.props.trigger');
+    $this->postJson('/admin/dashboard', ['component' => 'review', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']])
+        ->assertOk()->assertJsonPath('result.schema.0.props.content', 'Details');
 });
 
 it('rejects non-action children in static and resolved groups', function (): void {
@@ -113,11 +163,52 @@ it('runs hooks and rate limits only after validation without trusting argument d
     expect($events)->toBe([['browser', $editor ? ['email' => 'member@example.com'] : []], 'invite', 'browser']);
 })->with([true, false]);
 
+it('keeps `replace()` local to the confirmed invocation without interrupting the transaction or changing the result', function (): void {
+    DB::statement('create table events (name text)');
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('invite')->requiresConfirmation()->databaseTransaction()
+            ->action(static function (Action $action, array $arguments): string {
+                if ($arguments['review'] ?? false) {
+                    $action->replace('review', ['id' => 42]);
+                }
+
+                return 'Prepared';
+            })->after(static function (string $result): void {
+                DB::table('events')->insert(['name' => $result]);
+            }),
+    ])])->register();
+
+    $request = ['component' => 'invite', 'method' => 'action'];
+    $this->postJson('/admin/dashboard', [...$request, 'arguments' => ['review' => true]])->assertOk()
+        ->assertExactJson(['result' => 'Prepared', 'replacement' => ['action' => 'review', 'arguments' => ['id' => 42]]]);
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertExactJson(['result' => 'Prepared']);
+    expect(DB::table('events')->pluck('name')->all())->toBe(['Prepared', 'Prepared']);
+});
+
+it('returns a nested reading action replacement beside its result and omits empty arguments', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('editor')->schema([
+            Action::make('inspect')->action(Method::make(static fn (): bool => false))
+                ->after(static function (Action $action): void {
+                    $action->replace('review');
+                }),
+        ])->action(static fn (): null => null),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'editor', 'method' => 'readSurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'form.inspect', 'method' => 'action', 'state' => (object) [], 'arguments' => (object) [],
+        ]],
+    ])->assertOk()->assertExactJson(['result' => ['result' => false, 'replacement' => ['action' => 'review']]]);
+});
+
 it('stops direct and validated actions without publishing draft changes and rolls back only on request', function (bool $editor, bool $rollBack): void {
     DB::statement('create table events (name text)');
     $action = Action::make('invite')->databaseTransaction()->action(static function (Action $action, Set $set) use ($rollBack): void {
         DB::table('events')->insert(['name' => 'started']);
         $set('title', 'Discarded');
+        $action->replace('review');
 
         if ($rollBack) {
             $action->halt(true);
@@ -140,6 +231,7 @@ it('stops direct and validated actions without publishing draft changes and roll
             'component' => 'form', 'method' => 'submit', 'state' => ['email' => 'member@example.com'], 'arguments' => (object) [],
         ]] : (object) [],
     ])->assertOk()->assertJsonPath($editor ? 'result.outcome' : 'outcome', $rollBack ? 'halt' : 'cancel')
+        ->assertJsonMissingPath('replacement')->assertJsonMissingPath('result.replacement')
         ->assertJsonMissingPath('state.title')->assertJsonMissingPath('result.submitted')->assertJsonMissingPath('result.completion');
     expect(DB::table('events')->count())->toBe($rollBack ? 0 : 1);
 })->with([true, false])->with([true, false]);
@@ -188,4 +280,96 @@ it('validates the parent without saving and provides earlier drafts to nested ac
     $editor('', true)->assertOk()->assertJsonStructure(['errors' => ['title']])->assertJsonPath('result.outcome', 'halt');
     $response = $editor('Draft', true)->assertOk()->assertJsonPath('result.result.title', 'DRAFT');
     expect($response->getData()->errors)->toEqual((object) []);
+});
+
+it('checks fixed footer form targets without evaluating dynamic schemas', function (): void {
+    $review = Action::make('review')->validateParentForm()->action(static fn (): bool => true);
+    $editor = Action::make('edit')->schema([TextInput::make('title')])->action(static fn (): bool => true);
+    expect(fn () => Schema::validate([$editor->extraModalFooterActions([(clone $review)->parentForm('missing')])]))
+        ->toThrow(LogicException::class, 'parentForm() must address a local form [missing]');
+    expect(fn () => Schema::validate([$editor->extraModalFooterActions([ActionGroup::make('tools')->parentForm(false)->schema([$review])])]))
+        ->toThrow(LogicException::class, 'validateParentForm() requires a writing action inside a form');
+    expect(fn () => Schema::validate([$editor->modal(Modal::make()->footer([Section::make('Tools')->slot('header', [$review])]))]))
+        ->toThrow(LogicException::class, 'validateParentForm() requires a writing action inside a form');
+
+    Schema::validate([Action::make('edit')->modal(Modal::make()->schema([
+        Section::make('Details')->key('details')->schema(static fn (): never => throw new RuntimeException('Unexpected evaluation')),
+    ])->footer([$review->parentForm('details.editor')]))]);
+});
+
+it('rejects a replacement writer when a pending field hook changes the validation requirement', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->schema([
+            TextInput::make('title')->required()->afterStateUpdated(static fn (Context $context) => $context->set('mode', 'other')),
+            TextInput::make('mode'),
+            ActionGroup::make('tools')->schema(static fn (Get $get): array => [
+                Action::make('review')->validateParentForm($get('mode') !== 'other')->action(static fn (): never => throw new RuntimeException('Unexpected execution')),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings.tools.review', 'method' => 'action', 'state' => ['title' => '', 'mode' => 'review'], 'updated' => ['title'], 'old' => ['title' => 'Draft'],
+    ])->assertNotFound();
+});
+
+it('bubbles a pending change once before a validating action writes in the same section', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->schema([
+            TextInput::make('mode'),
+            Section::make('Editor')->schema(static fn (Get $get): array => [
+                ...($get('mode') === 'compact' ? [] : [Section::make('Options')
+                    ->afterStateUpdated(static fn (Context $context) => $context->set('mode', 'compact'))
+                    ->schema([TextInput::make('option')])]),
+                Section::make('Details')->afterStateUpdated(static fn (Context $context) => $context->set('title', $context->getString('title') . '!'))->schema([
+                    TextInput::make('title')->required(),
+                    Action::make('review')->validateParentForm()->action(static function (Context $context, array $parentData): string {
+                        $context->set('title', 'Reviewed');
+
+                        return $parentData['title'];
+                    }),
+                ]),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings.review', 'method' => 'action', 'state' => ['option' => 'New', 'title' => 'Edited'], 'updated' => ['option', 'title'], 'old' => ['option' => 'Old', 'title' => 'Draft'],
+    ])->assertOk()->assertJsonPath('result', 'Edited!')->assertJsonPath('state.title', 'Reviewed');
+});
+
+it('binds footer groups to the selected local form without changing other mounts of the same form', function (): void {
+    $editor = Form::make('editor')->schema([
+        TextInput::make('title')->required()->submitUsing(static fn (string $value): string => strtoupper($value)),
+    ])->submitUsing(static fn (): never => throw new RuntimeException('Unexpected save'));
+    $tools = ActionGroup::make('tools')->parentForm(false)->parentForm('details.editor')
+        ->disabled(Expression::state('title')->is('Locked'))
+        ->schema(static fn (): array => [
+            Action::make('rename')->validateParentForm()->schema([TextInput::make('title')->required()])
+                ->action(static function (Get $get, Set $set, array $parentData, array $data): array {
+                    $before = $get('title');
+                    $set('title', $data['title']);
+
+                    return [$before, $parentData['title'], $data['title']];
+                }),
+        ]);
+    $body = [Form::make('other'), Section::make('Details')->key('details')->schema([$editor])];
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('edit')->modal(Modal::make()->schema(static fn (): array => $body)->applyUsing('other', static fn (): never => throw new RuntimeException('Unexpected apply')))
+            ->extraModalFooterActions([$tools]),
+        Action::make('plain')->modal(Modal::make()->schema($body)),
+    ])])->register();
+
+    $call = fn (string $owner, string $title) => $this->postJson('/admin/dashboard', [
+        'component' => $owner, 'method' => 'surface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'details.editor.modalFooter.tools.rename', 'method' => 'applySurface', 'state' => ['title' => $title],
+            'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+                'component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Updated'], 'arguments' => (object) [],
+            ]],
+        ]],
+    ]);
+    $call('edit', 'Draft')->assertOk()->assertJsonPath('result.result.result', ['Draft', 'DRAFT', 'Updated'])->assertJsonPath('result.state.title', 'Updated');
+    $call('edit', 'Locked')->assertForbidden();
+    $call('plain', 'Draft')->assertNotFound();
 });

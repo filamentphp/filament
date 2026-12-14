@@ -8,6 +8,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
+use Filament\Heroicon;
 use Filament\Page;
 use Filament\Schema;
 use Filament\Schema\Components\Action;
@@ -16,6 +17,7 @@ use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
 use Filament\Schema\Modal;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 
 class Teams extends Page
 {
@@ -55,7 +57,7 @@ class Teams extends Page
                             ->modalDescription('Discard saved demo teams and reload this page to see the defaults.')
                             ->action(static fn (Request $request) => $request->session()->forget('workspace-teams')),
                         Action::make('view-projects')->link()->url('/admin/projects'),
-                        Action::make('open-dashboard')->iconButton()->icon('arrow-right')->url('/admin/dashboard'),
+                        Action::make('open-dashboard')->iconButton()->icon(Heroicon::ArrowRight)->url('/admin/dashboard'),
                     ]),
                     Action::make('team-drafts-help')->label('How team drafts work')
                         ->openFromUrl()
@@ -74,7 +76,7 @@ class Teams extends Page
         return ActionGroup::make('tools')->label('Team tools')->schema([
             Action::make('invite')
                 ->label('Invite member')
-                ->icon('plus')
+                ->icon(Heroicon::Plus)
                 ->openFromUrl()
                 ->schema([TextInput::make('email')->label('Email')->email()->required()])
                 ->modal(Modal::make()
@@ -91,8 +93,19 @@ class Teams extends Page
                             ->submit()
                             ->createAnother(),
                     ]))
-                ->action(static fn (array $data) => $data['email'])
+                ->action(static function (Action $action, array $data): string {
+                    $email = Arr::string($data, 'email');
+                    $action->replace('review', ['email' => $email]);
+
+                    return $email;
+                })
                 ->successNotificationTitle('Invitation prepared'),
+            Action::make('review')
+                ->trigger(false)
+                ->modal(Modal::make()->heading('Invitation preview')->icon(Heroicon::Envelope))
+                ->schema(static fn (array $arguments): array => [
+                    Text::make(is_string($arguments['email'] ?? null) ? 'Prepared for ' . $arguments['email'] : 'No recipient selected.'),
+                ]),
             ActionGroup::make('more')->label('More')->schema([
                 Action::make('guide')->label('Team guide')->link()->url('/admin/teams?action=team-drafts-help')->openUrlInNewTab(),
             ]),
@@ -108,7 +121,7 @@ class Teams extends Page
                 ->outlined()
                 ->size('sm')
                 ->badge('New')
-                ->icon('arrow-right')
+                ->icon(Heroicon::ArrowRight)
                 ->iconPosition('after')
                 ->tooltip('View team help')
                 ->requiresConfirmation()
@@ -123,6 +136,7 @@ class Teams extends Page
         $name = TextInput::make('name')->label('Member name')->required()->maxLength(80);
         $role = Select::make('role')->required()->default('member')->options(['member' => 'Member', 'lead' => 'Team lead']);
         $rename = Action::make('editNameSeparately')
+            ->link()
             ->modal(Modal::make()->lazy(false)->footer([Action::make('applyName')->submit(), Action::make('cancel')->close()]))
             ->modalHeading('Edit member name')
             ->fillForm(['name' => Expression::state('name')])
@@ -134,8 +148,9 @@ class Teams extends Page
             ->modal(Modal::make()->unsavedChangesAlert()->lazy(false))
             ->slideOver()
             ->modalDescription('Apply changes to this draft, then save the teams form.')
+            ->extraModalFooterActions([$rename])
             ->fillForm(['name' => Expression::state('name'), 'role' => Expression::state('role')])
-            ->schema([clone $name, clone $role, $rename])
+            ->schema([clone $name, clone $role])
             ->action(static function (array $data, Set $set): void {
                 $set('name', $data['name']);
                 $set('role', $data['role']);
@@ -145,11 +160,11 @@ class Teams extends Page
             ->addActionLabel('Add member')
             ->itemLimit(20)
             ->addBetween()
-            ->addActionUsing(static fn (Action $action) => $action->icon('plus')->modalHeading('Add a member?'))
-            ->addBetweenActionUsing(static fn (Action $action) => $action->label('Insert member')->icon('plus')->modalHeading('Insert a member here?'))
-            ->moveUpActionUsing(static fn (Action $action) => $action->iconButton()->icon('arrow-up')->modalHeading('Move this member up?'))
-            ->moveDownActionUsing(static fn (Action $action) => $action->iconButton()->icon('arrow-down')->modalHeading('Move this member down?'))
-            ->duplicateActionUsing(static fn (Action $action) => $action->icon('copy')->modalHeading('Duplicate this member?'))
+            ->addActionUsing(static fn (Action $action) => $action->icon(Heroicon::Plus)->modalHeading('Add a member?'))
+            ->addBetweenActionUsing(static fn (Action $action) => $action->label('Insert member')->icon(Heroicon::Plus)->modalHeading('Insert a member here?'))
+            ->moveUpActionUsing(static fn (Action $action) => $action->iconButton()->icon(Heroicon::ArrowUp)->modalHeading('Move this member up?'))
+            ->moveDownActionUsing(static fn (Action $action) => $action->iconButton()->icon(Heroicon::ArrowDown)->modalHeading('Move this member down?'))
+            ->duplicateActionUsing(static fn (Action $action) => $action->icon(Heroicon::DocumentDuplicate)->modalHeading('Duplicate this member?'))
             ->deleteActionUsing(static fn (Action $action) => $action
                 ->label('Remove')
                 ->color('danger')

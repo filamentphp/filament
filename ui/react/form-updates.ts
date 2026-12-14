@@ -492,6 +492,10 @@ export class FormUpdates {
             if (signal?.aborted && !this.destroyed.signal.aborted)
                 onDetached?.(response)
 
+            // A newer edit was never validated. Keep the user in the parent draft.
+            if (method === 'validateParentForm' && !sameValue(current, sent))
+                return { result: null, outcome: 'halt' }
+
             return response
         } catch (error) {
             if (response.submitted) {

@@ -4,12 +4,17 @@ use filament::schema::{
     Action, ActionGroup, ActionGroupItem, ActionSize, Component, IconPosition, Method, Modal,
     ModalWidth, Section, Text,
 };
-use filament::{Color, Context, Page};
+use filament::{Color, Context, Heroicon, Page};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
 
 const SESSION_KEY: &str = "workspace-teams";
+
+#[derive(Deserialize)]
+struct Invitation {
+    email: String,
+}
 
 #[derive(Deserialize)]
 struct Member {
@@ -68,7 +73,7 @@ pub fn page() -> Page {
         Action::new("view-projects").link().url("/admin/projects"),
         Action::new("open-dashboard")
             .icon_button()
-            .icon("arrow-right")
+            .icon(Heroicon::ArrowRight)
             .url("/admin/dashboard"),
     ]);
 
@@ -96,7 +101,7 @@ pub fn page() -> Page {
 fn tools() -> ActionGroup {
     let invite = Action::new("invite")
         .label("Invite member")
-        .icon("plus")
+        .icon(Heroicon::Plus)
         .open_from_url(true)
         .schema([TextInput::new("email")
             .label("Email")
@@ -116,8 +121,23 @@ fn tools() -> ActionGroup {
                     .submit()
                     .create_another([])]),
         )
-        .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }))
+        .action(Method::write(|context, data: Invitation| async move {
+            context.replace_action("review", json!({"email": data.email}))
+        }))
         .success_notification_title("Invitation prepared");
+    let review = Action::new("review").trigger(false).modal(
+        Modal::new()
+            .heading("Invitation preview")
+            .icon(Heroicon::Envelope)
+            .schema(|context: Context| async move {
+                let email = context
+                    .arguments()
+                    .get("email")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                Ok(vec![Text::new(format!("Prepared for {email}")).into()])
+            }),
+    );
     let more = ActionGroup::new("more")
         .label("More")
         .schema([Action::new("guide")
@@ -126,9 +146,11 @@ fn tools() -> ActionGroup {
             .url("/admin/teams?action=team-drafts-help")
             .open_url_in_new_tab(true)]);
 
-    ActionGroup::new("tools")
-        .label("Team tools")
-        .schema([ActionGroupItem::from(invite), more.into()])
+    ActionGroup::new("tools").label("Team tools").schema([
+        ActionGroupItem::from(invite),
+        review.into(),
+        more.into(),
+    ])
 }
 
 fn shortcuts() -> ActionGroup {
@@ -142,7 +164,7 @@ fn shortcuts() -> ActionGroup {
                 .outlined(true)
                 .size(ActionSize::Sm)
                 .badge("New")
-                .icon("arrow-right")
+                .icon(Heroicon::ArrowRight)
                 .icon_position(IconPosition::After)
                 .tooltip("View team help")
                 .requires_confirmation(true)
@@ -168,6 +190,7 @@ fn members() -> Repeater {
         .default("member")
         .options([("member", "Member"), ("lead", "Team lead")]);
     let rename = Action::new("editNameSeparately")
+        .link()
         .modal(
             Modal::new()
                 .heading("Edit member name")
@@ -193,12 +216,9 @@ fn members() -> Repeater {
                 .unsaved_changes_alert(true)
                 .lazy(false),
         )
+        .extra_modal_footer_actions([rename])
         .fill_form([("name", state("name")), ("role", state("role"))])
-        .schema([
-            Component::from(name.clone()),
-            role.clone().into(),
-            rename.into(),
-        ])
+        .schema([Component::from(name.clone()), role.clone().into()])
         .action(Method::write(|context: Context, data: Member| async move {
             context.set("name", data.name);
             context.set("role", data.role);
@@ -210,28 +230,30 @@ fn members() -> Repeater {
         .add_between(true)
         .item_limit(20)
         .add_action_using(|_, action| async move {
-            Ok(action.icon("plus").modal_heading("Add a member?"))
+            Ok(action.icon(Heroicon::Plus).modal_heading("Add a member?"))
         })
         .add_between_action_using(|_, action| async move {
             Ok(action
                 .label("Insert member")
-                .icon("plus")
+                .icon(Heroicon::Plus)
                 .modal_heading("Insert a member here?"))
         })
         .move_up_action_using(|_, action| async move {
             Ok(action
                 .icon_button()
-                .icon("arrow-up")
+                .icon(Heroicon::ArrowUp)
                 .modal_heading("Move this member up?"))
         })
         .move_down_action_using(|_, action| async move {
             Ok(action
                 .icon_button()
-                .icon("arrow-down")
+                .icon(Heroicon::ArrowDown)
                 .modal_heading("Move this member down?"))
         })
         .duplicate_action_using(|_, action| async move {
-            Ok(action.icon("copy").modal_heading("Duplicate this member?"))
+            Ok(action
+                .icon(Heroicon::DocumentDuplicate)
+                .modal_heading("Duplicate this member?"))
         })
         .delete_action_using(|_, action| async move {
             Ok(action

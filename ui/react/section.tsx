@@ -7,6 +7,7 @@ import {
     DisclosurePanel,
     DisclosureTrigger,
 } from './disclosure'
+import { Icon } from './icon'
 
 export function Section({
     heading,
@@ -84,19 +85,7 @@ export function Section({
                                 hasHeading ? undefined : 'Toggle section'
                             }
                         >
-                            <svg
-                                viewBox="0 0 20 20"
-                                fill="none"
-                                aria-hidden="true"
-                            >
-                                <path
-                                    d="m6 8 4 4 4-4"
-                                    stroke="currentColor"
-                                    strokeWidth="1.5"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                />
-                            </svg>
+                            <Icon name="heroicon-chevron-down" />
                         </DisclosureTrigger>
                     )}
                     {header && (

@@ -233,6 +233,7 @@
 }
 
 :where(
+    .fi-action-group-menu,
     .fi-modal,
     .fi-section:not([data-aside]),
     .fi-section[data-aside] > .fi-section-body

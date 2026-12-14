@@ -394,6 +394,12 @@ abstract class Component
         throw new LogicException(class_basename($this) . ' cannot contain child components. Put them in a section.');
     }
 
+    /** @internal */
+    public function hasDynamicSchema(): bool
+    {
+        return $this->schema instanceof Closure;
+    }
+
     public function getSchema(?Context $context = null): Schema
     {
         $schema = $this->schema;

@@ -9,6 +9,8 @@ use Filament\Expression\Operand;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Schema;
+use Filament\Schema\Components\Action;
+use Filament\Schema\Components\ActionTrigger;
 use Filament\Schema\Components\Component;
 use Illuminate\Support\Facades\Validator;
 use LogicException;
@@ -107,7 +109,74 @@ abstract class Surface
             throw new LogicException('A surface key cannot be empty.');
         }
 
-        Schema::validate([...$this->resolveSchema($owner)->getComponents(), $this->footerSlot($owner)]);
+        $body = $this->resolveSchema($owner)->getComponents();
+        $footer = $this->footerSlot($owner);
+        Schema::validate([...$body, $footer]);
+
+        $checked = [];
+
+        foreach ($footer->getSchema()->getComponents() as $component) {
+            $form = $component instanceof ActionTrigger ? $component->getParentForm($this->applyForm) : null;
+
+            if ($form === null) {
+                $this->validateWithoutForm($component);
+
+                continue;
+            }
+
+            if ($this->schema instanceof Closure || isset($checked[$form])) {
+                continue;
+            }
+
+            if (! $this->canContainForm($body, $form)) {
+                throw new LogicException("parentForm() must address a local form [{$form}].");
+            }
+
+            $checked[$form] = true;
+        }
+    }
+
+    private function validateWithoutForm(Component $component): void
+    {
+        if ($component instanceof Form) {
+            return;
+        }
+
+        if ($component instanceof Action && $component->shouldValidateParentForm()) {
+            throw new LogicException('validateParentForm() requires a writing action inside a form.');
+        }
+
+        foreach ([...$component->getSlots(), ...$component->getSchema()->getComponents()] as $child) {
+            $this->validateWithoutForm($child);
+        }
+    }
+
+    /** @param list<Component> $components */
+    private function canContainForm(array $components, string $target, string $prefix = ''): bool
+    {
+        foreach ($components as $component) {
+            $key = $prefix . $component->getKey();
+
+            if ($component instanceof Form) {
+                if ($key === $target) {
+                    return true;
+                }
+
+                continue;
+            }
+
+            $childPrefix = $key === $prefix ? $prefix : $key . '.';
+
+            if (! str_starts_with($target, $childPrefix)) {
+                continue;
+            }
+
+            if ($component->hasDynamicSchema() || $this->canContainForm([...$component->getSlots(), ...$component->getSchema()->getComponents()], $target, $childPrefix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function resolveSchema(Component $owner, ?Context $context = null): Schema
@@ -155,7 +224,35 @@ abstract class Surface
         $context = $context->withArguments($arguments);
         $schema = $this->resolveSchema($owner, $context);
         $context = $context->forSurface();
-        $tree = new Tree([...$schema->getComponents(), $this->footerSlot($owner)], $context, $context->state);
+        $footer = $this->footerSlot($owner);
+        $layout = $footer->getSchema();
+        $components = $layout->getComponents();
+        $actions = [];
+
+        foreach ($components as $index => $component) {
+            if (! $component instanceof ActionTrigger || ($form = $component->getParentForm($this->applyForm)) === null) {
+                continue;
+            }
+
+            $actions[$form][] = $component;
+            $components[$index] = app(FooterAction::class, ['form' => $form, 'action' => $component]);
+        }
+
+        $footer->schema($layout->components($components));
+        $tree = new Tree([...$schema->getComponents(), $footer], $context, $context->state);
+
+        // Attach to the resolved form only: the same declaration may serve other mounts.
+        foreach ($actions as $key => $children) {
+            $entry = $tree->find((string) $key);
+
+            if (! $entry?->component instanceof Form) {
+                throw new LogicException("parentForm() must address a local form [{$key}].");
+            }
+
+            $formSchema = $entry->component->getSchema();
+            $slot = app(Slot::class, ['name' => 'modalFooter', 'owner' => $owner])->statePath('')->schema($children);
+            $entry->component = (clone $entry->component)->schema($formSchema->components([...$formSchema->getComponents(), $slot]));
+        }
 
         foreach ($tree->entries as $entry) {
             if ($entry->component instanceof Field) {

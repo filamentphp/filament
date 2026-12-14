@@ -121,18 +121,19 @@ Repeater::new("members")
 Each callback receives a fresh [action](../schemas/actions) with the repeater operation already configured:
 
 ```rust
+use filament::Heroicon;
 use filament::forms::{Repeater, TextInput};
 
 Repeater::new("members")
     .add_action_using(|_, action| async move {
         Ok(action
             .label("Add member")
-            .icon("plus"))
+            .icon(Heroicon::Plus))
     })
     .delete_action_using(|_, action| async move {
         Ok(action
             .icon_button()
-            .icon("trash")
+            .icon(Heroicon::Trash)
             .modal_heading("Remove this member?")
             .modal_submit_action_label("Remove"))
     })

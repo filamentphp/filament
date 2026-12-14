@@ -123,7 +123,7 @@ import "github.com/filamentphp/filament-laravel-go"
 filament.NewRepeater("members").
 	AddActionUsing(func(action *filament.Action) *filament.Action {
 		return action.Label("Invite member").
-			Icon("plus")
+			Icon(filament.HeroiconPlus)
 	}).
 	DeleteActionUsing(func(ctx *filament.Context, action *filament.Action) (filament.Component, error) {
 		return action.Label("Remove").

@@ -13,6 +13,7 @@ use Filament\Forms\Submission;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\ActionInterrupted;
+use Filament\Schema\ActionResult;
 use Filament\Schema\Components\Action;
 use Filament\Schema\Components\Component;
 use Filament\Schema\ResolvedComponent;
@@ -686,7 +687,7 @@ class Form extends Component
                 abort_if(! $method->isReading() && ($isDisabled || $entry->isDisabled($context, $state)), 403, 'This component is disabled.');
 
                 try {
-                    return ['result' => $method->call($entry->context($context, $state), $request['arguments'], $entry->component)];
+                    return ActionResult::response($method->call($entry->context($context, $state), $request['arguments'], $entry->component));
                 } catch (ActionInterrupted $interruption) {
                     return ['result' => null, 'outcome' => $interruption->outcome];
                 }
@@ -696,6 +697,8 @@ class Form extends Component
         }
 
         $itemIdentities = $entry?->getItemIdentities($state) ?? [];
+        $actionMethod = in_array($request['method'], ['action', 'applySurface', 'validateParentForm'], true);
+        $validating = $actionMethod && $entry?->component instanceof Action && $entry->component->shouldValidateParentForm();
         $before = clone $state;
         $updated = array_values(array_unique(array_reverse($request['updated'])));
         $updated = array_reverse($updated);
@@ -744,8 +747,16 @@ class Form extends Component
         $changedComponent = null;
         $subjectsChanged = false;
         $actionResponse = [];
+        $bubbled = [];
+        $pendingUpdates = $updated;
 
         if ($method !== null) {
+            if ($validating && $hooked > 0) {
+                // A container hook can change both the values to validate and the action's availability.
+                $this->bubble($context, $state, $key, $updated, null, $memo, $bubbled, $request['component']);
+                $pendingUpdates = [];
+            }
+
             [, $methodTree] = $this->resolved($context, $state, $key, $memo);
             $entry = $this->methodOwner($methodTree, $context, $key, $request['component']);
             $method = $entry?->component->getMethods()[$request['method']] ?? null;
@@ -754,6 +765,8 @@ class Form extends Component
                 abort(404);
             }
 
+            abort_if($actionMethod && $validating !== ($entry->component instanceof Action && $entry->component->shouldValidateParentForm()), 404);
+
             if ($entry->getItemIdentities($state) !== $itemIdentities) {
                 throw ValidationException::withMessages(['arguments' => 'The item has changed. Open the action again.']);
             }
@@ -761,7 +774,7 @@ class Form extends Component
             $beforeMethod = clone $state;
             $writing = $entry->context($context, $state, true)->writingSubjects();
 
-            if ($entry->component instanceof Action && $entry->component->shouldValidateParentForm() && in_array($request['method'], ['action', 'applySurface'], true)) {
+            if ($validating) {
                 $parentData = new State;
                 $actionResponse = $this->handleSubmit($context, $state, $key, $request['state'], $result, null, $parentData);
                 $writing = $writing->withParentData($parentData->all());
@@ -796,6 +809,8 @@ class Form extends Component
 
                     if ($result instanceof Submission) {
                         $result->reject('The change exceeds the form item limit.');
+                    } elseif ($result instanceof ActionResult) {
+                        $result = $result->result;
                     }
                 }
             }
@@ -814,7 +829,9 @@ class Form extends Component
             }
         }
 
-        $this->bubble($context, $state, $key, $updated, $changedComponent, $memo);
+        if ($pendingUpdates !== [] || $changedComponent !== null) {
+            $this->bubble($context, $state, $key, $pendingUpdates, $changedComponent, $memo, $bubbled);
+        }
 
         // Keep writes separate from defaults: conversion can reveal fields or protect values that defaults read.
         $written = $state;
@@ -901,7 +918,7 @@ class Form extends Component
         }
 
         $afterTree = $this->tree($context, $browserState, $key);
-        $response = ['result' => $result, ...$actionResponse];
+        $response = [...ActionResult::response($result), ...$actionResponse];
         $changes = [];
         $replaced = [];
         $flat = $afterTree->flat($context, $browserState);
@@ -944,9 +961,12 @@ class Form extends Component
             } catch (ActionInterrupted $interruption) {
                 $errors = ['outcome' => $interruption->outcome];
             }
-            $response['result'] = $isMounted ? $result : null;
 
             if ($errors === []) {
+                if ($isMounted) {
+                    $response = [...$response, ...ActionResult::response($result)];
+                }
+
                 // Persistent editors need the saved record selectors before another submission.
                 $reloadAfterSubmit = ! $isMounted || $this->persistence !== null;
                 $rendered = $reloadAfterSubmit ? $this->render($context, $key) : [
@@ -988,10 +1008,10 @@ class Form extends Component
     /**
      * @param  list<string>  $updated
      * @param  array{array<array-key, mixed>, Tree, array<string, list<ResolvedComponent>>} | null  $memo
+     * @param  array<string, true>  $ran
      */
-    protected function bubble(Context $context, State $state, string $key, array $updated, ?ResolvedComponent $changedComponent, ?array &$memo = null): void
+    protected function bubble(Context $context, State $state, string $key, array $updated, ?ResolvedComponent $changedComponent, ?array &$memo, array &$ran, ?string $pendingMethod = null): void
     {
-        $ran = [];
         $limit = null;
 
         for ($runs = 0; ; $runs++) {
@@ -1010,6 +1030,8 @@ class Form extends Component
 
             if ($changedComponent !== null && ($entry = $tree->survivingOwner($changedComponent))) {
                 $chains['method'] = [...$entry->ancestors, $entry];
+            } elseif ($pendingMethod !== null && ($entry = $tree->find($pendingMethod))) {
+                $chains['method'] = $entry->ancestors;
             }
 
             $pending = [];
@@ -1019,6 +1041,11 @@ class Form extends Component
 
                 foreach ($chain as $level => $entry) {
                     $identity = $change . ':' . $level;
+
+                    // Before validation, record shared ancestors without scheduling any extra hooks.
+                    if ($change === 'method' && $pendingMethod !== null && ! isset($pending[$entry->location])) {
+                        continue;
+                    }
 
                     if (! isset($ran[$identity])) {
                         $pending[$entry->location]['entry'] = $entry;

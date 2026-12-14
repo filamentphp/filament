@@ -695,7 +695,7 @@ it('rejects an action submission when the owner rolls back a change beyond its i
                 TextInput::make('slug'),
                 TextInput::make('guest'),
             ])
-                ->action(static function (array $data, Set $set): void {
+                ->action(static function (Action $action, array $data, Set $set): void {
                     $members = ['first' => ['name' => $data['slug']]];
 
                     if (filled($data['guest'])) {
@@ -703,6 +703,7 @@ it('rejects an action submission when the owner rolls back a change beyond its i
                     }
 
                     $set('members', $members);
+                    $action->replace('review', ['name' => $data['name']]);
                 }),
         ]),
     ])])->register();
@@ -714,11 +715,14 @@ it('rejects an action submission when the owner rolls back a change beyond its i
     ];
     $response = $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonMissingPath('state.members')->assertJsonMissingPath('result.submitted')
         ->assertJsonMissingPath('result.completion')->assertJsonStructure(['result' => ['formErrors', 'schema']])
+        ->assertJsonMissingPath('result.replacement')->assertJsonMissingPath('replacement')
         ->assertJsonPath('result.state.slug', 'grace');
 
     $request['arguments']['request']['state'] = ['name' => 'Grace', 'guest' => '', ...$response->json('result.state')];
     $request['arguments']['request']['updated'] = ['guest'];
     $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonStructure(['result' => ['submitted']])
+        ->assertJsonPath('result.replacement', ['action' => 'review', 'arguments' => ['name' => 'Grace']])
+        ->assertJsonPath('result.completion.close', true)->assertJsonMissingPath('replacement')
         ->assertJsonFragment(['members.first.name' => 'grace']);
 })->with(['form limit' => false, 'shared repeater limit' => true]);
 
@@ -763,25 +767,25 @@ it('validates an isolated surface draft before applying it to the parent draft',
                 TextInput::make('unrelated')->required(),
                 Action::make('edit')->label('Edit title')
                     ->modal(Modal::make()->slideOver(static fn (): bool => true)->heading('Edit title')
-                    ->schema(static function (Get $get) use (&$events): array {
-                        $title = $get('title');
+                        ->schema(static function (Get $get) use (&$events): array {
+                            $title = $get('title');
 
-                        return [Form::make('editor')->submitActionLabel(null)
-                            ->fillUsing(static fn (): array => ['title' => $title])
-                            ->schema([TextInput::make('title')->required()->maxLength(20)])
-                            ->submitUsing(static function (array $data, Get $get) use (&$events): string {
-                                $events[] = ['submit', $get('title'), $get('unrelated')];
+                            return [Form::make('editor')->submitActionLabel(null)
+                                ->fillUsing(static fn (): array => ['title' => $title])
+                                ->schema([TextInput::make('title')->required()->maxLength(20)])
+                                ->submitUsing(static function (array $data, Get $get) use (&$events): string {
+                                    $events[] = ['submit', $get('title'), $get('unrelated')];
 
-                                return 'Saved ' . $data['title'];
-                            })];
-                    })
-                    ->applyUsing(form: 'editor', callback: static function (array $data, mixed $result, Get $get, Set $set) use (&$applied, &$events): string {
-                        $events[] = ['apply', $get('title'), $get('unrelated')];
-                        $applied[] = $data;
-                        $set('title', $data['title']);
+                                    return 'Saved ' . $data['title'];
+                                })];
+                        })
+                        ->applyUsing(form: 'editor', callback: static function (array $data, mixed $result, Get $get, Set $set) use (&$applied, &$events): string {
+                            $events[] = ['apply', $get('title'), $get('unrelated')];
+                            $applied[] = $data;
+                            $set('title', $data['title']);
 
-                        return $result;
-                    })),
+                            return $result;
+                        })),
             ]),
     ])])->register();
 

@@ -9,6 +9,7 @@ Use `Action` to name something the user can do. The name is its local schema key
 Choose how to present the action independently of what it does. These alternatives navigate to the same URL:
 
 ```php
+use Filament\Heroicon;
 use Filament\Schema\Components\Action;
 
 Action::make('viewProjects')
@@ -20,11 +21,13 @@ Action::make('view-projects')
 
 Action::make('view-projects')
     ->iconButton()
-    ->icon('arrow-right')
+    ->icon(Heroicon::ArrowRight)
     ->url('/admin/projects');
 ```
 
-An icon button's label is its accessible name, even though it is not visible. The initial icons are `plus`, `trash`, `copy`, `arrow-up`, `arrow-down`, `arrow-right` and `external-link`. Unknown icons fall back to visible label text. `icon()` can also add an icon beside a button's visible label.
+An icon button's label is its accessible name, even though it is not visible. `icon()` can also add an icon beside a visible label. Use `Heroicon::Trash` for a solid icon that follows the control's size or `Heroicon::OutlinedTrash` for its outline.
+
+Actions, groups and modals also accept [icon names](../../../ui/docs/07-icons.md) such as `'heroicon-trash'` and cases from your own string-backed enums, including in callbacks and expressions. An icon-only button displays its label for an unknown name. Call `icon(null)` to clear the icon.
 
 Buttons use the regular button appearance by default. Calling `button()`, `link()` or `iconButton()` replaces the previous presentation without changing the operation. A link-styled action still renders a button; a button-styled URL still renders a link. Icon presentation requires an icon. `label()`, `icon()`, `url()`, `hidden()` and `disabled()` accept callbacks or expressions. An action's `schema()` defines modal content, not inline children. A button does not accept named slots.
 
@@ -37,6 +40,7 @@ Use `color()` on a button, link or icon button to choose a semantic color such a
 Use a keyed `ActionGroup` for a dropdown, or call `buttonGroup()` to display the actions together. Its `schema()` can contain only actions and other action groups. The group key becomes part of each child's address, not its state path.
 
 ```php
+use Filament\Heroicon;
 use Filament\Schema\Components\Action;
 use Filament\Schema\Components\ActionGroup;
 
@@ -47,7 +51,7 @@ ActionGroup::make('tools')
         Action::make('help')
             ->outlined()
             ->size('sm')
-            ->icon('arrow-right')
+            ->icon(Heroicon::ArrowRight)
             ->iconPosition('after')
             ->labeledFrom('md')
             ->badge('New')
@@ -113,7 +117,7 @@ Action::make('clearDraft')
 
 Call `$action->halt()` to stop and leave the dialog open, or `$action->cancel()` to stop and dismiss it. Neither publishes action draft changes or signals success. `databaseTransaction()` wraps the hooks and handler on Laravel's default connection. Exceptions roll back, but halting and cancelling commit by default. Pass `true` to `halt()` or `cancel()` to roll back instead. This does not cover parent field hooks, explicit modal form persistence, session changes or other external side effects.
 
-Use `validateParentForm()` only on a writing action inside a form. Pass a closure or `Method::write()` to `action()`. Filament validates the owning form before execution without saving or running its `submitUsing()` handler. Invalid input halts the action and returns field errors to the owning form. Successful validation clears those errors. Request `array $parentData` for the transformed values, separately from the action's `$data`.
+Use `validateParentForm()` on a writing action to require a valid parent draft. Filament runs pending field hooks and validates before opening the action's modal, then validates again when the action runs. A direct action validates once. This never saves the parent or calls its `submitUsing()` handler. Errors appear on the parent form. Request `array $parentData` for the validated, transformed parent values, separately from the action's own `$data`.
 
 For nested actions, `$context->getAncestorDrafts()` returns snapshots of earlier surface owners, outermost first, excluding the current owner. These are **unvalidated drafts**, not submitted data. Use `Get` for the immediate owner.
 
@@ -139,7 +143,7 @@ Action::make('reset-title')
 
 The default Confirm or Apply button inherits the opening action's color, including when the action collects form input. If you replace the footer, set the color on each footer action separately.
 
-Opening and cancelling send no request. Confirmation runs the configured operation; a confirmed link navigates to its URL. The dialog focuses Cancel first, contains keyboard focus and returns focus when dismissed. While the operation is pending, repeated confirmation and dismissal are blocked. Failure leaves the dialog open with an error.
+Opening a default confirmation sends no request unless you enable `validateParentForm()`. Cancelling sends no request. Confirmation runs the configured operation; a confirmed link navigates to its URL. The dialog focuses Cancel first, contains keyboard focus and returns focus when dismissed. While the operation is pending, repeated confirmation and dismissal are blocked. Failure leaves the dialog open with an error.
 
 The modal's text accepts fixed values, server callbacks or browser expressions in the button's state scope. Callbacks run when the server renders the schema, not when the dialog opens. Expressions follow current draft values without a request. Prepared text is available to the browser even while the dialog is closed: never rely on the closed dialog to conceal protected information.
 
@@ -234,6 +238,46 @@ Use `arguments(['source' => 'teams'])` to provide browser defaults for direct ex
 <DynamicSetting language="php" methods="arguments()" expressions="none" />
 
 `schema()` and `fillForm()` replace their own settings independently. Pass `null` to clear each one. `fillForm()` requires an action schema and a writing handler. Without an operation, an action schema shows [read-only content](#showing-read-only-content). Do not combine it with a URL, reading method, footer command or a modal's own `schema()`, `fill()` or `applyUsing()`. Use the explicit API below for more complex layouts.
+
+## Opening another action after success
+
+Call `$action->replace()` with a sibling action's local key and optional opening arguments. This opens the next dialog without running its handler. For example, collect an email address and replace the editor with a read-only preview:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
+use Filament\Schema\Components\Action;
+use Filament\Schema\Components\ActionGroup;
+use Filament\Schema\Components\Text;
+use Filament\Schema\Modal;
+
+ActionGroup::make('tools')
+    ->schema([
+        Action::make('invite')
+            ->schema([
+                TextInput::make('email')
+                    ->email()
+                    ->required(),
+            ])
+            ->action(static function (Action $action, array $data): void {
+                $action->replace('review', ['email' => $data['email']]);
+            }),
+        Action::make('review')
+            ->trigger(false)
+            ->modal(Modal::make()
+                ->heading('Invitation preview')
+                ->icon(Heroicon::Envelope))
+            ->schema(static fn (array $arguments): array => [
+                Text::make(is_string($arguments['email'] ?? null) ? 'Prepared for ' . $arguments['email'] : 'No recipient selected.'),
+            ]),
+    ]);
+```
+
+Unlike `hidden()`, `trigger(false)` removes only the dialog's button. Call `trigger()` to restore it. Keep the preview lazy so its schema can read `$arguments` when it opens. **These arguments pass through the browser**, even when they came from validated data. Authorize the next action independently and check any record identifiers before loading data.
+
+You can request a replacement in the handler or its `before()` or `after()` hook. The last request applies only to that invocation. It doesn't change the result, skip hooks or interrupt a transaction. Failures, `halt()` and `cancel()` prevent replacement.
+
+A replacement opens instead of following `successRedirectUrl()`. A submitter with `createAnother()` resets the editor instead of opening the next dialog.
 
 ## Editing an isolated draft in a modal
 
@@ -334,11 +378,40 @@ Modal::make()
     ]);
 ```
 
-`requiresConfirmation()` opens a second modal before submitting `editor`. Cancelling the confirmation returns to the untouched draft. Confirming submits the editor and, by default, success closes both modals. A footer action with its own `action()` instead runs independently: success closes its confirmation and leaves the editor open.
+`requiresConfirmation()` opens a second modal before submitting `editor`. Cancelling the confirmation returns to the untouched draft. Confirming submits the editor and, by default, success closes both modals. A footer action with its own `action()` runs without submitting the editor: success closes its confirmation and leaves the editor open.
 
 Add this footer to a modal containing the explicit `editor` form above. `submit('editor')` targets that exact local form key, not an ancestor or another open surface; `close()` dismisses only the current surface and follows its discard guard. Set `Form::submitActionLabel(null)` to hide the internal Save button when using an external footer. A custom footer owns its own labels, so `submitActionLabel()` and `cancelActionLabel()` no longer apply to it. Use `applyUsing()` for a validated owner handoff; a button's `action()` does not implicitly receive the nested form's data.
 
-An ordinary body or footer action outside an explicit form can run a server operation, but has no editor draft or implicit `Get` / `Set` access to the form beside it. Use `submit('editor')` for validation and draft handoff. Live field updates keep the editor usable while their requests run; form submission and Apply temporarily lock its content. Every queued or running write still blocks dismissal.
+### Working with the parent draft
+
+An action or group placed directly in the footer uses the modal's primary form. That's the form created by `schema()` on a writing action, or the form you select with `applyUsing()`. You can use `Get` and `Set` on that draft without submitting the editor:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
+use Filament\Forms\Set;
+use Filament\Schema\Components\Action;
+
+Action::make('editTitle')
+    ->schema([TextInput::make('title')->required()])
+    ->extraModalFooterActions([
+        Action::make('trimTitle')
+            ->action(static function (Get $get, Set $set): void {
+                $set('title', trim((string) $get('title')));
+            }),
+    ])
+    ->action(static function (array $data, Set $set): void {
+        $set('title', $data['title']);
+    });
+```
+
+Place this editor inside a form with a `title` field. Trimming changes only the editor draft. Applying copies the title back to the surrounding form. A footer action can also open its own `schema()`; its `$data` then holds the child submission, while `Get` and `Set` still address the editor.
+
+Use `parentForm('details.editor')` to select a local form by its absolute key, or `parentForm(false)` to run independently of the draft. `parentForm()` restores automatic selection. Choose the form on the group for a whole menu. Without a primary form, footer actions run independently unless you name one. Actions inside a custom layout follow that layout's scope. `submit()` and `close()` keep their own targets.
+
+Reserve the `modalFooter` key in forms with footer actions. The example above uses `form.modalFooter.trimTitle` on the server. To open a footer dialog from the browser, use its [footer key](../../../ui/docs/05-forms.md#managing-footers-and-lifetime), such as `footer.rename`.
+
+Draft access does not validate the parent. Add `validateParentForm()` only when the child needs a valid parent. This adds a request before opening even a preloaded confirmation. Leave it off for actions such as discarding an incomplete draft.
 
 ### Cancelling parent actions
 
@@ -363,7 +436,7 @@ Modal::make()
     ]);
 ```
 
-Put `cancelParentActions()` on the independent action that performs the work. You cannot combine it with `submit()`, `close()` or `url()`. A submit button delegates to another operation, which may still fail validation.
+Put `cancelParentActions()` on the action that performs the work. You cannot combine it with `submit()`, `close()` or `url()`. A submit button delegates to another operation, which may still fail validation.
 
 Use `cancelParentActionsOnClose()` separately to cancel ancestors only when the user explicitly dismisses the nested modal, for example with Cancel or Escape. Closing after success does not trigger this setting.
 
@@ -445,17 +518,18 @@ Each customization callback receives a fresh `Action` with the repeater operatio
 ```php
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
 use Filament\Schema\Components\Action;
 use Filament\Schema\Modal;
 
 Repeater::make('members')
     ->addActionUsing(static fn (Action $action): Action => $action
         ->label('Invite member')
-        ->icon('plus')
+        ->icon(Heroicon::Plus)
         ->modal(Modal::make()->heading('Add a member to this draft?')))
     ->moveUpActionUsing(static fn (Action $action): Action => $action
         ->iconButton()
-        ->icon('arrow-up'))
+        ->icon(Heroicon::ArrowUp))
     ->schema([TextInput::make('name')]);
 ```
 

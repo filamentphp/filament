@@ -10,6 +10,7 @@ import {
     renderRepeater,
     repeater,
     surfaceContent,
+    surfaceField,
 } from './fixtures/repeater.mjs'
 
 for (const [operation, item, expected] of [
@@ -636,6 +637,136 @@ test('`RepeaterField` keeps typing in the current field when a pending Add finis
     await expect(names.first()).toHaveValue('Ada Lovelace')
     await expect(names.last()).toHaveValue('')
 })
+
+test('a confirmed append closes and focuses the new item when the action drops its trigger', async (context) => {
+    const members = (items) => {
+        const component = repeater(items)
+        component.schema.push({
+            type: 'slot',
+            key: 'settings.members.@addButton',
+            props: { slot: 'addButton' },
+            schema: [
+                confirmedButton(
+                    'settings.members.@addButton.button',
+                    {
+                        label: 'Add member',
+                        trigger: !items.length,
+                        action: {
+                            method: 'action',
+                            writing: true,
+                            repeaterOperation: 'add',
+                        },
+                    },
+                    {
+                        props: {
+                            heading: 'Add?',
+                            submitActionLabel: 'Confirm',
+                        },
+                    },
+                ),
+            ],
+        })
+        return component
+    }
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({
+                json: {
+                    result: true,
+                    state: { members: ['new'], 'members.new.name': 'Ada' },
+                    nodes: { 'settings.members': members(['new']) },
+                },
+            }),
+        { component: members([]), state: { members: [] } },
+    )
+    await page.getByRole('button', { name: 'Add member' }).click()
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Add member' })).toHaveCount(
+        0,
+    )
+    await expect(page.getByRole('textbox')).toBeFocused()
+})
+
+for (const added of [true, false]) {
+    test(`a ${added ? 'successful' : 'refused'} confirmed append ${added ? 'cancels' : 'preserves'} its parent when the list stops allowing additions`, async (context) => {
+        const members = repeater([], { root: 'editor' })
+        members.schema.push({
+            type: 'slot',
+            key: 'editor.members.@addButton',
+            props: { slot: 'addButton' },
+            schema: [
+                confirmedButton(
+                    'editor.members.@addButton.button',
+                    {
+                        label: 'Add member',
+                        cancelParentActions: true,
+                        action: {
+                            method: 'action',
+                            writing: true,
+                            repeaterOperation: 'add',
+                        },
+                    },
+                    {
+                        props: {
+                            heading: 'Add?',
+                            submitActionLabel: 'Confirm',
+                        },
+                    },
+                ),
+            ],
+        })
+        const editor = modalButton('edit')
+        editor.surfaces.modal.content = surfaceContent(
+            { name: 'Original', members: [] },
+            [surfaceField(), members],
+        )
+        const page = await renderRepeater(
+            context,
+            (route) =>
+                route.fulfill({
+                    json: {
+                        result: {
+                            result: added,
+                            state: added
+                                ? {
+                                      members: ['new'],
+                                      'members.new.name': 'Ada',
+                                  }
+                                : {},
+                            schema: [
+                                surfaceField(),
+                                repeater(added ? ['new'] : [], {
+                                    root: 'editor',
+                                    addable: false,
+                                }),
+                            ],
+                        },
+                    },
+                }),
+            { inForm: false, component: editor },
+        )
+        const edit = page.getByRole('button', { name: 'Edit' })
+        await edit.click()
+        const draft = page.getByRole('textbox')
+        await draft.fill('Unsaved draft')
+        await page.getByRole('button', { name: 'Add member' }).click()
+        await page.getByRole('button', { name: 'Confirm' }).click()
+        await expect(page.getByRole('alertdialog')).toHaveCount(0)
+        if (!added) {
+            await expect(
+                page.getByRole('alert').filter({ hasText: /\S/ }),
+            ).toBeVisible()
+            await expect(draft).toHaveValue('Unsaved draft')
+            return
+        }
+        await expect(
+            page.getByRole('dialog', { includeHidden: true }),
+        ).toHaveCount(0)
+        await expect(edit).toBeFocused()
+    })
+}
 
 for (const variant of ['default', 'customized', 'confirmed']) {
     test(`\`RepeaterField\` focuses the added member when a preceding submit replaces the item keys (${variant} Add)`, async (context) => {

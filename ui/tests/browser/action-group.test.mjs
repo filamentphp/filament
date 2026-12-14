@@ -2,7 +2,13 @@ import { test } from 'node:test'
 import { expect } from 'playwright/test'
 
 import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
-import { confirmedButton, renderRepeater } from './fixtures/repeater.mjs'
+import {
+    confirmedButton,
+    modalButton,
+    renderRepeater,
+    surfaceContent,
+    surfaceField,
+} from './fixtures/repeater.mjs'
 
 test('inline actions retain their semantics and nested menu actions return focus to the root trigger', async (context) => {
     const page = await renderRepeater(context, undefined, {
@@ -113,4 +119,82 @@ test('inline actions retain their semantics and nested menu actions return focus
     await expect(dialog).toHaveCount(0)
     await expect(trigger).toBeFocused()
     await expect(page.getByRole('menu')).toHaveCount(0)
+})
+
+test('an open draft survives the last menu item or its own trigger disappearing and returning', async (context) => {
+    const editor = modalButton('settings.tools.edit')
+    editor.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [
+        surfaceField(),
+    ])
+    const field = surfaceField('settings')
+    field.props.live = { debounce: 0 }
+    const tools = (show, trigger) => ({
+        type: 'action-group',
+        key: 'settings.tools',
+        props: { label: 'Tools' },
+        schema: [
+            { ...editor, props: { ...editor.props, trigger } },
+            ...(show
+                ? [
+                      {
+                          type: 'button',
+                          key: 'settings.tools.help',
+                          props: { label: 'Help', url: '/help' },
+                      },
+                  ]
+                : []),
+        ],
+    })
+    let release
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            const [show, trigger] = await release.promise
+            return route.fulfill({
+                json: { result: null, schema: [field, tools(show, trigger)] },
+            })
+        },
+        {
+            state: { name: 'Team' },
+            component: {
+                type: 'section',
+                props: { heading: 'Team' },
+                schema: [field, tools(true, false)],
+            },
+        },
+    )
+    const menu = page.getByRole('button', {
+        name: 'Tools',
+        includeHidden: true,
+    })
+    await expect(menu).toHaveCount(1)
+    for (const [index, [show, trigger]] of [
+        [false, false],
+        [true, false],
+        [false, false],
+        [false, true],
+        [false, false],
+    ].entries()) {
+        release = Promise.withResolvers()
+        const update = page.waitForRequest(
+            (request) => request.method() === 'POST',
+        )
+        await page.getByRole('textbox').fill(`Update ${index}`)
+        await update
+        await page.evaluate(() =>
+            window.dispatchEvent(
+                new CustomEvent('filament:open-action', {
+                    cancelable: true,
+                    detail: { key: 'settings.tools.edit' },
+                }),
+            ),
+        )
+        const draft = page.getByRole('dialog').getByRole('textbox')
+        await draft.fill('Unsaved')
+        release.resolve([show, trigger])
+        await expect(menu).toHaveCount(show || trigger ? 1 : 0)
+        await expect(draft).toHaveValue('Unsaved')
+        await page.keyboard.press('Escape')
+        await expect(draft).toHaveCount(0)
+    }
 })

@@ -74,6 +74,7 @@ export async function renderRepeater(
         component = repeater(state.members),
         inForm = true,
         strict = false,
+        query = '',
     } = {},
 ) {
     const dependencies = resolve('laravel-go/demo/node_modules')
@@ -105,6 +106,8 @@ export async function renderRepeater(
         })
     })
     await page.goto('http://filament.test/')
+    if (query)
+        await page.evaluate((url) => history.replaceState(null, '', url), query)
     await page.evaluate(
         (schema) => {
             window.exampleSchema = schema

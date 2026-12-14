@@ -1,13 +1,13 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use laravel::http::Request;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::forms::{FormState, item_keys, relative};
 use crate::subject::{Replacement, Scope};
-use crate::tree::Memo;
+use crate::tree::{Memo, lock};
 
 #[derive(Debug)]
 pub(crate) struct ActionStop(pub(crate) &'static str);
@@ -51,6 +51,7 @@ pub struct Context {
     pub(crate) persistent: bool,
     pub(crate) item_subjects: Arc<HashMap<String, Option<Arc<Scope>>>>,
     pub(crate) replacement: Option<Replacement>,
+    pub(crate) action_replacement: Option<Arc<Mutex<Option<Value>>>>,
     request: Arc<Request>,
     arguments: Arc<Map<String, Value>>,
     submit_result: Option<Arc<Value>>,
@@ -90,6 +91,7 @@ impl Context {
             persistent: false,
             item_subjects: Arc::default(),
             replacement: None,
+            action_replacement: None,
             request,
             arguments: Arc::default(),
             submit_result: None,
@@ -124,6 +126,38 @@ impl Context {
     /// Returns an error that stops this action and dismisses its dialog.
     pub fn cancel(&self) -> laravel::Error {
         ActionStop("cancel").into()
+    }
+
+    /// Opens another action's dialog on success. The last request wins, without
+    /// interrupting the handler, its hooks or its transaction.
+    ///
+    /// # Errors
+    /// Returns an error outside an action, for an empty key or for non-object arguments.
+    pub fn replace_action(
+        &self,
+        action: impl Into<String>,
+        arguments: Value,
+    ) -> laravel::Result<()> {
+        let Some(replacement) = &self.action_replacement else {
+            return Err(laravel::Error::msg(
+                "only an action can request a replacement",
+            ));
+        };
+        let action = action.into();
+        if action.is_empty() {
+            return Err(laravel::Error::msg("a replacement action needs a key"));
+        }
+        let Value::Object(arguments) = arguments else {
+            return Err(laravel::Error::msg(
+                "replacement arguments must be an object",
+            ));
+        };
+        let mut request = json!({"action": action});
+        if !arguments.is_empty() {
+            request["arguments"] = Value::Object(arguments);
+        }
+        *lock(replacement) = Some(request);
+        Ok(())
     }
 
     /// A detached snapshot of the enclosing surface's owner, if any.

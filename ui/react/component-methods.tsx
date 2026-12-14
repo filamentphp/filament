@@ -3,8 +3,7 @@ import { useContext, useEffect, useId, useRef } from 'react'
 import type { FieldProps, FormValue, MethodResponse } from '../core/contract'
 import { ownValue } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
-import { FormContext, useFormContext } from './form'
-import type { WriteOptions } from './form-updates'
+import { FormContext, type FormWriteOptions, useFormContext } from './form'
 import {
     MethodTransportContext,
     SurfaceActivityContext,
@@ -61,7 +60,7 @@ export function useComponentMethod(key: string) {
         write: (
             method: string,
             methodArguments: Record<string, unknown>,
-            options?: WriteOptions,
+            options?: FormWriteOptions,
         ): Promise<MethodResponse<unknown>> => {
             if (!form) {
                 const release = activity?.beginWrite()

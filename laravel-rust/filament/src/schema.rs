@@ -25,7 +25,7 @@ use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject};
 
-pub use action::{Action, ActionSize, IconPosition, ParentActions};
+pub use action::{Action, ActionSize, IconPosition, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
 pub(crate) use layout::SchemaLayout;
 pub use layout::{Breakpoint, Gap, Responsive, Span};
@@ -393,6 +393,7 @@ pub struct CustomComponent {
     pub(crate) slots: Vec<Component>,
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) surfaces: Surfaces,
+    parent_form: Option<ParentForm>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
     pub(crate) authorized: Option<Arc<Prop<bool>>>,
     /// Whether it's hidden, with everything inside it.
@@ -442,6 +443,7 @@ impl CustomComponent {
             slots: Vec::new(),
             methods: BTreeMap::new(),
             surfaces: Surfaces::default(),
+            parent_form: None,
             after_state_updated: None,
             authorized: None,
             hidden: Prop::fixed(false),
@@ -729,7 +731,38 @@ impl From<CustomComponent> for Component {
 pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Props> + Send + Sync>;
 
 pub(crate) type MethodFn =
-    Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
+    Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<MethodResponse> + Send + Sync>;
+
+pub(crate) struct MethodResponse {
+    pub(crate) result: Value,
+    replacement: Option<Value>,
+}
+
+impl MethodResponse {
+    pub(crate) fn write_to(self, response: &mut Value) {
+        response["result"] = self.result;
+        if let Some(replacement) = self.replacement {
+            response["replacement"] = replacement;
+        }
+    }
+}
+
+impl From<Value> for MethodResponse {
+    fn from(result: Value) -> Self {
+        Self {
+            result,
+            replacement: None,
+        }
+    }
+}
+
+impl From<MethodResponse> for Value {
+    fn from(method: MethodResponse) -> Self {
+        let mut response = Self::Object(Map::new());
+        method.write_to(&mut response);
+        response
+    }
+}
 
 /// Distinguishes a successful write with an unusable result from a failed callback.
 #[derive(Debug)]
@@ -811,7 +844,9 @@ impl Method {
             let future = method(context, arguments);
 
             Box::pin(async move {
-                Ok(serde_json::to_value(future.await?).map_err(ResultSerializationError)?)
+                Ok(serde_json::to_value(future.await?)
+                    .map_err(ResultSerializationError)?
+                    .into())
             })
         });
 
@@ -826,7 +861,14 @@ impl Method {
         &self,
         context: Context,
         arguments: Map<String, Value>,
-    ) -> CallbackFuture<Value> {
+    ) -> CallbackFuture<MethodResponse> {
+        if self.validate_parent && context.parent_data().is_none() {
+            return Box::pin(async {
+                Err(laravel::Error::msg(
+                    "validate_parent_form() requires a surrounding form",
+                ))
+            });
+        }
         (self.function)(context, arguments)
     }
 }

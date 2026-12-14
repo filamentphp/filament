@@ -3,9 +3,10 @@ package filament
 // ActionGroup namespaces a schema of actions and nested action groups.
 type ActionGroup struct {
 	ComponentBase[*ActionGroup]
-	label   Prop[string]
-	color   *Prop[Color]
-	options actionOptions
+	label      Prop[string]
+	color      *Prop[Color]
+	options    actionOptions
+	parentForm *string
 }
 
 // NewActionGroup uses the required local key as the source of the default label.
@@ -43,6 +44,13 @@ func (g *ActionGroup) ButtonGroup[V flagSetting](grouped V) *ActionGroup {
 	return g
 }
 
+// ParentForm selects a local form for the whole modal footer group. Pass
+// false to opt out or true to inherit the primary form again.
+func (g *ActionGroup) ParentForm[V bool | string](target V) *ActionGroup {
+	g.parentForm = parentFormTarget(target)
+	return g
+}
+
 // Node selects the action group renderer.
 func (g *ActionGroup) Node() Node { return Node{Type: "action-group"} }
 
@@ -58,4 +66,12 @@ func (g *ActionGroup) Render(ctx *Context) (Node, error) {
 	}
 
 	return Node{Type: "action-group", Props: props}, nil
+}
+
+func (g *ActionGroup) footerForm(primary string) string {
+	if g.parentForm != nil {
+		return *g.parentForm
+	}
+
+	return primary
 }

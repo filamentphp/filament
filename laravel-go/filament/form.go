@@ -615,7 +615,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state, values *Form
 	if err == nil {
 		writing.publishSubjects()
 		if surface != nil {
-			response.Result = result
+			response.setResult(result, request.Method)
 		}
 	}
 
@@ -678,9 +678,8 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest, sur
 		return response, true, err
 	}
 
-	var identities map[string]any
-	hasMethod := request.Component != key || (request.Method != afterStateUpdated && request.Method != submit)
-	if hasMethod {
+	var write *formWrite
+	if request.Component != key || (request.Method != afterStateUpdated && request.Method != submit) {
 		method, here, found, err := f.lookup(bound, key, request, resolved, copyState(state))
 		if !found || err != nil {
 			return response, found, err
@@ -694,14 +693,16 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest, sur
 
 			return response, true, err
 		}
+		write = &formWrite{}
 		if request.Component != key {
-			identities = resolved.itemIdentities(resolved.indexOf(request.Component), state)
+			write.identities = resolved.itemIdentities(resolved.indexOf(request.Component), state)
+			write.validatingAction = resolved.validatingAction(request.Component)
 		}
 	} else if surface != nil && surface.readOnly {
 		return response, true, errForbiddenSurface()
 	}
 
-	applied, ok, err := f.applyChanges(ctx, key, request, resolved, state, hasMethod, identities)
+	applied, ok, err := f.applyChanges(ctx, key, request, resolved, state, write)
 	if !ok || err != nil {
 		return response, ok, err
 	}
@@ -761,6 +762,13 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest, sur
 // request with more fails with a 422 before any hook runs.
 const MaxHookedChanges = 100
 
+// A dynamic schema can replace a writer at the same key during pending hooks.
+// Preserve the original validation requirement and item identities until execution.
+type formWrite struct {
+	identities       map[string]any
+	validatingAction *entry
+}
+
 // applied is what a request's changes did to a form: its values after them,
 // what renders again, and the writing method's result.
 type applied struct {
@@ -773,10 +781,10 @@ type applied struct {
 // applyChanges runs the request's changes in turn, on a copy of state, the
 // values the browser sent, for which resolved holds the form's components:
 // the hooks of the fields in request.Updated, in order, then the component's
-// writing method, if any, then the hooks of the components around what changed,
-// each once. Then the fields without a value, such as a new item's, get their
-// defaults. ok is false when the hooks removed or hid the writing method.
-func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequest, resolved *tree, state *FormState, hasMethod bool, identities map[string]any) (applied, bool, error) {
+// writing method, if any. Ancestor hooks run once, before parent validation
+// or otherwise after the write. Fields without a value, such as a new item's,
+// get their defaults. ok is false when hooks removed or hid the writing method.
+func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequest, resolved *tree, state *FormState, write *formWrite) (applied, bool, error) {
 	called := newContext(ctx, state)
 	if f.persistence != nil {
 		called.State.written = map[string]bool{}
@@ -829,21 +837,33 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 
 	var result any
 
-	if hasMethod {
+	if write != nil {
 		var (
-			changed []*entry
-			ok      bool
-			err     error
+			methodChange change
+			ok           bool
+			err          error
 		)
 
-		if result, changed, ok, err = f.runMethod(called, key, request, identities, &render); !ok || err != nil {
+		if write.validatingAction != nil && len(bubbling) > 0 {
+			// Record shared ancestors now, but don't trigger the action's own
+			// hooks until it writes. `runMethod()` resolves it again afterwards.
+			bubbling = append(bubbling, change{components: []*entry{write.validatingAction}, pendingMethod: true})
+			if err := f.runBubbled(called, key, bubbling); err != nil {
+				return applied{}, true, err
+			}
+			methodChange = bubbling[len(updated)]
+			methodChange.pendingMethod = false
+			bubbling = nil
+		}
+
+		if result, methodChange.components, ok, err = f.runMethod(called, key, request, write, &render); !ok || err != nil {
 			return applied{}, ok, err
 		}
 
 		// A method that changed nothing, such as deleting an item another
 		// request already deleted, runs no hooks.
-		if len(changed) > 0 {
-			bubbling = append(bubbling, change{components: changed})
+		if len(methodChange.components) > 0 {
+			bubbling = append(bubbling, methodChange)
 		}
 	}
 
@@ -853,7 +873,7 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 
 	return applied{
 		state:   called.State,
-		restore: hasMethod || hooked > 0 || !state.sameValues(called.State),
+		restore: write != nil || hooked > 0 || !state.sameValues(called.State),
 		render:  render,
 		result:  result,
 	}, true, nil
@@ -1007,6 +1027,16 @@ func (f *Form) stateAfterChanges(ctx context.Context, key string, input fieldSou
 	return nil, fmt.Errorf("filament: the values of the form %q kept changing as they converted to browser representation", key)
 }
 
+func (t *tree) validatingAction(key string) *entry {
+	if index := t.indexOf(key); index >= 0 {
+		if action, ok := t.entries[index].component.(*Action); ok && action.validateParent {
+			return &t.entries[index]
+		}
+	}
+
+	return nil
+}
+
 func (f *Form) lookup(ctx *Context, key string, request *methodRequest, resolved *tree, state *FormState) (Method, *Context, bool, error) {
 	if request.Component == key {
 		method, found := f.surfaces.method(request.Method)
@@ -1029,7 +1059,7 @@ func (f *Form) lookup(ctx *Context, key string, request *methodRequest, resolved
 	if usable, _, err := resolved.usable(ctx, index, state, method.writes || method.isolated); !usable {
 		return Method{}, nil, err != nil, err
 	}
-	if action, ok := resolved.entries[index].component.(*Action); ok && action.validateParent && (request.Method == "action" || request.Method == "applySurface") {
+	if method.writes && resolved.validatingAction(request.Component) != nil {
 		call := method.call
 		method.call = func(here *Context, arguments map[string]any) (any, error) {
 			here.parentData = NewFormState(nil)
@@ -1054,12 +1084,15 @@ func (f *Form) lookup(ctx *Context, key string, request *methodRequest, resolved
 // them. It adds what renders again to render. ok is false when the hooks
 // removed or hid the component, and it fails with a 403 when they disabled
 // it.
-func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, identities map[string]any, render *rendering) (result any, changed []*entry, ok bool, err error) {
+func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, write *formWrite, render *rendering) (result any, changed []*entry, ok bool, err error) {
 	// The hooks may have changed the components, so the method's is found
 	// again.
 	after, err := f.tree(ctx, key, ctx.State)
 	if err != nil {
 		return nil, nil, true, err
+	}
+	if (after.validatingAction(request.Component) != nil) != (write.validatingAction != nil) {
+		return nil, nil, false, nil
 	}
 
 	method, here, found, err := f.lookup(ctx, key, request, after, ctx.State)
@@ -1067,7 +1100,7 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, ident
 		return nil, nil, err != nil, err
 	}
 	index := after.indexOf(request.Component)
-	if index >= 0 && !reflect.DeepEqual(identities, after.itemIdentities(index, ctx.State)) {
+	if index >= 0 && !reflect.DeepEqual(write.identities, after.itemIdentities(index, ctx.State)) {
 		return nil, nil, true, invalidArguments("arguments", "The item has changed. Open the action again.")
 	}
 
@@ -1104,7 +1137,7 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, ident
 		ctx.State = before
 		if nested != nil {
 			nested.Schema = nested.Submitted.Schema
-			nested.Result, nested.Submitted, nested.Completion = nil, nil, nil
+			nested.Result, nested.Replacement, nested.Submitted, nested.Completion = nil, nil, nil, nil
 			nested.submissionErrors = &submissionErrors{FormErrors: []string{"The change exceeds the form item limit."}}
 		} else {
 			result = nil

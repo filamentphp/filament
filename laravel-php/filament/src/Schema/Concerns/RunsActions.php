@@ -5,6 +5,7 @@ namespace Filament\Schema\Concerns;
 use Closure;
 use Filament\Context;
 use Filament\Schema\ActionInterrupted;
+use Filament\Schema\ActionResult;
 use Filament\Schema\Method;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -28,6 +29,9 @@ trait RunsActions
     protected ?Closure $after = null;
 
     protected bool $validatesParentForm = false;
+
+    /** @var array{action: string, arguments?: object} | null */
+    protected ?array $replacement = null;
 
     public function authorize(bool | string | Closure $condition = true): static
     {
@@ -103,6 +107,16 @@ trait RunsActions
         throw new ActionInterrupted('cancel', $shouldRollBackDatabaseTransaction);
     }
 
+    /** @param array<string, mixed> $arguments */
+    public function replace(string $action, array $arguments = []): void
+    {
+        if ($action === '') {
+            throw new LogicException('A replacement action key cannot be empty.');
+        }
+
+        $this->replacement = ['action' => $action, ...($arguments === [] ? [] : ['arguments' => (object) $arguments])];
+    }
+
     protected function actionMethod(): ?Method
     {
         if ($this->action === null) {
@@ -123,8 +137,11 @@ trait RunsActions
         }
 
         $context = $context->withArguments($arguments);
-        $parameters = ['action' => $this, 'data' => $data, 'parentData' => $context->getParentData()];
-        $maxAttempts = $this->rateLimit instanceof Closure ? $this->evaluate($this->rateLimit, $context->inside(''), $parameters) : $this->rateLimit;
+        // A schema action may serve multiple invocations. Only this invocation's hooks and handler share its replacement.
+        $action = clone $this;
+        $action->replacement = null;
+        $parameters = ['action' => $action, 'data' => $data, 'parentData' => $context->getParentData()];
+        $maxAttempts = $this->rateLimit instanceof Closure ? $action->evaluate($this->rateLimit, $context->inside(''), $parameters) : $this->rateLimit;
 
         if ($maxAttempts !== null) {
             $request = $context->request;
@@ -134,15 +151,15 @@ trait RunsActions
             abort_if(RateLimiter::increment($key, $this->decaySeconds) > $maxAttempts, 429);
         }
 
-        $run = function () use ($context, $arguments, $parameters): mixed {
-            $this->evaluate($this->before, $context, $parameters);
-            $result = $this->action?->call($context, $arguments, $this, $parameters);
-            $this->evaluate($this->after, $context, [...$parameters, 'result' => $result]);
+        $run = static function () use ($action, $context, $arguments, $parameters): mixed {
+            $action->evaluate($action->before, $context, $parameters);
+            $result = $action->action?->call($context, $arguments, $action, $parameters);
+            $action->evaluate($action->after, $context, [...$parameters, 'result' => $result]);
 
-            return $result;
+            return $action->replacement === null ? $result : new ActionResult($result, $action->replacement);
         };
 
-        if ($this->usesDatabaseTransaction === false || ! $this->evaluate($this->usesDatabaseTransaction, $context->inside(''), $parameters)) {
+        if ($this->usesDatabaseTransaction === false || ! $action->evaluate($this->usesDatabaseTransaction, $context->inside(''), $parameters)) {
             return $run();
         }
 

@@ -8,12 +8,16 @@ use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Schema;
 use Filament\Schema\Components\Action;
+use Filament\Schema\Components\ActionGroup;
 use Filament\Schema\Components\Component;
+use Filament\Schema\Concerns\HasIcon;
 use LogicException;
 
 /** Presents separately mounted schema content as a modal. */
 class Modal extends Surface
 {
+    use HasIcon;
+
     /** @var array<string, mixed> */
     protected array $options = [];
 
@@ -27,7 +31,7 @@ class Modal extends Surface
     /** @var Closure(mixed ...): array<string, mixed> | null */
     protected ?Closure $fillActionForm = null;
 
-    /** @var list<Action> */
+    /** @var list<Action | ActionGroup> */
     protected array $extraFooterActions = [];
 
     protected ?Closure $submitActionUsing = null;
@@ -123,14 +127,6 @@ class Modal extends Surface
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $icon */
-    public function icon(string | Expression | Closure | null $icon): static
-    {
-        $this->options['icon'] = $icon;
-
-        return $this;
-    }
-
     /** @param string | Expression<string> | Closure | null $eyebrow */
     public function eyebrow(string | Expression | Closure | null $eyebrow): static
     {
@@ -179,7 +175,7 @@ class Modal extends Surface
         return $this;
     }
 
-    /** @param list<Action> $actions */
+    /** @param list<Action | ActionGroup> $actions */
     public function extraFooterActions(array $actions): static
     {
         $this->extraFooterActions = $actions;
@@ -339,6 +335,7 @@ class Modal extends Surface
             'description' => $context->prop('description', $this->description),
             'submitActionLabel' => $context->prop('submitActionLabel', $this->submitActionLabel ?? $this->defaultSubmitLabel()),
             'cancelActionLabel' => $context->prop('cancelActionLabel', $this->cancelActionLabel ?? $this->defaultCancelLabel()),
+            ...$this->getIconProps($context),
         ];
 
         foreach ($this->options as $name => $value) {

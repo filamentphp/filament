@@ -2,6 +2,7 @@ package filament_test
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/validation"
@@ -27,14 +28,31 @@ func actionsConformancePage() *filament.Page {
 			Width("lg").Alignment(filament.AlignmentCenter).SlideOverPosition("start").
 			StickyHeader(true).StickyFooter(true).CloseButton(false).CloseByClickingAway(false).
 			CloseByEscaping(false).Autofocus(false).Icon("pencil").Eyebrow("Settings").
-			Footer([]filament.Component{filament.NewAction("apply").Submit(), filament.NewAction("cancel").Close()})).
-		Schema([]filament.Component{
-			filament.NewTextInput("title").Required(true).Label(func(context *filament.Context) (string, error) {
-				if context.Get("title") == "Unrenderable" {
-					return "", web.Errorf(http.StatusForbidden, "Cannot render title")
-				}
+			Footer([]filament.Component{
+				filament.NewAction("apply").Submit(), filament.NewAction("cancel").Close(),
+				filament.NewAction("review").RequiresConfirmation(true).ValidateParentForm(true).
+					Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+						previous, _ := ctx.ParentData()["title"].(string)
+						ctx.Set("title", "Reviewed")
 
-				return "Title", nil
+						return previous, nil
+					})),
+				filament.NewAction("independent").ParentForm(false).
+					Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })),
+			})).
+		Schema([]filament.Component{
+			filament.NewSection("Details").Schema([]filament.Component{
+				filament.NewTextInput("title").Required(true).Label(func(ctx *filament.Context) (string, error) {
+					if ctx.Get("title") == "Unrenderable" {
+						return "", web.Errorf(http.StatusForbidden, "Cannot render title")
+					}
+
+					return "Title", nil
+				}),
+			}).AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("title", strings.TrimLeft(ctx.String("title"), "#"))
+
+				return nil
 			}),
 			filament.NewAction("rename").Schema([]filament.Component{filament.NewTextInput("title").Required(true)}).
 				Action(filament.NewWriteMethod(func(context *filament.Context, data renameInput) (map[string]any, error) {
@@ -106,6 +124,9 @@ func actionsConformancePage() *filament.Page {
 							context.Set("title", "Discarded")
 
 							return nil, filament.ErrHalt
+						}
+						if format == "review" {
+							context.ReplaceAction("preview", map[string]any{"format": "csv"})
 						}
 
 						return format, nil

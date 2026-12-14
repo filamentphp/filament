@@ -5,7 +5,7 @@ import type { MethodGuard } from './form-updates'
 
 export interface OperationOptions {
     expectsItemChange: boolean
-    confirmation?: { trigger: HTMLElement | null }
+    confirmation?: { trigger: HTMLElement | null; closeAfterSubmit?: boolean }
 }
 
 export interface OperationScope {

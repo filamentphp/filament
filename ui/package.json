@@ -37,6 +37,7 @@
         "@types/react": "19.3.3",
         "@types/react-dom": "19.3.0",
         "axe-core": "4.14.1",
+        "heroicons": "2.2.0",
         "stylelint": "18.2.0",
         "typescript": "7.0.2",
         "vite-plus": "1.8.0"

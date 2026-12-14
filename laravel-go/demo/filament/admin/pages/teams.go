@@ -38,7 +38,7 @@ func Teams() *filament.Page {
 						return nil, nil
 					})),
 				filament.NewAction("view-projects").Link().URL("/admin/projects"),
-				filament.NewAction("open-dashboard").IconButton().Icon("arrow-right").URL("/admin/dashboard"),
+				filament.NewAction("open-dashboard").IconButton().Icon(filament.HeroiconArrowRight).URL("/admin/dashboard"),
 			}),
 			filament.NewAction("team-drafts-help").Label("How team drafts work").OpenFromURL(true).
 				Modal(filament.NewModal().Lazy(false)).ModalHeading("Working with team drafts").Schema([]filament.Component{
@@ -52,7 +52,7 @@ func Teams() *filament.Page {
 func teamShortcuts() *filament.ActionGroup {
 	return filament.NewActionGroup("shortcuts").Label("Shortcuts").ButtonGroup(true).Schema([]filament.Component{
 		filament.NewActionGroup("tools").Label("Team tools").Schema([]filament.Component{
-			filament.NewAction("invite").Label("Invite member").Icon("plus").OpenFromURL(true).
+			filament.NewAction("invite").Label("Invite member").Icon(filament.HeroiconPlus).OpenFromURL(true).
 				Schema([]filament.Component{filament.NewTextInput("email").Label("Email").Email().Required(true)}).
 				Modal(filament.NewModal().Heading("Invite member").Width("lg").StickyFooter(true).CloseButton(true).
 					Description("Preview an invitation without sending an email.").
@@ -60,13 +60,26 @@ func teamShortcuts() *filament.ActionGroup {
 					filament.NewAction("another").Label("Invite and add another").Submit().CreateAnother([]string{}),
 				)).
 				SuccessNotificationTitle("Invitation prepared").
-				Action(filament.NewWriteMethod(func(*filament.Context, map[string]string) (any, error) { return nil, nil })),
+				Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
+					ctx.ReplaceAction("review", map[string]any{"email": data["email"]})
+
+					return nil, nil
+				})),
+			filament.NewAction("review").Trigger(false).
+				Modal(filament.NewModal().Heading("Invitation preview").Icon(filament.HeroiconEnvelope)).
+				Schema([]filament.Component{
+					filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
+						email, _ := ctx.MountArguments()["email"].(string)
+
+						return "Prepared for " + email, nil
+					}),
+				}),
 			filament.NewActionGroup("more").Label("More").Schema([]filament.Component{
 				filament.NewAction("guide").Label("Team guide").Link().URL("/admin/teams?action=team-drafts-help").OpenURLInNewTab(true),
 			}),
 		}),
 		filament.NewAction("help").Label("Help").Outlined(true).Size("sm").Badge("New").
-			Icon("arrow-right").IconPosition("after").Tooltip("View team help").
+			Icon(filament.HeroiconArrowRight).IconPosition("after").Tooltip("View team help").
 			RequiresConfirmation(true).ModalHeading("View help?").URL("/admin/teams?action=team-drafts-help").OpenURLInNewTab(true),
 		filament.NewAction("home").Label("Home").Link().URL("/admin/dashboard"),
 	})
@@ -77,7 +90,7 @@ func teamMembers() *filament.Repeater {
 	role := filament.NewSelect("role").Required(true).Default("member").Options([]filament.SelectOption{
 		filament.NewSelectOption("member", "Member"), filament.NewSelectOption("lead", "Team lead"),
 	})
-	rename := filament.NewAction("editNameSeparately").
+	rename := filament.NewAction("editNameSeparately").Link().
 		Modal(filament.NewModal().Heading("Edit member name").Lazy(false).Footer([]filament.Component{
 			filament.NewAction("applyName").Submit(), filament.NewAction("cancel").Close(),
 		})).
@@ -90,7 +103,8 @@ func teamMembers() *filament.Repeater {
 		}))
 	editor := filament.NewAction("editMember").
 		Modal(filament.NewModal().SlideOver(true).Description("Apply changes to this draft, then save the teams form.").UnsavedChangesAlert(true).Lazy(false)).
-		Schema([]filament.Component{name, role, rename}).FillForm(map[string]any{"name": filament.State("name"), "role": filament.State("role")}).
+		ExtraModalFooterActions(rename).
+		Schema([]filament.Component{name, role}).FillForm(map[string]any{"name": filament.State("name"), "role": filament.State("role")}).
 		Action(filament.NewWriteMethod(func(ctx *filament.Context, data teamMember) (any, error) {
 			ctx.Set("name", data.Name)
 			ctx.Set("role", data.Role)
@@ -100,22 +114,22 @@ func teamMembers() *filament.Repeater {
 
 	return filament.NewRepeater("members").AddActionLabel("Add member").AddBetween(true).ItemLimit(20).
 		AddActionUsing(func(action *filament.Action) *filament.Action {
-			return action.Icon("plus").ModalHeading("Add a member?")
+			return action.Icon(filament.HeroiconPlus).ModalHeading("Add a member?")
 		}).
 		AddBetweenActionUsing(func(action *filament.Action) *filament.Action {
-			return action.Label("Insert member").Icon("plus").ModalHeading("Insert a member here?")
+			return action.Label("Insert member").Icon(filament.HeroiconPlus).ModalHeading("Insert a member here?")
 		}).
 		MoveUpActionUsing(func(action *filament.Action) *filament.Action {
-			return action.IconButton().Icon("arrow-up").ModalHeading("Move this member up?")
+			return action.IconButton().Icon(filament.HeroiconArrowUp).ModalHeading("Move this member up?")
 		}).
 		MoveDownActionUsing(func(action *filament.Action) *filament.Action {
-			return action.IconButton().Icon("arrow-down").ModalHeading("Move this member down?")
+			return action.IconButton().Icon(filament.HeroiconArrowDown).ModalHeading("Move this member down?")
 		}).
 		DuplicateActionUsing(func(action *filament.Action) *filament.Action {
-			return action.Icon("copy").ModalHeading("Duplicate this member?")
+			return action.Icon(filament.HeroiconDocumentDuplicate).ModalHeading("Duplicate this member?")
 		}).
 		DeleteActionUsing(func(action *filament.Action) *filament.Action {
-			return action.Label("Remove").Color(filament.ColorDanger).Modal(filament.NewModal().Heading("Remove this member?").Lazy(false).
+			return action.Label("Remove").Icon(filament.HeroiconTrash).Color(filament.ColorDanger).Modal(filament.NewModal().Heading("Remove this member?").Lazy(false).
 				Description(filament.When(filament.State("role").Is("lead"), "This removes a team lead. Save the form to apply the change.", "Save the form to apply the change.")).
 				Schema([]filament.Component{filament.NewText("Only this member is removed. The rest of your unsaved team draft is kept.")})).
 				ModalCancelActionLabel("Keep member").

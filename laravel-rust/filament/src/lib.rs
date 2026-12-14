@@ -4,6 +4,11 @@ mod color;
 mod context;
 pub mod expression;
 pub mod forms;
+#[expect(
+    clippy::too_many_lines,
+    reason = "the generated icon key lookup matches every Heroicon variant"
+)]
+mod heroicon;
 mod page;
 mod panel;
 pub mod persistence;
@@ -15,6 +20,7 @@ mod vite;
 
 pub use color::Color;
 pub use context::Context;
+pub use heroicon::Heroicon;
 pub use page::Page;
 pub use panel::Panel;
 pub use schema::Schema;
