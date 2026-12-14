@@ -194,8 +194,9 @@ macro_rules! field_builders {
             /// browser's value, which is validated; the user can't see its error, so keep it
             /// valid with hooks. While a fixed value or a closure hides it, the user can't
             /// change it, so it submits the value the server holds for it, its filled value or
-            /// its default, whatever the browser sends, without validation. Inside a field with
-            /// items, such as a repeater, that opts in, every field opts in.
+            /// its default, whatever the browser sends. Only fields that opt into validating
+            /// protected state, such as file uploads, validate it. Inside a field with items,
+            /// such as a repeater, that opts in, every field opts in.
             #[must_use]
             pub fn submitted_when_hidden(
                 mut self,
@@ -208,9 +209,9 @@ macro_rules! field_builders {
             /// Sets whether the field submits while it's disabled, by itself or with a component
             /// around it, which leaves it out otherwise, as [`submitted()`](Self::submitted)
             /// takes it. The user can't change it, so it submits the value the server holds for
-            /// it, its filled value or its default, whatever the browser sends, without
-            /// validation. Inside a field with items, such as a repeater, that opts in, every
-            /// field opts in.
+            /// it, its filled value or its default, whatever the browser sends. Only fields that
+            /// opt into validating protected state, such as file uploads, validate it. Inside a
+            /// field with items, such as a repeater, that opts in, every field opts in.
             #[must_use]
             pub fn submitted_when_disabled(
                 mut self,
@@ -375,6 +376,7 @@ macro_rules! field_builders {
 mod after_state_updated;
 mod field;
 mod field_name;
+mod file_upload;
 mod form;
 mod item_count;
 mod limit;
@@ -394,6 +396,7 @@ pub use field::FieldTransform;
 pub(crate) use field::valid_item_key;
 pub use field::{DEFAULT_ITEM_LIMIT, Field, FieldBase, Live, ResolvedField};
 pub use field_name::FieldName;
+pub use file_upload::{FileUpload, FileUploadImage, FileUploadLayout, FileUploadResizeMode};
 pub(crate) use form::disabled_component;
 #[cfg(feature = "database")]
 pub(crate) use form::submitted_anyway;

@@ -1,0 +1,1284 @@
+package filament
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json/jsontext"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"math"
+	"mime"
+	"net/http"
+	"os"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/gabriel-vasile/mimetype"
+	"go.laravel.com/config"
+	"go.laravel.com/crypt"
+	"go.laravel.com/date"
+	"go.laravel.com/middleware"
+	"go.laravel.com/storage"
+	"go.laravel.com/web"
+)
+
+// UploadComponent opts a keyed field or editor into uploads on its page.
+type UploadComponent interface {
+	Component
+	UploadPolicy() *Upload
+}
+
+type uploadStorage interface {
+	UploadComponent
+	FileStorage() (bool, func(*Context, string) (string, error))
+}
+
+// Upload is a reusable policy for a forms.FileUpload, custom field or editor.
+type Upload struct {
+	name              string
+	authorize         func(*Context) (string, error)
+	minBytes          int64
+	maxBytes          int64
+	chunkBytes        *int64
+	accepted          []string
+	accept            func(*Context, []byte, string) (bool, error)
+	temporaryDisk     string
+	direct            bool
+	rateLimit         int
+	metadataRateLimit int
+	expiresAfter      time.Duration
+	disk              Prop[string]
+	directory         Prop[string]
+	namePrefix        Prop[string]
+	fileName          func(*Context, UploadFile) (string, error)
+	resolveExisting   func(*Context, string, string) (string, error)
+	previewURL        func(*Context, UploadFile) (string, error)
+	openURL           func(*Context, UploadFile) (string, error)
+	thumbnailURL      func(*Context, UploadFile) (string, error)
+	downloadURL       func(*Context, UploadFile) (string, error)
+}
+
+// UploadTransferSettings is a snapshot of the browser-facing upload policy.
+// ChunkBytes is nil when the browser should transfer whole files.
+type UploadTransferSettings struct {
+	Direct            bool     `json:"direct"`
+	AcceptedMIMETypes []string `json:"acceptedMimeTypes"`
+	MinBytes          int64    `json:"minBytes"`
+	MaxBytes          int64    `json:"maxBytes"`
+	ChunkBytes        *int64   `json:"chunkBytes"`
+}
+
+// UploadFile describes an authorized file. Disk, Path and ExpiresAt are for
+// server-side processing only. A zero ExpiresAt identifies an existing file.
+type UploadFile struct {
+	Reference    string        `json:"reference"`
+	Size         int64         `json:"size"`
+	MIMEType     string        `json:"mimeType"`
+	PreviewURL   string        `json:"previewUrl,omitempty"`
+	OpenURL      string        `json:"openUrl,omitempty"`
+	ThumbnailURL string        `json:"thumbnailUrl,omitempty"`
+	DownloadURL  string        `json:"downloadUrl,omitempty"`
+	Disk         *storage.Disk `json:"-"`
+	Path         string        `json:"-"`
+	ExpiresAt    time.Time     `json:"-"`
+}
+
+// NewUpload accepts JPEG and PNG files by default. Set [Upload.ScopeUsing]
+// and [Upload.MaxBytes] before attaching it to a component. The policy name
+// identifies its rate limits and is part of every ticket and reference.
+func NewUpload(name string) *Upload {
+	return &Upload{
+		name: name, temporaryDisk: "local", expiresAfter: time.Hour,
+		minBytes: 1, accepted: []string{"image/jpeg", "image/png"},
+		rateLimit: 60, metadataRateLimit: 60,
+		disk: fixed("local"), directory: fixed("uploads"),
+	}
+}
+
+// ScopeUsing checks access on every operation. Return an owner-specific scope,
+// including any tenant, record and row, or an empty string to deny access.
+func (u *Upload) ScopeUsing(authorize func(*Context) (string, error)) *Upload {
+	u.authorize = authorize
+
+	return u
+}
+
+// MinBytes sets the minimum size of a complete file, one byte by default.
+func (u *Upload) MinBytes(minimum int64) *Upload {
+	u.minBytes = minimum
+
+	return u
+}
+
+// MaxBytes limits each file, excluding multipart framing.
+func (u *Upload) MaxBytes(limit int64) *Upload {
+	u.maxBytes = limit
+
+	return u
+}
+
+// ChunkBytes enables native multipart transfers for larger [Upload.Direct]
+// uploads. Choose 5 MiB to 5 GiB below [Upload.MaxBytes], for at most 1000 parts.
+func (u *Upload) ChunkBytes(size int64) *Upload {
+	u.chunkBytes = &size
+
+	return u
+}
+
+// AcceptedMIMETypes replaces the exact MIME types allowed for the file bytes.
+func (u *Upload) AcceptedMIMETypes(types ...string) *Upload {
+	u.accepted = slices.Clone(types)
+
+	return u
+}
+
+// AcceptUsing adds a check after the size and MIME checks, on upload and on
+// every read. Return false to reject the file, or pass nil to remove the check.
+func (u *Upload) AcceptUsing(accept func(ctx *Context, contents []byte, mimeType string) (bool, error)) *Upload {
+	u.accept = accept
+
+	return u
+}
+
+// TemporaryDisk selects a private local or S3 disk, by default "local".
+// Keep the bucket private through its policy, not just the disk settings.
+func (u *Upload) TemporaryDisk(name string) *Upload {
+	u.temporaryDisk = name
+
+	return u
+}
+
+// Direct also allows signed PUTs to a private S3 temporary disk. Enforce
+// ingress limits at the bucket: Filament checks the bytes after the PUT.
+func (u *Upload) Direct(enabled bool) *Upload {
+	u.direct = enabled
+
+	return u
+}
+
+// RateLimit sets the per-client requests per minute for panel uploads, direct
+// completions and aborts together, and separately for signing. Defaults to 60.
+func (u *Upload) RateLimit(limit int) *Upload {
+	u.rateLimit = limit
+
+	return u
+}
+
+// MetadataRateLimit sets the per-client metadata requests per minute, by default 60.
+func (u *Upload) MetadataRateLimit(limit int) *Upload {
+	u.metadataRateLimit = limit
+
+	return u
+}
+
+// ExpiresAfter sets how long temporary references work, by default one hour.
+// The application must remove expired files from filament-uploads/.
+func (u *Upload) ExpiresAfter(lifetime time.Duration) *Upload {
+	u.expiresAfter = lifetime
+
+	return u
+}
+
+// Disk selects the permanent disk for new and existing files, by default
+// "local". Its configuration controls visibility; Laravel Go has no per-file
+// visibility setting. Choose the disk using trusted server data.
+func (u *Upload) Disk[V string | func(ctx *Context) (string, error)](name V) *Upload {
+	u.disk = NewProp[string](name)
+
+	return u
+}
+
+// Directory sets the directory for new files relative to the permanent disk,
+// by default "uploads".
+func (u *Upload) Directory[V string | func(ctx *Context) (string, error)](directory V) *Upload {
+	u.directory = NewProp[string](directory)
+
+	return u
+}
+
+// NamePrefix prepends a label to each new permanent filename. Only the
+// detected MIME type determines whether the name has an extension.
+func (u *Upload) NamePrefix[V string | func(ctx *Context) (string, error)](prefix V) *Upload {
+	u.namePrefix = NewProp[string](prefix)
+
+	return u
+}
+
+// FileNameUsing supplies a unique stem for each new permanent copy, before
+// the prefix and detected extension. Pass nil to restore random names.
+// The destination check and write aren't atomic.
+func (u *Upload) FileNameUsing(name func(*Context, UploadFile) (string, error)) *Upload {
+	u.fileName = name
+
+	return u
+}
+
+// ResolveExistingUsing authorizes an application ID in the current scope and
+// returns its trusted path on the permanent disk, or "" to deny access.
+func (u *Upload) ResolveExistingUsing(resolve func(ctx *Context, reference, scope string) (string, error)) *Upload {
+	u.resolveExisting = resolve
+
+	return u
+}
+
+// PreviewURLUsing supplies a full-size link to preview or edit an authorized file.
+func (u *Upload) PreviewURLUsing(link func(*Context, UploadFile) (string, error)) *Upload {
+	u.previewURL = link
+
+	return u
+}
+
+// OpenURLUsing supplies a link to open an authorized file separately from its preview.
+func (u *Upload) OpenURLUsing(link func(*Context, UploadFile) (string, error)) *Upload {
+	u.openURL = link
+
+	return u
+}
+
+// ThumbnailURLUsing supplies a display-only image for an authorized file.
+// Without it the field displays the full-size preview.
+func (u *Upload) ThumbnailURLUsing(link func(*Context, UploadFile) (string, error)) *Upload {
+	u.thumbnailURL = link
+
+	return u
+}
+
+// DownloadURLUsing supplies a download link only for authorized files.
+func (u *Upload) DownloadURLUsing(link func(*Context, UploadFile) (string, error)) *Upload {
+	u.downloadURL = link
+
+	return u
+}
+
+// TransferSettings returns a detached copy for custom fields and editors.
+func (u *Upload) TransferSettings() UploadTransferSettings {
+	settings := UploadTransferSettings{
+		Direct: u.direct, AcceptedMIMETypes: slices.Clone(u.accepted),
+		MinBytes: u.minBytes, MaxBytes: u.maxBytes,
+	}
+	if u.chunkBytes != nil {
+		settings.ChunkBytes = new(*u.chunkBytes)
+	}
+
+	return settings
+}
+
+// BoundUpload uses the policy and context of one resolved component. Its
+// operations reauthorize each reference, including after validation.
+type BoundUpload struct {
+	ctx            *Context
+	policy         *Upload
+	disabled       bool
+	inspectionOnly bool
+	err            error
+}
+
+// Upload selects a component by absolute key, or the current
+// component for an empty key. Use the item key, not its position, in repeaters.
+func (c *Context) Upload(key string) BoundUpload {
+	resolved := c.where.tree
+	if resolved == nil || memoOf(c).page == nil {
+		return BoundUpload{err: web.Errorf(http.StatusNotFound, "Upload unavailable.")}
+	}
+	if key == "" {
+		key = c.where.key
+	}
+
+	return resolved.bindUpload(c, key)
+}
+
+func (t *tree) bindUpload(ctx context.Context, key string) BoundUpload {
+	index := t.indexOf(key)
+	if index < 0 || t.entries[index].upload == nil || t.values == nil {
+		return BoundUpload{err: web.Errorf(http.StatusNotFound, "Upload unavailable.")}
+	}
+	usable, disabled, err := t.usable(ctx, index, t.values, false)
+	if err != nil {
+		return BoundUpload{err: err}
+	}
+	place := whereOf(ctx)
+	if !usable && !(place.validatingHidden && place.key == key) {
+		return BoundUpload{err: web.Errorf(http.StatusNotFound, "Upload unavailable.")}
+	}
+	here := t.contextFor(ctx, index, copyState(t.values))
+	for parent := t.entries[index].parent; parent >= 0; parent = t.entries[parent].parent {
+		if item := &t.entries[parent]; item.item != "" {
+			here.itemKey = item.item
+			here.itemIndex = item.position
+
+			break
+		}
+	}
+
+	return BoundUpload{ctx: here, policy: t.entries[index].upload, disabled: disabled, inspectionOnly: !usable}
+}
+
+func (b BoundUpload) check(operation string) error {
+	if b.err != nil {
+		return b.err
+	}
+	if b.policy == nil || b.inspectionOnly && operation != "inspect" {
+		return web.Errorf(http.StatusNotFound, "Upload unavailable.")
+	}
+	if b.disabled && operation != "inspect" && operation != "metadata" {
+		return errDisabledComponent()
+	}
+
+	return nil
+}
+
+// Resolve authorizes a temporary or existing reference and returns its
+// current metadata and any links supplied by the application.
+func (b BoundUpload) Resolve(reference string) (UploadFile, error) {
+	if err := b.check("metadata"); err != nil {
+		return UploadFile{}, err
+	}
+	file, _, err := b.policy.resolve(b.ctx, reference, false, false)
+	if err != nil {
+		return UploadFile{}, err
+	}
+
+	return b.policy.links(b.ctx, file)
+}
+
+// Inspect checks a temporary or existing reference without generating links.
+// Set withContents to return the checked bytes for further validation, such
+// as checking image dimensions. Otherwise the returned byte slice is nil.
+func (b BoundUpload) Inspect(reference string, withContents bool) (UploadFile, []byte, error) {
+	if err := b.check("inspect"); err != nil {
+		return UploadFile{}, nil, err
+	}
+	file, contents, err := b.policy.resolve(b.ctx, reference, false, withContents)
+	if !withContents {
+		contents = nil
+	}
+
+	return file, contents, err
+}
+
+// Temporary authorizes a temporary file for processing without copying it.
+// Read it through file.Disk.ReadStream(ctx, file.Path) before expiry.
+func (b BoundUpload) Temporary(reference string) (UploadFile, error) {
+	if err := b.check("temporary"); err != nil {
+		return UploadFile{}, err
+	}
+	file, _, err := b.policy.resolve(b.ctx, reference, true, false)
+
+	return file, err
+}
+
+// Store authorizes a reference and returns its permanent disk-relative path.
+// It copies a temporary file and leaves the original available until expiry.
+// An existing file stays in place.
+func (b BoundUpload) Store(reference string) (string, error) {
+	return b.store(reference, false)
+}
+
+// Move works like [BoundUpload.Store] but deletes the authorized temporary file
+// after the copy succeeds. If deletion fails it returns the new path and
+// the error. It never deletes an existing file.
+func (b BoundUpload) Move(reference string) (string, error) {
+	return b.store(reference, true)
+}
+
+// Validation has already checked every reference, including existing IDs.
+// Only replace references in the submitted copy, never in the browser draft.
+func (b BoundUpload) storeSubmitted(value any, custom func(*Context, string) (string, error)) (any, error) {
+	if value == nil {
+		return nil, nil
+	}
+	items, multiple := value.([]any)
+	if !multiple {
+		items = []any{value}
+	}
+	for index, item := range items {
+		named, _ := item.(map[string]any)
+		if named != nil {
+			item = named["reference"]
+		}
+		reference, ok := item.(string)
+		if !ok {
+			return nil, errors.New("filament: expected a file reference")
+		}
+
+		var stored string
+		var err error
+		if custom == nil {
+			stored, err = b.Store(reference)
+		} else {
+			if !strings.HasPrefix(reference, "tmp:") {
+				continue
+			}
+			if err := b.check("store"); err != nil {
+				return nil, err
+			}
+			stored, err = custom(b.ctx.Clone(), reference)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(stored) == "" || strings.HasPrefix(stored, "tmp:") || strings.HasPrefix(stored, "stage:") {
+			return nil, errors.New("filament: StoreFileUsing must return a durable file ID")
+		}
+		if named != nil {
+			named["reference"] = stored
+		} else {
+			items[index] = stored
+		}
+	}
+	if multiple {
+		return items, nil
+	}
+
+	return items[0], nil
+}
+
+func (b BoundUpload) store(reference string, move bool) (string, error) {
+	if err := b.check("store"); err != nil {
+		return "", err
+	}
+	u, ctx := b.policy, b.ctx
+	file, err := u.locate(ctx, reference, false)
+	if err != nil {
+		return "", err
+	}
+	// Validate into a private snapshot before writing to a potentially public
+	// destination. Never reopen a source which could have changed meanwhile.
+	var snapshot *os.File
+	if !file.ExpiresAt.IsZero() && u.accept == nil {
+		snapshot, err = os.CreateTemp("", "filament-upload-*")
+		if err != nil {
+			return "", err
+		}
+		defer func() {
+			_ = snapshot.Close()
+			if err := os.Remove(snapshot.Name()); err != nil {
+				ctx.Request().Report(err)
+			}
+		}()
+	}
+	contents, err := u.inspect(ctx, &file, false, snapshot)
+	if err != nil {
+		return "", err
+	}
+	if file.ExpiresAt.IsZero() {
+		return file.Path, nil
+	}
+
+	disk, err := u.permanentDisk(ctx)
+	if err != nil {
+		return "", err
+	}
+	directory, err := u.directory.resolve(ctx, ctx.State)
+	if err != nil {
+		return "", err
+	}
+	if !permanentPath(directory) {
+		return "", location{"upload", u.name}.problem(invalidUploadDirectory)
+	}
+	prefix, err := u.namePrefix.resolve(ctx, ctx.State)
+	if err != nil {
+		return "", err
+	}
+	if prefix != "" && !uploadName.MatchString(prefix) {
+		return "", location{"upload", u.name}.problem(invalidUploadPrefix)
+	}
+
+	var stem string
+	if u.fileName == nil {
+		stem = rand.Text()
+	} else {
+		stem, err = u.fileName(ctx.Clone(), file)
+		if err != nil {
+			return "", err
+		}
+		if !uploadName.MatchString(stem) {
+			return "", location{"upload", u.name}.problem("FileNameUsing must return a simple name without an extension")
+		}
+	}
+
+	// Native disk writes replace files. This check cannot exclude concurrent writers.
+	destination := path.Join(directory, prefix+stem+uploadExtensions[file.MIMEType])
+	exists, err := disk.Exists(ctx, destination)
+	if err != nil {
+		return "", &web.Error{Status: http.StatusInternalServerError, Err: err}
+	}
+	if exists {
+		return "", fs.ErrExist
+	}
+	var source io.Reader = bytes.NewReader(contents)
+	if snapshot != nil {
+		source = io.NewSectionReader(snapshot, 0, file.Size)
+	}
+	if err := disk.WriteStream(ctx, destination, source); err != nil {
+		return "", &web.Error{Status: http.StatusInternalServerError, Err: err}
+	}
+	if move {
+		if err := file.Disk.Delete(ctx, file.Path); err != nil {
+			return destination, &web.Error{Status: http.StatusInternalServerError, Err: err}
+		}
+	}
+
+	return destination, nil
+}
+
+const (
+	uploadOverhead         = 64 << 10
+	temporaryDirectory     = "filament-uploads"
+	stagingDirectory       = temporaryDirectory + "/staging"
+	stagingLifetime        = 5 * time.Minute
+	maxSinglePutBytes      = 5 << 30
+	maxUploadParts         = 1000
+	invalidUploadDirectory = "Directory must be relative and outside filament-uploads"
+	invalidUploadPrefix    = "NamePrefix must be a simple name without an extension"
+)
+
+var (
+	uploadName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
+	uploadMIME = regexp.MustCompile(`^[a-z0-9][a-z0-9_.+-]*/[a-z0-9][a-z0-9_.+-]*$`)
+	uploadPath = regexp.MustCompile(`^[a-zA-Z0-9_-]+([./][a-zA-Z0-9_-]+)*$`)
+	// Omit links that JavaScript's `trim()` would leave empty.
+	blankUploadURL = regexp.MustCompile(`^[\p{Z}\x09-\x0D\x{FEFF}]*$`)
+	// Laravel Go infers the stored content type from the extension.
+	uploadExtensions = map[string]string{
+		"image/png":       ".png",
+		"image/jpeg":      ".jpg",
+		"image/gif":       ".gif",
+		"image/webp":      ".webp",
+		"application/pdf": ".pdf",
+		"text/plain":      ".txt",
+	}
+)
+
+func (e *entry) checkUpload(ctx context.Context) error {
+	if field, ok := e.component.(Field); ok {
+		if problems := field.Problems(); len(problems) > 0 {
+			return fmt.Errorf("field %q: %s", field.base().name, strings.Join(problems, "; "))
+		}
+	}
+	if e.upload == nil {
+		return nil
+	}
+
+	return errors.Join(e.upload.check(location{"upload", e.upload.name}, config.From(ctx).Filesystems)...)
+}
+
+func (u *Upload) check(at location, filesystems config.Filesystems) []error {
+	var problems []error
+	if !uploadName.MatchString(u.name) {
+		problems = append(problems, at.problem("use a simple upload name"))
+	}
+	if u.authorize == nil {
+		problems = append(problems, at.problem("it needs ScopeUsing"))
+	}
+	if u.maxBytes <= 0 || u.maxBytes > math.MaxInt64-uploadOverhead-maxMethodBody {
+		problems = append(problems, at.problem("it needs a positive MaxBytes with room for multipart framing"))
+	}
+	if u.minBytes <= 0 || u.minBytes > u.maxBytes {
+		problems = append(problems, at.problem("MinBytes must be positive and no greater than MaxBytes"))
+	}
+	if u.chunkBytes != nil {
+		size := *u.chunkBytes
+		if !u.direct || size < 5<<20 || size > maxSinglePutBytes || size >= u.maxBytes || u.maxBytes > size*maxUploadParts {
+			problems = append(problems, at.problem("ChunkBytes requires Direct, 5 MiB to 5 GiB below MaxBytes and at most 1000 parts"))
+		}
+	} else if u.direct && u.maxBytes > maxSinglePutBytes {
+		problems = append(problems, at.problem("Direct requires ChunkBytes when MaxBytes exceeds 5 GiB"))
+	}
+	if len(u.accepted) == 0 || slices.ContainsFunc(u.accepted, func(value string) bool { return !uploadMIME.MatchString(value) }) {
+		problems = append(problems, at.problem("AcceptedMIMETypes must contain at least one exact MIME type and no wildcards"))
+	}
+	disk := filesystems.Disks[u.temporaryDisk]
+	local, isLocal := disk.(config.LocalDisk)
+	bucket, isS3 := disk.(config.S3Disk)
+	privateS3 := isS3 && strings.TrimSpace(bucket.Bucket) != "" && bucket.URL == ""
+	if u.direct && !privateS3 {
+		problems = append(problems, at.problem("Direct requires a private S3 TemporaryDisk without a public URL"))
+	} else if !privateS3 && (!isLocal || local.Public) {
+		problems = append(problems, at.problem("TemporaryDisk must name a private local disk or an S3 bucket without a public URL"))
+	}
+	if u.rateLimit <= 0 {
+		problems = append(problems, at.problem("RateLimit must be positive"))
+	}
+	if u.metadataRateLimit <= 0 {
+		problems = append(problems, at.problem("MetadataRateLimit must be positive"))
+	}
+	if u.expiresAfter < time.Second {
+		problems = append(problems, at.problem("ExpiresAfter must be at least one second"))
+	}
+	if name, ok := u.disk.Value(); ok {
+		if problem := u.diskProblem(filesystems, name); problem != "" {
+			problems = append(problems, at.problem(problem))
+		}
+	}
+	if directory, ok := u.directory.Value(); ok && !permanentPath(directory) {
+		problems = append(problems, at.problem(invalidUploadDirectory))
+	}
+	if prefix, ok := u.namePrefix.Value(); ok && prefix != "" && !uploadName.MatchString(prefix) {
+		problems = append(problems, at.problem(invalidUploadPrefix))
+	}
+
+	return problems
+}
+
+func (u *Upload) diskProblem(filesystems config.Filesystems, name string) string {
+	if filesystems.Disks[name] == nil {
+		return "Disk must name a configured disk"
+	}
+	if u.resolveExisting != nil && promotesOnRead(filesystems, name, map[string]bool{}) {
+		return "ResolveExistingUsing requires config.PromoteNever on every read-through disk"
+	}
+
+	return ""
+}
+
+func (u *Upload) permanentDisk(ctx *Context) (*storage.Disk, error) {
+	name, err := u.disk.resolve(ctx, ctx.State)
+	if err != nil {
+		return nil, err
+	}
+	if problem := u.diskProblem(config.From(ctx).Filesystems, name); problem != "" {
+		return nil, location{"upload", u.name}.problem(problem)
+	}
+
+	return storage.Use(name), nil
+}
+
+// Opening a fallback file to inspect its bytes must not copy it before
+// validation. Laravel checks cycles separately when it opens the disks.
+func promotesOnRead(filesystems config.Filesystems, name string, seen map[string]bool) bool {
+	disk, ok := filesystems.Disks[name].(config.ReadThroughDisk)
+	if !ok || seen[name] {
+		return false
+	}
+	seen[name] = true
+
+	return disk.Promotion != config.PromoteNever ||
+		promotesOnRead(filesystems, disk.Primary, seen) || promotesOnRead(filesystems, disk.Fallback, seen)
+}
+
+func permanentPath(name string) bool {
+	root, _, _ := strings.Cut(name, "/")
+
+	return uploadPath.MatchString(name) && !strings.EqualFold(root, temporaryDirectory)
+}
+
+func (p *Page) handleUpload(ctx context.Context, operations []string) *web.Response {
+	request := memoOf(ctx).request
+	if _, visit := request.Header["X-Inertia"]; visit {
+		return web.Abort(http.StatusBadRequest)
+	}
+	if len(operations) != 1 {
+		return web.Abort(http.StatusUnprocessableEntity)
+	}
+	operation := operations[0]
+	switch operation {
+	case "upload", "metadata", "sign", "finish", "start", "sign-part", "complete", "abort":
+	default:
+		return web.Abort(http.StatusNotFound)
+	}
+	mediaType, _, _ := mime.ParseMediaType(request.Header.Get("Content-Type"))
+	if operation == "upload" && mediaType != "multipart/form-data" || operation != "upload" && mediaType != "application/json" {
+		return web.Abort(http.StatusUnsupportedMediaType)
+	}
+
+	input, stateBytes, err := uploadInput(request, operation)
+	if err != nil || strings.TrimSpace(input.Component) == "" || len(input.Component) > maxNameBytes || len(input.Form) > maxNameBytes {
+		return invalidUploadBody(err)
+	}
+	if operation != "upload" {
+		limit := uploadOverhead + stateBytes
+		if request.ContentLength < 0 {
+			data, err := request.PeekBody(limit + 1)
+			if err != nil || len(data) > limit {
+				return web.Abort(http.StatusRequestEntityTooLarge)
+			}
+		} else if request.ContentLength > int64(limit) {
+			return web.Abort(http.StatusRequestEntityTooLarge)
+		}
+	}
+	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
+	if err != nil {
+		return uploadFailure(request, err)
+	}
+	index := resolved.requestTarget(input.Component, input.Form)
+	if index < 0 {
+		return web.Abort(http.StatusNotFound)
+	}
+	entry := &resolved.entries[index]
+	if form := entry.form(); form != nil {
+		usable, disabled, err := resolved.usable(ctx, index, resolved.values, false)
+		if err != nil {
+			return uploadFailure(request, err)
+		}
+		if !usable {
+			return web.Abort(http.StatusNotFound)
+		}
+		outer := at(ctx, where{disabled: disabled, locked: disabled}, nil)
+		ctx, _, resolved, err = form.requestTree(outer, entry.key, form.submittedSource(input.State, true))
+		if err != nil {
+			return uploadFailure(request, err)
+		}
+	}
+	bound := resolved.bindUpload(ctx, input.Component)
+	if err := bound.check(operation); err != nil {
+		return uploadFailure(request, err)
+	}
+	upload := bound.policy
+	if operation == "upload" && request.ContentLength-int64(stateBytes) > upload.maxBytes+uploadOverhead {
+		return web.Abort(http.StatusRequestEntityTooLarge)
+	}
+
+	return bound.handle(operation)
+}
+
+type uploadInputKey struct{}
+
+type multipartUploadState struct {
+	size int
+	err  error
+}
+
+// Register before Laravel's input middleware. When `ParseInput` reaches the
+// multipart `state` string, the remaining transforms then see the same nested
+// paths as they do for a method's JSON body, including configured exceptions.
+func (p *Panel) decodeUploadState(request *web.Request, next web.Next) *web.Response {
+	if request.Method != http.MethodPost || request.Header.Get("X-Filament-Upload") != "upload" {
+		return next(request)
+	}
+	mediaType, _, _ := mime.ParseMediaType(request.Header.Get("Content-Type"))
+	if mediaType != "multipart/form-data" || !slices.ContainsFunc(p.pages, func(page *Page) bool { return request.URL.Path == p.url(page) }) {
+		return next(request)
+	}
+
+	// `Transform` also runs for query values. Cache those before routing so
+	// only the matched page's body can supply the embedded state.
+	if request.URL.RawQuery != "" {
+		if _, err := request.Query[struct{}](); err != nil {
+			return web.Fail(err)
+		}
+	}
+	input := &multipartUploadState{}
+	request.Transform(func(key string, value any) any {
+		if key != "state" || !request.RouteIs("filament."+p.id+".pages.*.methods") {
+			return value
+		}
+		raw, _ := value.(string)
+		input.size = len(raw)
+		state, err := parseUploadState(request, raw)
+		input.err = err
+
+		return state
+	})
+
+	return next(request.WithContext(context.WithValue(request.Context(), uploadInputKey{}, input)))
+}
+
+func parseUploadState(request *web.Request, raw string) (map[string]any, error) {
+	if value := jsontext.Value(raw); value.Kind() != '{' || !value.IsValid() {
+		return nil, errors.New("upload state must be an object")
+	}
+	// Enforce the same nesting, field count and cumulative key limits as a method.
+	message, err := http.NewRequestWithContext(request, http.MethodPost, "/", strings.NewReader(`{"state":`+raw+`}`))
+	if err != nil {
+		return nil, err
+	}
+	message.Header.Set("Content-Type", "application/json")
+	decoder := web.NewRequest(message)
+	decoder.SetLimits(request.Limits())
+	body, err := decoder.Bind[struct {
+		State map[string]any `json:"state"`
+	}]()
+
+	return body.State, err
+}
+
+type uploadRequest struct {
+	Component string         `json:"component"`
+	Form      string         `json:"form"`
+	State     map[string]any `json:"state"`
+}
+
+func uploadInput(request *web.Request, operation string) (uploadRequest, int, error) {
+	var size int
+	if operation == "upload" {
+		if input, ok := request.Value(uploadInputKey{}).(*multipartUploadState); ok {
+			if input.err != nil {
+				return uploadRequest{}, 0, input.err
+			}
+			size = input.size
+		}
+	} else {
+		body, err := request.JSON[struct {
+			State jsontext.Value `json:"state"`
+		}]()
+		if err != nil {
+			return uploadRequest{}, 0, err
+		}
+		if body.State != nil && body.State.Kind() != '{' {
+			return uploadRequest{}, 0, errors.New("upload state must be an object")
+		}
+		size = len(body.State)
+	}
+	input, err := request.Bind[uploadRequest]()
+	if size == 0 && input.State != nil {
+		return uploadRequest{}, 0, errors.New("upload state must be a JSON object")
+	}
+
+	return input, size, err
+}
+
+func (b BoundUpload) handle(operation string) *web.Response {
+	u, ctx := b.policy, b.ctx
+	request := ctx.Request()
+
+	bucket, limit := "upload", u.rateLimit
+	var handle func(*Context) (*web.Response, error)
+	switch {
+	case operation == "upload":
+		handle = u.panelUpload
+	case operation == "metadata":
+		handle, bucket, limit = b.metadata, "metadata", u.metadataRateLimit
+	case !u.direct:
+		return web.Abort(http.StatusNotFound)
+	case operation == "sign":
+		handle, bucket = u.sign, "sign"
+	case operation == "finish":
+		handle = u.finish
+	case u.chunkBytes == nil:
+		return web.Abort(http.StatusNotFound)
+	case operation == "start":
+		handle, bucket = u.sign, "sign"
+	case operation == "sign-part":
+		handle, bucket = u.multipart, "sign"
+	case operation == "complete" || operation == "abort":
+		handle = u.multipart
+	default:
+		return web.Abort(http.StatusNotFound)
+	}
+	key := fmt.Sprintf("filament.uploads:%q:%q:%s", memoOf(ctx).panel.id, u.name, bucket)
+
+	return middleware.ThrottlePerMinute(limit).WithBucket(key).Handle(request, func(request *web.Request) *web.Response {
+		response, err := handle(ctx)
+		if err == nil {
+			return response
+		}
+
+		return uploadFailure(request, err)
+	})
+}
+
+func uploadFailure(request *web.Request, err error) *web.Response {
+	// Neither storage errors nor callback messages belong in the response.
+	if request.Err() != nil && (errors.Is(err, request.Err()) || errors.Is(err, context.Cause(request))) {
+		return web.Fail(err)
+	}
+	request.Report(err)
+
+	return web.Abort(web.StatusOf(err))
+}
+
+func (b BoundUpload) metadata(ctx *Context) (*web.Response, error) {
+	body, err := ctx.Request().JSON[struct {
+		Reference string `json:"reference"`
+	}]()
+	if err != nil {
+		return invalidUploadBody(err), nil
+	}
+	file, err := b.Resolve(body.Reference)
+	if err != nil {
+		return nil, err
+	}
+
+	return web.JSON(file), nil
+}
+
+func (u *Upload) panelUpload(ctx *Context) (*web.Response, error) {
+	scope, err := u.scope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	body, err := ctx.Request().Bind[struct {
+		File *web.Upload `json:"file"`
+	}]()
+	if err != nil {
+		return invalidUploadBody(err), nil
+	}
+	if body.File != nil && body.File.Size > u.maxBytes+uploadOverhead {
+		return web.Abort(http.StatusRequestEntityTooLarge), nil
+	}
+	if body.File == nil || body.File.Size < u.minBytes || body.File.Size > u.maxBytes {
+		return web.Abort(http.StatusUnprocessableEntity), nil
+	}
+	contents, err := os.ReadFile(body.File.Path())
+	if err != nil {
+		return nil, err
+	}
+
+	return u.create(ctx, scope, contents)
+}
+
+func (u *Upload) sign(ctx *Context) (*web.Response, error) {
+	scope, err := u.scope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	body, err := ctx.Request().JSON[struct {
+		Size int64 `json:"size"`
+	}]()
+	if err != nil {
+		return invalidUploadBody(err), nil
+	}
+	start := ctx.Request().Header.Get("X-Filament-Upload") == "start"
+	if body.Size > u.maxBytes || !start && body.Size > maxSinglePutBytes {
+		return web.Abort(http.StatusRequestEntityTooLarge), nil
+	}
+	if body.Size < u.minBytes {
+		return web.Abort(http.StatusUnprocessableEntity), nil
+	}
+	if start {
+		return u.startMultipart(ctx, scope, body.Size)
+	}
+
+	key := stagingDirectory + "/" + rand.Text()
+	ticket, err := u.seal(ctx, scope, "stage:", uploadToken{Key: key, Size: body.Size, Expires: date.Now(ctx).Add(stagingLifetime).Unix()})
+	if err != nil {
+		return nil, err
+	}
+	signed, err := storage.Use(u.temporaryDisk).TemporaryUploadURL(ctx, key, stagingLifetime)
+	if err != nil {
+		return nil, err
+	}
+
+	return web.JSON(map[string]any{"ticket": ticket, "url": signed.URL, "headers": uploadHeaders(signed.Header)}), nil
+}
+
+func uploadHeaders(signed http.Header) map[string]string {
+	headers := map[string]string{}
+	for name, values := range signed {
+		if !strings.EqualFold(name, "Host") && !strings.EqualFold(name, "Content-Length") {
+			headers[name] = strings.Join(values, ", ")
+		}
+	}
+
+	return headers
+}
+
+func (u *Upload) finish(ctx *Context) (*web.Response, error) {
+	scope, err := u.scope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	body, err := ctx.Request().JSON[struct {
+		Ticket string `json:"ticket"`
+	}]()
+	if err != nil || strings.TrimSpace(body.Ticket) == "" {
+		return invalidUploadBody(err), nil
+	}
+
+	ticket, ok := u.open(ctx, scope, "stage:", body.Ticket)
+	if !ok || ticket.UploadID != "" {
+		return web.Abort(http.StatusNotFound), nil
+	}
+	contents, err := storage.Use(u.temporaryDisk).GetWithLimit(ctx, ticket.Key, min(u.maxBytes, maxSinglePutBytes))
+	if errors.Is(err, storage.ErrTooLarge) {
+		return web.Abort(http.StatusRequestEntityTooLarge), nil
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return web.Abort(http.StatusNotFound), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(contents)) != ticket.Size {
+		return web.Abort(http.StatusUnprocessableEntity), nil
+	}
+
+	return u.create(ctx, scope, contents)
+}
+
+// A signed PUT can still replace staging objects. Only publish a fresh
+// reference to the exact bytes we checked, never a disk-side copy.
+func (u *Upload) create(ctx *Context, scope string, contents []byte) (*web.Response, error) {
+	mimeType, err := u.acceptedMIME(ctx, contents)
+	if err != nil {
+		return nil, err
+	}
+	if mimeType == "" {
+		return web.Abort(http.StatusUnprocessableEntity), nil
+	}
+
+	file := UploadFile{
+		Disk: storage.Use(u.temporaryDisk), Path: temporaryDirectory + "/" + rand.Text() + uploadExtensions[mimeType],
+		Size: int64(len(contents)), MIMEType: mimeType,
+	}
+	if err := file.Disk.Put(ctx, file.Path, contents); err != nil {
+		return nil, &web.Error{Status: http.StatusInternalServerError, Err: err}
+	}
+
+	return u.publish(ctx, scope, file)
+}
+
+func (u *Upload) publish(ctx *Context, scope string, file UploadFile) (*web.Response, error) {
+	if file.ExpiresAt.IsZero() {
+		file.ExpiresAt = date.Now(ctx).Add(u.expiresAfter).Truncate(time.Second)
+	}
+	if !file.ExpiresAt.After(date.Now(ctx)) {
+		return web.Abort(http.StatusNotFound), nil
+	}
+	reference, err := u.seal(ctx, scope, "tmp:", uploadToken{Key: file.Path, Size: file.Size, MIMEType: file.MIMEType, Expires: file.ExpiresAt.Unix()})
+	if err != nil {
+		return nil, err
+	}
+	file.Reference = reference
+	file, err = u.links(ctx, file)
+	if err != nil {
+		return nil, err
+	}
+
+	return web.Created(file), nil
+}
+
+func invalidUploadBody(err error) *web.Response {
+	if web.StatusOf(err) == http.StatusRequestEntityTooLarge {
+		return web.Abort(http.StatusRequestEntityTooLarge)
+	}
+
+	return web.Abort(http.StatusUnprocessableEntity)
+}
+
+func (u *Upload) scope(ctx *Context) (string, error) {
+	scope, err := u.authorize(ctx.Clone())
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(scope) == "" {
+		return "", web.Errorf(http.StatusForbidden, "Upload access denied.")
+	}
+
+	return scope, nil
+}
+
+func (u *Upload) acceptedMIME(ctx *Context, contents []byte) (string, error) {
+	if int64(len(contents)) < u.minBytes || int64(len(contents)) > u.maxBytes {
+		return "", nil
+	}
+
+	// Use the same detector as `web.Upload.ContentType`, not storage metadata.
+	mimeType, _, _ := strings.Cut(mimetype.Detect(contents).String(), ";")
+	if !slices.Contains(u.accepted, mimeType) {
+		return "", nil
+	}
+	if u.accept != nil {
+		// A callback must not change the bytes we detected and will write.
+		accepted, err := u.accept(ctx.Clone(), slices.Clone(contents), mimeType)
+		if err != nil || !accepted {
+			return "", err
+		}
+	}
+
+	return mimeType, nil
+}
+
+type uploadToken struct {
+	Binding    string
+	Key        string
+	Size       int64
+	Expires    int64
+	MIMEType   string
+	UploadID   string
+	ChunkBytes int64
+}
+
+// Authenticate the purpose too: changing `stage:` to `tmp:` must never turn
+// an unverified object into a usable file reference.
+func (u *Upload) binding(ctx *Context, scope, purpose string) string {
+	disk, _ := config.From(ctx).Filesystems.Disks[u.temporaryDisk].(config.S3Disk)
+	memo := memoOf(ctx)
+	form := strings.Join(ctx.where.tree.rootKeys, ".")
+	identity := fmt.Appendf(nil, "filament:%q:%q:%q:%q:%q:%q:%q:%q:%q:%q", purpose, memo.panel.id, memo.page.slug, form, ctx.where.key, u.name, scope, u.temporaryDisk, disk.Bucket, disk.Endpoint)
+
+	return fmt.Sprintf("%x", sha256.Sum256(identity))
+}
+
+func (u *Upload) seal(ctx *Context, scope, purpose string, token uploadToken) (string, error) {
+	token.Binding = u.binding(ctx, scope, purpose)
+	sealed, err := crypt.Encrypt(ctx, token)
+	if err != nil {
+		return "", err
+	}
+
+	return purpose + sealed, nil
+}
+
+func (u *Upload) open(ctx *Context, scope, purpose, value string) (uploadToken, bool) {
+	sealed, ok := strings.CutPrefix(value, purpose)
+	if !ok {
+		return uploadToken{}, false
+	}
+	token, err := crypt.Decrypt[uploadToken](ctx, sealed)
+
+	return token, err == nil && token.Binding == u.binding(ctx, scope, purpose) && token.Expires > date.Now(ctx).Unix() &&
+		token.Size >= u.minBytes && token.Size <= u.maxBytes
+}
+
+func (u *Upload) resolve(ctx *Context, reference string, temporaryOnly, needsContents bool) (UploadFile, []byte, error) {
+	file, err := u.locate(ctx, reference, temporaryOnly)
+	if err != nil {
+		return UploadFile{}, nil, err
+	}
+	contents, err := u.inspect(ctx, &file, needsContents, nil)
+	if err != nil {
+		return UploadFile{}, nil, err
+	}
+
+	return file, contents, nil
+}
+
+func (u *Upload) locate(ctx *Context, reference string, temporaryOnly bool) (UploadFile, error) {
+	scope, err := u.scope(ctx)
+	if err != nil {
+		return UploadFile{}, err
+	}
+	if strings.TrimSpace(reference) == "" {
+		return UploadFile{}, web.Errorf(http.StatusUnprocessableEntity, "A file reference is required.")
+	}
+
+	unavailable := web.Errorf(http.StatusNotFound, "File unavailable.")
+	if strings.HasPrefix(reference, "tmp:") {
+		token, ok := u.open(ctx, scope, "tmp:", reference)
+		if !ok || !slices.Contains(u.accepted, token.MIMEType) {
+			return UploadFile{}, unavailable
+		}
+
+		return UploadFile{
+			Reference: reference, Disk: storage.Use(u.temporaryDisk), ExpiresAt: time.Unix(token.Expires, 0),
+			MIMEType: token.MIMEType, Path: token.Key, Size: token.Size,
+		}, nil
+	}
+	if temporaryOnly || u.resolveExisting == nil || strings.HasPrefix(reference, "stage:") {
+		return UploadFile{}, unavailable
+	}
+	name, err := u.resolveExisting(ctx.Clone(), reference, scope)
+	if err != nil {
+		return UploadFile{}, err
+	}
+	if !permanentPath(name) {
+		return UploadFile{}, unavailable
+	}
+	disk, err := u.permanentDisk(ctx)
+	if err != nil {
+		return UploadFile{}, err
+	}
+
+	return UploadFile{Reference: reference, Disk: disk, Path: name}, nil
+}
+
+func (u *Upload) inspect(ctx *Context, file *UploadFile, needsContents bool, snapshot *os.File) ([]byte, error) {
+	unavailable := web.Errorf(http.StatusNotFound, "File unavailable.")
+	stream, err := file.Disk.ReadStream(ctx, file.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, unavailable
+	}
+	if err != nil {
+		return nil, &web.Error{Status: http.StatusInternalServerError, Err: err}
+	}
+	defer func() {
+		if err := stream.Close(); err != nil {
+			ctx.Request().Report(err)
+		}
+	}()
+
+	rejected := unavailable
+	if file.Reference == "" {
+		rejected = web.Errorf(http.StatusUnprocessableEntity, "Upload rejected.")
+		// A retry after S3 consumed the upload ID must not renew the reference.
+		if !stream.LastModified.IsZero() {
+			file.ExpiresAt = stream.LastModified.Add(u.expiresAfter).Truncate(time.Second)
+		}
+		if !file.ExpiresAt.After(date.Now(ctx)) {
+			return nil, unavailable
+		}
+	}
+	limit := file.Size
+	if limit == 0 {
+		limit = u.maxBytes
+	}
+	if stream.Size > limit {
+		return nil, rejected
+	}
+	reader := &io.LimitedReader{R: stream, N: limit + 1}
+	var contents []byte
+	var mimeType string
+	if needsContents || u.accept != nil {
+		contents, err = io.ReadAll(reader)
+		if err != nil {
+			return nil, err
+		}
+		if file.Size != 0 && int64(len(contents)) != file.Size {
+			return nil, rejected
+		}
+		file.Size = int64(len(contents))
+		mimeType, err = u.acceptedMIME(ctx, contents)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		// Detection only consumes a prefix. Count the remaining bytes too,
+		// even when storage doesn't send a `Content-Length`.
+		if snapshot != nil {
+			reader.R = io.TeeReader(stream, snapshot)
+		}
+		detected, err := mimetype.DetectReader(reader)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := io.Copy(io.Discard, reader); err != nil {
+			return nil, err
+		}
+		size := limit + 1 - reader.N
+		mimeType, _, _ = strings.Cut(detected.String(), ";")
+		if size < u.minBytes || size > u.maxBytes || (file.Size != 0 && size != file.Size) || !slices.Contains(u.accepted, mimeType) {
+			return nil, rejected
+		}
+		file.Size = size
+	}
+	if mimeType == "" || file.MIMEType != "" && file.MIMEType != mimeType {
+		return nil, rejected
+	}
+	file.MIMEType = mimeType
+
+	return contents, nil
+}
+
+func (u *Upload) links(ctx *Context, file UploadFile) (UploadFile, error) {
+	for _, link := range []struct {
+		resolve func(*Context, UploadFile) (string, error)
+		url     *string
+	}{
+		{u.previewURL, &file.PreviewURL},
+		{u.openURL, &file.OpenURL},
+		{u.thumbnailURL, &file.ThumbnailURL},
+		{u.downloadURL, &file.DownloadURL},
+	} {
+		if link.resolve == nil {
+			continue
+		}
+		url, err := link.resolve(ctx.Clone(), file)
+		if err != nil {
+			return UploadFile{}, err
+		}
+		if !blankUploadURL.MatchString(url) {
+			*link.url = url
+		}
+	}
+
+	return file, nil
+}

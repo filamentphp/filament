@@ -10,14 +10,17 @@ import {
 
 import type {
     ActionProps,
+    FormValue,
     MethodResponse,
     RepeaterFieldProps,
     RepeaterItemProps,
     SchemaComponent,
 } from '../core/contract'
 import { sameValue } from '../core/expression'
+import { ownValue } from '../core/object'
 import { ButtonScope } from './action'
 import { useField } from './component-methods'
+import { components } from './components'
 import { DisabledFieldsetContext } from './disclosure'
 import { useFormContext } from './form'
 import type { MethodGuard } from './form-updates'
@@ -367,6 +370,26 @@ export function RepeaterField({
     )
 }
 
+function canDuplicate(
+    schema: SchemaComponent[],
+    values: Record<string, FormValue>,
+): boolean {
+    return schema.every((component) => {
+        if (component.hidden) return true
+        const check = components.get(component.type)?.canDuplicateValue
+        const { props } = component
+        if (
+            check &&
+            'name' in props &&
+            typeof props.name === 'string' &&
+            !check(ownValue(values, props.name) ?? null)
+        ) {
+            return false
+        }
+        return !component.schema || canDuplicate(component.schema, values)
+    })
+}
+
 /** An item's control schemas share its identity, ordered writes and focus lifecycle. */
 export function RepeaterItem({
     item,
@@ -470,7 +493,7 @@ export function RepeaterItem({
                       label: 'Duplicate',
                       icon: 'copy',
                       edit: () => ({ name, copy: item }),
-                      unavailable: false,
+                      unavailable: !canDuplicate(schema, form.values),
                       action: action('duplicate', { item }),
                   },
               ]

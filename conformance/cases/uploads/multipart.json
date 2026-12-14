@@ -1,0 +1,166 @@
+{
+    "description": "The page checks field access, content and byte limits. Only the original component can resolve a temporary reference, even with a shared policy.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": { "component": "files.restricted" },
+                "file": {
+                    "name": "receipt.png",
+                    "type": "image/png",
+                    "bytes": [65, 66, 67]
+                }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": { "component": "files.documents" },
+                "file": {
+                    "name": "receipt.png",
+                    "type": "image/png",
+                    "bytes": []
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": { "component": "files.documents" },
+                "file": {
+                    "name": "receipt.png",
+                    "type": "image/png",
+                    "bytes": [65, 66, 67]
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": { "component": "files.documents" },
+                "file": {
+                    "name": "receipt.png",
+                    "type": "image/png",
+                    "bytes": [
+                        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72,
+                        68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 4, 0, 0, 0, 181, 28,
+                        12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100,
+                        248, 15, 0, 1, 5, 1, 1, 39, 24, 227, 102, 0, 0, 0, 0,
+                        73, 69, 78, 68, 174, 66, 96, 130, 0
+                    ]
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": { "component": "files.documents", "state": "{}" },
+                "file": {
+                    "name": "receipt.txt",
+                    "type": "text/plain",
+                    "bytes": [
+                        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72,
+                        68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 4, 0, 0, 0, 181, 28,
+                        12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100,
+                        248, 15, 0, 1, 5, 1, 1, 39, 24, 227, 102, 0, 0, 0, 0,
+                        73, 69, 78, 68, 174, 66, 96, 130
+                    ]
+                }
+            },
+            "response": {
+                "status": 201,
+                "json": {
+                    "reference": "$any",
+                    "size": 68,
+                    "mimeType": "image/png"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": { "component": "files.restricted", "reference": "$upload" }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": { "component": "files.receipts", "reference": "$upload" }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": { "component": "files.sibling", "reference": "$upload" }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": { "component": "files.documents", "state": {}, "reference": "$upload" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "reference": "$upload",
+                    "size": 68,
+                    "mimeType": "image/png"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": { "form": "files.archive", "component": "files.archive.documents", "state": "{}" },
+                "file": {
+                    "name": "receipt.png",
+                    "type": "image/png",
+                    "bytes": [
+                        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72,
+                        68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 4, 0, 0, 0, 181, 28,
+                        12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100,
+                        248, 15, 0, 1, 5, 1, 1, 39, 24, 227, 102, 0, 0, 0, 0,
+                        73, 69, 78, 68, 174, 66, 96, 130
+                    ]
+                }
+            },
+            "response": { "status": 201, "json": { "reference": "$any", "size": 68, "mimeType": "image/png" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": { "component": "files.documents", "reference": "$upload" }
+            },
+            "response": { "status": 404 }
+        }
+    ]
+}

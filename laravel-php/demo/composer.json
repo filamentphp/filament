@@ -6,7 +6,8 @@
     "require": {
         "php": "^8.4",
         "filament/laravel": "dev-main",
-        "laravel/framework": "^13.0"
+        "laravel/framework": "^13.0",
+        "league/flysystem-aws-s3-v3": "^3.0"
     },
     "require-dev": {
         "laravel/pint": "^1.27",

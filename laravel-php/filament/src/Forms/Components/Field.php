@@ -371,6 +371,17 @@ abstract class Field extends Component
         return [];
     }
 
+    /**
+     * Checks that must also run for submitted server-protected values, such as reference authorization.
+     * `$wireValue` preserves JSON objects for unchanged browser input and is `null` otherwise.
+     *
+     * @return list<mixed>
+     */
+    public function getSubmissionRules(Context $context, mixed $wireValue): array
+    {
+        return [];
+    }
+
     public function live(bool | Closure $condition = true, bool | Closure $onBlur = false, int | Closure | null $debounce = null): static
     {
         $this->isLive = $condition;

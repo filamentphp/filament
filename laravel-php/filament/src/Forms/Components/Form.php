@@ -10,6 +10,7 @@ use Filament\Forms\HookState;
 use Filament\Forms\Items;
 use Filament\Forms\LocalItems;
 use Filament\Forms\Submission;
+use Filament\Http\UploadRequest;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\ActionInterrupted;
@@ -19,6 +20,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasItemLimit;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
+use Filament\Upload;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -688,16 +690,22 @@ class Form extends Component
     }
 
     /**
-     * @param  array{component: string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>}  $request
-     * @return array<string, mixed>
+     * @param  UploadRequest | array{component: string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>}  $request
+     * @return ($request is UploadRequest ? Upload : array<string, mixed>)
      */
-    public function call(Context $context, string $key, array $request, bool $isDisabled = false, bool $readOnly = false, ?Closure $afterSubmit = null, bool $isMounted = false): array
+    public function call(Context $context, string $key, array | UploadRequest $request, bool $isDisabled = false, bool $readOnly = false, ?Closure $afterSubmit = null, bool $isMounted = false): array | Upload
     {
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $initial = null;
+        $input = $request instanceof UploadRequest ? $request->state : $request['state'];
         // Every field of a form that a disabled component encloses holds its initial value, whatever the browser sends.
-        $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $request['state'], $initial);
+        $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $input, $initial);
         $tree = $this->tree($context, $state, $key);
+
+        if ($request instanceof UploadRequest) {
+            return $request->resolve($tree->find($request->component), $context, $state, $isDisabled);
+        }
+
         $isForm = $request['component'] === $key && in_array($request['method'], ['submit', 'afterStateUpdated'], true);
         $entry = $isForm ? null : $this->methodOwner($tree, $context, $key, $request['component']);
         $method = $entry?->component->getMethods()[$request['method']] ?? null;
@@ -1145,6 +1153,7 @@ class Form extends Component
      */
     protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null): array
     {
+        $wireState = (array) ($context->wireRequest->state ?? $input);
         $tree = $this->tree($context, $state, $key);
         $locked = array_fill_keys($this->lockedPaths($tree, $context, $state), true);
         $values = $validateOnly ?? new FormState;
@@ -1213,14 +1222,19 @@ class Form extends Component
             /** @var Field $field */
             $field = $entry->component;
             $here = $entry->context($context, $state);
+            $protected = isset($locked[$entry->path]);
+            $wireValue = ! $protected && $value === ($input[$entry->path] ?? null) ? ($wireState[$entry->path] ?? null) : null;
+            $submissionRules = isset($unvalidated[$entry->location]) || ($protected && isset($leftOut[$entry->location]))
+                ? []
+                : $field->getSubmissionRules($here, $wireValue);
 
-            if (! isset($locked[$entry->path]) && ! isset($unvalidated[$entry->location])) {
+            if ($submissionRules !== [] || (! $protected && ! isset($unvalidated[$entry->location]))) {
                 // Validate against the field's container, so rule field names resolve relative to it, as `Get` does.
                 $name = $entry->container === '' ? $entry->path : substr($entry->path, strlen($entry->container) + 1);
                 $data = $entry->container === '' ? $validationValues->all() : $validationValues->get($entry->container);
                 $data = is_array($data) ? $data : [];
                 Arr::set($data, $name, $value);
-                $validator = Validator::make($data, [$name => ['bail', ...$field->getRules($here)]], $field->getValidationMessages($here), [$name => $field->getValidationAttribute($here)]);
+                $validator = Validator::make($data, [$name => ['bail', ...$submissionRules, ...$field->getRules($here)]], $field->getValidationMessages($here), [$name => $field->getValidationAttribute($here)]);
 
                 // Let Laravel expand conditional rules before moving exclusions ahead of required/type checks.
                 $exclusions = [];
@@ -1275,6 +1289,7 @@ class Form extends Component
 
         $collections = [];
         $submittedLocations = [];
+        $isSubmitting = $validateOnly === null && ($this->submitUsing !== null || $this->persistence !== null);
 
         foreach ($submitted as [$entry, $value]) {
             if ($this->persistence !== null) {
@@ -1292,7 +1307,9 @@ class Form extends Component
                 }
                 $collections[$entry->path][] = $entry;
             } else {
-                $values->set($entry->path, $field->submitValue($entry->context($context, $state), $value));
+                $here = $entry->context($context, $state);
+                $here->isSubmitting = $isSubmitting;
+                $values->set($entry->path, $field->submitValue($here, $value));
             }
         }
 
@@ -1333,8 +1350,8 @@ class Form extends Component
             $writing = null;
             $submittedResult = null;
 
-            if ($this->submitUsing !== null || $this->persistence !== null) {
-                $writing = $context->at($values)->writingSubjects();
+            if ($isSubmitting) {
+                $writing = $context->withFormUploads($tree, $state)->at($values)->writingSubjects();
 
                 if ($this->persistence !== null) {
                     $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations);

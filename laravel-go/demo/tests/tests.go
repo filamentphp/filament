@@ -19,6 +19,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"BROADCAST_CONNECTION": "discard",
 			"CACHE_STORE":          "memory",
 			"FEATURE_STORE":        "memory",
+			"FILAMENT_DEMO_S3":     "false",
 			"INERTIA_SSR":          "false",
 			"MAIL_MAILER":          "log",
 			"OTEL_SDK_DISABLED":    "true",

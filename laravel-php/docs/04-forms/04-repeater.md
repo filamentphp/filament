@@ -100,6 +100,8 @@ The repeater starts empty when no source exists. `default()` is not supported; s
 
 Each working item has a key. A loaded list uses `0`, `1` and so on; newly added items get random keys. These keys identify UI items, not database records. Never use them as authorization or record ownership checks. Ordinary repeaters do not load or save relationships.
 
+For [files inside a repeater](09-file-upload.md#saving-files-inside-a-repeater), use `storeFiles()` or `storeFileUsing()` on the file field. They target the current item even after reordering, before Filament turns keyed items into a list.
+
 ## Repeating one field
 
 When each item holds just one value, such as an email address to invite, pass that field to `simple()` instead of a schema. The repeater shows each field beside its item's buttons where space allows, without the field's label, and its value is a flat list of the field's values:

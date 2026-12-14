@@ -37,7 +37,7 @@ Page::make('settings')
 
 Protect this page's panel with authentication middleware. Your application must authorize changes and choose which attributes to write. Form state and method arguments come from the browser; validation does not establish permission. Filament uses the panel's native Laravel `web` and application middleware for GET and POST routes, including sessions and CSRF protection.
 
-You can use [text inputs](02-text-input.md), [selects](03-select.md) and nested [repeaters](04-repeater.md) in forms. Forms do not save data unless you configure [Eloquent persistence](07-persistence.md) or write through your submit handler.
+You can use [text inputs](02-text-input.md), [selects](03-select.md), [file uploads](09-file-upload.md) and nested [repeaters](04-repeater.md) in forms. Forms do not save data unless you configure [Eloquent persistence](07-persistence.md) or write through your submit handler.
 
 ## Filling a form
 
@@ -133,9 +133,9 @@ Repeater::make('members')
 
 Rule names can't reach a field outside the container, such as with `../` or a leading `/`. Read it with `Get` in a `rules()` callback instead, for example `static fn (Get $get): array => $get('../plan') === 'team' ? ['required'] : []`. Errors still appear under the field's full state path. Within the container, a nested repeater's value is an array keyed by item key, not a list.
 
-Rules see declared fields before submission transforms, including fields marked `submitted(false)`. Server-hidden and disabled fields contribute their protected server values, but do not run their own validation. Expression-hidden fields retain browser values. Undeclared browser fields and other forms' values are unavailable.
+Rules see declared fields before submission transforms, including fields marked `submitted(false)`. Server-hidden and disabled fields contribute their protected server values. Expression-hidden fields retain browser values. Undeclared browser fields and other forms' values are unavailable.
 
-Laravel exclusion rules run first, so they can omit even a required field. Required and field-type checks run next, followed by your remaining custom rules in array order and the field's other built-in constraints. Exclusion rules omit a field from the submit handler and skip its submission transform. They do not remove it from the rendered form. Validation stops after the first failed rule on each field; errors prevent every submission transform and the submit handler from running. A Laravel validation closure belongs inside the rules array; a top-level `rules()` callback configures the rules and uses Filament's argument injection.
+Laravel exclusion rules run first, so they can omit even a required field. Submission checks such as file authorization run next, then required and field-type checks, followed by your remaining custom rules in array order and the field's other built-in constraints. Exclusion rules omit a field from the submit handler and skip its submission transform. They do not remove it from the rendered form. Validation stops after the first failed rule on each field; errors prevent every submission transform and the submit handler from running. A Laravel validation closure belongs inside the rules array; a top-level `rules()` callback configures the rules and uses Filament's argument injection.
 
 Scope database rules such as `Rule::exists()` and `Rule::unique()` to records the current user may access. Validation does not authorize a write, and form state is untrusted until validated.
 
@@ -154,7 +154,7 @@ TextInput::make('token')
 
 <DynamicSetting language="php" methods="validated()" expressions="server" />
 
-`validated(false)` can't skip validation of a submitted browser value. [Hidden and disabled fields](#disabling-and-hiding-fields) skip validation by default. If you opt into submitting them, Filament validates browser values but skips protected server values. A repeater that skips validation skips the fields inside its items too.
+`validated(false)` can't skip validation of a submitted browser value. [Hidden and disabled fields](#disabling-and-hiding-fields) skip validation by default. A repeater that skips validation skips the fields inside its items too.
 
 ## Disabling and hiding fields
 
@@ -162,7 +162,7 @@ TextInput::make('token')
 
 <DynamicSetting language="php" methods="disabled() hidden() visible()" expressions="browser" />
 
-Server-hidden and disabled fields keep their server-filled value, or default, rather than forged browser input. Expression-hidden fields retain browser values and still send their props and content. Hidden and disabled fields' hooks do not run, and they are not validated or submitted by default. Opt into submitting them with `submittedWhenHidden()` or `submittedWhenDisabled()`; a field that is both needs both. Opted-in expression-hidden values validate, while server-protected values do not. If an editable field shares a protected field's state path, that path instead holds browser input and is validated.
+Server-hidden and disabled fields keep their server-filled value, or default, rather than forged browser input. Expression-hidden fields retain browser values and still send their props and content. Hidden and disabled fields' hooks do not run, and they are not validated or submitted by default. Opt into submitting them with `submittedWhenHidden()` or `submittedWhenDisabled()`; a field that is both needs both. Opted-in expression-hidden values validate, while server-protected values normally skip validation. [File uploads](09-file-upload.md) also validate submitted protected values because access can expire. If an editable field shares a protected field's state path, that path instead holds browser input and is validated.
 
 <DynamicSetting language="php" methods="submittedWhenHidden() submittedWhenDisabled()" expressions="server" />
 
@@ -206,7 +206,7 @@ TextInput::make('password')
 
 <DynamicSetting language="php" methods="submitUsing()" expressions="none" />
 
-Field submission callbacks return the transformed value; they do not save independently or run for omitted fields. The form's `submitUsing()` receives the resulting `$data` array and handles the operation. Calling either callback setter again replaces its previous callback.
+Field submission callbacks return the transformed value and do not run for omitted fields. Keep them free of side effects: an action can validate the parent and run its transforms without saving it. For [file uploads](09-file-upload.md#keeping-or-processing-a-file), use `storeFiles()` or `storeFileUsing()` to store files only on submission. The form's `submitUsing()` receives the resulting `$data` array and handles the operation. Calling either callback setter again replaces its previous callback.
 
 ## Field callbacks
 
@@ -273,6 +273,8 @@ class Rating extends Field
 ```
 
 Register the [React rating field](../../../ui/docs/03-custom-components.md#writing-a-custom-field) under the same `rating` type. `parent::getProps()` supplies the standard field props, including the state path. `stars` tells the control how many choices to show. The browser sends a number, so `getTypeRules()` checks both the type and range on the server. Filament applies these checks alongside `required()` and any [additional rules](#adding-validation-rules).
+
+For checks that must also run on submitted server-protected values, such as authorizing a file reference, override `getSubmissionRules(Context $context, mixed $wireValue): array`. Returning rules opts these values into validation. These rules run after exclusions and before ordinary field rules. Validate the rule's value, not `$wireValue`: the latter preserves JSON objects for unchanged browser input and is `null` otherwise.
 
 You can now add the field to a form's schema:
 

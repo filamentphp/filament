@@ -28,8 +28,8 @@ use std::time::Duration;
 
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
-    BoxFuture, Field, FieldBase, Form, InputType, Live, Repeater, ResolvedField, Select,
-    SelectOption, TextInput,
+    BoxFuture, Field, FieldBase, FileUpload, FileUploadImage, FileUploadLayout, Form, InputType,
+    Live, Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
@@ -37,7 +37,9 @@ use filament::schemas::{
     Breakpoint, Component, CustomComponent, Gap, HeadingLevel, Section, Span, Text, TextSize,
     TextWeight, UnorderedList,
 };
-use filament::{Alignment, Color, Context, Page, Panel, Schema};
+use filament::{Alignment, Color, Context, Page, Panel, Schema, Upload};
+use laravel::http::client::Attachment;
+use laravel::storage;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
@@ -162,6 +164,23 @@ fn fixture() -> Panel {
 
     let expressions = expressions();
 
+    let documents = Upload::new("documents")
+        .max_bytes(68)
+        .accepted_mime_types(["image/png"])
+        .scope_using(|_| async { Ok(Some("member".to_owned())) })
+        .preview_url_using(|_, _| async { Ok(Some(String::new())) })
+        .download_url_using(|_, _| async { Ok(Some(" \u{a0}\u{feff}".to_owned())) });
+    let receipts = Upload::new("receipts")
+        .max_bytes(68)
+        .accepted_mime_types(["image/png"])
+        .rate_limit(1)
+        .metadata_rate_limit(2)
+        .scope_using(|_| async { Ok(Some("member".to_owned())) });
+    let restricted = Upload::new("restricted")
+        .max_bytes(1024)
+        .accepted_mime_types(["image/png"])
+        .scope_using(|_| async { Ok(None) });
+
     Panel::new("admin").pages([
         Page::new("conformance")
             .title("Conformance")
@@ -192,6 +211,34 @@ fn fixture() -> Panel {
         select_counts(),
         option_predicates(),
         text_inputs(),
+        Page::new("upload-access").schema([
+            Form::new("files").schema([
+                Component::from(FileUpload::new("documents").upload(documents.clone())),
+                FileUpload::new("receipts").upload(receipts).into(),
+                FileUpload::new("restricted").upload(restricted).into(),
+                FileUpload::new("hidden").upload(documents.clone()).hidden(true).into(),
+                FileUpload::new("disabled").upload(documents.clone()).disabled(true).into(),
+                TextInput::new("ordinary").into(),
+                FileUpload::new("sibling").upload(documents.clone()).into(),
+                FileUpload::new("photo").key("archive.photo").upload(documents.clone()).into(),
+                Repeater::new("rows").key("archive.rows").into(),
+            ]),
+            Form::new("files.archive").schema([FileUpload::new("documents").upload(documents.clone())]),
+        ]),
+        Page::new("file-upload").schema([Form::new("files")
+            .schema([
+                FileUpload::new("cover").upload(documents.clone()).required(true),
+                FileUpload::new("photos")
+                    .upload(documents)
+                    .multiple(true)
+                    .with_file_names(true)
+                    .reorderable(true)
+                    .layout(FileUploadLayout::Grid)
+                    .max_files(2)
+                    .max_parallel_uploads(1)
+                    .image(FileUploadImage::new().editor(true).aspect_ratio(1.0)),
+            ])
+            .submit_using(|_, _: Value| async { Ok(()) })]),
         repeater_operations(),
         repeater_simple(),
         sections(),
@@ -3953,18 +4000,33 @@ async fn every_conformance_case_passes() {
             .unwrap_or(&path)
             .display()
             .to_string();
-        let case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
+        let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
         let app = common::app([fixture()]);
+        let steps = case["steps"].as_array_mut().expect("steps");
+        if steps
+            .iter()
+            .any(|step| step["request"].get("file").is_some())
+        {
+            app.scope(async || storage::fake("local"))
+                .await
+                .expect("fake upload disk");
+        }
 
-        for (index, step) in case["steps"].as_array().expect("steps").iter().enumerate() {
+        let mut uploaded: Option<Value> = None;
+        for (index, step) in steps.iter_mut().enumerate() {
+            let mut want = expected(&step["response"]);
+            for message in [&mut step["request"], &mut want] {
+                if message["json"]["reference"] == "$upload" {
+                    message["json"]["reference"] = uploaded.clone().expect("previous upload");
+                }
+            }
+            if step["request"]["json"]["state"]["cover"] == "$upload" {
+                step["request"]["json"]["state"]["cover"] =
+                    uploaded.clone().expect("previous upload");
+            }
             let response = send(&app, &step["request"]).await;
-            let problems = check(
-                &step["request"],
-                &expected(&step["response"]),
-                &response,
-                &schema,
-            );
+            let problems = check(&step["request"], &want, &response, &schema);
 
             if !problems.is_empty() {
                 let _ = writeln!(
@@ -3974,6 +4036,12 @@ async fn every_conformance_case_passes() {
                     problems.join("\n  ")
                 );
                 break;
+            }
+            if step["request"].get("file").is_some() && want["status"] == 201 {
+                let body: Value = serde_json::from_str(&response.text()).expect("upload JSON");
+                let reference = &body["reference"];
+                assert!(reference.as_str().expect("reference").starts_with("tmp:"));
+                uploaded = Some(reference.clone());
             }
         }
     }
@@ -4015,6 +4083,16 @@ async fn send(app: &Application, request: &Value) -> TestResponse {
 
     if let Some(json) = request.get("json") {
         pending = pending.json(json);
+    } else if let Some(file) = request.get("file") {
+        if let Some(fields) = request.get("fields") {
+            pending = pending.form(fields);
+        }
+        let bytes: Vec<u8> = serde_json::from_value(file["bytes"].clone()).expect("file bytes");
+        pending = pending.attach(
+            "file",
+            Attachment::from_data(bytes, file["name"].as_str().expect("file name"))
+                .mime(file["type"].as_str().expect("file type")),
+        );
     } else if let Some(body) = request.get("body") {
         pending = pending.body(body.as_str().expect("a raw body is text").to_owned());
     }
@@ -4053,8 +4131,14 @@ fn check(
     }
 
     let want = expected.get("json");
+    let upload = matches!(status, 200 | 201)
+        && request["headers"].as_object().is_some_and(|headers| {
+            headers
+                .keys()
+                .any(|name| name.eq_ignore_ascii_case("X-Filament-Upload"))
+        });
 
-    if want.is_none() && status != 200 {
+    if want.is_none() && status != 200 && !upload {
         return problems;
     }
 
@@ -4068,7 +4152,9 @@ fn check(
         matches(want, &body, "$", &mut problems);
     }
 
-    if status == 200 {
+    if upload {
+        conforms(schema, "UploadFile", &body, "$", &mut problems);
+    } else if status == 200 {
         if request["method"] == "POST" {
             conforms(schema, "MethodResponse", &body, "$", &mut problems);
         }

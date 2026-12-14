@@ -6,14 +6,17 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"go.laravel.com/config"
 )
 
 // check returns every reason the panel can't work as configured, joined in
 // the order they're defined, or nil when it can. Each problem is listed once,
 // however many times it repeats. laravel-go names the package in front of the
 // error, so the problems don't.
-func (p *Panel) check() error {
+func (p *Panel) check(filesystems config.Filesystems) (map[*Page]int64, error) {
 	var problems []error
+	uploadLimits := map[*Page]int64{}
 
 	listed := map[string]bool{}
 	list := func(found ...error) {
@@ -36,17 +39,32 @@ func (p *Panel) check() error {
 
 		resolved, err := resolveTree(page.schema, nil, resolveMode{})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		pageProblems, err := resolved.check(pageAt)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		list(pageProblems...)
+		for index := range resolved.entries {
+			entry := &resolved.entries[index]
+			if entry.dynamic {
+				// A callback's policies aren't known before Laravel reads the body.
+				// Allow its default multipart size, still checking the selected policy.
+				uploadLimits[page] = max(uploadLimits[page], 16<<20)
+			}
+			if upload := entry.upload; upload != nil {
+				if entry.key == "" {
+					list(pageAt.problem("a component accepting uploads needs a Key"))
+				}
+				list(upload.check(pageAt.and("upload", upload.name), filesystems)...)
+				uploadLimits[page] = max(uploadLimits[page], upload.maxBytes+uploadOverhead+maxMethodBody)
+			}
+		}
 	}
 
-	return errors.Join(problems...)
+	return uploadLimits, errors.Join(problems...)
 }
 
 // check returns the problems of the page's components: those of its forms,
@@ -126,7 +144,6 @@ func (f *formSettings) check(formAt location, key string) ([]error, error) {
 		for _, problem := range field.Problems() {
 			problems = append(problems, fieldAt.problem(problem))
 		}
-
 		// Keys a callback returns can't be checked without a request.
 		fixedKeys, _ := field.rendersOnlyKeys.Value()
 		for _, name := range fixedKeys {

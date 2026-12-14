@@ -63,9 +63,13 @@ The path gets a leading `/` and loses any trailing one, so `"app/"` serves the p
 
 ## Calling component methods
 
-Each page has `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the page; the `POST` calls a component method and returns JSON.
+Each page has `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the page; the `POST` calls a component method and returns JSON. Requests with the `X-Filament-Upload` header instead perform [upload operations](../forms/uploads#sending-upload-requests) on that same `POST` route.
 
 The shared frontend uses `page.methodsUrl` for method requests. If you build your own integration, use this URL rather than deriving it from `window.location` or appending a suffix. It preserves the page's query string. Query selectors remain untrusted: resolve and authorize records on every request. Send form values, method arguments and changed fields in the JSON body, not the URL.
+
+For a component inside a form, send the owning form's absolute `form` key alongside the absolute `component` key. For example, `{ "form": "files", "component": "files.archive.rows", "method": "add", "state": { "rows": [] } }` addresses `archive.rows` inside `files`, even if the page also has a `files.archive` form. Filament only looks inside the specified form. A nonexistent or unrelated form or a component it doesn't contain returns `404`. The form itself may use the same key for `form` and `component`.
+
+Omit `form` for page components. With an omitted or empty `form`, an exact page component wins; otherwise Filament uses the longest matching form key followed by a `.`. The same rules apply to uploads.
 
 The shared frontend sends `Accept: application/json`, `Content-Type: application/json` and the CSRF token without `X-Inertia`. Method requests are not Inertia visits: JSON requests carrying `X-Inertia` fail with `400`, and non-JSON bodies fail with `415`. Both routes use the panel's middleware group and additions, including any configured authentication and CSRF checks. Authentication failures use Laravel Rust's JSON response when the request accepts JSON; your middleware may reject a request before Filament checks its body.
 

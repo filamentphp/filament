@@ -421,11 +421,11 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 	if a.opensModal() || strings.Contains(a.key, ".") {
 		props["actionName"] = a.key
 	}
+	if a.validateParent && a.handler.writes {
+		props["validateParentForm"] = true
+	}
 	if a.opensModal() {
 		props["surface"] = "modal"
-		if a.validateParent && a.handler.writes {
-			props["validateParentForm"] = true
-		}
 		if a.withoutTrigger {
 			props["trigger"] = false
 		}

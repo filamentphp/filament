@@ -42,8 +42,6 @@ type pageProps struct {
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
-	ctx = withMemo(ctx)
-
 	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
 	if err != nil {
 		return pageProps{}, err
@@ -100,14 +98,39 @@ type submittedForm struct {
 	Schema []wireNode     `json:"schema"`
 }
 
+// requestTarget selects the page component or the one form whose state may
+// resolve the requested child. Never probe another form's dynamic schema.
+func (t *tree) requestTarget(component, form string) int {
+	if form != "" {
+		index := t.indexOf(form)
+		if index < 0 || t.entries[index].form() == nil || component != form && !strings.HasPrefix(component, form+".") {
+			return -1
+		}
+
+		return index
+	}
+	if index := t.indexOf(component); index >= 0 {
+		return index
+	}
+
+	for {
+		separator := strings.LastIndexByte(component, '.')
+		if separator < 0 {
+			return -1
+		}
+		component = component[:separator]
+		if index := t.indexOf(component); index >= 0 && t.entries[index].form() != nil {
+			return index
+		}
+	}
+}
+
 // call runs a component's method for request and returns the response. A
 // component in a form runs with the values the browser sent for it, as
 // [formSettings.call] describes. Outside a form, it has no values, and only returns
 // its Result. ok is false when the page has no such component or method, or
 // the component is hidden.
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
-	ctx = withMemo(ctx)
-
 	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
 	if err != nil {
 		return response, true, err
@@ -119,19 +142,7 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {
 	memoOf(ctx).method = request
 
-	// Form descendants aren't in this tree. Prefer an exact component, then
-	// the closest form, regardless of their order in the schema.
-	index := t.indexOf(request.Component)
-	for key := request.Component; index < 0; {
-		separator := strings.LastIndexByte(key, '.')
-		if separator < 0 {
-			break
-		}
-		key = key[:separator]
-		if candidate := t.indexOf(key); candidate >= 0 && t.entries[candidate].form() != nil {
-			index = candidate
-		}
-	}
+	index := t.requestTarget(request.Component, request.Form)
 	if index < 0 {
 		return response, false, nil
 	}

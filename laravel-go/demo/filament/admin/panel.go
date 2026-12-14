@@ -7,7 +7,7 @@ import (
 	"app/filament/admin/pages"
 )
 
-func Panel() *filament.Panel {
+func Panel(documents *filament.Upload) *filament.Panel {
 	return filament.NewPanel("admin").
 		BrandName("Admin").
 		ViteTheme("resources/css/filament/admin/theme.css").
@@ -20,6 +20,7 @@ func Panel() *filament.Panel {
 			pages.Billing(),
 			pages.Teams(),
 			pages.Projects(),
+			pages.FileUploads(documents),
 			pages.Settings(),
 		)
 }

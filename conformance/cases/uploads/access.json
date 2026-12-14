@@ -1,0 +1,200 @@
+{
+    "description": "Only an authorized component on this page can receive a file or expose its metadata. Direct operations require explicit configuration.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST", "path": "/admin/uploads/documents",
+                "json": { "reference": "invoice-42" }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": { "component": "files.missing" },
+                "file": { "name": "receipt.png", "type": "image/png", "bytes": [65] }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": { "component": "files.ordinary" },
+                "file": { "name": "receipt.png", "type": "image/png", "bytes": [65] }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": { "component": "files.hidden" },
+                "file": { "name": "receipt.png", "type": "image/png", "bytes": [65] }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": { "component": "files.disabled" },
+                "file": { "name": "receipt.png", "type": "image/png", "bytes": [65] }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": { "form": "files", "component": "files.archive.photo" },
+                "file": { "name": "receipt.png", "type": "image/png", "bytes": [65] }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "json": { "form": "files", "component": "files.archive.rows", "method": "add", "state": { "rows": [] } }
+            },
+            "response": { "status": 200, "json": { "$etc": true, "state": { "$etc": true, "rows": ["$any"] } } }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": { "form": "files.archive", "component": "files.archive.photo" },
+                "file": { "name": "receipt.png", "type": "image/png", "bytes": [65] }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": { "form": "missing", "component": "files.restricted", "reference": "invoice-42" }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "json": { "form": "files.archive", "component": "files.archive.rows", "method": "add", "state": { "rows": [] } }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": { "component": "files.restricted", "reference": "invoice-42" }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": { "component": "files.documents", "reference": "documents/invoice.png" }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": { "component": "files.documents", "reference": "tmp:unknown" }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": { "component": "files.documents", "reference": "" }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": { "component": "files.documents", "reference": 4 }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": []
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "sign" },
+                "json": { "component": "files.documents", "size": 68 }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "finish" },
+                "json": { "component": "files.documents", "ticket": "unknown" }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "start" },
+                "json": { "component": "files.documents", "size": 68 }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "sign-part" },
+                "json": { "component": "files.documents", "ticket": "unknown", "partNumber": 1 }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "complete" },
+                "json": { "component": "files.documents", "ticket": "unknown" }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Filament-Upload": "abort" },
+                "json": { "component": "files.documents", "ticket": "unknown" }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "X-Inertia": "true", "X-Filament-Upload": "metadata" },
+                "json": { "component": "files.documents", "reference": "invoice-42" }
+            },
+            "response": { "status": 400 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/upload-access",
+                "headers": { "Content-Type": "text/plain", "X-Filament-Upload": "metadata" },
+                "body": "invoice-42"
+            },
+            "response": { "status": 415 }
+        }
+    ]
+}

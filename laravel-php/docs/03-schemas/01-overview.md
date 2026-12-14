@@ -468,6 +468,8 @@ Both factories accept `limit:` (default `100`). Exceeding it throws a `LogicExce
 
 ### Building collection fields
 
+To let a custom component receive files, pass an [upload policy](../04-forms/08-uploads.md) to `upload()`. Your renderer uses the absolute component key, not a separate upload URL. Components without a policy can't receive uploads.
+
 For a custom collection field, implement `getItemSchema(?Context $context = null): ?Filament\Schema`: `null` means a scalar field, while a `Schema`, including an empty one, describes the components and layout inside each item. With no context, return fixed components or an empty schema without running callbacks. With a context, resolve the schema inside that item, using its current values, subject, stable `getItemKey()` and zero-based `getItemIndex()`. For example, return `$this->getSchema($context)` to use the inherited `schema()` setting. Filament applies columns to the generated item, not to the list of items.
 
 If you build different children based on `$context` directly in `getItemSchema()`, override `hasDynamicSchema(): bool` to return `true`. This lets a partial render refresh a nested collection's headings along with its rows. Filament detects callbacks passed to `schema()` automatically.

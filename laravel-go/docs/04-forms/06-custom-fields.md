@@ -132,6 +132,8 @@ Return each message through `field.ValidationMessage()`, with the name of the ch
 
 Your custom field also takes [`Rules()`](overview#adding-validation-rules), which run after `ValidateState()` passes, against the value `SubmittedState()` returns.
 
+By default, Filament skips validation of protected server values. Return `true` from `ValidatesProtectedState() bool` to check those values too when submitted, for example when a [file reference](file-upload) can expire.
+
 ## Converting the value
 
 `FieldBase` gives the `Field` interface's other methods defaults that suit a field holding one value. You may implement them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted. The submitted conversion reads the state as it was validated:
@@ -161,6 +163,8 @@ func (r *Rating) Problems() []string {
 	return nil
 }
 ```
+
+Schema callbacks don't run during startup checks. Check their fields' settings when rendering and validating them. For a [custom file picker](uploads), implement `filament.UploadComponent` to declare its policy. Filament checks the policy and the field's `Problems()` when resolving a dynamic schema.
 
 ## Holding a list of items
 

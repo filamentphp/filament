@@ -17,6 +17,8 @@ The page and visible components may also send `schemaLayout` to [arrange their i
 
 Always use the server-advertised `page.methodsUrl`, which targets the page's POST route and preserves its query context. The same path's GET route renders the page. Do not substitute `window.location` or append `/methods`. Send form values and method arguments only in the JSON body, with `Accept: application/json` and the CSRF token, as the shared method client does. Do not send `X-Inertia`: method calls return JSON rather than an Inertia page, and a JSON method request carrying that header fails with `400`.
 
+For a component inside a form, send the form's absolute key as `form` alongside the absolute `component` key. For example, `files.archive.photo` could mean a field keyed `archive.photo` in `files` or a field keyed `photo` in `files.archive`. The server looks up the component only in the specified form. The shared method and [upload](uploads) clients include the owning key automatically.
+
 ### Resolving Filament's pages
 
 `createPageResolver()` creates the `resolve` option of `createInertiaApp()`. It resolves Filament's pages itself, and your app's through the function you pass:

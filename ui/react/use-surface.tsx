@@ -64,6 +64,7 @@ interface Invocation extends OpeningAction {
     replacement?: ActionReplacement
     cancelParent?: (replacement?: ActionReplacement) => void
     color?: string | null
+    canStart?: () => boolean
     succeeded?: (result: unknown, repeat?: boolean) => void
     failed?: () => void
     action?: (
@@ -149,7 +150,7 @@ function initializeContent(
 }
 
 type OpeningOptions = OpeningAction &
-    Pick<Invocation, 'action' | 'color' | 'succeeded' | 'failed' | 'source'> & {
+    Pick<Invocation, 'action' | 'color' | 'canStart' | 'succeeded' | 'failed' | 'source'> & {
         trigger?: HTMLElement
     }
 
@@ -665,6 +666,7 @@ function MountedSurface({
                                 methodArguments,
                                 {
                                     signal: execution.signal,
+                                    canStart: invocation.canStart,
                                     isCurrent: invocation.scope.isCurrent,
                                     onDetached: (response) => {
                                         const applied =

@@ -98,7 +98,7 @@ func (c *Context) AncestorDraft(level int) *FormState {
 // preserving the request, subject and relative paths without sharing writes.
 func (c *Context) Clone() *Context { return newContext(c, c.State) }
 
-// ItemKey returns the key in item schema, subject, guard and action callbacks
+// ItemKey returns the key in item schema, subject, guard, upload and action callbacks
 // or inside a display item. Check ItemIndex to distinguish an empty map key
 // from no item.
 func (c *Context) ItemKey() string { return c.itemKey }
@@ -118,6 +118,7 @@ func (c *Context) ItemIndex() int {
 // such as a repeater, hides or disables it. disabled and locked start from
 // whether a component around the form disables it.
 type where struct {
+	key        string
 	container  []string
 	path       string
 	hidden     bool
@@ -125,6 +126,8 @@ type where struct {
 	entryScope entryScope
 	// entryState is local to an entry's render, including its prop callbacks.
 	entryState any
+	// Only the hidden field's own `ValidateState()` can inspect its uploads.
+	validatingHidden bool
 	// rendersHidden is whether a component around it is hidden by a
 	// setting the browser can't follow, so it renders hidden; locked
 	// whether one is disabled by such a setting, or the form is; and

@@ -1,5 +1,6 @@
 import {
     createContext,
+    useCallback,
     useContext,
     useEffect,
     useMemo,
@@ -55,6 +56,12 @@ interface FocusRequest {
 interface FormContextValue {
     /** Changes when a successful submission reloads the form's input. */
     resetVersion: number
+    componentKey: string
+    submitting: boolean
+    uploading: boolean
+    beginUpload: () => (() => void) | undefined
+    /** Includes edits made before React has rendered them. */
+    currentValues: () => Record<string, FormValue>
     values: Record<string, FormValue>
     /**
      * The values that expressions read: those of the fields the form
@@ -133,8 +140,15 @@ export function Form({
     const send = useMemo<FormTransport>(
         () =>
             inheritedTransport ??
-            ((request, signal) => callMethod(methodsUrl, request, signal)),
-        [inheritedTransport, methodsUrl],
+            ((request, signal) =>
+                callMethod(
+                    methodsUrl,
+                    request.component === componentKey
+                        ? request
+                        : { ...request, form: componentKey },
+                    signal,
+                )),
+        [inheritedTransport, methodsUrl, componentKey],
     )
     const element = useRef<HTMLFormElement>(null)
     const [values, setValuesState] = useState(state)
@@ -143,6 +157,9 @@ export function Form({
     const [status, setStatus] = useState<
         'idle' | 'saving' | 'saved' | 'savedWithoutReload'
     >('idle')
+    const uploads = useRef(0)
+    const submitting = useRef(false)
+    const [uploading, setUploading] = useState(false)
     const [failure, setFailure] = useState<string | null>(null)
     const [schema, setSchema] = useState(initialSchema)
     const last = schema.at(-1)
@@ -161,6 +178,7 @@ export function Form({
     const latestSurfaces = useRef(initialSurfaces)
     // The form's values now, which every change sets through `setValues`.
     const latestValues = useRef(state)
+    const currentValues = useCallback(() => latestValues.current, [])
     const baseline = useRef(state)
     const latestSchema = useRef(initialSchema)
     const names = useMemo(() => fieldNames(schema), [schema])
@@ -341,6 +359,20 @@ export function Form({
         <FormContext.Provider
             value={{
                 resetVersion,
+                componentKey,
+                currentValues,
+                submitting: blocked,
+                uploading,
+                beginUpload: () => {
+                    if (submitting.current) return
+                    uploads.current++
+                    setUploading(true)
+
+                    return () => {
+                        uploads.current--
+                        if (!uploads.current) setUploading(false)
+                    }
+                },
                 values,
                 shownValues: shown,
                 errors,
@@ -426,7 +458,7 @@ export function Form({
 
                         const pending = updates.current
 
-                        if (blocked || !pending) {
+                        if (submitting.current || uploads.current || !pending) {
                             return
                         }
 
@@ -438,6 +470,7 @@ export function Form({
                                 event.currentTarget.ownerDocument.activeElement,
                         }
                         pendingFocus.current = focus
+                        submitting.current = true
                         setStatus('saving')
                         const releaseSubmit =
                             activity?.beginSubmit(componentKey)
@@ -457,6 +490,8 @@ export function Form({
                             .submit(submitter?.arguments, !!nextDraft)
                             .then(
                                 (response) => {
+                                    submitting.current =
+                                        !!response.savedWithoutReload
                                     setErrors(response.errors ?? {})
                                     setFormErrors(response.formErrors ?? [])
 
@@ -495,7 +530,10 @@ export function Form({
                                         setStatus('saved')
                                     }
                                 },
-                                () => setStatus('idle'),
+                                () => {
+                                    submitting.current = false
+                                    setStatus('idle')
+                                },
                             )
                             .finally(releaseSubmit)
                     }}
@@ -517,7 +555,7 @@ export function Form({
                         {submitActionLabel !== null && (
                             <Button
                                 type="submit"
-                                disabled={blocked}
+                                disabled={blocked || uploading}
                                 aria-busy={status === 'saving' || undefined}
                                 focusableWhenDisabled
                             >

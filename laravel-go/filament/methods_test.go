@@ -151,6 +151,38 @@ func TestACustomComponentsMethodGetsItsArgumentsAndItsFormsState(t *testing.T) {
 		AssertJSONPath("errors.arguments.0", "The arguments are invalid.")
 }
 
+func TestMethodsResolveOnlyTheRequestedFormWhenKeysOverlap(t *testing.T) {
+	client := newPage(t,
+		forms.NewForm("files").Schema([]filament.Component{
+			forms.NewTextInput("name"),
+			schemas.NewSection("Tools").Schema(func(*filament.Context) ([]filament.Component, error) {
+				return []filament.Component{newGreeter("archive.dynamic")}, nil
+			}),
+		}),
+		forms.NewForm("files.archive").Schema([]filament.Component{newGreeter("other")}),
+		forms.NewForm("file"),
+		newGreeter("files.archive.page"),
+	)
+	request := call("files.archive.dynamic", "greet", map[string]any{"greeting": "Hello"}, map[string]any{"name": "Dan"})
+	request["form"] = "files"
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.text", "Hello, Dan")
+	for _, form := range []string{"files.archive", "file", "unknown", ""} {
+		request["form"] = form
+		client.PostJSON(methodsURL, request).AssertNotFound()
+	}
+	request["component"] = "files.archive.other"
+	client.PostJSON(methodsURL, request).AssertOK()
+	request["form"] = "files"
+	client.PostJSON(methodsURL, request).AssertNotFound()
+	request["component"] = "files.archive.page"
+	client.PostJSON(methodsURL, request).AssertNotFound()
+	request["form"] = "files.archive.page"
+	client.PostJSON(methodsURL, request).AssertNotFound()
+	delete(request, "form")
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.text", "Hello, ")
+	assertSubmitted(t, client.PostJSON(methodsURL, map[string]string{"form": "files.archive", "component": "files.archive", "method": "submit"}))
+}
+
 func TestTheMethodsRouteRejectsABodyOfTheWrongShape(t *testing.T) {
 	client := citiesPage(t)
 

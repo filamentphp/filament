@@ -70,6 +70,9 @@ type Field interface {
 	// from the browser, or "" when it's valid. By default, a required field
 	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
 	ValidateState(ctx *Context, value any, field ResolvedField) (string, error)
+	// ValidatesProtectedState opts into checking even a submitted value
+	// restored from the server, for example a reference whose access can expire.
+	ValidatesProtectedState() bool
 	// Problems returns what's wrong with the field's setup, each as a
 	// sentence about it, which the panel's startup check reports. None by
 	// default.
@@ -381,8 +384,9 @@ func (f *FieldBase[Self]) HasFillUsing() bool { return f.fillUsing != nil }
 
 // SubmitUsing transforms the field's value before the submit
 // handler receives it, such as to hash a password. submitUsing receives
-// the valid value and returns the value to submit. It runs only when the form
-// saves, after validation. Calling it again replaces the callback.
+// the valid value and returns the value to submit. It also runs when an
+// action validates the parent without saving, so avoid side effects.
+// Calling it again replaces the callback.
 func (f *FieldBase[Self]) SubmitUsing(submitUsing func(ctx *Context, value any) (any, error)) Self {
 	f.submitUsing = submitUsing
 
@@ -406,8 +410,9 @@ func (f *FieldBase[Self]) Submitted[V bool | func(ctx *Context) (bool, error) | 
 // see its error, so keep it valid with hooks. Hidden by a fixed value or a
 // callback, by itself or with a component around it, the browser never
 // shows it, so it submits its initial value, its filled value or its
-// default, whatever the browser sends, without validation. Inside a field
-// with items, such as a repeater, that opts in, every field opts in.
+// default. Only fields that opt into [Field.ValidatesProtectedState] check
+// that value. Inside a field with items, such as a repeater, that opts in,
+// every field opts in.
 func (f *FieldBase[Self]) SubmittedWhenHidden[V bool | func(ctx *Context) (bool, error) | Expression[bool]](submitted V) Self {
 	f.submittedHidden = NewProp[bool](submitted)
 
@@ -417,9 +422,9 @@ func (f *FieldBase[Self]) SubmittedWhenHidden[V bool | func(ctx *Context) (bool,
 // SubmittedWhenDisabled sets whether the field submits while it's disabled,
 // by itself or with a component around it, which leaves it out otherwise,
 // as Required takes it. The user can't change it, so it submits the value
-// the server holds for it, its filled value or its default, whatever the
-// browser sends, without validation. Inside a field with items, such as a
-// repeater, that opts in, every field opts in.
+// the server holds for it, its filled value or its default. Only fields
+// that opt into [Field.ValidatesProtectedState] check that value. Inside
+// a field with items, such as a repeater, that opts in, every field opts in.
 func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (bool, error) | Expression[bool]](submitted V) Self {
 	f.submittedDisabled = NewProp[bool](submitted)
 
@@ -620,6 +625,9 @@ func (f *FieldBase[Self]) SubmittedState(_ *Context, value any) (any, error) { r
 func (f *FieldBase[Self]) ValidateState(_ *Context, value any, field ResolvedField) (string, error) {
 	return field.RequiredError(value), nil
 }
+
+// ValidatesProtectedState skips validation of restored server values by default.
+func (f *FieldBase[Self]) ValidatesProtectedState() bool { return false }
 
 // Problems returns none, as fields do by default.
 func (f *FieldBase[Self]) Problems() []string { return nil }
@@ -893,5 +901,8 @@ func (f *formField) validate(ctx context.Context, value any, state *FormState, r
 		}
 	}
 
-	return f.ValidateState(newContext(ctx, state), value, resolved)
+	here := newContext(ctx, state)
+	here.where.validatingHidden = resolved.hidden
+
+	return f.ValidateState(here, value, resolved)
 }

@@ -124,9 +124,10 @@ impl Form {
     }
 
     async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
-        let context = context
+        let mut context = context
             .with_subject(None)
             .with_entry_scope(&EntryScope::default());
+        context.form_key = Some(Arc::from(key));
 
         if let Some(persistence) = &self.persistence {
             if self.subject.is_some() || self.fill_using.is_some() || self.submit_using.is_some() {
@@ -492,10 +493,10 @@ impl Form {
                 unvalidated.push(index);
             }
 
-            // A path that a disabled field, or one hidden by a fixed value or a closure, holds
-            // the server's value at, which the user can't change, has nothing to validate. One
-            // that a field the user can change shares holds the browser's value, which is.
+            // A protected server value normally needs no validation, unless the field needs
+            // to recheck it before submission, such as a reference that may have expired.
             if (resolved.disabled || resolved.hidden)
+                && !(is_submitted && field.validates_protected_state())
                 && tree.path_from_server(path, context, state).await?
             {
                 converted.push((index, field, path));
@@ -589,9 +590,30 @@ impl Form {
             conditions
         };
 
+        // Field transforms and the form handler must use the same access checks and
+        // original item keys. An empty map still denies access to hidden fields that
+        // opted into submission. Snapshots share the state until a callback changes it.
+        let mut submission = context.clone();
+        let mut uploads = None;
+        for (index, entry) in tree.entries.iter().enumerate() {
+            if entry.upload_policy().is_some()
+                && let Some(key) = &entry.key
+            {
+                let targets = uploads.get_or_insert_with(HashMap::new);
+                let (hidden, disabled) = tree.hidden_disabled(index, context, state).await?;
+                if !hidden {
+                    let at = tree.at(context, index).with_state(state.snapshot());
+                    targets.insert(key.clone(), at.disabled_around(disabled));
+                }
+            }
+        }
+        submission.form_uploads = uploads.map(Arc::new);
+
+        let saves = self.submit_using.is_some() || self.persistence.is_some();
+        let store_uploads = saves && matches!(dispatch, Some(Dispatch::Page));
         for (index, field, path) in scalars {
-            let at = tree.at(context, index);
-            let value = match submitted_states.remove(&index) {
+            let at = tree.at(&submission, index);
+            let mut value = match submitted_states.remove(&index) {
                 Some(value) => value,
                 None => {
                     field
@@ -599,6 +621,9 @@ impl Form {
                         .await?
                 }
             };
+            if store_uploads && let Some(store) = &field.base().store_uploads {
+                value = (store.0)(at.with_state(state.snapshot()), value).await?;
+            }
             let value = field.apply_submit(&at, state, value).await?;
             set_path(&mut values, path, value);
         }
@@ -637,7 +662,7 @@ impl Form {
                     continue;
                 }
                 let transformed = field
-                    .apply_submit(&tree.at(context, index), state, value.clone())
+                    .apply_submit(&tree.at(&submission, index), state, value.clone())
                     .await?;
                 if transformed != value {
                     // A transform may reorder, remove or replace rows without retaining identity.
@@ -652,7 +677,7 @@ impl Form {
         let Some(dispatch) = dispatch else {
             return Ok(Submission::Accepted(Value::Object(values).into()));
         };
-        let writing = context.with_state(values.clone()).writing();
+        let writing = submission.with_state(values.clone()).writing();
         let result = async {
             let result = match (&self.persistence, &self.submit_using) {
                 (Some(persistence), _) => {
@@ -679,7 +704,7 @@ impl Form {
                 }
                 _ => Value::Null,
             };
-            if self.submit_using.is_some() || self.persistence.is_some() {
+            if saves {
                 context.mark_saved(key);
             }
             dispatch
@@ -836,9 +861,9 @@ impl Form {
         request: MethodRequest,
         dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
-        let context = &self.bound(context, key).await?;
         let MethodRequest {
             component,
+            form: _,
             method: name,
             arguments,
             state: input,
@@ -847,11 +872,8 @@ impl Form {
         } = request;
         let input = input.unwrap_or_default();
         let arguments = arguments.unwrap_or_default();
-        let state = self
-            .submitted_state(context, key, Input::Flat(&input), true)
-            .await?;
-        let mut tree = self.tree(context, key, &state).await?;
-        self.check_collection_keys(&tree, &input)?;
+        let (bound, state, mut tree) = self.resolve_request(context, key, &input).await?;
+        let context = &bound;
 
         let submitting = component == key && name == SUBMIT;
         let updated = updated.unwrap_or_default();
@@ -951,6 +973,21 @@ impl Form {
             .await?;
 
         Ok(Some(response))
+    }
+
+    pub(crate) async fn resolve_request(
+        &self,
+        context: &Context,
+        key: &str,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<(Context, FormState, Arc<Tree>)> {
+        let bound = self.bound(context, key).await?;
+        let state = self
+            .submitted_state(&bound, key, Input::Flat(input), true)
+            .await?;
+        let tree = self.tree(&bound, key, &state).await?;
+        self.check_collection_keys(&tree, input)?;
+        Ok((bound, state, tree))
     }
 
     fn method(

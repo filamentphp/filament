@@ -121,6 +121,7 @@ class Tree
         foreach ($components as $index => $component) {
             DisplayItems::validateComponent($component, $this->entryFields !== null);
             $component->validate();
+            $component->getUpload()?->validate();
 
             if ($component instanceof Field && $component->getSimpleItem() !== null && $component->getItemIdentity() !== null) {
                 throw new LogicException('A simple collection cannot have item identity, which needs items that are arrays.');

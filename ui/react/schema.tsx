@@ -23,6 +23,7 @@ import {
     components,
     registerBuiltIns,
 } from './components'
+import { FileUpload } from './file-upload'
 import { Form, FormContext } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
@@ -37,6 +38,7 @@ import { convertSelectValue, SelectField } from './select'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
 import { UnorderedList } from './unordered-list'
+import { canDuplicateFiles } from './upload-queue'
 import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
 
 registerBuiltIns({
@@ -144,6 +146,12 @@ registerBuiltIns({
             <TextInputField {...props} />
         ),
         { convertValue: convertTextInputValue },
+    ),
+    'file-upload': Object.assign(
+        ((props, _children, _schema, key) => (
+            <FileUpload {...props} componentKey={key} />
+        )) satisfies ComponentRenderer<SchemaComponentProps['file-upload']>,
+        { canDuplicateValue: canDuplicateFiles },
     ),
     select: Object.assign(
         (

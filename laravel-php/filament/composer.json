@@ -13,6 +13,7 @@
     },
     "require-dev": {
         "laravel/pint": "^1.27",
+        "league/flysystem-aws-s3-v3": "^3.0",
         "opis/json-schema": "^2.6",
         "orchestra/testbench": "^11.0",
         "pestphp/pest": "^4.0",

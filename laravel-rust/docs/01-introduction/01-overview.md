@@ -33,7 +33,7 @@ A [schema](../schemas/overview) is a list of components. Layout components, such
 
 ## Forms
 
-A [form](../forms/overview) holds fields, such as a [text input](../forms/text-input), a [select](../forms/select) or a [repeater](../forms/repeater). It loads and validates values, then passes them to your submit handler. Fields can follow each other's values with [expressions](../schemas/expressions) or [live updates](../forms/live-updates). You may also build [custom fields](../forms/custom-fields).
+A [form](../forms/overview) holds fields, such as a [text input](../forms/text-input), a [select](../forms/select), a [file upload](../forms/file-upload) or a [repeater](../forms/repeater). It loads and validates values, then passes them to your submit handler. Fields can follow each other's values with [expressions](../schemas/expressions) or [live updates](../forms/live-updates). You may also build [custom fields](../forms/custom-fields).
 
 ## Infolists
 

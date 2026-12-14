@@ -26,7 +26,7 @@ use crate::schemas::{
     Component, CustomComponent, Inner, Method, Node, NodeProps, SchemaLayout, Surfaces,
 };
 use crate::subject::{Scope, Subjects};
-use crate::{Context, Schema};
+use crate::{Context, Schema, Upload};
 
 /// How a walk finds the components inside others.
 #[derive(Clone, Copy)]
@@ -124,7 +124,8 @@ impl Entry {
             .with_subject(self.subject.clone())
             .with_entry_scope(&self.defaults);
         if let Some((key, index)) = self.item_scope.as_deref()
-            && matches!(self.component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.uses_item_context)
+            && (self.upload_policy().is_some()
+                || matches!(self.component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.uses_item_context))
         {
             return context.with_item(key, *index);
         }
@@ -206,6 +207,10 @@ impl Entry {
             Inner::Node(node) => node.after_state_updated.as_ref(),
             Inner::Form(_) => None,
         }
+    }
+
+    pub(crate) fn upload_policy(&self) -> Option<&Upload> {
+        self.component.as_ref()?.upload_policy()
     }
 
     /// The methods the component's React component calls, by name. A form's own methods
@@ -357,6 +362,11 @@ impl Tree {
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
         let entry = &self.entries[index];
         let mut context = self.root(&entry.context(context));
+        if entry.upload_policy().is_some()
+            && let (Some(key), Some(component)) = (&entry.key, &entry.component)
+        {
+            context.upload_target = Some(Arc::new((key.clone(), component.clone())));
+        }
         if let (Some(item), Some(parent)) = (&entry.item, entry.parent) {
             // The item entry retains its owned record for persistence. Guards use the
             // item schema's subject, just as they do when called by a repeater method.
@@ -766,6 +776,24 @@ impl Tree {
         }
 
         Ok(true)
+    }
+
+    pub(crate) async fn upload_context(
+        &self,
+        component: &str,
+        context: &Context,
+        state: &FormState,
+        writes: bool,
+    ) -> laravel::Result<Context> {
+        let index = self
+            .index_of(component)
+            .ok_or_else(|| laravel::abort(404))?;
+        if self.entries[index].upload_policy().is_none()
+            || !self.usable(index, context, state, writes).await?
+        {
+            return Err(laravel::abort(404));
+        }
+        Ok(self.at(context, index).with_state(state.snapshot()))
     }
 
     /// Whether the value at the state path `path` for `state` is the server's, since the user
@@ -1428,7 +1456,9 @@ fn push(entries: &mut Vec<Entry>, mut entry: Entry) -> usize {
     let index = entries.len();
 
     if let Some(parent) = entry.parent {
-        if entry.field().is_none() && entry.item_scope.is_none() {
+        if entry.item_scope.is_none()
+            && (entry.field().is_none() || entry.upload_policy().is_some())
+        {
             entry.item_scope.clone_from(&entries[parent].item_scope);
         }
         entries[parent].children.push(index);

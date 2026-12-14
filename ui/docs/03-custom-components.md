@@ -321,6 +321,10 @@ Only fields with the same component type, key and name are converted. Initial va
 
 In the browser, a field hidden by an expression can still convert its value, for example when a select switches between one choice and a list. When fields share a state path, only visible fields can convert the shared value. If their converters disagree or all the fields are hidden, the browser leaves the value alone.
 
+### Controlling repeater duplication
+
+If a field's value belongs to a particular repeater item, attach a pure `canDuplicateValue(value)` function to its renderer. Returning `false` disables Duplicate for the item and its enclosing items. For example, `FileUpload` blocks duplication while a reference is temporary because the new item would have a different key. This is a browser control. Always validate the submitted value on the server.
+
 ## Shipping components in a package
 
 A Filament package, such as a Composer package, Rust crate or Go module with a custom field, ships the field's React half in a `ui` directory beside its code. The directory is an npm package that the app's Vite plugin copies, so its `package.json` needs:

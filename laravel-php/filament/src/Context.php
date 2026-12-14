@@ -62,6 +62,12 @@ class Context
 
     protected ?Tree $entryFields = null;
 
+    /** @internal */
+    public bool $isSubmitting = false;
+
+    /** @var Closure(string): Upload | null */
+    protected ?Closure $resolveUpload = null;
+
     /** @var array<string, array<string, mixed>> */
     protected array $expressions = [];
 
@@ -147,6 +153,34 @@ class Context
         $context->resolvedComponent = $component;
 
         return $context;
+    }
+
+    /** @internal */
+    public function withFormUploads(Tree $tree, FormState $state): static
+    {
+        $context = clone $this;
+        $context->resolveUpload = function (string $key) use ($tree, $state): Upload {
+            $entry = $tree->find($key) ?? abort(404);
+
+            return $entry->context($this, $state)->upload();
+        };
+
+        return $context;
+    }
+
+    public function upload(?string $key = null): Upload
+    {
+        if ($key !== null && $this->resolveUpload !== null) {
+            return ($this->resolveUpload)($key);
+        }
+
+        $entry = $this->resolvedComponent;
+
+        if ($key !== null || $entry === null || ($upload = $entry->component->getUpload()) === null) {
+            abort(404);
+        }
+
+        return $upload->bind($this, $entry);
     }
 
     /**

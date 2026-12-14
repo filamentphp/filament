@@ -9,8 +9,11 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"slices"
@@ -525,6 +528,15 @@ func conformanceFixture() *filament.Panel {
 			}),
 		})
 
+	policy := documents().MaxBytes(68).
+		PreviewURLUsing(func(*filament.Context, filament.UploadFile) (string, error) { return "", nil }).
+		DownloadURLUsing(func(*filament.Context, filament.UploadFile) (string, error) { return " \u00a0\ufeff", nil })
+	receipts := filament.NewUpload("receipts").MaxBytes(68).AcceptedMIMETypes("image/png").
+		RateLimit(1).MetadataRateLimit(2).
+		ScopeUsing(func(*filament.Context) (string, error) { return "member", nil })
+	restricted := filament.NewUpload("restricted").MaxBytes(1024).AcceptedMIMETypes("image/png").
+		ScopeUsing(func(*filament.Context) (string, error) { return "", nil })
+
 	return filament.NewPanel("admin").Pages(
 		filament.NewPage("conformance").Title("Conformance").Schema([]filament.Component{
 			schemas.NewText("Fill in the form."), form, edges, expressions,
@@ -544,6 +556,26 @@ func conformanceFixture() *filament.Panel {
 		conformanceCombinations(),
 		subjectConformancePage(),
 		selectDefaultsConformancePage(),
+		filament.NewPage("file-upload").Schema([]filament.Component{acceptingConformanceForm("files",
+			forms.NewFileUpload("cover").Upload(policy).Required(true),
+			forms.NewFileUpload("photos").Upload(policy).Multiple(true).WithFileNames(true).
+				Reorderable(true).Layout("grid").MaxFiles(2).MaxParallelUploads(1).
+				Image(&forms.FileUploadImage{Editor: true, AspectRatio: 1}),
+		)}),
+		filament.NewPage("upload-access").Schema([]filament.Component{
+			acceptingConformanceForm("files",
+				forms.NewFileUpload("documents").Upload(policy),
+				forms.NewFileUpload("receipts").Upload(receipts),
+				forms.NewFileUpload("restricted").Upload(restricted),
+				forms.NewFileUpload("hidden").Upload(policy).Hidden(true),
+				forms.NewFileUpload("disabled").Upload(policy).Disabled(true),
+				forms.NewTextInput("ordinary"),
+				forms.NewFileUpload("sibling").Upload(policy),
+				forms.NewFileUpload("photo").Key("archive.photo").Upload(policy),
+				forms.NewRepeater("rows").Key("archive.rows"),
+			),
+			acceptingConformanceForm("files.archive", forms.NewFileUpload("documents").Upload(policy)),
+		}),
 		persistenceConformancePage(),
 		conformanceSelects(),
 		conformanceSelectCounts(),
@@ -2580,6 +2612,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			}
 
 			client := newApp(t, true, conformanceFixture())
+			var uploaded string
 
 			for index, step := range testCase.Steps {
 				expected := step.Response
@@ -2587,10 +2620,32 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					expected = own
 				}
 
+				replaceUpload := func(body map[string]any, key string) {
+					if body[key] != "$upload" {
+						return
+					}
+					if uploaded == "" {
+						t.Fatal("no previous upload")
+					}
+					body[key] = uploaded
+				}
+				requestBody, _ := step.Request["json"].(map[string]any)
+				responseBody, _ := expected["json"].(map[string]any)
+				state, _ := requestBody["state"].(map[string]any)
+				replaceUpload(requestBody, "reference")
+				replaceUpload(responseBody, "reference")
+				replaceUpload(state, "cover")
 				response := client.Do(conformanceRequest(t, step.Request))
 
 				if problems := checkConformance(step.Request, expected, response, contract); len(problems) > 0 {
 					t.Fatalf("step %d:\n  %s", index+1, strings.Join(problems, "\n  "))
+				}
+				headers, _ := step.Request["headers"].(map[string]any)
+				if headers["X-Filament-Upload"] != nil && response.Status == http.StatusCreated {
+					uploaded = response.JSON[filament.UploadFile]().Reference
+					if !strings.HasPrefix(uploaded, "tmp:") {
+						t.Fatal("expected a temporary reference")
+					}
 				}
 			}
 		})
@@ -2607,6 +2662,43 @@ func conformanceRequest(t *testing.T, step map[string]any) *http.Request {
 	if value, ok := step["json"]; ok {
 		body, _ = json.Marshal(value)
 		contentType = "application/json"
+	} else if value, ok := step["file"]; ok {
+		var file struct {
+			Name  string `json:"name"`
+			Type  string `json:"type"`
+			Bytes []byte `json:"bytes"`
+		}
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &file); err != nil {
+			t.Fatal(err)
+		}
+
+		var buffer bytes.Buffer
+		writer := multipart.NewWriter(&buffer)
+		fields, _ := step["fields"].(map[string]any)
+		for name, value := range fields {
+			if err := writer.WriteField(name, value.(string)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		part, err := writer.CreatePart(textproto.MIMEHeader{
+			"Content-Disposition": {mime.FormatMediaType("form-data", map[string]string{"name": "file", "filename": file.Name})},
+			"Content-Type":        {file.Type},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write(file.Bytes); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		contentType = writer.FormDataContentType()
+		body = buffer.Bytes()
 	} else if text, ok := step["body"].(string); ok {
 		body = []byte(text)
 	}
@@ -2635,8 +2727,10 @@ func checkConformance(request, expected map[string]any, response *webtest.Respon
 		return []string{fmt.Sprintf("got status %d, want %v: %s", response.Status, expected["status"], response.Body)}
 	}
 
+	headers, _ := request["headers"].(map[string]any)
+	upload := headers["X-Filament-Upload"] != nil && (response.Status == http.StatusCreated || response.Status == http.StatusOK)
 	want, ok := expected["json"]
-	if !ok && response.Status != http.StatusOK {
+	if !ok && response.Status != http.StatusOK && !upload {
 		return nil
 	}
 
@@ -2652,6 +2746,20 @@ func checkConformance(request, expected map[string]any, response *webtest.Respon
 	var problems []string
 	if ok {
 		problems = matchConformance(want, body, "$", nil)
+	}
+
+	if upload {
+		name := "UploadFile"
+		switch headers["X-Filament-Upload"] {
+		case "sign":
+			name = "UploadTicket"
+		case "start":
+			name = "MultipartUploadTicket"
+		case "sign-part":
+			name = "UploadDestination"
+		}
+
+		return conforms(contract, name, body, "$", problems)
 	}
 
 	if response.Status == http.StatusOK {
@@ -2774,7 +2882,7 @@ func compileContract(t *testing.T, path string) map[string]*jsonschema.Schema {
 
 	types := map[string]*jsonschema.Schema{}
 
-	for _, name := range []string{"MethodResponse", "Panel", "Page"} {
+	for _, name := range []string{"MethodResponse", "Panel", "Page", "UploadFile", "UploadTicket", "MultipartUploadTicket", "UploadDestination"} {
 		if types[name], err = compiler.Compile("contract.schema.json#/definitions/" + name); err != nil {
 			t.Fatal(err)
 		}

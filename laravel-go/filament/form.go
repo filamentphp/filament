@@ -173,8 +173,8 @@ func (f *FormBase[Self]) FillUsing(fillUsing func(ctx *Context) (any, error)) Se
 // field for each one; so does ctx.State, as a [FormState]. The form then
 // shows the values that [FormBase.FillUsing] loads. Calling it again replaces the handler.
 //
-// An empty text input and an empty single select submit null, so their
-// fields in T need a pointer unless they're required. A field that isn't
+// An empty text input, single select or single file upload submits null,
+// so it needs a pointer in T unless it's required. A field that isn't
 // submitted, such as a disabled or hidden one, is missing, so its field in T
 // needs a pointer or the omitempty or omitzero tag option, as a method's
 // arguments do with [NewMethod]. Otherwise, or when the values don't decode
@@ -330,9 +330,21 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	var leftOut, unvalidated, skipped, repeaters, pending []int
 	repeaterPositions := map[string]int{}
 	transforms := map[string][]int{}
+	saving := response != nil && (f.submitUsing != nil || f.persistence != nil)
 	submitField := func(index int, here *Context) error {
 		entry := &resolved.entries[index]
-		submittedValue, err := entry.field.applySubmitUsing(newContext(here, state), converted[index])
+		value := converted[index]
+		// A validating action needs the draft's references, not permanent copies.
+		if field, ok := entry.component.(uploadStorage); ok && saving {
+			if enabled, store := field.FileStorage(); enabled {
+				var err error
+				value, err = here.Upload("").storeSubmitted(value, store)
+				if err != nil {
+					return err
+				}
+			}
+		}
+		submittedValue, err := entry.field.applySubmitUsing(newContext(here, state), value)
 		if err != nil {
 			return err
 		}
@@ -401,10 +413,9 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			}
 		}
 
-		// A disabled path, or one hidden by a fixed value or a callback,
-		// holds the value the server has for it, which the user can't
-		// change, so there's nothing to validate. One a field that the user
-		// can change shares holds the browser's value, which is.
+		// Protected paths normally don't need validation, but a reference
+		// restored from the server may no longer be available. A path shared
+		// with an editable field holds a browser value and must be checked.
 		fromServer := false
 		if fieldResolved.disabled || fieldResolved.hidden {
 			if fromServer, err = resolved.pathLocked(ctx, entry.path, state); err != nil {
@@ -434,7 +445,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			optedOut = !validated
 		}
 
-		validate := !fromServer && !optedOut
+		validate := !optedOut && (!fromServer || submitted && field.ValidatesProtectedState())
 
 		if validate {
 			if err := field.resolveValidation(here, state, &fieldResolved); err != nil {
@@ -594,13 +605,14 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	// as the form's do.
 	var result any
 	writing := newContext(ctx, values).writing()
+	writing.where.tree = resolved
 	if f.persistence != nil {
 		err = f.persistence.save(writing, declared)
 	} else if f.submitUsing != nil {
 		result, err = f.submitUsing(writing)
 	}
 	// A failed handoff cannot undo a completed submission.
-	request.saved = err == nil && (f.submitUsing != nil || f.persistence != nil)
+	request.saved = err == nil && saving
 	if err == nil && surface != nil && surface.applying {
 		result, err = surface.modal.apply(surface.owner, values, result)
 		if outcome, interrupted := result.(actionOutcome); interrupted {
@@ -657,6 +669,20 @@ func (s submittedLists) field(path string) (string, bool) {
 	return field, true
 }
 
+func (f *formSettings) requestTree(ctx context.Context, key string, input fieldSource) (*Context, *FormState, *tree, error) {
+	bound, err := f.bound(ctx, key)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	state, err := f.restoreState(bound, key, true, input)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	resolved, err := f.tree(bound, key, state)
+
+	return bound, state, resolved, err
+}
+
 // call runs a method of the form, whose absolute key is key, or of a
 // component inside it, for request, with the values the browser sent, and
 // returns the response. ok is false when the form has no such component or
@@ -676,22 +702,12 @@ func (s submittedLists) field(path string) (string, bool) {
 // changed renders partially. A disabled component's writing method, before
 // or after the hooks, fails with a 403.
 func (f *formSettings) call(ctx context.Context, key string, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {
-	bound, err := f.bound(ctx, key)
+	input := f.submittedSource(request.State, true)
+	bound, state, resolved, err := f.requestTree(ctx, key, input)
 	if err != nil {
 		return response, true, err
 	}
 	ctx = bound
-
-	input := f.submittedSource(request.State, true)
-	state, err := f.restoreState(ctx, key, true, input)
-	if err != nil {
-		return response, true, err
-	}
-
-	resolved, err := f.tree(ctx, key, state)
-	if err != nil {
-		return response, true, err
-	}
 
 	var write *formWrite
 	if request.Component != key || (request.Method != afterStateUpdated && request.Method != submit) {

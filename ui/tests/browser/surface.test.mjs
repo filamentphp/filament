@@ -444,6 +444,8 @@ test('a custom footer submits the primary action form and exposes general reject
 
 test('a false application result is accepted and accepted-stay retains the normalized draft for another footer submit', async (context) => {
     const requests = []
+    const edit = modalButton('settings.edit')
+    edit.props.arguments = { name: 'Parent' }
     const page = await renderRepeater(
         context,
         (route) => {
@@ -459,6 +461,7 @@ test('a false application result is accepted and accepted-stay retains the norma
                 })
             }
             const state = { name: request.arguments.request.state.name.trim() }
+            edit.props.arguments = state
             return route.fulfill({
                 json: {
                     result: {
@@ -466,11 +469,12 @@ test('a false application result is accepted and accepted-stay retains the norma
                         submitted: { state, schema: [surfaceField()] },
                         completion: { close: requests.length === 3 },
                     },
+                    schema: [edit],
                     state,
                 },
             })
         },
-        { state: { name: 'Parent' }, component: modalButton('settings.edit') },
+        { state: { name: 'Parent' }, component: edit },
     )
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     const dialog = page.getByRole('dialog')
@@ -490,6 +494,7 @@ test('a false application result is accepted and accepted-stay retains the norma
     )
     assert.equal(requests[1].arguments.request.component, 'editor')
     assert.equal(requests[1].arguments.request.method, 'submit')
+    assert.deepEqual(requests[2].arguments.mount, { name: 'Parent' })
     assert.deepEqual(requests[2].arguments.request.updated, ['name'])
     assert.deepEqual(requests[2].arguments.request.old, {
         name: 'Accepted draft',

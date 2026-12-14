@@ -18,13 +18,26 @@ type memo struct {
 	subjects map[string]resolvedSubject
 	request  *web.Request
 	method   *methodRequest
+	panel    *Panel
+	page     *Page
 }
 
 type memoKey struct{}
 
+func (p *Panel) withMemo(request *web.Request, page *Page) context.Context {
+	ctx := withMemo(request)
+	memo := memoOf(ctx)
+	memo.panel, memo.page = p, page
+
+	return ctx
+}
+
 func withMemo(ctx context.Context) context.Context {
 	request, _ := ctx.(*web.Request)
-	return context.WithValue(ctx, memoKey{}, &memo{fills: map[string]*FormState{}, trees: map[string]*tree{}, subjects: map[string]resolvedSubject{}, request: request})
+	return context.WithValue(ctx, memoKey{}, &memo{
+		fills: map[string]*FormState{}, trees: map[string]*tree{}, subjects: map[string]resolvedSubject{},
+		request: request,
+	})
 }
 
 // memoOf returns the memo of the request ctx is for, or nil outside one,

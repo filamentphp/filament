@@ -137,6 +137,8 @@ Use `field.validation_message()` with a constraint key and default message so ap
 
 The field gets `rules()`, `validation_attribute()`, `validation_messages()` and `validated()` from `field_builders!`. The form runs `rules()` after `validate_state()` passes.
 
+By default a hidden or disabled field that opts into submission skips validation of its protected server value. To check it before submission too, return `true` from `validates_protected_state()`. Use this for values whose authorization can change, such as [file uploads](file-upload).
+
 ## Converting the value
 
 The `Field` trait's other methods have defaults that suit a field holding one value. You may override them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted. The submitted conversion reads the state as it was validated:
@@ -165,6 +167,8 @@ fn problems(&self) -> Vec<String> {
     }
 }
 ```
+
+A field created by a dynamic schema must also check its configuration at request time. To receive files or look up file metadata, return a reference to your [upload policy](uploads#enabling-uploads-on-a-custom-component) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
 
 ## Holding a list of items
 

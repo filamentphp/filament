@@ -5,10 +5,12 @@ use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\FileUploadImage;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
@@ -30,8 +32,11 @@ use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
 use Filament\Schemas\Modal;
 use Filament\Schemas\TableColumn;
+use Filament\Upload;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Opis\JsonSchema\Validator;
 
@@ -54,9 +59,33 @@ it('passes the shared HTTP contract', function (string $name): void {
 
     $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/cases/' . $name . '.json'), flags: JSON_THROW_ON_ERROR);
 
+    if (array_any($case->steps, static fn (stdClass $step): bool => isset($step->request->file))) {
+        Storage::fake('local');
+    }
+
+    $uploaded = null;
+
     foreach ($case->steps as $step) {
         $request = $step->request;
-        $headers = ['Accept' => 'application/json', 'Content-Type' => 'application/json', ...(array) ($request->headers ?? [])];
+
+        foreach ([$request, $step->response] as $message) {
+            if (($message->json->reference ?? null) === '$upload') {
+                $message->json->reference = $uploaded ?? throw new LogicException('No previous upload.');
+            }
+        }
+
+        if (($request->json->state->cover ?? null) === '$upload') {
+            $request->json->state->cover = $uploaded ?? throw new LogicException('No previous upload.');
+        }
+
+        $files = [];
+
+        if (isset($request->file)) {
+            $file = $request->file;
+            $files['file'] = UploadedFile::fake()->createWithContent($file->name, pack('C*', ...$file->bytes))->mimeType($file->type);
+        }
+
+        $headers = ['Accept' => 'application/json', 'Content-Type' => $files === [] ? 'application/json' : 'multipart/form-data', ...(array) ($request->headers ?? [])];
         $server = [];
 
         foreach ($headers as $header => $value) {
@@ -64,18 +93,24 @@ it('passes the shared HTTP contract', function (string $name): void {
             $server[in_array($header, ['CONTENT_TYPE', 'CONTENT_LENGTH'], true) ? $header : 'HTTP_' . $header] = $value;
         }
         $body = isset($request->json) ? json_encode($request->json, JSON_THROW_ON_ERROR) : ($request->body ?? '');
-        $response = $this->call($request->method, $request->path, server: $server, content: $body);
+        $response = $this->call($request->method, $request->path, parameters: (array) ($request->fields ?? []), files: $files, server: $server, content: $body);
         $expected = $step->response;
         $response->assertStatus($expected->status);
+
+        if (isset($request->file) && $response->status() === 201) {
+            $uploaded = $response->json('reference');
+            expect($uploaded)->toStartWith('tmp:');
+        }
 
         if (isset($expected->json)) {
             ConformanceFixture::match($expected->json, json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR));
         }
 
-        if ($response->status() === 200 && $request->method === 'POST') {
+        if ($response->isSuccessful() && $request->method === 'POST') {
+            $type = isset($server['HTTP_X_FILAMENT_UPLOAD']) ? 'UploadFile' : 'MethodResponse';
             $schema = clone $contract;
-            $schema->{'$ref'} = '#/definitions/MethodResponse';
-            expect($validator->validate(json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR), $schema)->isValid())->toBeTrue('Invalid MethodResponse');
+            $schema->{'$ref'} = '#/definitions/' . $type;
+            expect($validator->validate(json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR), $schema)->isValid())->toBeTrue("Invalid {$type}");
         } elseif ($response->status() === 200 && ($headers['X-Inertia'] ?? null) === 'true') {
             $props = json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR)->props;
 
@@ -141,6 +176,14 @@ class ConformanceFixture
             TextInput::make('nickname')->disabled(static fn (Context $context): bool => $context->getString('plan') !== 'pro'),
             $tool('approver')->methods(['approve' => Method::write(static fn (Context $context) => $context->set('status', 'approved'))]),
         ])->fillUsing(static fn (): array => ['plan' => 'pro', 'nickname' => 'old']);
+
+        $documents = Upload::make('documents', 68, static fn (): string => 'member', ['image/png'])
+            ->previewUrlUsing(static fn (): string => '')
+            ->downloadUrlUsing(static fn (): string => " \u{A0}\u{FEFF}");
+        $receipts = Upload::make('receipts', 68, static fn (): string => 'member', ['image/png'])
+            ->rateLimit(1)
+            ->metadataRateLimit(2);
+        $restricted = Upload::make('restricted', 1024, static fn (): null => null, ['image/png']);
 
         return Panel::make('admin')->pages([static::primaryPage([
             Form::make('form')->schema([
@@ -216,6 +259,27 @@ class ConformanceFixture
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
             static::selectsPage(), static::selectCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            Page::make('file-upload')->schema([Form::make('files')->schema([
+                FileUpload::make('cover')->upload($documents)->required(),
+                FileUpload::make('photos')->upload($documents)->multiple()->withFileNames()->reorderable()->layout('grid')
+                    ->maxFiles(2)->maxParallelUploads(1)->image(FileUploadImage::make(editor: true, aspectRatio: 1)),
+            ])]),
+            Page::make('upload-access')->schema([
+                Form::make('files')->schema([
+                    FileUpload::make('documents')->upload($documents),
+                    FileUpload::make('receipts')->upload($receipts),
+                    FileUpload::make('restricted')->upload($restricted),
+                    FileUpload::make('hidden')->upload($documents)->hidden(),
+                    FileUpload::make('disabled')->upload($documents)->disabled(),
+                    TextInput::make('ordinary'),
+                    FileUpload::make('sibling')->upload($documents),
+                    FileUpload::make('photo')->key('archive.photo')->upload($documents),
+                    Repeater::make('rows')->key('archive.rows'),
+                ]),
+                Form::make('files.archive')->schema([
+                    FileUpload::make('documents')->upload($documents),
+                ]),
+            ]),
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),

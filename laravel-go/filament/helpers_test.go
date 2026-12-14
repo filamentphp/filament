@@ -68,6 +68,7 @@ func newApp(t testing.TB, rawInput bool, panels ...*filament.Panel) *laraveltest
 		laraveltest.Env(map[string]string{
 			"DATABASE_URL": cmp.Or(os.Getenv("DATABASE_URL"), "sqlite::memory:"),
 		}),
+		laraveltest.FakeDisk("local", "public"),
 		laraveltest.RefreshDatabase,
 	)
 }

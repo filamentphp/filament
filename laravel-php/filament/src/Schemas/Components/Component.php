@@ -17,6 +17,7 @@ use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Surface;
 use Filament\Subject;
+use Filament\Upload;
 use LogicException;
 
 abstract class Component
@@ -93,6 +94,8 @@ abstract class Component
 
     /** @var array<string, Method> */
     protected array $methods = [];
+
+    protected ?Upload $upload = null;
 
     /** @var array<string, Surface> */
     protected array $surfaces = [];
@@ -509,6 +512,18 @@ abstract class Component
 
     /** @param array<string, mixed> $props */
     public function validateItemSchema(int $componentCount, array $props): void {}
+
+    public function upload(?Upload $upload): static
+    {
+        $this->upload = $upload;
+
+        return $this;
+    }
+
+    public function getUpload(): ?Upload
+    {
+        return $this->upload;
+    }
 
     /** @return array<string, mixed> */
     public function getProps(Context $context): array

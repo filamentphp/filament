@@ -15,6 +15,41 @@ export interface NavigationItem {
     active: boolean
 }
 
+/** Authorized metadata returned by an upload endpoint, never a storage path. */
+export interface UploadFile {
+    /** A temporary reference starting with `tmp:` or an application identifier. */
+    reference: string
+    /**
+     * Bytes.
+     * @asType integer
+     * @minimum 0
+     */
+    size: number
+    mimeType: string
+    /** An optional display image, never used for opening or editing. */
+    thumbnailUrl?: string
+    previewUrl?: string
+    /** Overrides the preview destination for Open, without changing the editor source. */
+    openUrl?: string
+    downloadUrl?: string
+}
+
+/** A signed PUT destination for one file or one multipart upload part. */
+export interface UploadDestination {
+    url: string
+    headers: Record<string, string>
+}
+
+/** An opaque handle for one S3 multipart upload. */
+export interface MultipartUploadTicket {
+    ticket: string
+}
+
+/** Only the panel can exchange a whole-file upload ticket for a file. */
+export interface UploadTicket extends UploadDestination {
+    ticket: string
+}
+
 /**
  * A column count or numeric span.
  * @minimum 1
@@ -55,6 +90,8 @@ export interface Page {
      * body also holds the state paths of the fields `updated` since the
      * server last saw them, in the order of their last change, and the `old`
      * value of each. The server runs the hooks of those that have any.
+     * Uploads POST to this same URL with `X-Filament-Upload`, the component
+     * key and current state. They don't submit changes or run update hooks.
      */
     methodsUrl: string
     schema: SchemaComponent[]
@@ -84,6 +121,7 @@ export interface SchemaComponentProps {
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
+    'file-upload': FileUploadFieldProps
     select: SelectFieldProps
     'collection-item': CollectionItemProps
     repeater: RepeaterFieldProps
@@ -513,6 +551,65 @@ export type LiveDebounce = number
  * @asType integer
  */
 export type TextInputMaxLength = number
+
+/**
+ * S3 multipart part size in bytes, only for direct uploads.
+ * @minimum 5242880
+ * @maximum 5368709120
+ * @asType integer
+ */
+export type UploadChunkBytes = number
+
+/** The `props` of a `file-upload` component. Only references and optional display names enter form state. */
+export interface FileUploadFieldProps extends FieldProps {
+    direct: boolean
+    acceptedMimeTypes: string[]
+    mimeTypeMap: Record<string, string>
+    minBytes: number
+    maxBytes: number
+    chunkBytes: UploadChunkBytes | null
+    fetchFileInformation: boolean
+    multiple: boolean
+    minFiles: number
+    maxFiles: number
+    maxParallelUploads: number
+    withFileNames: boolean
+    appendFiles: boolean
+    reorderable: boolean
+    removable: boolean
+    pasteable: boolean
+    previewable: boolean
+    openable: boolean
+    downloadable: boolean
+    layout: 'list' | 'grid' | 'avatar'
+    placeholder: string | null
+    uploadingMessage: string | null
+    uploadFailedMessage: string | null
+    image: FileUploadImage | null
+}
+
+/** Image transforms run before transfer. Ratios are width divided by height. */
+export interface FileUploadImage {
+    editor: boolean
+    /** Apply EXIF orientation before cropping or resizing. */
+    orientFromExif: boolean
+    /** Convert a local SVG to PNG in the editor before uploading. */
+    importSvg: boolean
+    /** Ask for a crop on a ratio mismatch without enabling the full editor. */
+    cropOnly: boolean
+    /** Keep the original bytes and validate the stored image dimensions on submission. */
+    validateOnly: boolean
+    circle: boolean
+    aspectRatio: number | null
+    aspectRatioOptions: number[]
+    resizeWidth: number | null
+    resizeHeight: number | null
+    resizeMode: 'contain' | 'cover' | 'force'
+    upscale: boolean
+    viewportWidth: number
+    viewportHeight: number
+    fillColor: string | null
+}
 
 /** The `props` of a `text-input` component. */
 export interface TextInputFieldProps extends FieldProps {

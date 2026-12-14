@@ -434,7 +434,7 @@ class Action extends ActionTrigger
                 ...($this->repeaterOperation === null ? [] : ['repeaterOperation' => $this->repeaterOperation]),
             ] : null,
             ...($hasModal ? ['surface' => 'modal'] : []),
-            ...($hasModal && $this->shouldValidateParentForm() ? ['validateParentForm' => true] : []),
+            ...($this->shouldValidateParentForm() ? ['validateParentForm' => true] : []),
             ...($hasModal || str_contains($this->getKey() ?? '', '.') ? ['actionName' => $this->getKey()] : []),
             ...(! $this->hasTrigger && $hasModal ? ['trigger' => false] : []),
             ...($conditional ? ['requiresConfirmation' => $context->prop('requiresConfirmation', $this->requiresConfirmation, $this)] : []),

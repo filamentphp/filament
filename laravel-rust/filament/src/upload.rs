@@ -1,0 +1,1347 @@
+#[cfg(feature = "s3")]
+mod multipart;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use laravel::config::filesystems::{DiskConfig, Filesystems, Promotion};
+use laravel::http::middleware::Throttle;
+use laravel::http::{
+    HeaderValue, IntoResponse, Json, Middleware, Next, Request, Response, UploadedFile, header,
+};
+use laravel::storage::{self, ByteStream, Bytes, ReadFile};
+use laravel::stream::{self, StreamExt, TryStreamExt};
+use laravel::time::Timestamp;
+use laravel::validation::Validate;
+use laravel::{OrAbort, crypt, str};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::forms::CallbackFuture;
+use crate::panel::{MAX_ADDRESS_BYTES, limit_body};
+use crate::props::Prop;
+use crate::schemas::Inner;
+use crate::{Context, Page, Panel};
+
+const TEMPORARY_DIRECTORY: &str = "filament-uploads";
+const STAGING_LIFETIME: Duration = Duration::from_secs(300);
+const MAX_PARTS: u16 = 1000;
+const MAX_PUT_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+const SIGNATURE_BYTES: usize = 8192;
+pub(crate) const FORM_OVERHEAD: usize = 64 * 1024;
+
+type Scope = Arc<dyn Fn(Context) -> CallbackFuture<Option<String>> + Send + Sync>;
+type Accept = Arc<dyn Fn(Context, Bytes, String) -> CallbackFuture<bool> + Send + Sync>;
+type Resolver = Arc<dyn Fn(Context, String) -> CallbackFuture<Option<String>> + Send + Sync>;
+type FileName = Arc<dyn Fn(Context, UploadFile) -> CallbackFuture<String> + Send + Sync>;
+type Url = Arc<dyn Fn(Context, UploadFile) -> CallbackFuture<Option<String>> + Send + Sync>;
+
+/// A reusable component upload policy. Set its scope and maximum bytes before attaching it
+/// to a field or editor. Accepts JPEG and PNG files by default.
+#[derive(Clone)]
+pub struct Upload {
+    pub(crate) name: String,
+    scope: Option<Scope>,
+    min_bytes: usize,
+    max_bytes: usize,
+    chunk_bytes: Option<usize>,
+    #[cfg(feature = "s3")]
+    multipart: multipart::Storage,
+    accepted_mime_types: Vec<String>,
+    accept: Option<Accept>,
+    temporary_disk: String,
+    direct: bool,
+    rate_limit: u32,
+    metadata_rate_limit: u32,
+    expires_after: Duration,
+    disk: Prop<String>,
+    directory: Prop<String>,
+    name_prefix: Prop<String>,
+    file_name: Option<FileName>,
+    resolve_existing: Option<Resolver>,
+    preview_url: Option<Url>,
+    open_url: Option<Url>,
+    thumbnail_url: Option<Url>,
+    download_url: Option<Url>,
+}
+
+impl Upload {
+    /// Names a policy for temporary storage, references and per-panel rate limits.
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            scope: None,
+            min_bytes: 1,
+            max_bytes: 0,
+            chunk_bytes: None,
+            #[cfg(feature = "s3")]
+            multipart: multipart::Storage::default(),
+            accepted_mime_types: vec!["image/jpeg".to_owned(), "image/png".to_owned()],
+            accept: None,
+            temporary_disk: "local".to_owned(),
+            direct: false,
+            rate_limit: 60,
+            metadata_rate_limit: 60,
+            expires_after: Duration::from_secs(3600),
+            disk: "local".into(),
+            directory: "uploads".into(),
+            name_prefix: "".into(),
+            file_name: None,
+            resolve_existing: None,
+            preview_url: None,
+            open_url: None,
+            thumbnail_url: None,
+            download_url: None,
+        }
+    }
+
+    /// Authorizes each operation. Check that the field is still editable for this user,
+    /// record and row. Return their stable scope, or `None` to deny. Never trust browser state.
+    #[must_use]
+    pub fn scope_using<F, Fut>(mut self, scope: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
+    {
+        self.scope = Some(Arc::new(move |context| Box::pin(scope(context))));
+        self
+    }
+
+    /// Sets the minimum size of uploaded and resolved files, one byte by default.
+    #[must_use]
+    pub fn min_bytes(mut self, bytes: usize) -> Self {
+        self.min_bytes = bytes;
+        self
+    }
+
+    /// Sets the byte limit for uploaded and resolved files. Explicit reads and `accept_using()`
+    /// buffer up to this limit. Direct uploads over 5 GiB require `chunk_bytes()`.
+    #[must_use]
+    pub fn max_bytes(mut self, bytes: usize) -> Self {
+        self.max_bytes = bytes;
+        self
+    }
+
+    /// Enables direct S3 multipart transfers above this size. Requires Filament's `s3` feature,
+    /// `direct(true)` and a private S3 temporary disk. Choose 5 MiB to 5 GiB below `max_bytes()`
+    /// and allow at most 1,000 parts. Pass `None` to disable multipart transfers, the default.
+    #[must_use]
+    pub fn chunk_bytes(mut self, bytes: impl Into<Option<usize>>) -> Self {
+        self.chunk_bytes = bytes.into();
+        self
+    }
+
+    /// Replaces the exact MIME types to accept, detected from file signatures.
+    #[must_use]
+    pub fn accepted_mime_types(
+        mut self,
+        types: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.accepted_mime_types = types.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Checks the bytes and detected MIME type after the size and type checks, on receipt and
+    /// every read. Return `false` to reject the file. The context belongs to the component.
+    #[must_use]
+    pub fn accept_using<F, Fut>(mut self, accept: F) -> Self
+    where
+        F: Fn(Context, Bytes, String) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
+    {
+        self.accept = Some(Arc::new(move |context, bytes, mime_type| {
+            Box::pin(accept(context, bytes, mime_type))
+        }));
+        self
+    }
+
+    /// Sets the private local or S3 disk used until submission, `local` by default. Enable
+    /// Laravel's `s3` feature and enforce a private bucket policy for S3.
+    #[must_use]
+    pub fn temporary_disk(mut self, disk: impl Into<String>) -> Self {
+        self.temporary_disk = disk.into();
+        self
+    }
+
+    /// Allows signed PUTs to private S3 in addition to whole-file uploads through the panel.
+    /// Off by default. The bucket may accept more than `max_bytes()` before Filament checks it.
+    #[must_use]
+    pub fn direct(mut self, direct: bool) -> Self {
+        self.direct = direct;
+        self
+    }
+
+    /// Limits whole-file intake, completion and abort requests per client per minute, 60 by
+    /// default. Starting transfers and signing PUTs share a separate budget of the same size.
+    #[must_use]
+    pub fn rate_limit(mut self, requests: u32) -> Self {
+        self.rate_limit = requests;
+        self
+    }
+
+    /// Limits metadata requests per client per minute, 60 by default.
+    #[must_use]
+    pub fn metadata_rate_limit(mut self, requests: u32) -> Self {
+        self.metadata_rate_limit = requests;
+        self
+    }
+
+    /// Sets how long a temporary reference works, one hour by default. Schedule cleanup of
+    /// expired files separately, including after successful submissions.
+    #[must_use]
+    pub fn expires_after(mut self, duration: Duration) -> Self {
+        self.expires_after = duration;
+        self
+    }
+
+    /// Sets the disk for permanent files, including existing references. The disk determines
+    /// visibility. Defaults to `local`. Use a fixed name or a closure, not an expression.
+    #[must_use]
+    pub fn disk(mut self, disk: impl Into<Prop<String>>) -> Self {
+        self.disk = disk.into();
+        self
+    }
+
+    /// Sets the directory for new permanent files, `uploads` by default. Use a fixed path or
+    /// a closure, not an expression.
+    #[must_use]
+    pub fn directory(mut self, directory: impl Into<Prop<String>>) -> Self {
+        self.directory = directory.into();
+        self
+    }
+
+    /// Prepends letters, digits, underscores or hyphens to each new permanent name.
+    /// Use a fixed prefix or a closure, not an expression.
+    #[must_use]
+    pub fn name_prefix(mut self, prefix: impl Into<Prop<String>>) -> Self {
+        self.name_prefix = prefix.into();
+        self
+    }
+
+    /// Replaces the random stem for new permanent copies. Return 1–128 ASCII letters, digits,
+    /// hyphens or underscores starting with a letter or digit. Filament adds the prefix and
+    /// detected extension. Choose unique names: the destination check and write aren't atomic.
+    #[must_use]
+    pub fn file_name_using<F, Fut>(mut self, name: F) -> Self
+    where
+        F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
+    {
+        self.file_name = Some(Arc::new(move |context, file| Box::pin(name(context, file))));
+        self
+    }
+
+    /// Denies existing files by default. Return a trusted disk-relative path only if the current
+    /// user may use this file, or `None`. Never return the input as a path.
+    #[must_use]
+    pub fn resolve_existing_using<F, Fut>(mut self, resolve: F) -> Self
+    where
+        F: Fn(Context, String) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
+    {
+        self.resolve_existing = Some(Arc::new(move |context, reference| {
+            Box::pin(resolve(context, reference))
+        }));
+        self
+    }
+
+    /// Supplies the full-size URL for previewing, opening and editing an authorized file.
+    /// Return `None` to omit it.
+    #[must_use]
+    pub fn preview_url_using<F, Fut>(mut self, url: F) -> Self
+    where
+        F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
+    {
+        self.preview_url = Some(Arc::new(move |context, source| {
+            Box::pin(url(context, source))
+        }));
+        self
+    }
+
+    /// Supplies a separate link for opening an authorized file. The browser falls back to
+    /// [`Self::preview_url_using`] without one.
+    #[must_use]
+    pub fn open_url_using<F, Fut>(mut self, url: F) -> Self
+    where
+        F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
+    {
+        self.open_url = Some(Arc::new(move |context, file| Box::pin(url(context, file))));
+        self
+    }
+
+    /// Supplies an authorized file's display-only thumbnail. Return `None` to let the browser
+    /// display the full-size [`Self::preview_url_using`] image instead.
+    #[must_use]
+    pub fn thumbnail_url_using<F, Fut>(mut self, url: F) -> Self
+    where
+        F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
+    {
+        self.thumbnail_url = Some(Arc::new(move |context, source| {
+            Box::pin(url(context, source))
+        }));
+        self
+    }
+
+    /// Supplies a download URL for an authorized file, or `None` to omit it.
+    #[must_use]
+    pub fn download_url_using<F, Fut>(mut self, url: F) -> Self
+    where
+        F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
+    {
+        self.download_url = Some(Arc::new(move |context, source| {
+            Box::pin(url(context, source))
+        }));
+        self
+    }
+
+    /// The minimum size of one upload or existing file in bytes.
+    #[must_use]
+    pub fn byte_minimum(&self) -> usize {
+        self.min_bytes
+    }
+
+    /// The maximum size of one upload or existing file in bytes.
+    #[must_use]
+    pub fn byte_limit(&self) -> usize {
+        self.max_bytes
+    }
+
+    /// The browser's part size in bytes, or `None` for whole-file transfers only.
+    #[must_use]
+    pub fn chunk_size(&self) -> Option<usize> {
+        self.chunk_bytes
+    }
+
+    /// The exact content types accepted by this policy.
+    #[must_use]
+    pub fn mime_types(&self) -> &[String] {
+        &self.accepted_mime_types
+    }
+
+    /// Whether the browser can upload directly to S3.
+    #[must_use]
+    pub fn is_direct(&self) -> bool {
+        self.direct
+    }
+
+    pub(crate) fn problems(&self, filesystems: &Filesystems) -> Vec<&'static str> {
+        let mut problems = Vec::new();
+        if !simple_name(&self.name) {
+            problems.push("use a simple upload name with letters, digits, hyphens or underscores");
+        }
+        if self.scope.is_none() {
+            problems.push("authorize the upload with scope_using()");
+        }
+        if self.max_bytes == 0 || self.max_bytes.checked_add(FORM_OVERHEAD).is_none() {
+            problems.push("set a positive max_bytes() with room for multipart headers");
+        }
+        if self.min_bytes == 0 || self.min_bytes > self.max_bytes {
+            problems.push("min_bytes() must be positive and must not exceed max_bytes()");
+        }
+        if let Some(chunk) = self.chunk_bytes {
+            if !self.direct || !cfg!(feature = "s3") {
+                problems.push("chunk_bytes() needs direct(true) and Filament's s3 feature");
+            }
+            if !(5 * 1024 * 1024..=MAX_PUT_BYTES).contains(&(chunk as u64))
+                || chunk >= self.max_bytes
+                || self.max_bytes.div_ceil(chunk) > usize::from(MAX_PARTS)
+            {
+                problems.push("chunk_bytes() must be between 5 MiB and 5 GiB, less than max_bytes() and allow at most 1000 parts");
+            }
+        } else if self.direct && self.max_bytes as u64 > MAX_PUT_BYTES {
+            problems.push("direct() uploads above 5 GiB require chunk_bytes()");
+        }
+        if self.accepted_mime_types.is_empty()
+            || !self
+                .accepted_mime_types
+                .iter()
+                .all(|mime| infer::is_mime_supported(mime))
+        {
+            problems.push("set accepted_mime_types() to explicit, detectable MIME types");
+        }
+        if self.expires_after.as_secs() == 0 {
+            problems.push("expires_after() needs at least one second");
+        }
+        if self.rate_limit == 0 {
+            problems.push("rate_limit() must be positive");
+        }
+        if self.metadata_rate_limit == 0 {
+            problems.push("metadata_rate_limit() must be positive");
+        }
+        match filesystems.disks.get(&self.temporary_disk) {
+            Some(DiskConfig::S3(disk))
+                if !disk.bucket.trim().is_empty() && disk.public_url.is_none() => {}
+            _ if self.direct => problems.push("direct() needs a private S3 temporary_disk()"),
+            Some(DiskConfig::Local(disk)) if !disk.public => {}
+            _ => problems.push("temporary_disk() needs a private local or S3 disk"),
+        }
+        if self.disk.is_expression()
+            || self.directory.is_expression()
+            || self.name_prefix.is_expression()
+        {
+            problems.push("disk(), directory() and name_prefix() take fixed values or closures, not expressions");
+        }
+        if let Some(disk) = self.disk.value()
+            && let Some(problem) = self.disk_problem(filesystems, disk)
+        {
+            problems.push(problem);
+        }
+        if self
+            .directory
+            .value()
+            .is_some_and(|path| !valid_directory(path))
+        {
+            problems.push("directory() needs a safe path outside the temporary directory");
+        }
+        if self
+            .name_prefix
+            .value()
+            .is_some_and(|prefix| !valid_prefix(prefix))
+        {
+            problems.push("name_prefix() must not include a path or extension");
+        }
+        problems
+    }
+
+    fn disk_problem(&self, filesystems: &Filesystems, disk: &str) -> Option<&'static str> {
+        if !filesystems.disks.contains_key(disk) {
+            Some("disk() needs a configured disk")
+        } else if self.resolve_existing.is_some() && promotes_on_read(filesystems, disk) {
+            Some("existing files need without_promotion() on every read-through disk")
+        } else {
+            None
+        }
+    }
+}
+
+impl fmt::Debug for Upload {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Upload")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+enum Operation {
+    Receive(UploadedFile),
+    Metadata,
+    Sign,
+    Finish,
+    #[cfg(feature = "s3")]
+    Multipart(multipart::Operation),
+}
+
+pub(crate) struct UploadThrottle {
+    pub(crate) panel: Arc<Panel>,
+    pub(crate) page: Arc<Page>,
+}
+
+impl Middleware for UploadThrottle {
+    async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
+        if !request.headers().contains_key("x-filament-upload") {
+            return Ok(next.run(request).await);
+        }
+        if request.header("x-inertia").is_some() {
+            return Err(laravel::abort(400));
+        }
+        let mut actions = request.headers().get_all("x-filament-upload").iter();
+        let action = actions
+            .next()
+            .and_then(|value| value.to_str().ok())
+            .or_abort(404)?
+            .to_owned();
+        if actions.next().is_some() {
+            return Err(laravel::abort(422));
+        }
+        let expected = match action.as_str() {
+            "upload" => "multipart/form-data",
+            "metadata" | "sign" | "finish" => "application/json",
+            #[cfg(feature = "s3")]
+            "start" | "sign-part" | "complete" | "abort" => "application/json",
+            _ => return Err(laravel::abort(404)),
+        };
+        let media_type = request
+            .header("content-type")
+            .and_then(|value| value.split(';').next())
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        if media_type != expected {
+            return Err(laravel::abort(415));
+        }
+
+        request.load_input().await.map_err(|error| {
+            if error.status() == 400 && !matches!(action.as_str(), "metadata" | "upload") {
+                laravel::abort(422)
+            } else {
+                error
+            }
+        })?;
+        let (operation, mut body) = Operation::parse(&action, &mut request).await?;
+        limit_body(&body)?;
+        let state = match body.remove("state") {
+            None => Map::new(),
+            Some(Value::Object(state)) => state,
+            _ => return Err(laravel::abort(422)),
+        };
+        if serde_json::to_vec(&body)?.len() > FORM_OVERHEAD {
+            return Err(laravel::abort(413));
+        }
+        let component = body
+            .get("component")
+            .and_then(Value::as_str)
+            .filter(|key| !key.trim().is_empty() && key.len() <= MAX_ADDRESS_BYTES)
+            .or_abort(422)?;
+        let form = match body.get("form") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(key)) => Some(key.as_str()),
+            _ => return Err(laravel::abort(422)),
+        };
+
+        // Laravel's throttle needs the owned request. Share the already loaded input with
+        // the component callbacks without consuming the stream or resolving the tree twice.
+        let loaded = request.into_http().map(|_| Bytes::new());
+        let context = Context::new(
+            Request::from_http(loaded.clone().map(Into::into)),
+            Arc::clone(&self.panel),
+        );
+        let context = self
+            .page
+            .upload_context(
+                context,
+                component,
+                form,
+                &state,
+                !matches!(operation, Operation::Metadata),
+            )
+            .await?;
+        let upload = context.current_upload()?.definition();
+        let (bucket, limit) = match &operation {
+            Operation::Receive(_) => ("intake", upload.rate_limit),
+            Operation::Metadata => ("metadata", upload.metadata_rate_limit),
+            Operation::Finish if upload.direct => ("intake", upload.rate_limit),
+            Operation::Sign if upload.direct => ("sign", upload.rate_limit),
+            #[cfg(feature = "s3")]
+            Operation::Multipart(action) if upload.chunk_bytes.is_some() => {
+                (action.bucket(), upload.rate_limit)
+            }
+            _ => return Err(laravel::abort(404)),
+        };
+        let throttle = Throttle::per_minute(limit).bucket(format!(
+            "filament:uploads:{}:{}:{bucket}",
+            self.panel.id, upload.name
+        ));
+        let mut request = Request::from_http(loaded.map(Into::into));
+        request.extensions_mut().insert(Arc::new(PendingUpload {
+            context,
+            operation,
+            input: Value::Object(body),
+        }));
+        throttle.handle(request, next).await
+    }
+}
+
+impl Operation {
+    async fn parse(
+        action: &str,
+        request: &mut Request,
+    ) -> laravel::Result<(Self, Map<String, Value>)> {
+        if action == "upload" {
+            let input = request
+                .validate::<Multipart>()
+                .await
+                .map_err(|_| laravel::abort(422))?;
+            let mut body = Map::new();
+            if let Some(state) = input.state {
+                // A multipart string doesn't expose its nested values to Laravel's input
+                // middleware. Decode just `state` through the same JSON input pipeline,
+                // including this request's transforms, exceptions and size limits.
+                body.insert(
+                    "state".to_owned(),
+                    serde_json::from_str(&state).map_err(|_| laravel::abort(422))?,
+                );
+                #[expect(
+                    clippy::default_trait_access,
+                    reason = "Laravel doesn't re-export the underlying HTTP request type"
+                )]
+                let mut json = Request::from_http(Default::default()).into_http();
+                json.extensions_mut().clone_from(request.extensions_mut());
+                json.headers_mut().insert(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/json"),
+                );
+                *json.body_mut() = serde_json::to_vec(&body)?.into();
+                let mut json = Request::from_http(json);
+                json.load_input().await?;
+                body = json.parse()?;
+            }
+            body.insert("component".to_owned(), Value::String(input.component));
+            if let Some(key) = input.form {
+                body.insert("form".to_owned(), Value::String(key));
+            }
+            return Ok((Self::Receive(input.file), body));
+        }
+        let operation = match action {
+            "metadata" => Self::Metadata,
+            "sign" => Self::Sign,
+            "finish" => Self::Finish,
+            #[cfg(feature = "s3")]
+            _ => Self::Multipart(multipart::Operation::parse(action)?),
+            #[cfg(not(feature = "s3"))]
+            _ => return Err(laravel::abort(404)),
+        };
+        // Use method input semantics for the component and state, but never let
+        // `TrimStrings` turn a reference or ticket into a different identifier.
+        let mut body: Map<String, Value> = serde_json::from_slice(request.content().or_abort(422)?)
+            .map_err(|_| laravel::abort(422))?;
+        let mut parsed: Map<String, Value> = request.parse()?;
+        for key in ["component", "form", "state"] {
+            body.remove(key);
+            if let Some(value) = parsed.remove(key) {
+                body.insert(key.to_owned(), value);
+            }
+        }
+        Ok((operation, body))
+    }
+}
+
+pub(crate) struct PendingUpload {
+    context: Context,
+    operation: Operation,
+    input: Value,
+}
+
+impl PendingUpload {
+    pub(crate) async fn handle(&self) -> laravel::Result<Response> {
+        let upload = self.context.current_upload()?;
+        match &self.operation {
+            Operation::Receive(file) => Ok(Json(upload.receive(file).await?).with_status(201)),
+            Operation::Metadata => {
+                let reference = self.input["reference"].as_str().unwrap_or_default();
+                Ok(Json(upload.resolve(reference).await?).with_status(200))
+            }
+            Operation::Sign => upload.sign(&self.input).await,
+            Operation::Finish => Ok(Json(upload.finish(&self.input).await?).with_status(201)),
+            #[cfg(feature = "s3")]
+            Operation::Multipart(action) => upload.multipart(*action, &self.input).await,
+        }
+    }
+}
+
+impl Context {
+    /// Looks up a component by its absolute key in the form being submitted.
+    ///
+    /// # Errors
+    /// Fails when the component is absent, hidden, disabled or has no upload policy.
+    pub fn upload(&self, component: &str) -> laravel::Result<UploadRequest<'_>> {
+        let target = self
+            .form_uploads
+            .as_ref()
+            .and_then(|uploads| uploads.get(component))
+            .or_abort(404)?;
+        if target.disabled_outside() {
+            return Err(laravel::abort(403));
+        }
+        target.bound_upload()
+    }
+
+    /// The upload bound to this field or editor, for example during field validation.
+    ///
+    /// # Errors
+    /// Fails without a keyed component and a valid policy. During submission the
+    /// same visibility and disabled checks apply as for [`Self::upload`].
+    pub fn current_upload(&self) -> laravel::Result<UploadRequest<'_>> {
+        if self.form_uploads.is_some() {
+            let (key, _) = self.upload_target.as_deref().or_abort(404)?;
+            return self.upload(key);
+        }
+        self.bound_upload()
+    }
+
+    fn bound_upload(&self) -> laravel::Result<UploadRequest<'_>> {
+        let (key, component) = self.upload_target.as_deref().or_abort(404)?;
+        let upload = component.upload_policy().or_abort(404)?;
+        // A schema callback can supply a field and policy not seen at startup.
+        if let Inner::Field(field) = &*component.0
+            && let Some(problem) = field.problems().into_iter().next()
+        {
+            return Err(laravel::Error::msg(problem));
+        }
+        if let Some(problem) = upload.problems(&laravel::config().filesystems).first() {
+            return Err(laravel::Error::msg(*problem));
+        }
+        Ok(UploadRequest {
+            context: self,
+            upload,
+            key,
+        })
+    }
+}
+
+/// Operations on an upload in the current request, from [`Context::upload`].
+#[derive(Debug)]
+pub struct UploadRequest<'a> {
+    context: &'a Context,
+    upload: &'a Upload,
+    key: &'a str,
+}
+
+impl<'a> UploadRequest<'a> {
+    /// The policy attached to this component.
+    #[must_use]
+    pub fn definition(&self) -> &'a Upload {
+        self.upload
+    }
+
+    /// Authorizes and checks a temporary or existing reference without copying the file.
+    ///
+    /// # Errors
+    /// Fails when access is denied, the file is unavailable, or a callback fails.
+    pub async fn resolve(&self, reference: &str) -> laravel::Result<UploadFile> {
+        self.links(self.inspect(reference, false).await?).await
+    }
+
+    /// Reads the authorized, checked bytes and metadata without generating links or writing files.
+    ///
+    /// # Errors
+    /// Fails when access is denied, the file is unavailable, or a callback fails.
+    pub async fn read(&self, reference: &str) -> laravel::Result<(UploadFile, Bytes)> {
+        let (file, mut stream) = self.open(reference, false).await?;
+        let first = stream.try_next().await?.or_abort(404)?;
+        if first.len() as u64 == file.size {
+            drain(stream).await?;
+            return Ok((file, first));
+        }
+        let mut bytes = first.to_vec();
+        while let Some(chunk) = stream.try_next().await? {
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok((file, bytes.into()))
+    }
+
+    /// Hands a temporary file to your application for processing without making a permanent copy.
+    ///
+    /// # Errors
+    /// Fails as [`Self::resolve`] does and also rejects existing files.
+    pub async fn temporary(&self, reference: &str) -> laravel::Result<UploadFile> {
+        self.inspect(reference, true).await
+    }
+
+    pub(crate) async fn inspect(
+        &self,
+        reference: &str,
+        temporary_only: bool,
+    ) -> laravel::Result<UploadFile> {
+        let (file, stream) = self.open(reference, temporary_only).await?;
+        drain(stream).await?;
+        Ok(file)
+    }
+
+    /// Copies a temporary file to a fresh permanent path or returns the authorized existing path.
+    /// Neither operation deletes the original.
+    ///
+    /// # Errors
+    /// Fails as [`Self::resolve`] does, or if the copy fails.
+    pub async fn store(&self, reference: &str) -> laravel::Result<String> {
+        self.persist(reference, false).await
+    }
+
+    /// Like [`Self::store`], but deletes the authorized temporary source after copying it.
+    /// An existing file is never moved or deleted.
+    ///
+    /// # Errors
+    /// Fails as [`Self::store`] does, or if deletion fails after the permanent copy is written.
+    pub async fn r#move(&self, reference: &str) -> laravel::Result<String> {
+        self.persist(reference, true).await
+    }
+
+    async fn persist(&self, reference: &str, delete_source: bool) -> laravel::Result<String> {
+        let (source, stream) = self.open(reference, false).await?;
+        if !source.is_temporary() {
+            drain(stream).await?;
+            return Ok(source.path);
+        }
+
+        let disk = self.permanent_disk().await?;
+        let directory = self.storage_setting(&self.upload.directory).await?;
+        let prefix = self.storage_setting(&self.upload.name_prefix).await?;
+        if !valid_directory(&directory) || !valid_prefix(&prefix) {
+            return Err(storage_failure(laravel::Error::msg(
+                "invalid upload directory or name prefix",
+            )));
+        }
+
+        let stem = if let Some(name) = &self.upload.file_name {
+            let stem = name(self.context.for_upload(), source.clone()).await?;
+            if !simple_name(&stem) {
+                return Err(laravel::Error::msg("invalid file_name_using() stem"));
+            }
+            stem
+        } else {
+            str::random(40)
+        };
+        let path = format!("{directory}/{prefix}{stem}{}", extension(&source.mime_type));
+        let disk = storage::disk(&disk).map_err(storage_failure)?;
+        if disk.exists(&path).await.map_err(storage_failure)? {
+            return Err(laravel::abort(500));
+        }
+        // The disk commits only after consuming the same stream that passed signature and size checks.
+        disk.write_stream(&path, stream)
+            .await
+            .map_err(storage_failure)?;
+        if delete_source {
+            storage::disk(&source.disk)
+                .map_err(storage_failure)?
+                .delete(&source.path)
+                .await
+                .map_err(storage_failure)?;
+        }
+        Ok(path)
+    }
+
+    async fn storage_setting(&self, setting: &Prop<String>) -> laravel::Result<String> {
+        if let Some(value) = setting.value() {
+            return Ok(value.clone());
+        }
+        setting.resolve(&self.context.for_upload()).await
+    }
+
+    async fn permanent_disk(&self) -> laravel::Result<String> {
+        let disk = self.storage_setting(&self.upload.disk).await?;
+        if self.upload.disk.value().is_none()
+            && let Some(problem) = self
+                .upload
+                .disk_problem(&laravel::config().filesystems, &disk)
+        {
+            return Err(storage_failure(laravel::Error::msg(problem)));
+        }
+        Ok(disk)
+    }
+
+    async fn scope(&self) -> laravel::Result<String> {
+        let authorize = self.upload.scope.as_ref().or_abort(403)?;
+        authorize(self.context.for_upload())
+            .await?
+            .filter(|scope| !scope.trim().is_empty())
+            .or_abort(403)
+    }
+
+    fn issue(&self, scope: String, size: u64, expires: Timestamp) -> Temporary {
+        Temporary {
+            panel: self.context.panel.id.clone(),
+            page: self.context.request().path().to_owned(),
+            form: self.context.form_key.as_deref().map(str::to_owned),
+            component: self.key.to_owned(),
+            policy: self.upload.name.clone(),
+            disk: self.upload.temporary_disk.clone(),
+            scope,
+            expires: expires.as_second(),
+            key: str::random(40),
+            size,
+        }
+    }
+
+    fn verify(&self, file: &Temporary, scope: &str) -> laravel::Result<()> {
+        if file.scope != scope
+            || file.panel != self.context.panel.id
+            || file.page != self.context.request().path()
+            || file.form.as_deref() != self.context.form_key.as_deref()
+            || file.component != self.key
+            || file.policy != self.upload.name
+            || file.disk != self.upload.temporary_disk
+            || file.expires <= laravel::now().timestamp().as_second()
+            || !file.key.split('.').all(simple_name)
+        {
+            return Err(laravel::abort(404));
+        }
+        Ok(())
+    }
+
+    fn temporary_path(&self, file: &Temporary) -> String {
+        format!("{TEMPORARY_DIRECTORY}/{}/{}", self.upload.name, file.key)
+    }
+
+    async fn open(
+        &self,
+        reference: &str,
+        temporary_only: bool,
+    ) -> laravel::Result<(UploadFile, ByteStream)> {
+        let scope = self.scope().await?;
+        if reference.trim().is_empty() {
+            return Err(laravel::abort(422));
+        }
+
+        let (disk, path, size) = if let Some(token) = reference.strip_prefix("tmp:") {
+            let file: Temporary = crypt::decrypt(token).map_err(|_| laravel::abort(404))?;
+            self.verify(&file, &scope)?;
+            (
+                self.upload.temporary_disk.clone(),
+                self.temporary_path(&file),
+                Some(file.size),
+            )
+        } else {
+            if temporary_only || reference.starts_with("stage:") {
+                return Err(laravel::abort(404));
+            }
+            let resolve = self.upload.resolve_existing.as_ref().or_abort(404)?;
+            let path = resolve(self.context.for_upload(), reference.to_owned())
+                .await?
+                .filter(|path| permanent_path(path))
+                .or_abort(404)?;
+            (self.permanent_disk().await?, path, None)
+        };
+
+        let (mime_type, file) = self.checked_stream(&disk, &path, size, 404).await?;
+        Ok((
+            UploadFile {
+                reference: reference.to_owned(),
+                disk,
+                path,
+                mime_type: mime_type.to_owned(),
+                size: file.metadata.size,
+                preview_url: None,
+                open_url: None,
+                thumbnail_url: None,
+                download_url: None,
+            },
+            file.stream,
+        ))
+    }
+
+    // Callers must consume the stream to EOF: metadata alone doesn't prove the byte count.
+    async fn checked_stream(
+        &self,
+        disk: &str,
+        path: &str,
+        expected: Option<u64>,
+        rejection: u16,
+    ) -> laravel::Result<(&'static str, ReadFile)> {
+        let mut file = storage::disk(disk)
+            .map_err(storage_failure)?
+            .read_stream(path)
+            .await
+            .map_err(|error| {
+                if error.is::<storage::NotFound>() {
+                    laravel::abort(404)
+                } else {
+                    storage_failure(error)
+                }
+            })?;
+        let size = file.metadata.size;
+        if size < self.upload.min_bytes as u64
+            || size > self.upload.max_bytes as u64
+            || expected.is_some_and(|expected| expected != size)
+        {
+            return Err(laravel::abort(rejection));
+        }
+
+        let mut input = file.stream;
+        let mut checked: ByteStream = Box::pin(stream::try_stream! {
+            let mut remaining = size;
+            while let Some(bytes) = input.try_next().await.map_err(storage_failure)? {
+                remaining = remaining.checked_sub(bytes.len() as u64).or_abort(rejection)?;
+                yield bytes;
+            }
+            if remaining != 0 {
+                Err(laravel::abort(rejection))?;
+            }
+        });
+        let mut prefix = Vec::new();
+        while let Some(chunk) = checked.try_next().await? {
+            prefix.extend_from_slice(&chunk);
+            if self.upload.accept.is_none() && prefix.len() >= SIGNATURE_BYTES {
+                break;
+            }
+        }
+        let prefix = Bytes::from(prefix);
+        let mime_type = if self.upload.accept.is_some() {
+            self.checked_mime_type(&prefix, rejection).await?
+        } else {
+            self.signature(&prefix, rejection)?
+        };
+        file.stream = Box::pin(stream::iter([Ok(prefix)]).chain(checked));
+        Ok((mime_type, file))
+    }
+
+    fn accepts(&self, mime_type: &str) -> bool {
+        self.upload
+            .accepted_mime_types
+            .iter()
+            .any(|accepted| accepted == mime_type)
+    }
+
+    fn signature(&self, bytes: &[u8], rejection: u16) -> laravel::Result<&'static str> {
+        // Use the same signature window as Laravel's `UploadedFile`, never the disk's extension.
+        infer::get(&bytes[..bytes.len().min(SIGNATURE_BYTES)])
+            .map(|kind| kind.mime_type())
+            .filter(|mime| self.accepts(mime))
+            .or_abort(rejection)
+    }
+
+    async fn checked_mime_type(
+        &self,
+        bytes: &Bytes,
+        rejection: u16,
+    ) -> laravel::Result<&'static str> {
+        if bytes.len() < self.upload.min_bytes {
+            return Err(laravel::abort(rejection));
+        }
+        let mime_type = self.signature(bytes, rejection)?;
+        if let Some(accept) = &self.upload.accept
+            && !accept(
+                self.context.for_upload(),
+                bytes.clone(),
+                mime_type.to_owned(),
+            )
+            .await?
+        {
+            return Err(laravel::abort(rejection));
+        }
+        Ok(mime_type)
+    }
+
+    async fn receive(&self, file: &UploadedFile) -> laravel::Result<UploadFile> {
+        if file.size() > self.upload.max_bytes.saturating_add(FORM_OVERHEAD) as u64 {
+            return Err(laravel::abort(413));
+        }
+        let scope = self.scope().await?;
+        if file.size() < self.upload.min_bytes as u64 || file.size() > self.upload.max_bytes as u64
+        {
+            return Err(laravel::abort(422));
+        }
+        let mime_type = file
+            .content_type()
+            .filter(|mime| self.accepts(mime))
+            .or_abort(422)?;
+        if let Some(accept) = &self.upload.accept {
+            let bytes = file.bytes().await.map_err(|_| laravel::abort(500))?;
+            if !accept(
+                self.context.for_upload(),
+                bytes.into(),
+                mime_type.to_owned(),
+            )
+            .await?
+            {
+                return Err(laravel::abort(422));
+            }
+        }
+
+        let source = self.new_temporary(scope, file.size(), mime_type)?;
+        file.store_as("", &source.path)
+            .disk(&source.disk)
+            .await
+            .map_err(storage_failure)?;
+        self.links(source).await
+    }
+
+    fn new_temporary(
+        &self,
+        scope: String,
+        size: u64,
+        mime_type: &str,
+    ) -> laravel::Result<UploadFile> {
+        let expires = laravel::now()
+            .checked_add(self.upload.expires_after)
+            .map_err(|_| laravel::abort(500))?;
+        let mut temporary = self.issue(scope, size, expires.timestamp());
+        temporary.key.push_str(extension(mime_type));
+        self.temporary_file(&temporary, mime_type)
+    }
+
+    fn temporary_file(
+        &self,
+        temporary: &Temporary,
+        mime_type: &str,
+    ) -> laravel::Result<UploadFile> {
+        let token = crypt::encrypt(temporary).map_err(storage_failure)?;
+        Ok(UploadFile {
+            reference: format!("tmp:{token}"),
+            disk: self.upload.temporary_disk.clone(),
+            path: self.temporary_path(temporary),
+            size: temporary.size,
+            mime_type: mime_type.to_owned(),
+            preview_url: None,
+            open_url: None,
+            thumbnail_url: None,
+            download_url: None,
+        })
+    }
+
+    fn checked_size(&self, size: u64) -> laravel::Result<u64> {
+        if size < self.upload.min_bytes as u64 {
+            return Err(laravel::abort(422));
+        }
+        if size > self.upload.max_bytes as u64 {
+            return Err(laravel::abort(413));
+        }
+        Ok(size)
+    }
+
+    async fn sign(&self, input: &Value) -> laravel::Result<Response> {
+        let scope = self.scope().await?;
+        let size = self.checked_size(input["size"].as_u64().or_abort(422)?)?;
+        if size > MAX_PUT_BYTES {
+            return Err(laravel::abort(413));
+        }
+        let expires = laravel::now()
+            .checked_add(STAGING_LIFETIME)
+            .map_err(|_| laravel::abort(500))?;
+        let ticket = Ticket {
+            staging: self.issue(scope, size, expires.timestamp()),
+            transfer: (),
+        };
+        let signed = storage::disk(&self.upload.temporary_disk)
+            .map_err(storage_failure)?
+            .temporary_upload_url(&ticket.path(), expires)
+            .await
+            .map_err(storage_failure)?;
+        let mut headers = BTreeMap::new();
+        for (name, value) in &signed.headers {
+            if name != header::HOST && name != header::CONTENT_LENGTH {
+                headers.insert(
+                    name.as_str(),
+                    value.to_str().map_err(|_| laravel::abort(500))?,
+                );
+            }
+        }
+        Ok(
+            Json(json!({ "ticket": ticket.token()?, "url": signed.url, "headers": headers }))
+                .with_status(200),
+        )
+    }
+
+    fn verify_ticket<T: DeserializeOwned>(
+        &self,
+        value: &Value,
+        scope: &str,
+    ) -> laravel::Result<Ticket<T>> {
+        let token = value
+            .as_str()
+            .filter(|token| !token.trim().is_empty())
+            .or_abort(422)?
+            .strip_prefix("stage:")
+            .or_abort(404)?;
+        let ticket: Ticket<T> = crypt::decrypt(token).map_err(|_| laravel::abort(404))?;
+        self.verify(&ticket.staging, scope)?;
+        self.checked_size(ticket.staging.size)?;
+        Ok(ticket)
+    }
+
+    async fn finish(&self, input: &Value) -> laravel::Result<UploadFile> {
+        let scope = self.scope().await?;
+        let ticket = self.verify_ticket::<()>(&input["ticket"], &scope)?;
+        let disk = storage::disk(&self.upload.temporary_disk).map_err(storage_failure)?;
+        let bytes = ticket
+            .read(&ticket.path(), self.upload.max_bytes as u64)
+            .await?;
+        let mime_type = self.checked_mime_type(&bytes, 422).await?;
+
+        // A signed PUT may be replayed. Never expose the staging key or re-read it to copy.
+        let source = self.new_temporary(scope, bytes.len() as u64, mime_type)?;
+        disk.put(&source.path, bytes)
+            .await
+            .map_err(storage_failure)?;
+        self.links(source).await
+    }
+
+    async fn links(&self, mut file: UploadFile) -> laravel::Result<UploadFile> {
+        file.preview_url = self.link(self.upload.preview_url.as_ref(), &file).await?;
+        file.open_url = self.link(self.upload.open_url.as_ref(), &file).await?;
+        file.thumbnail_url = self.link(self.upload.thumbnail_url.as_ref(), &file).await?;
+        file.download_url = self.link(self.upload.download_url.as_ref(), &file).await?;
+        Ok(file)
+    }
+
+    async fn link(&self, url: Option<&Url>, file: &UploadFile) -> laravel::Result<Option<String>> {
+        let Some(url) = url else {
+            return Ok(None);
+        };
+        // JavaScript's `trim()` removes U+FEFF but keeps U+0085.
+        let whitespace = |character: char| {
+            character == '\u{feff}' || (character != '\u{85}' && character.is_whitespace())
+        };
+        Ok(url(self.context.for_upload(), file.clone())
+            .await?
+            .filter(|url| !url.trim_matches(whitespace).is_empty()))
+    }
+}
+
+/// Authorized file metadata. The disk and path are server-only and never serialized.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadFile {
+    /// The opaque reference, unchanged from the browser on resolution.
+    pub reference: String,
+    /// The storage disk name.
+    #[serde(skip)]
+    pub disk: String,
+    /// The path relative to that disk's root.
+    #[serde(skip)]
+    pub path: String,
+    /// The signature detected from the file's bytes.
+    pub mime_type: String,
+    /// The file's size in bytes.
+    pub size: u64,
+    /// An optional application-provided preview link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_url: Option<String>,
+    /// An optional link for opening the file separately from its preview.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_url: Option<String>,
+    /// An optional display-only thumbnail link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumbnail_url: Option<String>,
+    /// An optional application-provided download link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_url: Option<String>,
+}
+
+impl UploadFile {
+    /// Whether this is a temporary upload rather than an existing file.
+    #[must_use]
+    pub fn is_temporary(&self) -> bool {
+        self.reference.starts_with("tmp:")
+    }
+}
+
+#[derive(Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+#[validate(anyone)]
+struct Multipart {
+    file: UploadedFile,
+    component: String,
+    form: Option<String>,
+    state: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Temporary {
+    panel: String,
+    page: String,
+    form: Option<String>,
+    component: String,
+    policy: String,
+    disk: String,
+    scope: String,
+    expires: i64,
+    key: String,
+    size: u64,
+}
+
+// Nest the grant so a decrypted ticket can never deserialize as a `tmp:` reference.
+#[derive(Deserialize, Serialize)]
+struct Ticket<T> {
+    staging: Temporary,
+    transfer: T,
+}
+
+impl Ticket<()> {
+    fn path(&self) -> String {
+        // Keep uninspected bytes separate even for an upload named `staging`.
+        format!("{TEMPORARY_DIRECTORY}/staging/single/{}", self.staging.key)
+    }
+}
+
+impl<T: Serialize> Ticket<T> {
+    fn token(&self) -> laravel::Result<String> {
+        let token = crypt::encrypt(self).map_err(storage_failure)?;
+        Ok(format!("stage:{token}"))
+    }
+
+    async fn read(&self, path: &str, limit: u64) -> laravel::Result<Bytes> {
+        let bytes = storage::disk(&self.staging.disk)
+            .map_err(storage_failure)?
+            .get_with_limit(path, limit)
+            .await
+            .map_err(|error| {
+                if error.is::<storage::TooLarge>() {
+                    laravel::abort(413)
+                } else {
+                    laravel::abort(404)
+                }
+            })?;
+        if bytes.len() as u64 != self.staging.size {
+            return Err(laravel::abort(422));
+        }
+        Ok(bytes)
+    }
+}
+
+async fn drain(mut stream: ByteStream) -> laravel::Result<()> {
+    while stream.try_next().await?.is_some() {}
+    Ok(())
+}
+
+fn simple_name(name: &str) -> bool {
+    name.as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        && name.len() <= 128
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn valid_directory(path: &str) -> bool {
+    permanent_path(path) && path.split('/').all(simple_name)
+}
+
+fn valid_prefix(prefix: &str) -> bool {
+    prefix.is_empty() || simple_name(prefix)
+}
+
+// Laravel's disks infer the content type from the path, not from the bytes passed to `put()`.
+fn extension(mime_type: &str) -> &'static str {
+    match mime_type {
+        "image/png" => ".png",
+        "image/jpeg" => ".jpg",
+        "image/gif" => ".gif",
+        "image/webp" => ".webp",
+        "application/pdf" => ".pdf",
+        "text/plain" => ".txt",
+        _ => "",
+    }
+}
+
+fn permanent_path(path: &str) -> bool {
+    !path.contains(['\\', ':'])
+        && !path.chars().any(char::is_control)
+        && !path
+            .split('/')
+            .any(|segment| matches!(segment, "" | "." | ".."))
+        && !path
+            .split('/')
+            .next()
+            .is_some_and(|root| root.eq_ignore_ascii_case(TEMPORARY_DIRECTORY))
+}
+
+// A read must not publish fallback bytes to the primary before we can even inspect them.
+fn promotes_on_read(filesystems: &Filesystems, disk: &str) -> bool {
+    let mut pending = vec![disk];
+    let mut seen = BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        if seen.insert(name)
+            && let Some(DiskConfig::ReadThrough(disk)) = filesystems.disks.get(name)
+        {
+            if disk.promotion != Promotion::Disabled {
+                return true;
+            }
+            pending.extend([disk.primary.as_str(), disk.fallback.as_str()]);
+        }
+    }
+    false
+}
+
+fn storage_failure(error: laravel::Error) -> laravel::Error {
+    laravel::report(error);
+    laravel::abort(500)
+}

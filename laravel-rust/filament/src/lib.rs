@@ -18,6 +18,7 @@ pub mod props;
 pub mod schemas;
 mod subject;
 mod tree;
+mod upload;
 mod vite;
 
 pub use alignment::Alignment;
@@ -28,6 +29,7 @@ pub use page::Page;
 pub use panel::Panel;
 pub use schemas::Schema;
 pub use subject::Subject;
+pub use upload::{Upload, UploadFile, UploadRequest};
 
 /// What [`field_builders!`] and [`entry_builders!`] expand to, which isn't part of the API.
 #[doc(hidden)]

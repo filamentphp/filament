@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Filament\Billing;
 use App\Filament\Contact;
 use App\Filament\Dashboard;
+use App\Filament\FileUploads;
 use App\Filament\Posts;
 use App\Filament\Projects;
 use App\Filament\Publishing;
@@ -32,6 +33,7 @@ class FilamentServiceProvider extends ServiceProvider
                 Billing::class,
                 Teams::class,
                 Projects::class,
+                FileUploads::class,
                 Settings::class,
             ])
             ->register();

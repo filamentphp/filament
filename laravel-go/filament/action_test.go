@@ -260,7 +260,7 @@ func TestAnActionValidatesTheParentDraftWithoutSavingOrSharingWrites(t *testing.
 	}))
 	state := map[string]any{"title": "Draft"}
 	arguments := map[string]any{"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, map[string]any{})}
-	client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.schema.1.props.validateParentForm").
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.props.validateParentForm", true).
 		AssertProp("page.schema.0.schema.2.props.validateParentForm", true)
 	client.PostJSON(methodsURL, call("form.check", "validateParentForm", nil, state)).AssertNotFound()
 	client.PostJSON(methodsURL, call("form.edit", "action", nil, state)).AssertNotFound()

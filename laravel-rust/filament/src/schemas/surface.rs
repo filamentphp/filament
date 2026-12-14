@@ -82,7 +82,7 @@ impl Surfaces {
                     Mode::Static,
                 ))
                 .await?;
-                let problems = Box::pin(Page::tree_problems(&tree)).await?;
+                let problems = Box::pin(Page::tree_problems(&tree, None)).await?;
                 if !problems.is_empty() {
                     return Err(laravel::Error::msg(format!(
                         "surface `{name}`{}",
@@ -497,6 +497,7 @@ impl From<NestedRequest> for MethodRequest {
     fn from(request: NestedRequest) -> Self {
         Self {
             component: request.component,
+            form: None,
             method: request.method,
             arguments: Some(request.arguments),
             state: Some(request.state),

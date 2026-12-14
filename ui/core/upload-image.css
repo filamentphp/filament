@@ -1,0 +1,295 @@
+.fi-fo-upload-image-backdrop {
+    @apply fixed inset-0 m-0 h-auto w-auto p-0;
+
+    border: 0;
+    background-color: color-mix(
+        in oklab,
+        var(--fi-text-color) 50%,
+        transparent
+    );
+
+    .dark & {
+        background-color: color-mix(
+            in oklab,
+            var(--fi-body-bg) 75%,
+            transparent
+        );
+    }
+}
+
+.fi-fo-upload-image-editor {
+    @apply gap-fi-group bg-fi-surface p-fi-section text-fi-body text-fi-text fixed inset-0 m-auto grid h-fit w-fit grid-cols-1 overflow-y-auto overscroll-contain;
+
+    max-width: calc(100% - 2rem);
+    max-height: calc(100dvh - 2rem);
+    border: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    border-radius: var(--fi-modal-radius);
+    box-shadow: var(--fi-modal-shadow);
+    outline: none;
+
+    @media (width < 40rem) {
+        @apply p-fi-group;
+
+        max-width: calc(100% - 1rem);
+        max-height: calc(100dvh - 1rem);
+    }
+
+    & .fi-fo-upload-image-heading {
+        @apply gap-fi-action flex flex-wrap items-center justify-between;
+
+        & span {
+            @apply text-fi-caption text-fi-muted tabular-nums;
+
+            font-weight: var(--font-weight-medium, 500);
+        }
+    }
+
+    & .fi-fo-upload-image-title {
+        @apply text-fi-title m-0;
+
+        font-weight: var(--font-weight-semibold, 600);
+        letter-spacing: var(--fi-letter-spacing-title);
+    }
+
+    & .fi-fo-upload-image-description {
+        @apply text-fi-muted m-0 text-pretty;
+    }
+
+    & .fi-fo-upload-image-error {
+        @apply text-fi-danger m-0;
+    }
+
+    & .fi-fo-upload-image-actions {
+        @apply gap-fi-action pt-fi-group flex flex-wrap justify-end;
+
+        border-top: var(--fi-border-width) solid var(--fi-divider-color);
+
+        & .fi-fo-upload-image-tool {
+            @apply me-auto;
+        }
+    }
+
+    & .fi-fo-upload-image-tool {
+        @apply rounded-fi text-fi-label gap-fi-control-gap inline-flex cursor-pointer items-center justify-center border-0 bg-transparent px-2 py-0;
+
+        min-height: var(--fi-control-min-height);
+        min-width: var(--fi-control-min-height);
+        font: inherit;
+        font-weight: var(--font-weight-medium, 500);
+        font-variant-numeric: tabular-nums;
+        transition: background-color var(--fi-motion-duration)
+            var(--fi-motion-easing);
+
+        &:hover:not([data-disabled], :disabled) {
+            @apply bg-fi-hover;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+
+        &:active:not([data-disabled], :disabled) {
+            transform: translateY(var(--fi-button-press-offset));
+        }
+
+        &[data-disabled],
+        &:disabled {
+            @apply cursor-default;
+
+            &:not(:focus-visible) {
+                opacity: var(--fi-opacity-disabled);
+            }
+        }
+    }
+}
+
+.fi-fo-upload-image-cropper,
+.fi-fo-upload-image-precision {
+    @apply gap-fi-action grid min-w-0 grid-cols-1;
+
+    & .fi-fo-upload-image-viewport {
+        @apply rounded-fi relative mx-auto max-w-full touch-none overflow-hidden p-5;
+
+        max-height: clamp(10rem, 100dvh - 22rem, 65dvh);
+        background-color: var(--fi-track-fill);
+        background-image: conic-gradient(
+            var(--fi-track-fill) 25%,
+            transparent 0 50%,
+            var(--fi-track-fill) 0 75%,
+            transparent 0
+        );
+        background-size: 1.25rem 1.25rem;
+
+        @media (width < 40rem) {
+            max-height: clamp(10rem, 100dvh - 27rem, 50dvh);
+        }
+
+        & img {
+            @apply block max-w-none object-contain;
+        }
+    }
+
+    & .fi-fo-upload-image-selection {
+        color: var(--fi-surface-bg);
+        outline: var(--fi-border-width) solid currentColor;
+        box-shadow: 0 0 0 100vmax
+            color-mix(in oklab, var(--fi-text-color) 60%, transparent);
+
+        .dark & {
+            color: var(--fi-text-color);
+            box-shadow: 0 0 0 100vmax
+                color-mix(in oklab, var(--fi-body-bg) 60%, transparent);
+        }
+
+        &[data-shape='circle'] {
+            @apply rounded-full;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-halo-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+    }
+
+    & .fi-fo-upload-image-grid {
+        @apply pointer-events-none absolute inset-0 overflow-hidden;
+
+        border-radius: inherit;
+        color: color-mix(in oklab, currentColor 35%, transparent);
+
+        &[data-dragging] {
+            color: color-mix(in oklab, currentColor 70%, transparent);
+        }
+
+        &::before,
+        &::after {
+            @apply absolute inset-0;
+
+            content: '';
+        }
+
+        &::before {
+            inset-inline: calc(100% / 3);
+            border-inline: var(--fi-border-width) solid currentColor;
+        }
+
+        &::after {
+            inset-block: calc(100% / 3);
+            border-block: var(--fi-border-width) solid currentColor;
+        }
+    }
+
+    & .fi-fo-upload-image-handle {
+        @apply size-8;
+
+        translate: -50% -50%;
+
+        &::after {
+            @apply rounded-fi-small bg-fi-surface absolute inset-2.5;
+
+            content: '';
+            outline: var(--fi-border-width) solid var(--fi-text-color);
+        }
+
+        &:focus-visible {
+            outline: none;
+
+            &::after {
+                outline: var(--fi-focus-halo-width) solid
+                    var(--fi-focus-ring-color);
+            }
+        }
+    }
+
+    & .fi-fo-upload-image-tools {
+        @apply gap-fi-action flex flex-wrap items-center justify-between;
+
+        contain: inline-size;
+    }
+
+    & .fi-fo-upload-image-options {
+        @apply flex flex-wrap gap-0.5 p-1;
+
+        background-color: var(--fi-track-fill);
+        border-radius: calc(var(--fi-corner-radius) + var(--spacing, 0.25rem));
+
+        & .fi-fo-upload-image-tool[data-checked] {
+            @apply text-fi-text;
+
+            background-color: var(--fi-raised-bg);
+            box-shadow: var(--fi-raised-shadow);
+
+            & svg {
+                color: var(--fi-selected-indicator-color);
+            }
+
+            @media (forced-colors: active) {
+                outline: var(--fi-border-width) solid currentColor;
+            }
+        }
+    }
+
+    & .fi-fo-upload-image-adjustments {
+        @apply gap-fi-action flex flex-wrap items-center justify-center;
+
+        & [data-slot='toolbar-group'] {
+            @apply flex flex-wrap justify-center;
+
+            @media (width >= 28rem) {
+                &:not(:first-child) {
+                    @apply ps-fi-action;
+
+                    border-inline-start: var(--fi-border-width) solid
+                        var(--fi-divider-color);
+                }
+            }
+        }
+    }
+
+    & [data-slot='collapsible-trigger'] {
+        @apply ms-auto;
+
+        & svg {
+            @apply size-4;
+        }
+
+        &[data-open] svg {
+            rotate: 180deg;
+        }
+    }
+
+    & .fi-fo-upload-image-values {
+        @apply gap-fi-action m-0 grid min-w-0 border-0 p-0;
+
+        grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr));
+
+        & .fi-fo-field-label span {
+            @apply text-fi-caption text-fi-muted;
+        }
+
+        & .fi-input {
+            @apply tabular-nums;
+        }
+    }
+
+    & .fi-fo-upload-image-zoom {
+        @apply flex min-w-0 grow basis-56 items-center gap-1;
+
+        & .fi-fo-upload-image-tool:last-child {
+            @apply min-w-16;
+        }
+
+        & input {
+            @apply mx-0 min-w-0 flex-1 cursor-pointer;
+
+            min-height: var(--fi-control-min-height);
+            accent-color: var(--fi-selected-indicator-color);
+
+            &:focus-visible {
+                outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+                outline-offset: var(--fi-focus-offset);
+            }
+        }
+    }
+}

@@ -84,6 +84,7 @@ type entry struct {
 	// field, or nil.
 	component Component
 	field     *formField
+	upload    *Upload
 	// item is a repeater item's key.
 	item string
 	// key is the absolute key, or "" for a component without one.
@@ -402,6 +403,14 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			for name := range here.methods() {
 				if _, reserved := surfaces.method(name); reserved {
 					return errors.New("filament: a surface owner cannot override surface transport methods")
+				}
+			}
+		}
+		if uploader, ok := component.(UploadComponent); ok {
+			here.upload = uploader.UploadPolicy()
+			if mode.live {
+				if err := here.checkUpload(mode.ctx); err != nil {
+					return err
 				}
 			}
 		}
@@ -817,6 +826,7 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 	outside := whereOf(ctx)
 
 	here := at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: cmp.Or(t.source, t)}, state)
+	here.where.key = entry.key
 	here.where.entryScope = entry.entryScope
 	here.subject = entry.subject
 	if !entry.entryScope.displayItem {

@@ -7,10 +7,14 @@ use crate::models::User;
 laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
+    configure_with_document_storage(crate::config::upload_documents_to_s3())
+}
+
+pub(crate) fn configure_with_document_storage(upload_documents_to_s3: bool) -> ApplicationBuilder {
     Application::configure()
         .with_providers(|providers| {
             providers
-                .add(crate::filament::admin::panel())
+                .add(crate::filament::admin::panel(upload_documents_to_s3))
                 .add(crate::filament::app::panel());
         })
         .with_migrations(migrations())

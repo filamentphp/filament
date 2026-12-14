@@ -8,6 +8,7 @@ use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use JsonException;
@@ -17,11 +18,24 @@ use Throwable;
 
 class MethodController
 {
-    public function __invoke(Request $request, string $filamentPanel, string $filamentPage): JsonResponse
+    public const int MAX_BODY_BYTES = 512 * 1024;
+
+    public function __invoke(Request $request, string $filamentPanel, string $filamentPage): JsonResponse | Response
     {
+        /** @var Panel $panel */
+        $panel = app('filament.panels.' . $filamentPanel);
+        $page = $panel->getPage($filamentPage);
+        $context = app(Context::class, ['request' => $request]);
+
+        if (($operation = $request->headers->get('X-Filament-Upload')) !== null) {
+            $upload = new UploadRequest($request, $operation);
+
+            return $upload->respond($page->call($context, $upload));
+        }
+
         abort_unless($request->isJson(), 415, 'The request body must be JSON.');
         abort_if($request->headers->has('X-Inertia'), 400, 'Component methods must be called with JSON, not an Inertia visit.');
-        abort_if(strlen($request->getContent()) > 512 * 1024, 413, 'The POST data is too large.');
+        abort_if(strlen($request->getContent()) > self::MAX_BODY_BYTES, 413, 'The POST data is too large.');
 
         // Read the wire body without Laravel's optional trimming/null conversion.
         try {
@@ -35,7 +49,7 @@ class MethodController
             abort(400);
         }
 
-        /** @var array{component: string, method: string, arguments?: array<string, mixed>, state?: array<string, mixed>, updated?: list<string>, old?: array<string, mixed>} $decoded */
+        /** @var array{component: string, form?: ?string, method: string, arguments?: array<string, mixed>, state?: array<string, mixed>, updated?: list<string>, old?: array<string, mixed>} $decoded */
         $decoded = json_decode($request->getContent(), associative: true, depth: 65, flags: JSON_THROW_ON_ERROR);
         abort_if(count($decoded, COUNT_RECURSIVE) > 1000, 413, 'The POST data is too large.');
 
@@ -51,6 +65,7 @@ class MethodController
             $data = get_object_vars($target);
             Validator::make($data, [
                 'component' => ['required', 'string', $maxBytes],
+                'form' => ['sometimes', 'nullable', 'string', $maxBytes],
                 'method' => ['required', 'string', $maxBytes],
                 'updated' => ['bail', 'sometimes', 'nullable', 'array', 'list'],
                 'updated.*' => ['string'],
@@ -86,15 +101,11 @@ class MethodController
         $decoded['updated'] ??= [];
 
         // Associative decoding loses the distinction between an empty object and an explicit empty list.
-        $context = app(Context::class, ['request' => $request]);
         $context->wireRequest = $body;
-
-        /** @var Panel $panel */
-        $panel = app('filament.panels.' . $filamentPanel);
 
         // A hook, rendering or JSON encoding can fail after a successful write. Never imply the caller should retry it.
         try {
-            return response()->json($panel->getPage($filamentPage)->call($context, $decoded));
+            return response()->json($page->call($context, $decoded));
         } catch (Throwable $exception) {
             if ($target->method !== 'submit' || ! is_string($target->component) || (! $exception instanceof AfterSaveException && $request->attributes->get('filament.savedForm') !== $target->component)) {
                 throw $exception;

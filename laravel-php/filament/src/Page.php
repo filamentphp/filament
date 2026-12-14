@@ -4,6 +4,7 @@ namespace Filament;
 
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
+use Filament\Http\UploadRequest;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Tree;
 use Illuminate\Support\Str;
@@ -58,20 +59,32 @@ class Page
     }
 
     /**
-     * @param  array{component: string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>}  $request
-     * @return array<string, mixed>
+     * @param  UploadRequest | array{component: string, form?: ?string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>}  $request
+     * @return ($request is UploadRequest ? Upload : array<string, mixed>)
      */
-    public function call(Context $context, array $request): array
+    public function call(Context $context, array | UploadRequest $request): array | Upload
     {
         $state = new FormState;
         $tree = new Tree($this->getSchema(), $context, $state);
+        $component = $request instanceof UploadRequest ? $request->component : $request['component'];
+        $form = $request instanceof UploadRequest ? $request->form : ($request['form'] ?? null);
 
-        $entry = $tree->formFor($request['component']);
+        // Dotted keys can share a prefix across forms. Resolve only the requested form.
+        if ($form !== null && $form !== '') {
+            $entry = $tree->find($form);
+            abort_unless($entry?->component instanceof Form && ($component === $form || str_starts_with($component, $form . '.')), 404);
+        } else {
+            $entry = $tree->formFor($component);
+        }
 
         if ($entry?->component instanceof Form) {
             abort_if($entry->isHidden($context, $state), 404);
 
             return $entry->component->call($context, $entry->key, $request, $entry->isDisabled($context, $state));
+        }
+
+        if ($request instanceof UploadRequest) {
+            return $request->resolve($tree->find($component), $context, $state);
         }
 
         return $tree->callComponent($context, $state, $request);

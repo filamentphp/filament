@@ -18,6 +18,8 @@ When `live` isn't `null`, the field schedules an update for the whole form:
 
 Live updates, [writing methods](custom-components#changing-the-forms-state-from-a-method) and submissions run one at a time, in order. Each sends the current form state, including edits to non-live fields, and identifies pending changes for hooks. Read-only methods, such as select searches, can run alongside them. They receive current values without triggering hooks or clearing pending changes.
 
+[Uploads](uploads) send files separately. The form blocks submission while `FileUpload` prepares, edits or transfers files or a `useUpload()` transfer is pending. A failed or cancelled replacement leaves the existing value in place.
+
 When the server changes a value, the form takes it unless the user has edited it since the request started. When a list, such as a repeater's, loses items, the values inside those items go too.
 
 After a successful submit, a page form uses the values the server reloads. Edits made while saving stay, except inside a list whose item keys changed, where a key may now belong to another item. If a list's keys or record identities change, the form cancels queued operations on its items. Users can still add an item to the end of the list while saving.
@@ -266,7 +268,7 @@ All three implementations render a named `Action` through the `button` renderer.
 
 Direct footer actions and groups use the primary form unless you select a different local form or opt out. Without a primary form, there is no implicit draft. A `footer-action` node marks the position of a control owned by the form's `modalFooter` slot. Its expressions, requests and nested surfaces use the form's current draft. Keep using `footer.<name>` for `openAction()` and `data-fi-action`, even when the form owns the action.
 
-With `validateParentForm: true`, opening the action queues a `validateParentForm` write with the current changes. The parent displays any errors without opening the child. The server validates again when the action runs. Neither validation submits the parent. Other preloaded confirmations still open locally.
+With `validateParentForm: true`, the action waits for the parent form's uploads to finish before you can run it. A direct action validates the parent in its own request. Opening a modal also queues a `validateParentForm` write with the current changes. The parent displays any errors without opening the child. The server validates again when the modal action runs. Neither validation submits the parent. Other preloaded confirmations still open locally.
 
 The server sends the footer as a `footer` slot, including the defaults. `modalLabel: 'cancel'` or `'submit'` selects the corresponding owner-scoped label. An explicitly customized label uses the action's own scope. The standard `footer.submit` inherits the opening action's color unless you override it. An extra footer action can open another modal without submitting the parent.
 

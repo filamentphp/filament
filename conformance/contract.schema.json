@@ -50,6 +50,101 @@
             "additionalProperties": false,
             "description": "A link in the panel's navigation."
         },
+        "UploadFile": {
+            "type": "object",
+            "properties": {
+                "reference": {
+                    "type": "string",
+                    "description": "A temporary reference starting with `tmp:` or an application identifier."
+                },
+                "size": {
+                    "type": "integer",
+                    "description": "Bytes.",
+                    "minimum": 0
+                },
+                "mimeType": {
+                    "type": "string"
+                },
+                "thumbnailUrl": {
+                    "type": "string",
+                    "description": "An optional display image, never used for opening or editing."
+                },
+                "previewUrl": {
+                    "type": "string"
+                },
+                "openUrl": {
+                    "type": "string",
+                    "description": "Overrides the preview destination for Open, without changing the editor source."
+                },
+                "downloadUrl": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "reference",
+                "size",
+                "mimeType"
+            ],
+            "additionalProperties": false,
+            "description": "Authorized metadata returned by an upload endpoint, never a storage path."
+        },
+        "UploadDestination": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string"
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            },
+            "required": [
+                "url",
+                "headers"
+            ],
+            "additionalProperties": false,
+            "description": "A signed PUT destination for one file or one multipart upload part."
+        },
+        "MultipartUploadTicket": {
+            "type": "object",
+            "properties": {
+                "ticket": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "ticket"
+            ],
+            "additionalProperties": false,
+            "description": "An opaque handle for one S3 multipart upload."
+        },
+        "UploadTicket": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string"
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "ticket": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "headers",
+                "ticket",
+                "url"
+            ],
+            "additionalProperties": false,
+            "description": "Only the panel can exchange a whole-file upload ticket for a file."
+        },
         "ColumnCount": {
             "type": "integer",
             "description": "A column count or numeric span.",
@@ -184,7 +279,7 @@
                 },
                 "methodsUrl": {
                     "type": "string",
-                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any."
+                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
                 },
                 "schema": {
                     "type": "array",
@@ -856,6 +951,59 @@
                         },
                         "props": {
                             "$ref": "#/definitions/TextInputFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "file-upload"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/FileUploadFieldProps"
                         },
                         "expressions": {
                             "type": "object",
@@ -2351,6 +2499,303 @@
             "type": "integer",
             "minimum": 1
         },
+        "FileUploadFieldProps": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "direct": {
+                    "type": "boolean"
+                },
+                "acceptedMimeTypes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "mimeTypeMap": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "minBytes": {
+                    "type": "number"
+                },
+                "maxBytes": {
+                    "type": "number"
+                },
+                "chunkBytes": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/UploadChunkBytes"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "fetchFileInformation": {
+                    "type": "boolean"
+                },
+                "multiple": {
+                    "type": "boolean"
+                },
+                "minFiles": {
+                    "type": "number"
+                },
+                "maxFiles": {
+                    "type": "number"
+                },
+                "maxParallelUploads": {
+                    "type": "number"
+                },
+                "withFileNames": {
+                    "type": "boolean"
+                },
+                "appendFiles": {
+                    "type": "boolean"
+                },
+                "reorderable": {
+                    "type": "boolean"
+                },
+                "removable": {
+                    "type": "boolean"
+                },
+                "pasteable": {
+                    "type": "boolean"
+                },
+                "previewable": {
+                    "type": "boolean"
+                },
+                "openable": {
+                    "type": "boolean"
+                },
+                "downloadable": {
+                    "type": "boolean"
+                },
+                "layout": {
+                    "type": "string",
+                    "enum": [
+                        "list",
+                        "grid",
+                        "avatar"
+                    ]
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "uploadingMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "uploadFailedMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "image": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/FileUploadImage"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "acceptedMimeTypes",
+                "appendFiles",
+                "chunkBytes",
+                "direct",
+                "disabled",
+                "downloadable",
+                "fetchFileInformation",
+                "helperText",
+                "image",
+                "label",
+                "layout",
+                "live",
+                "maxBytes",
+                "maxFiles",
+                "maxParallelUploads",
+                "mimeTypeMap",
+                "minBytes",
+                "minFiles",
+                "multiple",
+                "name",
+                "openable",
+                "pasteable",
+                "placeholder",
+                "previewable",
+                "removable",
+                "reorderable",
+                "required",
+                "uploadFailedMessage",
+                "uploadingMessage",
+                "withFileNames"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `file-upload` component. Only references and optional display names enter form state."
+        },
+        "UploadChunkBytes": {
+            "type": "integer",
+            "description": "S3 multipart part size in bytes, only for direct uploads.",
+            "minimum": 5242880,
+            "maximum": 5368709120
+        },
+        "FileUploadImage": {
+            "type": "object",
+            "properties": {
+                "editor": {
+                    "type": "boolean"
+                },
+                "orientFromExif": {
+                    "type": "boolean",
+                    "description": "Apply EXIF orientation before cropping or resizing."
+                },
+                "importSvg": {
+                    "type": "boolean",
+                    "description": "Convert a local SVG to PNG in the editor before uploading."
+                },
+                "cropOnly": {
+                    "type": "boolean",
+                    "description": "Ask for a crop on a ratio mismatch without enabling the full editor."
+                },
+                "validateOnly": {
+                    "type": "boolean",
+                    "description": "Keep the original bytes and validate the stored image dimensions on submission."
+                },
+                "circle": {
+                    "type": "boolean"
+                },
+                "aspectRatio": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "aspectRatioOptions": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "resizeWidth": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "resizeHeight": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "resizeMode": {
+                    "type": "string",
+                    "enum": [
+                        "contain",
+                        "cover",
+                        "force"
+                    ]
+                },
+                "upscale": {
+                    "type": "boolean"
+                },
+                "viewportWidth": {
+                    "type": "number"
+                },
+                "viewportHeight": {
+                    "type": "number"
+                },
+                "fillColor": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "editor",
+                "orientFromExif",
+                "importSvg",
+                "cropOnly",
+                "validateOnly",
+                "circle",
+                "aspectRatio",
+                "aspectRatioOptions",
+                "resizeWidth",
+                "resizeHeight",
+                "resizeMode",
+                "upscale",
+                "viewportWidth",
+                "viewportHeight",
+                "fillColor"
+            ],
+            "additionalProperties": false,
+            "description": "Image transforms run before transfer. Ratios are width divided by height."
+        },
         "SelectFieldProps": {
             "type": "object",
             "properties": {
@@ -2821,6 +3266,7 @@
                             "unordered-list",
                             "form",
                             "text-input",
+                            "file-upload",
                             "select",
                             "collection-item",
                             "repeater",
@@ -2972,6 +3418,9 @@
                 "text-input": {
                     "$ref": "#/definitions/TextInputFieldProps"
                 },
+                "file-upload": {
+                    "$ref": "#/definitions/FileUploadFieldProps"
+                },
                 "select": {
                     "$ref": "#/definitions/SelectFieldProps"
                 },
@@ -2998,6 +3447,7 @@
                 "unordered-list",
                 "form",
                 "text-input",
+                "file-upload",
                 "select",
                 "collection-item",
                 "repeater",

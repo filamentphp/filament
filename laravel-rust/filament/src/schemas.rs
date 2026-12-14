@@ -26,7 +26,7 @@ use serde_json::{Map, Value};
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
-use crate::{Context, Subject};
+use crate::{Context, Subject, Upload};
 
 pub use action::{Action, ActionSize, IconPosition, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
@@ -416,6 +416,16 @@ macro_rules! component_builders {
 #[derive(Clone, Debug)]
 pub struct Component(pub(crate) Arc<Inner>);
 
+impl Component {
+    pub(crate) fn upload_policy(&self) -> Option<&Upload> {
+        match &*self.0 {
+            Inner::Node(node) => node.upload.as_deref(),
+            Inner::Field(field) => field.upload_policy(),
+            Inner::Form(_) => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Inner {
     Node(CustomComponent),
@@ -454,6 +464,7 @@ pub struct CustomComponent {
     pub(crate) uses_item_context: bool,
     pub(crate) is_action: bool,
     parent_form: Option<ParentForm>,
+    upload: Option<Arc<Upload>>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
     pub(crate) authorized: Option<Arc<Prop<bool>>>,
     /// Whether it's hidden, with everything inside it.
@@ -508,6 +519,7 @@ impl CustomComponent {
             uses_item_context: false,
             is_action: false,
             parent_form: None,
+            upload: None,
             after_state_updated: None,
             authorized: None,
             hidden: Prop::fixed(false),
@@ -529,6 +541,13 @@ impl CustomComponent {
     #[must_use]
     pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<Modal>>) -> Self {
         self.surfaces.set(name.into(), modal.into());
+        self
+    }
+
+    /// Allows this keyed component to receive uploads and look up file metadata.
+    #[must_use]
+    pub fn upload(mut self, policy: Upload) -> Self {
+        self.upload = Some(Arc::new(policy));
         self
     }
 

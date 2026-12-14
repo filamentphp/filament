@@ -23,6 +23,7 @@ interface Dialog {
         transition?: Transition,
     ) => boolean
     canExecute: (identity: string, queued: boolean) => boolean
+    canApply: () => boolean
 }
 
 interface Transition {

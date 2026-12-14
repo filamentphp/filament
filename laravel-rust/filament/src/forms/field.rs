@@ -14,7 +14,7 @@ use crate::schemas::{
     Component, Gap, Inner, Method, Modal, Node, Responsive, Schema, SchemaLayout, Span, Surfaces,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
-use crate::{Context, Subject};
+use crate::{Context, Subject, Upload};
 
 pub(crate) type TransformFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
@@ -178,6 +178,12 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Box::pin(async move { Ok(field.required_error(value)) })
     }
 
+    /// Whether to validate even a hidden or disabled field's protected server value when
+    /// submitting it. Override this for values whose authorization can change after filling.
+    fn validates_protected_state(&self) -> bool {
+        false
+    }
+
     /// The methods the field's React component calls, by name, made with [`Method::new`] or
     /// [`Method::write`], such as a select's `search`. None by default.
     fn methods(&self) -> BTreeMap<String, Method> {
@@ -193,6 +199,11 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// these at startup. None by default.
     fn problems(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// The policy authorizing uploads and metadata on this field. No uploads by default.
+    fn upload_policy(&self) -> Option<&Upload> {
+        None
     }
 
     /// The components inside each of the field's items, for a field whose value is a list of
@@ -314,6 +325,7 @@ pub struct FieldBase {
     pub fill_using: Option<FieldTransform>,
     #[doc(hidden)]
     pub submit_using: Option<FieldTransform>,
+    pub(crate) store_uploads: Option<FieldTransform>,
     #[doc(hidden)]
     pub after_state_updated: Option<AfterStateUpdated>,
     #[doc(hidden)]
@@ -370,6 +382,7 @@ impl FieldBase {
             submitted_when_disabled: Prop::fixed(false),
             fill_using: None,
             submit_using: None,
+            store_uploads: None,
             after_state_updated: None,
             live: Prop::fixed(None),
             renders_only_itself: Prop::fixed(false),

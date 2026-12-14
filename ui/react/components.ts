@@ -40,6 +40,8 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
 
     /** Converts a surviving field's value when its effective props change, before requests read it. */
     convertValue?: (previous: Props, next: Props, value: FormValue) => FormValue
+    /** Whether this value can follow a duplicated repeater item to a new key. */
+    canDuplicateValue?: (value: FormValue) => boolean
 }
 
 /**

@@ -616,13 +616,15 @@ impl Action {
         }
 
         let mut props = Props::new();
+        if validate_parent {
+            props = props.insert("validateParentForm", true);
+        }
         if self.component.surfaces.has_modal() {
             props = props.insert("surface", "modal");
             if !self.trigger {
                 props = props.insert("trigger", false);
             }
             if validate_parent {
-                props = props.insert("validateParentForm", true);
                 self.component.methods.insert(
                     "validateParentForm".to_owned(),
                     Method {

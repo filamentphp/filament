@@ -5,8 +5,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use laravel::http::Request;
 use serde_json::{Map, Value, json};
 
+use crate::Panel;
 use crate::forms::{FormState, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
+use crate::schemas::Component;
 use crate::subject::{Replacement, Scope};
 use crate::tree::{Memo, lock};
 
@@ -77,6 +79,10 @@ impl ItemSelector {
 /// with values from the form.
 #[derive(Clone, Debug)]
 pub struct Context {
+    pub(crate) panel: Arc<Panel>,
+    pub(crate) form_key: Option<Arc<str>>,
+    pub(crate) upload_target: Option<Arc<(String, Component)>>,
+    pub(crate) form_uploads: Option<Arc<HashMap<String, Context>>>,
     pub(crate) subject: Option<Arc<Scope>>,
     pub(crate) persistent: bool,
     pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
@@ -110,12 +116,12 @@ pub struct Context {
 }
 
 impl Context {
-    pub(crate) fn new(request: Request) -> Self {
-        Self::empty(Arc::new(request))
-    }
-
-    fn empty(request: Arc<Request>) -> Self {
+    pub(crate) fn new(request: impl Into<Arc<Request>>, panel: Arc<Panel>) -> Self {
         Self {
+            panel,
+            form_key: None,
+            upload_target: None,
+            form_uploads: None,
             subject: None,
             persistent: false,
             item_scopes: Arc::default(),
@@ -123,7 +129,7 @@ impl Context {
             action_replacement: None,
             entry_scope: EntryScope::default(),
             entry_state: None,
-            request,
+            request: request.into(),
             arguments: Arc::default(),
             submit_result: None,
             mount_depth: 0,
@@ -234,7 +240,7 @@ impl Context {
             mount_depth: self.mount_depth + 1,
             mount_owner: Some(Arc::new(self.clone())),
             saved: Arc::clone(&self.saved),
-            ..Self::empty(Arc::clone(&self.request))
+            ..Self::new(Arc::clone(&self.request), Arc::clone(&self.panel))
         }
     }
 
@@ -262,6 +268,11 @@ impl Context {
     pub(crate) fn with_entry_scope(mut self, scope: &EntryScope) -> Self {
         self.entry_scope = scope.clone();
         self
+    }
+
+    /// Each policy callback gets an isolated snapshot of the component's state.
+    pub(crate) fn for_upload(&self) -> Self {
+        self.with_state(self.state.snapshot())
     }
 
     pub(crate) fn writing(&self) -> Self {
@@ -356,6 +367,7 @@ impl Context {
         Self {
             container: Arc::from(container),
             item: self.item.clone().filter(|_| self.entry_scope.display_only),
+            upload_target: None,
             ..self.clone()
         }
     }

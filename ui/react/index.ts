@@ -20,6 +20,8 @@ export type {
     EntryLabelProps,
     EntryProps,
     FieldProps,
+    FileUploadFieldProps,
+    FileUploadImage,
     FormProps,
     FormValue,
     HeadingLevel,
@@ -45,7 +47,12 @@ export type {
     TextSize,
     TextWeight,
     UnorderedListProps,
+    UploadFile,
 } from '../core/contract'
+export { UploadError } from '../core/upload'
+export { FileUpload } from './file-upload'
+export { useUpload } from './upload'
+export { canDuplicateFiles } from './upload-queue'
 export { Select, type SelectProps } from './select'
 export { useComponentMethod, useField } from './component-methods'
 export type { ItemEdit } from './local-items'

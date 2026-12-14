@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+
+# A private S3 endpoint for integration tests. No portal or system-wide trust changes.
+# Usage: .agents/rustfs start | stop | exec <command> [arguments...] | test <demo>...
+
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+state="$HOME/.local/share/filament-rustfs"
+version=1.0.7
+binary="$state/rustfs-$version"
+port=19000
+endpoint="https://127.0.0.1:$port"
+bucket=filament-uploads
+certificate="$state/tls/rustfs_cert.pem"
+
+install_server() {
+    umask 077
+    mkdir -p "$state"/{data,tls,php}
+    printf 'curl.cainfo="%s"\n' "$certificate" > "$state/php/rustfs.ini"
+    if [[ ! -x "$binary" ]]; then
+        local archive="$state/rustfs.zip"
+        curl -fsSL --retry 2 -o "$archive" "https://github.com/rustfs/rustfs/releases/download/$version/rustfs-linux-x86_64-gnu-v$version.zip"
+        echo "4cd2ee55b75f7cb7c935eeb20f8c22f17e1453009cf1af1ff8b42f7986cba201  $archive" | sha256sum --check
+        unzip -oq "$archive" rustfs -d "$state"
+        mv "$state/rustfs" "$binary"
+        rm "$archive"
+    fi
+    if [[ ! -s "$state/secret" ]]; then
+        openssl rand -hex 16 > "$state/secret"
+    fi
+    if [[ ! -f "$certificate" ]] || ! openssl x509 -in "$certificate" -checkend 3600 -noout >/dev/null; then
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
+            -subj '/CN=localhost' -addext 'subjectAltName=IP:127.0.0.1,DNS:localhost' \
+            -addext 'basicConstraints=critical,CA:FALSE' \
+            -keyout "$state/tls/rustfs_key.pem" -out "$certificate"
+    fi
+}
+
+boot_bucket() {
+    local options=(--cacert "$certificate" --silent --show-error --fail)
+    curl --cacert "$certificate" --silent --fail --retry 20 --retry-connrefused --retry-delay 1 "$endpoint/health/ready" >/dev/null || {
+        echo 'RustFS did not become ready. Check `amp orb service logs rustfs`.' >&2
+        return 1
+    }
+    local credentials
+    credentials="user = \"filament:$(<"$state/secret")\""
+    options+=(--aws-sigv4 aws:amz:us-east-1:s3 --config -)
+    if ! curl "${options[@]}" --head "$endpoint/$bucket" <<< "$credentials" >/dev/null 2>&1; then
+        curl "${options[@]}" -X PUT "$endpoint/$bucket" <<< "$credentials"
+    fi
+    local cors='<CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><CORSRule>
+        <AllowedOrigin>http://127.0.0.1:19001</AllowedOrigin>
+        <AllowedMethod>PUT</AllowedMethod><AllowedMethod>GET</AllowedMethod>
+        <AllowedHeader>Content-Type</AllowedHeader><AllowedHeader>x-amz-*</AllowedHeader>
+    </CORSRule></CORSConfiguration>'
+    curl "${options[@]}" -X PUT "$endpoint/$bucket?cors" -H 'Content-Type: application/xml' \
+        -H "Content-MD5: $(printf %s "$cors" | openssl dgst -md5 -binary | openssl base64)" \
+        --data-binary "$cors" <<< "$credentials"
+    echo "RustFS ready at $endpoint/$bucket"
+}
+
+case "${1:-}" in
+    start)
+        install_server
+        amp orb service start rustfs --port "$port" --cwd "$root" --command '.agents/rustfs run'
+        boot_bucket
+        ;;
+    stop) amp orb service stop rustfs ;;
+    test)
+        shift
+        if (( $# == 0 )); then set -- laravel-php laravel-rust laravel-go; fi
+        "$root/.agents/rustfs" start
+        fingerprint=$(openssl x509 -in "$certificate" -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64)
+        chrome=$(ls -d "$HOME"/.agent-browser/browsers/chrome-*/chrome | sort -V | tail -1)
+        for demo in "$@"; do
+            case "$demo" in
+                laravel-php) command='php artisan serve --no-reload --host=127.0.0.1 --port=19001' ;;
+                laravel-rust) command='../target/debug/demo serve --host 127.0.0.1 --port 19001' ;;
+                laravel-go) command='./app serve --host 127.0.0.1 --port 19001' ;;
+                *) echo "Unknown demo: $demo" >&2; exit 1 ;;
+            esac
+            echo "Testing $demo"
+            origin=http://127.0.0.1:19001
+            amp orb service start rustfs-demo --port 19001 --cwd "$root/$demo/demo" \
+                --command "APP_URL=$origin ASSET_URL=$origin ../../.agents/rustfs exec $command"
+            trap 'amp orb service stop rustfs-demo' EXIT
+            curl --silent --fail --retry 15 --retry-connrefused --retry-delay 1 "$origin/up" >/dev/null || {
+                echo 'Demo did not start. Check `amp orb service logs rustfs-demo`.' >&2
+                exit 1
+            }
+            node "$root/conformance/rustfs.mjs" "$chrome" "$fingerprint" "$origin" "$endpoint" "$demo"
+            amp orb service stop rustfs-demo
+            trap - EXIT
+            # The supervisor can return before the demo releases the shared CORS origin.
+            for attempt in {1..50}; do
+                [[ -z $(ss -Hlt 'sport = :19001') ]] && break
+                sleep 0.1
+            done
+        done
+        ;;
+    run)
+        export RUSTFS_ACCESS_KEY=filament RUSTFS_SECRET_KEY_FILE="$state/secret"
+        export RUSTFS_CONSOLE_ENABLE=false RUSTFS_OBS_LOG_DIRECTORY="$state/logs"
+        exec "$binary" server --address "127.0.0.1:$port" --tls-path "$state/tls" --region us-east-1 "$state/data"
+        ;;
+    exec)
+        shift
+        export AWS_ACCESS_KEY_ID=filament AWS_DEFAULT_REGION=us-east-1 AWS_BUCKET="$bucket"
+        AWS_SECRET_ACCESS_KEY="$(<"$state/secret")"
+        export AWS_SECRET_ACCESS_KEY AWS_ENDPOINT="$endpoint" AWS_USE_PATH_STYLE_ENDPOINT=true
+        export AWS_CA_BUNDLE="$certificate" SSL_CERT_FILE="$certificate" FILAMENT_DEMO_S3=true
+        export PHP_INI_SCAN_DIR="${PHP_INI_SCAN_DIR:-}:$state/php"
+        unset AWS_SESSION_TOKEN AWS_URL
+        exec "$@"
+        ;;
+    *) echo 'Usage: .agents/rustfs start | stop | exec <command> [arguments...] | test [laravel-php laravel-rust laravel-go]' >&2; exit 1 ;;
+esac

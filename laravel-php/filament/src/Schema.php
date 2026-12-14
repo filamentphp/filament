@@ -184,6 +184,7 @@ class Schema
         foreach ($components as $component) {
             DisplayItems::validateComponent($component, $displayOnly);
             $component->validate();
+            $component->getUpload()?->validate();
             $component->validateFixedSchema();
 
             foreach ($component->getSurfaces() as $surface) {
