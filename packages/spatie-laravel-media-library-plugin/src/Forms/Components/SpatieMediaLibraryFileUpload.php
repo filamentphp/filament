@@ -287,9 +287,9 @@ class SpatieMediaLibraryFileUpload extends FileUpload
 
             // Count the files that saving will store: every new upload, whatever its key, and
             // the existing media that is kept, which is all of it when files cannot be deleted.
-            $keys = array_map(static fn (int | string $key): string => strtolower((string) $key), array_keys($value));
+            $keyLookup = array_fill_keys(array_map(static fn (int | string $key): string => strtolower((string) $key), array_keys($value)), true);
             $keptMediaCount = $this->getScopedMedia()
-                ->filter(fn (Media $media): bool => (! $this->isDeletable()) || in_array(strtolower($media->uuid), $keys, strict: true))
+                ->filter(fn (Media $media): bool => (! $this->isDeletable()) || isset($keyLookup[strtolower($media->uuid)]))
                 ->count();
             $newFilesCount = count(array_filter($value, static fn (mixed $file): bool => $file instanceof TemporaryUploadedFile));
 
@@ -312,10 +312,10 @@ class SpatieMediaLibraryFileUpload extends FileUpload
             return;
         }
 
-        $uuids = array_map(strtolower(...), array_keys($this->getRawState() ?? []));
+        $uuidLookup = array_fill_keys(array_map(strtolower(...), array_keys($this->getRawState() ?? [])), true);
 
         $this->getScopedMedia()
-            ->reject(static fn (Media $media): bool => in_array(strtolower($media->uuid), $uuids, strict: true))
+            ->reject(static fn (Media $media): bool => isset($uuidLookup[strtolower($media->uuid)]))
             ->each(fn (Media $media) => $media->delete());
     }
 

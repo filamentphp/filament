@@ -930,12 +930,10 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                             $relationshipTitleAttribute = str_replace('->', '.', $relationshipTitleAttribute);
                         }
 
+                        $requestedKeyLookup = array_fill_keys($requestedKeys, true);
+
                         $filteredRecords = $relatedRecords->filter(
-                            fn (Model $relatedRecord): bool => in_array(
-                                (string) $relatedRecord->getAttribute($relatedKeyName),
-                                $requestedKeys,
-                                strict: true,
-                            ),
+                            static fn (Model $relatedRecord): bool => isset($requestedKeyLookup[(string) $relatedRecord->getAttribute($relatedKeyName)]),
                         );
 
                         if ($component->hasOptionLabelFromRecordUsingCallback()) {
