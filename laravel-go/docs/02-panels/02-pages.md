@@ -32,28 +32,35 @@ filament.NewPage("settings").
 You may set the components that make up the page's content using the `Schema()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 filament.NewPage("dashboard").
 	Title("Dashboard").
 	Schema([]filament.Component{
-		filament.NewSection("Welcome").
+		schemas.NewSection("Welcome").
 			Description("Everything you need to run the site.").
-			Schema([]filament.Component{filament.NewText("Choose a page from the navigation to get started.")}),
+			Schema([]filament.Component{schemas.NewText("Choose a page from the navigation to get started.")}),
 	})
 ```
 
 A page can hold any [schema components](../schemas/overview), including [forms](../forms/overview):
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 filament.NewPage("settings").
 	Schema([]filament.Component{
-		filament.NewText("These settings apply to the whole site."),
-		filament.NewForm("settings").
+		schemas.NewText("These settings apply to the whole site."),
+		forms.NewForm("settings").
 			Schema([]filament.Component{
-				filament.NewTextInput("site_name"),
+				forms.NewTextInput("site_name"),
 			}),
 	})
 ```

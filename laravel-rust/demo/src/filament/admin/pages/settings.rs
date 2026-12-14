@@ -1,6 +1,6 @@
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, InputType, Repeater, Select, SelectOption, TextInput};
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 use filament::{Context, Page};
 use laravel::cache;
 use laravel::time::ToSpan;

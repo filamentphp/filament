@@ -7,9 +7,13 @@ mod common;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use filament::forms::{BoxFuture, Field, FieldBase, Form, ResolvedField, Select, TextInput};
+use filament::expression;
+use filament::forms::{
+    BoxFuture, Field, FieldBase, Form, Repeater, ResolvedField, Select, TextInput,
+};
+use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schema::{Component, Gap, Method};
+use filament::schemas::{Component, Gap, Method};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
@@ -364,6 +368,7 @@ async fn a_custom_fields_submission_conversion_cannot_change_the_state_its_submi
 struct Tasks {
     field: FieldBase,
     schema: Prop<Schema>,
+    identity: Option<&'static str>,
 }
 
 filament::field_builders!(Tasks);
@@ -385,9 +390,20 @@ impl Field for Tasks {
         Some(&self.schema)
     }
 
+    fn item_identity(&self) -> Option<&str> {
+        self.identity
+    }
+
     fn item_props<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Props> {
         Box::pin(async move {
-            Ok(Props::new().insert("done", context.get_string("done").as_deref() == Some("yes")))
+            Props::new()
+                .insert("done", context.get_string("done").as_deref() == Some("yes"))
+                .prop::<bool>(
+                    "item",
+                    &expression::state("title").is("Write").into(),
+                    context,
+                )
+                .await
         })
     }
 }
@@ -396,6 +412,7 @@ impl Field for Tasks {
 async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
     let tasks = Tasks {
         field: FieldBase::new("tasks", "tasks"),
+        identity: None,
         schema: Prop::fixed(
             Schema::new([TextInput::new("title"), TextInput::new("done")])
                 .columns(2)
@@ -420,6 +437,8 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
             "page.schema.0.schema.0.columnSpan",
             json!({ "default": "full" }),
         )
+        .equals("page.schema.0.schema.0.schema.0.type", "collection-item")
+        .missing("page.schema.0.schema.0.schema.0.expressions.item")
         .equals(
             "page.schema.0.schema.0.schema.0.schemaLayout",
             json!({ "columns": { "lg": 2 }, "gap": "compact" }),
@@ -439,10 +458,77 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
 }
 
 #[laravel::test]
+async fn custom_collections_and_plain_repeaters_refresh_only_the_targeted_items() {
+    let tasks = Tasks {
+        field: FieldBase::new("tasks", "tasks"),
+        identity: None,
+        schema: Prop::fixed(Schema::new([TextInput::new("title")])),
+    };
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(TextInput::new("project").live(true).renders_only(
+                |_: Context| async { Ok(vec!["/tasks.a".to_owned(), "/members.b".to_owned()]) },
+            )),
+            tasks.into(),
+            Repeater::new("members")
+                .schema([TextInput::new("name")])
+                .into(),
+        ]),
+    );
+    let values = json!({"project":"Design", "tasks":["a"], "members":["b"]});
+    let response = app
+        .post(METHODS)
+        .json(common::update("project", &values))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        response["nodes"]["settings.tasks.a"]["type"],
+        "collection-item"
+    );
+    assert_eq!(
+        response["nodes"]["settings.members.b"]["type"],
+        "repeater-item"
+    );
+    assert_eq!(common::rendered_keys(&response).len(), 2);
+}
+
+#[laravel::test]
+async fn a_custom_identity_is_a_literal_item_key_in_browser_state_and_expressions() {
+    let tasks = Tasks {
+        field: FieldBase::new("tasks", "tasks"),
+        identity: Some("@odata.id"),
+        schema: Prop::fixed(Schema::new([
+            TextEntry::new("saved").state(expression::state("@odata.id").is("Tasks(7)"))
+        ])),
+    };
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(|_| async { Ok(json!({ "tasks": [{ "@odata.id": "Tasks(7)" }] })) })
+            .schema([Component::from(tasks)]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.state",
+            json!({ "tasks": ["0"], "tasks.0.@odata.id": "Tasks(7)" }),
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.0.props",
+            json!({ "item": "0", "done": false }),
+        )
+        .equals("page.schema.0.schema.0.schema.0.schema.0.props.state", true);
+}
+
+#[laravel::test]
 async fn an_empty_custom_item_schema_still_submits_a_collection() {
     let submitted = Submitted::default();
     let tasks = Tasks {
         field: FieldBase::new("tasks", "tasks"),
+        identity: None,
         schema: Prop::fixed(Schema::default().columns(2)),
     };
     let app = common::form_app(
@@ -489,6 +575,10 @@ impl Field for Tags {
         Some(&self.schema)
     }
 
+    fn item_kind(&self) -> &'static str {
+        "tag-item"
+    }
+
     fn simple_item(&self) -> Option<&str> {
         Some("tag")
     }
@@ -508,10 +598,14 @@ async fn a_custom_field_with_simple_items_fills_and_submits_a_flat_list() {
             .schema([Component::from(tags)]),
     );
 
-    app.get(PAGE).await.assert_inertia().equals(
-        "page.schema.0.props.state",
-        json!({ "tags": ["0", "1"], "tags.0.tag": "news", "tags.1.tag": "rust" }),
-    );
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.0.type", "tag-item")
+        .equals(
+            "page.schema.0.props.state",
+            json!({ "tags": ["0", "1"], "tags.0.tag": "news", "tags.1.tag": "rust" }),
+        );
     app.post(METHODS)
         .json(common::submit(
             json!({ "tags": ["1", "0"], "tags.0.tag": "news", "tags.1.tag": "go" }),

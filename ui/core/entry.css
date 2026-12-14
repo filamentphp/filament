@@ -1,0 +1,83 @@
+.fi-repeatable {
+    @apply gap-fi-group m-0 list-none p-0;
+
+    &.fi-contained > li {
+        @apply rounded-fi-surface bg-fi-surface p-fi-group;
+
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        box-shadow: var(--fi-surface-shadow);
+    }
+}
+
+.fi-entry {
+    @apply gap-fi-field text-fi-body text-fi-text grid min-w-0 grid-cols-1 items-start wrap-anywhere;
+
+    &[data-inline] {
+        @apply gap-x-4;
+
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    }
+}
+
+.fi-entry-label,
+.fi-entry-content {
+    @apply gap-fi-field grid min-w-0 grid-cols-1;
+}
+
+.fi-entry-row {
+    @apply flex min-w-0 items-start gap-3;
+
+    & > .fi-sc {
+        @apply min-w-0;
+    }
+}
+
+.fi-entry-label > .fi-entry-row > span {
+    @apply text-fi-label grow;
+
+    font-weight: var(--font-weight-medium, 500);
+}
+
+.fi-entry-value {
+    @apply min-w-0 grow text-start;
+
+    &[data-alignment='center'] {
+        @apply text-center;
+    }
+
+    &[data-alignment='end'] {
+        @apply text-end;
+    }
+
+    &[data-placeholder] {
+        color: var(--fi-placeholder-color);
+    }
+
+    & > a {
+        @apply underline underline-offset-4;
+
+        color: var(--fi-selected-indicator-color);
+
+        &:hover {
+            @apply decoration-2;
+        }
+    }
+
+    & > span[tabindex] {
+        @apply cursor-help underline decoration-dotted underline-offset-4;
+    }
+
+    & > :focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+}
+
+.fi-tooltip {
+    @apply rounded-fi-overlay text-fi-caption px-2 py-1 wrap-anywhere;
+
+    max-inline-size: min(20rem, var(--available-width));
+    background: var(--fi-text-color);
+    color: var(--fi-surface-bg);
+    box-shadow: var(--fi-overlay-shadow);
+}

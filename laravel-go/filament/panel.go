@@ -109,15 +109,19 @@ func (p *Panel) Pages(pages ...*Page) *Panel {
 
 // Register installs the panel's routes in an application. It fails when the
 // panel can't work as configured, such as with a select that searches the
-// server without [Select.ResolveOptionsUsing] or two pages with the same
+// server without forms.Select.ResolveOptionsUsing or two pages with the same
 // slug, so the app fails when it starts instead of on a request. The error
 // lists every problem.
 func (p *Panel) Register(app *laravel.Registrar) error {
-	if err := p.check(); err != nil {
+	uploadLimits, err := p.check(app.Config().Filesystems)
+	if err != nil {
 		return err
 	}
 
 	app.ViewFuncs(viteFuncs)
+	app.Middleware(func(stack *laravel.Middleware) {
+		stack.Global.Prepend(web.MiddlewareFunc(p.decodeUploadState))
+	})
 
 	register := func(route *routing.Router, _ *config.Config) {
 		if p.middlewareGroup != nil {
@@ -142,14 +146,12 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			// than the app's default body limit, and decoding a body costs
 			// several times its size. The route's limit applies before any
 			// middleware reads the body, such as to find a CSRF token.
-			route.Post(url, callMethod(page)).Name(pageName + ".methods").Limits(web.Limits{Body: maxMethodBody})
+			route.Post(url, p.callMethod(page)).Name(pageName + ".methods").Limits(web.Limits{
+				Body: maxMethodBody, Uploads: uploadLimits[page], Files: 1,
+			})
 
 			route.Get(url, func(r *web.Request) *web.Response {
-				methodsURL := url
-				if r.URL.RawQuery != "" {
-					methodsURL += "?" + r.URL.RawQuery
-				}
-				props, err := page.props(r, methodsURL)
+				props, err := page.props(p.withMemo(r, page), withQuery(r, url))
 				if err != nil {
 					return web.Fail(err)
 				}
@@ -175,6 +177,14 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 
 func (p *Panel) url(page *Page) string {
 	return strings.TrimSuffix(p.path, "/") + "/" + page.slug
+}
+
+func withQuery(request *web.Request, url string) string {
+	if request.URL.RawQuery != "" {
+		return url + "?" + request.URL.RawQuery
+	}
+
+	return url
 }
 
 type panelProps struct {
@@ -223,6 +233,8 @@ func requireJSON(r *web.Request) error {
 type methodRequest struct {
 	// Component is the component's absolute key, such as `settings.city`.
 	Component string `json:"component"`
+	// Form is the owning form's absolute key, if supplied.
+	Form string `json:"form"`
 	// Method is the name of the method.
 	Method string `json:"method"`
 	// Arguments are the method's named arguments.
@@ -239,8 +251,12 @@ type methodRequest struct {
 	// it.
 	Old map[string]any `json:"old"`
 
-	// Only a successful write changes how a later render failure is reported.
-	saved bool
+	parentValidated bool
+
+	// Follow only dispatched surfaces to the form that actually saved.
+	nested  *methodRequest
+	saved   bool
+	applied bool
 }
 
 // maxMethodBody is the largest body, in bytes, of a request that calls a
@@ -256,6 +272,7 @@ const maxNameBytes = 1024
 func (r *methodRequest) Rules() validation.Rules {
 	return validation.For(r,
 		rule.Field(&r.Component, rule.Required, maxBytes(maxNameBytes)),
+		rule.Field(&r.Form, maxBytes(maxNameBytes)),
 		rule.Field(&r.Method, rule.Required, maxBytes(maxNameBytes)),
 	)
 }
@@ -278,8 +295,12 @@ func (limit maxBytes) Validate(_ context.Context, field validation.Field) error 
 // callMethod runs a method of one of page's components, such as the search
 // of a select. A POST keeps the form's state, which may be sensitive, out of
 // URLs and logs. An unknown component or method is a 404.
-func callMethod(page *Page) web.Handler {
+func (p *Panel) callMethod(page *Page) web.Handler {
 	return func(r *web.Request) (result *web.Response) {
+		if operations, ok := r.Header["X-Filament-Upload"]; ok {
+			return page.handleUpload(p.withMemo(r, page), operations)
+		}
+
 		if err := requireJSON(r); err != nil {
 			return web.Fail(err)
 		}
@@ -295,9 +316,15 @@ func callMethod(page *Page) web.Handler {
 
 		// Even encoding the reloaded schema can fail. Never invite a retry of
 		// a successful write or return partially refreshed state.
-		if body.Method == submit {
+		if body.Method == submit || body.Method == "surface" || body.Method == "applySurface" {
 			defer func() {
-				if !body.saved {
+				depth := 0
+				request := &body
+				for request.nested != nil {
+					request = request.nested
+					depth++
+				}
+				if !request.saved && !request.applied {
 					return
 				}
 				var failure error
@@ -308,12 +335,16 @@ func callMethod(page *Page) web.Handler {
 				}
 				if failure != nil {
 					r.Report(web.Errorf(http.StatusInternalServerError, "filament: saved the form but could not reload it: %w", failure))
-					result = web.JSON(map[string]any{"result": nil, "savedWithoutReload": true})
+					response := map[string]any{"result": nil, "savedWithoutReload": true}
+					for range depth {
+						response = map[string]any{"result": response}
+					}
+					result = web.JSON(response)
 				}
 			}()
 		}
 
-		response, found, err := page.call(r, &body)
+		response, found, err := page.call(p.withMemo(r, page), &body)
 		if err != nil {
 			return web.Fail(err)
 		}

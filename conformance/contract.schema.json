@@ -50,6 +50,101 @@
             "additionalProperties": false,
             "description": "A link in the panel's navigation."
         },
+        "UploadFile": {
+            "type": "object",
+            "properties": {
+                "reference": {
+                    "type": "string",
+                    "description": "A temporary reference starting with `tmp:` or an application identifier."
+                },
+                "size": {
+                    "type": "integer",
+                    "description": "Bytes.",
+                    "minimum": 0
+                },
+                "mimeType": {
+                    "type": "string"
+                },
+                "thumbnailUrl": {
+                    "type": "string",
+                    "description": "An optional display image, never used for opening or editing."
+                },
+                "previewUrl": {
+                    "type": "string"
+                },
+                "openUrl": {
+                    "type": "string",
+                    "description": "Overrides the preview destination for Open, without changing the editor source."
+                },
+                "downloadUrl": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "reference",
+                "size",
+                "mimeType"
+            ],
+            "additionalProperties": false,
+            "description": "Authorized metadata returned by an upload endpoint, never a storage path."
+        },
+        "UploadDestination": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string"
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            },
+            "required": [
+                "url",
+                "headers"
+            ],
+            "additionalProperties": false,
+            "description": "A signed PUT destination for one file or one multipart upload part."
+        },
+        "MultipartUploadTicket": {
+            "type": "object",
+            "properties": {
+                "ticket": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "ticket"
+            ],
+            "additionalProperties": false,
+            "description": "An opaque handle for one S3 multipart upload."
+        },
+        "UploadTicket": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string"
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "ticket": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "headers",
+                "ticket",
+                "url"
+            ],
+            "additionalProperties": false,
+            "description": "Only the panel can exchange a whole-file upload ticket for a file."
+        },
         "ColumnCount": {
             "type": "integer",
             "description": "A column count or numeric span.",
@@ -184,7 +279,7 @@
                 },
                 "methodsUrl": {
                     "type": "string",
-                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any."
+                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
                 },
                 "schema": {
                     "type": "array",
@@ -239,6 +334,10 @@
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
                         "props": {
                             "$ref": "#/definitions/SectionProps"
                         },
@@ -249,10 +348,11 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
                         },
                         "schemaLayout": {
@@ -287,6 +387,10 @@
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
                         "props": {
                             "type": "object",
                             "properties": {
@@ -308,10 +412,11 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
                         },
                         "schemaLayout": {
@@ -346,6 +451,10 @@
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
                         "props": {
                             "$ref": "#/definitions/TextProps"
                         },
@@ -356,10 +465,399 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "button"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ActionProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "footer-action"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "type": "object",
+                            "properties": {
+                                "form": {
+                                    "type": "string"
+                                },
+                                "action": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "form",
+                                "action"
+                            ],
+                            "additionalProperties": false,
+                            "description": "A footer position for an action or group rendered against a local form."
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "action-group"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ActionGroupProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "text-entry"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/EntryProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "repeatable-entry"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/RepeatableEntryProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "repeatable-item"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "not": {}
+                            }
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "unordered-list"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/UnorderedListProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
                         },
                         "schemaLayout": {
@@ -394,6 +892,10 @@
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
                         "props": {
                             "$ref": "#/definitions/FormProps"
                         },
@@ -404,10 +906,11 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
                         },
                         "schemaLayout": {
@@ -442,6 +945,10 @@
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
                         "props": {
                             "$ref": "#/definitions/TextInputFieldProps"
                         },
@@ -452,10 +959,64 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "file-upload"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/FileUploadFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
                         },
                         "schemaLayout": {
@@ -490,6 +1051,10 @@
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
                         "props": {
                             "$ref": "#/definitions/SelectFieldProps"
                         },
@@ -500,10 +1065,64 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "collection-item"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/CollectionItemProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
                         },
                         "schemaLayout": {
@@ -538,6 +1157,10 @@
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
                         "props": {
                             "$ref": "#/definitions/RepeaterFieldProps"
                         },
@@ -548,10 +1171,11 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
                         },
                         "schemaLayout": {
@@ -586,6 +1210,10 @@
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
                         "props": {
                             "$ref": "#/definitions/RepeaterItemProps"
                         },
@@ -596,10 +1224,11 @@
                             },
                             "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/SchemaComponent"
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
                             }
                         },
                         "schemaLayout": {
@@ -616,7 +1245,15 @@
                     "additionalProperties": false
                 }
             ],
-            "description": "One component of a schema: its `type`, which selects the React component that renders it, that component's `props`, and any child components."
+            "description": "One component of a schema: its `type`, which selects the React component that renders it, that component's `props`, and any child components.",
+            "properties": {
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                }
+            }
         },
         "Expression": {
             "anyOf": [
@@ -629,6 +1266,23 @@
                     },
                     "required": [
                         "state"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "entryState": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                        }
+                    },
+                    "required": [
+                        "entryState"
                     ],
                     "additionalProperties": false
                 },
@@ -817,7 +1471,7 @@
                     "additionalProperties": false
                 }
             ],
-            "description": "An expression that both the server and the browser evaluate against a form's values, so a setting follows the user's changes without a request. Each is one operation:\n\n- `state`: the value of the field at this state path, absolute in the form,   or `null`.\n- `value`: a fixed value.\n- `eq`: whether two values are the same JSON, without converting types,   comparing numbers by value.\n- `in`: whether the first value, or one of its items when it's a list,   equals one of the items of the second.\n- `gt` and `lt`: whether the first value is a number greater or less than   the second, where text written as a decimal number, such as `\"-1.5\"`,   counts as one. Anything else is neither.\n- `filled`: whether the value isn't `null`, text of only whitespace, or an   empty list or object.\n- `not`, `all` and `any`: logic, where only `true` is true.\n- `if`: the second operation's value while the first is `true`, otherwise   the third's.\n- `switch`: the value of the first case whose value the subject equals, as   `eq` compares them, otherwise `otherwise`'s."
+            "description": "An expression that both the server and the browser evaluate against a form's values, so a setting follows the user's changes without a request. Each is one operation:\n\n- `state`: the value of the field at this state path, absolute in the form,   or `null`.\n- `entryState`: the first nonblank scalar from the source and default,   or `null` if neither supplies one.\n- `value`: a fixed value.\n- `eq`: whether two values are the same JSON, without converting types,   comparing numbers by value.\n- `in`: whether the first value, or one of its items when it's a list,   equals one of the items of the second.\n- `gt` and `lt`: whether the first value is a number greater or less than   the second, where text written as a decimal number, such as `\"-1.5\"`,   counts as one. Anything else is neither.\n- `filled`: whether the value isn't `null`, text of only whitespace, or an   empty list or object.\n- `not`, `all` and `any`: logic, where only `true` is true.\n- `if`: the second operation's value while the first is `true`, otherwise   the third's.\n- `switch`: the value of the first case whose value the subject equals, as   `eq` compares them, otherwise `otherwise`'s."
         },
         "FormValue": {
             "anyOf": [
@@ -903,6 +1557,173 @@
             ],
             "description": "A semantic HTML heading level."
         },
+        "ModalSurfaceDefinition": {
+            "type": "object",
+            "properties": {
+                "props": {
+                    "$ref": "#/definitions/ModalProps"
+                },
+                "expressions": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/Expression"
+                    }
+                },
+                "key": {
+                    "type": "string"
+                },
+                "applyForm": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "unsavedChangesAlert": {
+                    "type": "boolean"
+                },
+                "action": {
+                    "type": "boolean",
+                    "description": "The opening button has an operation to run on agreement."
+                },
+                "defaultFooter": {
+                    "type": "boolean"
+                },
+                "closeAfterSubmit": {
+                    "type": "boolean"
+                },
+                "content": {
+                    "$ref": "#/definitions/SurfaceContent"
+                }
+            },
+            "required": [
+                "applyForm",
+                "key",
+                "props",
+                "unsavedChangesAlert"
+            ],
+            "additionalProperties": false
+        },
+        "ModalProps": {
+            "type": "object",
+            "properties": {
+                "slideOver": {
+                    "type": "boolean"
+                },
+                "width": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl",
+                        "4xl",
+                        "full"
+                    ]
+                },
+                "alignment": {
+                    "$ref": "#/definitions/Alignment"
+                },
+                "slideOverPosition": {
+                    "type": "string",
+                    "enum": [
+                        "start",
+                        "end"
+                    ]
+                },
+                "stickyHeader": {
+                    "type": "boolean"
+                },
+                "stickyFooter": {
+                    "type": "boolean"
+                },
+                "closeButton": {
+                    "type": "boolean"
+                },
+                "closeByClickingAway": {
+                    "type": "boolean"
+                },
+                "closeByEscaping": {
+                    "type": "boolean"
+                },
+                "autofocus": {
+                    "type": "boolean"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "eyebrow": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "heading": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "submitActionLabel": {
+                    "type": "string"
+                },
+                "cancelActionLabel": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "heading",
+                "description",
+                "submitActionLabel",
+                "cancelActionLabel"
+            ],
+            "additionalProperties": false,
+            "description": "The presentation and default footer labels of a modal."
+        },
+        "Alignment": {
+            "type": "string",
+            "enum": [
+                "start",
+                "center",
+                "end"
+            ],
+            "description": "Position along the line in the current reading direction."
+        },
+        "SurfaceContent": {
+            "type": "object",
+            "properties": {
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "schemaLayout": {
+                    "$ref": "#/definitions/SchemaLayout"
+                },
+                "fill": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "$ref": "#/definitions/Expression"
+                        }
+                    },
+                    "description": "Opening-time browser-value overlays, by exact local form key and field state path."
+                }
+            },
+            "required": [
+                "schema"
+            ],
+            "additionalProperties": false,
+            "description": "Separately mounted content. Explicit forms own any editable state."
+        },
         "TextProps": {
             "type": "object",
             "properties": {
@@ -972,6 +1793,453 @@
             ],
             "description": "A schema text's font weight."
         },
+        "ActionProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "hiddenTrigger": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Register the dialog without rendering a control."
+                },
+                "arguments": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "outlined": {
+                    "type": "boolean"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badge": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "keyBindings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "extraAttributes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
+                },
+                "postToUrl": {
+                    "type": "boolean"
+                },
+                "resetFormAfterSubmit": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "On successful submission reset to the opening state, retaining these field paths."
+                },
+                "openFromUrl": {
+                    "type": "boolean",
+                    "description": "Allow opening this dialog via the action query parameter."
+                },
+                "successNotificationTitle": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "failureNotificationTitle": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "successRedirectUrl": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "actionName": {
+                    "type": "string",
+                    "description": "Local key for dialogs and actions whose own key contains a dot."
+                },
+                "modalLabel": {
+                    "type": "string",
+                    "enum": [
+                        "submit",
+                        "cancel"
+                    ]
+                },
+                "cancelParentActions": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "boolean",
+                            "const": true
+                        }
+                    ]
+                },
+                "cancelParentActionsOnClose": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "boolean",
+                            "const": true
+                        }
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "presentation": {
+                    "type": "string",
+                    "enum": [
+                        "button",
+                        "link",
+                        "icon"
+                    ]
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "action": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "component": {
+                                    "type": "string"
+                                },
+                                "method": {
+                                    "type": "string"
+                                },
+                                "arguments": {
+                                    "type": "object",
+                                    "additionalProperties": {}
+                                },
+                                "writing": {
+                                    "type": "boolean"
+                                },
+                                "repeaterOperation": {
+                                    "type": "string",
+                                    "enum": [
+                                        "add",
+                                        "addBetween",
+                                        "moveUp",
+                                        "moveDown",
+                                        "delete",
+                                        "duplicate"
+                                    ],
+                                    "description": "Only present while the configured control retains its default operation."
+                                }
+                            },
+                            "required": [
+                                "method",
+                                "writing"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "surface": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "requiresConfirmation": {
+                    "type": "boolean",
+                    "description": "Only simple operations may skip their confirmation. Input schemas always open."
+                },
+                "validateParentForm": {
+                    "type": "boolean",
+                    "description": "Validate the enclosing draft before opening as well as on execution."
+                },
+                "submit": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": [
+                                "boolean",
+                                "null"
+                            ],
+                            "enum": [
+                                true,
+                                null
+                            ]
+                        }
+                    ],
+                    "description": "A local form key, or true for the enclosing form, primary form or opening operation, in that order."
+                },
+                "close": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label"
+            ],
+            "additionalProperties": false,
+            "description": "A schema button, styled independently of whether it navigates or runs a method."
+        },
+        "ActionGroupProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "buttonGroup": {
+                    "type": "boolean"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label"
+            ],
+            "additionalProperties": false
+        },
+        "EntryProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "inlineLabel": {
+                    "type": "boolean"
+                },
+                "state": {
+                    "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                    ],
+                    "description": "Includes any default. Only null displays the placeholder."
+                },
+                "alignment": {
+                    "$ref": "#/definitions/Alignment"
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "alignment",
+                "hiddenLabel",
+                "inlineLabel",
+                "label",
+                "openUrlInNewTab",
+                "placeholder",
+                "state",
+                "tooltip",
+                "url"
+            ],
+            "additionalProperties": false,
+            "description": "A labelled read-only value. Entries have no field name or form state."
+        },
+        "RepeatableEntryProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "inlineLabel": {
+                    "type": "boolean"
+                },
+                "contained": {
+                    "type": "boolean"
+                },
+                "table": {
+                    "anyOf": [
+                        {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/TableColumn"
+                            }
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "One heading per immediate component in the item schema, including hidden cells."
+                }
+            },
+            "required": [
+                "contained",
+                "hiddenLabel",
+                "inlineLabel",
+                "label",
+                "placeholder",
+                "table"
+            ],
+            "additionalProperties": false,
+            "description": "A collection of keyed `repeatable-item` schemas, without the underlying records."
+        },
+        "TableColumn": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "required": {
+                    "type": "boolean",
+                    "description": "Marks the heading without changing field validation."
+                },
+                "hiddenHeaderLabel": {
+                    "type": "boolean"
+                },
+                "wrapHeader": {
+                    "type": "boolean"
+                },
+                "alignment": {
+                    "$ref": "#/definitions/Alignment"
+                },
+                "width": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "label",
+                "hiddenHeaderLabel",
+                "wrapHeader",
+                "alignment",
+                "width"
+            ],
+            "additionalProperties": false
+        },
+        "UnorderedListProps": {
+            "type": "object",
+            "properties": {
+                "size": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextSize"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The bullet size, independent of the content of each item."
+                }
+            },
+            "required": [
+                "size"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of an `unordered-list`. Each component in its `schema` is one item."
+        },
         "FormProps": {
             "type": "object",
             "properties": {
@@ -983,7 +2251,14 @@
                     "description": "Each field's initial value, by state path, such as `address.city`."
                 },
                 "submitActionLabel": {
-                    "type": "string"
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "localItems": {
+                    "$ref": "#/definitions/LocalItems",
+                    "description": "Absent when structural edits need a server render."
                 }
             },
             "required": [
@@ -992,6 +2267,61 @@
             ],
             "additionalProperties": false,
             "description": "The `props` of a `form` component. Its fields are in its `schema`."
+        },
+        "LocalItems": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "number",
+                    "description": "Maximum number of items across the form, including nested items."
+                },
+                "fields": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                            "limit": {
+                                "type": "number"
+                            },
+                            "mode": {
+                                "type": "string",
+                                "enum": [
+                                    "create",
+                                    "copy",
+                                    "existing",
+                                    "server"
+                                ],
+                                "description": "Most the browser can do: create from defaults, copy a row, move/remove existing rows, or just count them toward the limit."
+                            }
+                        },
+                        "required": [
+                            "limit",
+                            "mode"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "Absolute collection paths, with `__fi__` in place of each enclosing item key."
+                },
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "Hidden nodes retain the corresponding live subtree without templating it."
+                },
+                "state": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    }
+                }
+            },
+            "required": [
+                "limit",
+                "fields"
+            ],
+            "additionalProperties": false,
+            "description": "Local collection operations and reusable rows. Never part of submitted state."
         },
         "TextInputFieldProps": {
             "type": "object",
@@ -1163,6 +2493,303 @@
             "type": "integer",
             "minimum": 1
         },
+        "FileUploadFieldProps": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "direct": {
+                    "type": "boolean"
+                },
+                "acceptedMimeTypes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "mimeTypeMap": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "minBytes": {
+                    "type": "number"
+                },
+                "maxBytes": {
+                    "type": "number"
+                },
+                "chunkBytes": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/UploadChunkBytes"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "fetchFileInformation": {
+                    "type": "boolean"
+                },
+                "multiple": {
+                    "type": "boolean"
+                },
+                "minFiles": {
+                    "type": "number"
+                },
+                "maxFiles": {
+                    "type": "number"
+                },
+                "maxParallelUploads": {
+                    "type": "number"
+                },
+                "withFileNames": {
+                    "type": "boolean"
+                },
+                "appendFiles": {
+                    "type": "boolean"
+                },
+                "reorderable": {
+                    "type": "boolean"
+                },
+                "removable": {
+                    "type": "boolean"
+                },
+                "pasteable": {
+                    "type": "boolean"
+                },
+                "previewable": {
+                    "type": "boolean"
+                },
+                "openable": {
+                    "type": "boolean"
+                },
+                "downloadable": {
+                    "type": "boolean"
+                },
+                "layout": {
+                    "type": "string",
+                    "enum": [
+                        "list",
+                        "grid",
+                        "avatar"
+                    ]
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "uploadingMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "uploadFailedMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "image": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/FileUploadImage"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "acceptedMimeTypes",
+                "appendFiles",
+                "chunkBytes",
+                "direct",
+                "disabled",
+                "downloadable",
+                "fetchFileInformation",
+                "helperText",
+                "image",
+                "label",
+                "layout",
+                "live",
+                "maxBytes",
+                "maxFiles",
+                "maxParallelUploads",
+                "mimeTypeMap",
+                "minBytes",
+                "minFiles",
+                "multiple",
+                "name",
+                "openable",
+                "pasteable",
+                "placeholder",
+                "previewable",
+                "removable",
+                "reorderable",
+                "required",
+                "uploadFailedMessage",
+                "uploadingMessage",
+                "withFileNames"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `file-upload` component. Only references and optional display names enter form state."
+        },
+        "UploadChunkBytes": {
+            "type": "integer",
+            "description": "S3 multipart part size in bytes, only for direct uploads.",
+            "minimum": 5242880,
+            "maximum": 5368709120
+        },
+        "FileUploadImage": {
+            "type": "object",
+            "properties": {
+                "editor": {
+                    "type": "boolean"
+                },
+                "orientFromExif": {
+                    "type": "boolean",
+                    "description": "Apply EXIF orientation before cropping or resizing."
+                },
+                "importSvg": {
+                    "type": "boolean",
+                    "description": "Convert a local SVG to PNG in the editor before uploading."
+                },
+                "cropOnly": {
+                    "type": "boolean",
+                    "description": "Ask for a crop on a ratio mismatch without enabling the full editor."
+                },
+                "validateOnly": {
+                    "type": "boolean",
+                    "description": "Keep the original bytes and validate the stored image dimensions on submission."
+                },
+                "circle": {
+                    "type": "boolean"
+                },
+                "aspectRatio": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "aspectRatioOptions": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "resizeWidth": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "resizeHeight": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "resizeMode": {
+                    "type": "string",
+                    "enum": [
+                        "contain",
+                        "cover",
+                        "force"
+                    ]
+                },
+                "upscale": {
+                    "type": "boolean"
+                },
+                "viewportWidth": {
+                    "type": "number"
+                },
+                "viewportHeight": {
+                    "type": "number"
+                },
+                "fillColor": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "editor",
+                "orientFromExif",
+                "importSvg",
+                "cropOnly",
+                "validateOnly",
+                "circle",
+                "aspectRatio",
+                "aspectRatioOptions",
+                "resizeWidth",
+                "resizeHeight",
+                "resizeMode",
+                "upscale",
+                "viewportWidth",
+                "viewportHeight",
+                "fillColor"
+            ],
+            "additionalProperties": false,
+            "description": "Image transforms run before transfer. Ratios are width divided by height."
+        },
         "SelectFieldProps": {
             "type": "object",
             "properties": {
@@ -1269,6 +2896,35 @@
                     "type": "boolean",
                     "description": "Whether filtering `options` matches letter case instead of using the default language-aware search."
                 },
+                "minItems": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SelectItemCount"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The fewest values a multiple select accepts, or `null` for no minimum. The server checks the count on submit; a single select ignores it."
+                },
+                "maxItems": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SelectItemCount"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The most values a multiple select accepts, or `null` for no maximum. At the maximum, the options not chosen can't be chosen. The server checks the count on submit; a single select ignores it."
+                },
+                "maxItemsMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown in the list at `maxItems`, in which `:count` is the maximum."
+                },
                 "clearable": {
                     "type": "boolean",
                     "description": "Whether a single select has a button that returns it to nothing chosen. Clearing a required select still fails on submit."
@@ -1356,6 +3012,9 @@
                 "helperText",
                 "label",
                 "live",
+                "maxItems",
+                "maxItemsMessage",
+                "minItems",
                 "multiple",
                 "name",
                 "noOptionsMessage",
@@ -1408,6 +3067,10 @@
             "type": "integer",
             "minimum": 1
         },
+        "SelectItemCount": {
+            "type": "integer",
+            "minimum": 1
+        },
         "SelectPluralMessage": {
             "type": "object",
             "additionalProperties": false,
@@ -1435,6 +3098,19 @@
                 }
             },
             "description": "Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback."
+        },
+        "CollectionItemProps": {
+            "type": "object",
+            "properties": {
+                "item": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                }
+            },
+            "required": [
+                "item"
+            ],
+            "additionalProperties": {}
         },
         "RepeaterFieldProps": {
             "type": "object",
@@ -1493,7 +3169,8 @@
                     "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
                 },
                 "addActionLabel": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "An empty string uses “Add to” and the current expression-driven field label."
                 },
                 "addable": {
                     "type": "boolean",
@@ -1512,17 +3189,19 @@
                     "description": "The label of the buttons that add an item between two others."
                 },
                 "addActionAlignment": {
-                    "type": "string",
-                    "enum": [
-                        "start",
-                        "center",
-                        "end"
-                    ],
+                    "$ref": "#/definitions/Alignment",
                     "description": "Where the add button sits under the items."
                 },
                 "simple": {
                     "type": "boolean",
                     "description": "Whether each item holds one field, shown beside its actions where space allows, without its label."
+                },
+                "table": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TableColumn"
+                    },
+                    "description": "One heading per immediate component in the item schema, excluding the actions."
                 }
             },
             "required": [
@@ -1541,7 +3220,7 @@
                 "simple"
             ],
             "additionalProperties": false,
-            "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add` with `{}`, or `{ after }` to add an item right after another, `delete` and `duplicate` with `{ item }`, and `reorder` with `{ items }`, which holds every key once. The server checks whether each is allowed again, and changes nothing when it isn't."
+            "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add` with `{}`, or `{ after }` to add an item right after another, `delete` and `duplicate` with `{ item }`, and `reorder` with `{ items }`, which holds every key once. The server checks button permissions when handling these methods. Non-live repeaters can apply equivalent edits locally when the form supplies `localItems`."
         },
         "RepeaterItemProps": {
             "type": "object",
@@ -1560,9 +3239,6 @@
             "required": [
                 "item"
             ],
-            "additionalProperties": {
-                "description": "Custom collection fields may supply additional item props."
-            },
             "description": "The `props` of a `repeater-item` component: its key in its repeater, and whether the user can delete or duplicate it, which are allowed when left out. Record-backed items send `duplicable: false`."
         },
         "CustomSchemaComponent": {
@@ -1575,9 +3251,18 @@
                             "section",
                             "slot",
                             "text",
+                            "button",
+                            "footer-action",
+                            "action-group",
+                            "text-entry",
+                            "repeatable-entry",
+                            "repeatable-item",
+                            "unordered-list",
                             "form",
                             "text-input",
+                            "file-upload",
                             "select",
+                            "collection-item",
                             "repeater",
                             "repeater-item"
                         ]
@@ -1593,6 +3278,9 @@
                 "hiddenWhen": {
                     "$ref": "#/definitions/Expression"
                 },
+                "itemsFrom": {
+                    "type": "string"
+                },
                 "props": {
                     "type": "object",
                     "additionalProperties": {}
@@ -1607,6 +3295,12 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "surfaces": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ModalSurfaceDefinition"
                     }
                 },
                 "schemaLayout": {
@@ -1674,14 +3368,58 @@
                 "text": {
                     "$ref": "#/definitions/TextProps"
                 },
+                "button": {
+                    "$ref": "#/definitions/ActionProps"
+                },
+                "footer-action": {
+                    "type": "object",
+                    "properties": {
+                        "form": {
+                            "type": "string"
+                        },
+                        "action": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "form",
+                        "action"
+                    ],
+                    "additionalProperties": false,
+                    "description": "A footer position for an action or group rendered against a local form."
+                },
+                "action-group": {
+                    "$ref": "#/definitions/ActionGroupProps"
+                },
+                "text-entry": {
+                    "$ref": "#/definitions/EntryProps"
+                },
+                "repeatable-entry": {
+                    "$ref": "#/definitions/RepeatableEntryProps"
+                },
+                "repeatable-item": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "not": {}
+                    }
+                },
+                "unordered-list": {
+                    "$ref": "#/definitions/UnorderedListProps"
+                },
                 "form": {
                     "$ref": "#/definitions/FormProps"
                 },
                 "text-input": {
                     "$ref": "#/definitions/TextInputFieldProps"
                 },
+                "file-upload": {
+                    "$ref": "#/definitions/FileUploadFieldProps"
+                },
                 "select": {
                     "$ref": "#/definitions/SelectFieldProps"
+                },
+                "collection-item": {
+                    "$ref": "#/definitions/CollectionItemProps"
                 },
                 "repeater": {
                     "$ref": "#/definitions/RepeaterFieldProps"
@@ -1694,14 +3432,40 @@
                 "section",
                 "slot",
                 "text",
+                "button",
+                "footer-action",
+                "action-group",
+                "text-entry",
+                "repeatable-entry",
+                "repeatable-item",
+                "unordered-list",
                 "form",
                 "text-input",
+                "file-upload",
                 "select",
+                "collection-item",
                 "repeater",
                 "repeater-item"
             ],
             "additionalProperties": false,
             "description": "Each built-in schema component `type` that Filament backends send, and the `props` of the React component that renders it. Custom components register their own with `registerComponents()`."
+        },
+        "ActionReplacement": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "arguments": {
+                    "type": "object",
+                    "additionalProperties": {}
+                }
+            },
+            "required": [
+                "action"
+            ],
+            "additionalProperties": false,
+            "description": "A successful action can open a sibling dialog with fresh opening arguments."
         },
         "DisclosureProps": {
             "type": "object",
@@ -1724,6 +3488,137 @@
             },
             "additionalProperties": false,
             "description": "Shared disclosure configuration for mounted, presentation-only collapsing."
+        },
+        "SurfaceResponse": {
+            "type": "object",
+            "properties": {
+                "result": {},
+                "outcome": {
+                    "type": "string",
+                    "enum": [
+                        "halt",
+                        "cancel"
+                    ]
+                },
+                "replacement": {
+                    "$ref": "#/definitions/ActionReplacement"
+                },
+                "state": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "The values the hooks changed in the form."
+                },
+                "errors": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "Validation messages by state path, from a form's `submit` that didn't save."
+                },
+                "formErrors": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Validation messages that cannot be assigned to a specific field."
+                },
+                "savedWithoutReload": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "The write succeeded, but the form couldn't reload. Stop further writes."
+                },
+                "submitted": {
+                    "type": "object",
+                    "properties": {
+                        "state": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/FormValue"
+                            }
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        }
+                    },
+                    "required": [
+                        "state",
+                        "schema"
+                    ],
+                    "additionalProperties": false,
+                    "description": "From a form's `submit` that succeeded: its values and components as they load again."
+                },
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "The form's components, rendered again after the request changed fields."
+                },
+                "nodes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "Only some of the form's components, rendered again, by key."
+                },
+                "surfaces": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ModalSurfaceDefinition"
+                    },
+                    "description": "Replaces this form's own surface definitions on a processed write; omission means empty."
+                },
+                "completion": {
+                    "type": "object",
+                    "properties": {
+                        "close": {
+                            "type": "boolean"
+                        }
+                    },
+                    "required": [
+                        "close"
+                    ],
+                    "additionalProperties": false
+                }
+            },
+            "additionalProperties": false,
+            "required": [
+                "result"
+            ],
+            "description": "Application results and successful UI completion have separate meanings."
+        },
+        "EntryLabelProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "inlineLabel": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label",
+                "placeholder",
+                "hiddenLabel",
+                "inlineLabel"
+            ],
+            "additionalProperties": false,
+            "description": "The label and empty state shared by scalar and collection entries."
         },
         "FieldProps": {
             "type": "object",
@@ -1797,6 +3692,16 @@
             "type": "object",
             "properties": {
                 "result": {},
+                "outcome": {
+                    "type": "string",
+                    "enum": [
+                        "halt",
+                        "cancel"
+                    ]
+                },
+                "replacement": {
+                    "$ref": "#/definitions/ActionReplacement"
+                },
                 "state": {
                     "type": "object",
                     "additionalProperties": {
@@ -1859,13 +3764,20 @@
                         "$ref": "#/definitions/SchemaComponent"
                     },
                     "description": "Only some of the form's components, rendered again, by key."
+                },
+                "surfaces": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ModalSurfaceDefinition"
+                    },
+                    "description": "Replaces this form's own surface definitions on a processed write; omission means empty."
                 }
             },
             "required": [
                 "result"
             ],
             "additionalProperties": false,
-            "description": "What the server sends back from a component's method: only its `result`, except from a form's `afterStateUpdated` and `submit`."
+            "description": "The application result is independent of form updates and action transitions."
         }
     }
 }

@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Relationship};
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 use filament::{Context, Page, Panel};
 use laravel::model::UpdateBuilder;
 use laravel::testing::prelude::*;

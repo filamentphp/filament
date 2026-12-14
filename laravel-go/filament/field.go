@@ -3,14 +3,10 @@ package filament
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"go.laravel.com/validation"
 )
@@ -74,29 +70,39 @@ type Field interface {
 	// from the browser, or "" when it's valid. By default, a required field
 	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
 	ValidateState(ctx *Context, value any, field ResolvedField) (string, error)
+	// ValidatesProtectedState opts into checking even a submitted value
+	// restored from the server, for example a reference whose access can expire.
+	ValidatesProtectedState() bool
 	// Problems returns what's wrong with the field's setup, each as a
 	// sentence about it, which the panel's startup check reports. None by
 	// default.
 	Problems() []string
 	// ItemSchema returns the presentation schema setting inside each item,
-	// for a field whose value is a list of items, such as a [Repeater], or
+	// for a field whose value is a list of items, such as a repeater, or
 	// nil, as by default. A non-nil empty schema still holds a collection.
 	// Filament snapshots its configuration when resolving the tree, without
 	// cloning its components. The form then holds its value as [Items], fills
 	// them from a list or a map, sends the browser the item keys in order at
 	// the field's state path and each item's values under
-	// `<state path>.<item key>`, renders a `repeater-item` node for each, and
+	// `<state path>.<item key>`, renders an item node for each, and
 	// submits them as a list; BrowserState, DefaultState and SubmittedState
 	// aren't called. A callback resolves inside each item with its subject
 	// and current values, and is skipped during startup checks.
 	ItemSchema() *Prop[*Schema]
 	// SimpleItem returns the name of the one field each item holds, for a
 	// field with an ItemSchema whose value is a flat list of that field's
-	// values, such as a simple [Repeater], or "" for a list of maps, as by
+	// values, such as a simple repeater, or "" for a list of maps, as by
 	// default. The form fills each item from one value, holding it under this
 	// name, and submits each item as its value.
 	SimpleItem() string
-	// ItemProps returns the props of one item's `repeater-item` node besides
+	// ItemType selects the renderer for each item, `collection-item` by default.
+	ItemType() string
+	// ShouldRenderWithItem requests the whole field when a partial render
+	// targets an item, for example to refresh shared headings with its cells.
+	// An enclosing schema callback can replace the field, so in that case
+	// Filament always renders it with the item.
+	ShouldRenderWithItem() bool
+	// ItemProps returns the props of one item's node besides
 	// its `item` key, for a field with an ItemSchema, as a map whose [Prop]
 	// values the browser follows as Props' do. ctx is inside the item, so
 	// ctx.Get("status") reads its fields. None by default.
@@ -108,9 +114,9 @@ type Field interface {
 	base() *fieldSettings
 }
 
-// DefaultMaxItems is the most items a field with items holds from a request,
-// unless [FieldBase.MaxItems] sets another.
-const DefaultMaxItems = 100
+// DefaultItemLimit is the most items a field with items holds from a request,
+// unless [FieldBase.ItemLimit] sets another.
+const DefaultItemLimit = 100
 
 // Live is how a live field sends its changes, which Live takes:
 // as the user types, debounced by the field, as Live does; when the user
@@ -202,6 +208,8 @@ func (r ResolvedField) RequiredError(value any) string {
 // fieldSettings is what every field has, whatever its type, which
 // [FieldBase]'s setters set.
 type fieldSettings struct {
+	surfaces          surfaceSet
+	buttons           collectionButtons
 	kind              string
 	name              string
 	key               string
@@ -225,8 +233,8 @@ type fieldSettings struct {
 	live              Prop[*Live]
 	rendersOnlyItself Prop[bool]
 	rendersOnlyKeys   Prop[[]string]
-	maxItems          Prop[int]
-	maxItemsSet       bool
+	itemLimit         Prop[int]
+	itemLimitSet      bool
 	subject           subjectSetting
 	attribute         string
 	relationship      *relationshipSetting
@@ -234,7 +242,7 @@ type fieldSettings struct {
 
 // FieldBase holds what every field has, whatever its type, and the setters
 // for it. Each field embeds it with itself as Self, so the setters return the
-// field and chain with its own: NewTextInput("title").Label("Title").Email().
+// field and chain with its own: forms.NewTextInput("title").Label("Title").Email().
 // It gives the field the defaults of [Field]'s methods.
 type FieldBase[Self any] struct {
 	fieldSettings
@@ -246,11 +254,17 @@ type FieldBase[Self any] struct {
 // type is kind, such as "rating", for the form value name. Until Label
 // sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
-	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), maxItems: fixed(DefaultMaxItems)}}
+	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), itemLimit: fixed(DefaultItemLimit)}}
 }
 
-// Subject replaces the inherited model and record for this field and its
-// item schema. Passing nil explicitly makes the scope data-only.
+// Surface registers separately mounted content, or removes it with nil.
+func (f *FieldBase[Self]) Surface(name string, modal Surface) Self {
+	f.surfaces.set(name, modal)
+	return f.self
+}
+
+// Subject replaces the inherited subject for this field and its item schema.
+// Pass nil to clear it.
 func (f *FieldBase[Self]) Subject(subject *Subject) Self {
 	f.subject = subjectSetting{set: true, value: subject}
 
@@ -305,6 +319,9 @@ func (f *FieldBase[Self]) Label[V string | func(ctx *Context) (string, error) | 
 
 	return f.self
 }
+
+// HasLabelExpression reports whether the browser can change the field's label.
+func (f *FieldBase[Self]) HasLabelExpression() bool { return f.label.expr != nil }
 
 // HelperText sets the text shown under the field, as Label takes
 // it. An empty text shows none.
@@ -362,10 +379,14 @@ func (f *FieldBase[Self]) FillUsing(fillUsing func(ctx *Context, value any) (any
 	return f.self
 }
 
+// HasFillUsing reports whether the application transforms the default before browser conversion.
+func (f *FieldBase[Self]) HasFillUsing() bool { return f.fillUsing != nil }
+
 // SubmitUsing transforms the field's value before the submit
 // handler receives it, such as to hash a password. submitUsing receives
-// the valid value and returns the value to submit. It runs only when the form
-// saves, after validation. Calling it again replaces the callback.
+// the valid value and returns the value to submit. It also runs when an
+// action validates the parent without saving, so avoid side effects.
+// Calling it again replaces the callback.
 func (f *FieldBase[Self]) SubmitUsing(submitUsing func(ctx *Context, value any) (any, error)) Self {
 	f.submitUsing = submitUsing
 
@@ -389,8 +410,9 @@ func (f *FieldBase[Self]) Submitted[V bool | func(ctx *Context) (bool, error) | 
 // see its error, so keep it valid with hooks. Hidden by a fixed value or a
 // callback, by itself or with a component around it, the browser never
 // shows it, so it submits its initial value, its filled value or its
-// default, whatever the browser sends, without validation. Inside a field
-// with items, such as a repeater, that opts in, every field opts in.
+// default. Only fields that opt into [Field.ValidatesProtectedState] check
+// that value. Inside a field with items, such as a repeater, that opts in,
+// every field opts in.
 func (f *FieldBase[Self]) SubmittedWhenHidden[V bool | func(ctx *Context) (bool, error) | Expression[bool]](submitted V) Self {
 	f.submittedHidden = NewProp[bool](submitted)
 
@@ -400,9 +422,9 @@ func (f *FieldBase[Self]) SubmittedWhenHidden[V bool | func(ctx *Context) (bool,
 // SubmittedWhenDisabled sets whether the field submits while it's disabled,
 // by itself or with a component around it, which leaves it out otherwise,
 // as Required takes it. The user can't change it, so it submits the value
-// the server holds for it, its filled value or its default, whatever the
-// browser sends, without validation. Inside a field with items, such as a
-// repeater, that opts in, every field opts in.
+// the server holds for it, its filled value or its default. Only fields
+// that opt into [Field.ValidatesProtectedState] check that value. Inside
+// a field with items, such as a repeater, that opts in, every field opts in.
 func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (bool, error) | Expression[bool]](submitted V) Self {
 	f.submittedDisabled = NewProp[bool](submitted)
 
@@ -452,7 +474,7 @@ func (f *FieldBase[Self]) ValidationAttribute[V string | func(ctx *Context) (str
 // ValidationMessages replaces the messages of the field's built-in checks, by
 // the name of the constraint, after the Laravel rule it mirrors: "required",
 // a text input's "string", "max_length", "email", "url" and "tel", a
-// select's "in" and "max_items", and "list" for a field with items, such as
+// select's "in", "min_items" and "max_items", and "list" for a field with items, such as
 // a repeater, whose value isn't a list. A custom field names its own with
 // [ResolvedField.ValidationMessage]. Each `:attribute` becomes the field's
 // name, as [ResolvedField.ValidationLabel] gives it. An empty message, or one
@@ -604,6 +626,9 @@ func (f *FieldBase[Self]) ValidateState(_ *Context, value any, field ResolvedFie
 	return field.RequiredError(value), nil
 }
 
+// ValidatesProtectedState skips validation of restored server values by default.
+func (f *FieldBase[Self]) ValidatesProtectedState() bool { return false }
+
 // Problems returns none, as fields do by default.
 func (f *FieldBase[Self]) Problems() []string { return nil }
 
@@ -612,6 +637,12 @@ func (f *FieldBase[Self]) ItemSchema() *Prop[*Schema] { return nil }
 
 // SimpleItem returns "": by default a field's items are maps of their values.
 func (f *FieldBase[Self]) SimpleItem() string { return "" }
+
+// ItemType selects the default collection item renderer.
+func (f *FieldBase[Self]) ItemType() string { return "collection-item" }
+
+// ShouldRenderWithItem allows partial renders of individual items by default.
+func (f *FieldBase[Self]) ShouldRenderWithItem() bool { return false }
 
 // ItemProps returns no props for a field's items, as fields do by default.
 func (f *FieldBase[Self]) ItemProps(*Context) (map[string]any, error) { return nil, nil }
@@ -625,8 +656,8 @@ func (f *FieldBase[Self]) ItemIdentity() string {
 	return ""
 }
 
-// MaxItems sets the most items a field with an ItemSchema, such as a
-// [Repeater], holds, [DefaultMaxItems] until it's set: an int, or a callback
+// ItemLimit sets the most items a field with an ItemSchema, such as a
+// repeater, holds, [DefaultItemLimit] until it's set: an int, or a callback
 // that works it out from ctx each time it's needed. The callback gets the
 // request but no form state, since the limit applies while the browser's
 // values are read. The user can't add or duplicate items past it, and a
@@ -634,9 +665,9 @@ func (f *FieldBase[Self]) ItemIdentity() string {
 // sends and each item's components resolve for every request. Keep it as
 // low as the form needs. The panel's startup check reports it on a field
 // without items.
-func (f *FieldBase[Self]) MaxItems[V int | func(ctx *Context) (int, error)](maxItems V) Self {
-	f.maxItems = NewProp[int](maxItems)
-	f.maxItemsSet = true
+func (f *FieldBase[Self]) ItemLimit[V int | func(ctx *Context) (int, error)](itemLimit V) Self {
+	f.itemLimit = NewProp[int](itemLimit)
+	f.itemLimitSet = true
 
 	return f.self
 }
@@ -658,7 +689,26 @@ func (f *fieldSettings) isHidden(ctx context.Context, state *FormState) (bool, e
 		return true, nil
 	}
 
+	return f.ownHidden(ctx, state)
+}
+
+func (f *fieldSettings) ownHidden(ctx context.Context, state *FormState) (bool, error) {
+	// Visibility determines which fields a state preview can read. Match the
+	// initial tree walk even when rendering or submitting a resolved field.
+	if f.hidden.using != nil {
+		here := newContext(ctx, state)
+		here.where.tree = nil
+
+		return f.hidden.using(here)
+	}
+
 	return f.hidden.resolve(ctx, state)
+}
+
+func (f *fieldSettings) maySubmitWhenHidden() bool {
+	submit, fixed := f.submittedHidden.Value()
+
+	return !fixed || submit
 }
 
 func (f *fieldSettings) applySubmitUsing(ctx *Context, value any) (any, error) {
@@ -851,72 +901,8 @@ func (f *formField) validate(ctx context.Context, value any, state *FormState, r
 		}
 	}
 
-	return f.ValidateState(newContext(ctx, state), value, resolved)
-}
+	here := newContext(ctx, state)
+	here.where.validatingHidden = resolved.hidden
 
-// textOf returns a filled number or bool as the
-// text the frontend sends for it, and any other value as it is.
-func textOf(value any) any {
-	switch value := value.(type) {
-	case json.Number:
-		return value.String()
-	case bool:
-		return strconv.FormatBool(value)
-	}
-
-	return value
-}
-
-// defaultLabel returns the label of a field named name: the part after the
-// last `.`, converted from camelCase to kebab-case, with `-` and `_` replaced
-// by spaces and the first letter uppercased. So `owner_id` becomes "Owner id",
-// and `siteName` "Site name".
-func defaultLabel(name string) string {
-	if index := strings.LastIndex(name, "."); index >= 0 {
-		name = name[index+1:]
-	}
-
-	// Like Laravel's `Str::kebab()`, which uppercases the first letter of
-	// each word, removes whitespace, and puts a `-` before each uppercase
-	// letter that follows another character.
-	var words strings.Builder
-	for _, word := range strings.Fields(name) {
-		first, size := utf8.DecodeRuneInString(word)
-		words.WriteRune(unicode.ToUpper(first))
-		words.WriteString(word[size:])
-	}
-
-	var kebab strings.Builder
-	for index, character := range words.String() {
-		if index > 0 && character >= 'A' && character <= 'Z' {
-			kebab.WriteByte('-')
-		}
-
-		kebab.WriteRune(unicode.ToLower(character))
-	}
-
-	label := strings.NewReplacer("-", " ", "_", " ").Replace(kebab.String())
-
-	return changeFirst(label, unicode.ToUpper)
-}
-
-// validationLabel returns how validation messages name a field labelled label: the
-// label with its first letter lowercased, unless the second is uppercase too, so an
-// acronym such as "URL" or "VAT number" keeps its case.
-func validationLabel(label string) string {
-	_, size := utf8.DecodeRuneInString(label)
-	if second, _ := utf8.DecodeRuneInString(label[size:]); unicode.IsUpper(second) || unicode.Is(unicode.Other_Uppercase, second) {
-		return label
-	}
-
-	return changeFirst(label, unicode.ToLower)
-}
-
-func changeFirst(text string, change func(rune) rune) string {
-	first, size := utf8.DecodeRuneInString(text)
-	if size == 0 {
-		return text
-	}
-
-	return string(change(first)) + text[size:]
+	return f.ValidateState(here, value, resolved)
 }

@@ -146,6 +146,8 @@ Load Inter separately. For component-only imports, keep your application's body 
 
 Caption, body, title, large text, extra-large text and heading sizes default to Tailwind's `--text-xs`, `--text-sm`, `--text-base`, `--text-lg`, `--text-xl` and `--text-2xl` respectively. Tight body shares the body size; the brand shares the large text size. Line heights remain lengths in `rem`: body defaults to `1.5rem` (24px at a 16px root), tight body to `1.25rem` (20px). They don't follow Tailwind's paired unitless line-height ratios. Set length-valued line-height roles explicitly when your font or size changes need different proportions.
 
+[Unordered lists](pages-and-schemas#rendering-unordered-lists) use the caption, body, title, large and extra-large font sizes for `xs`, `sm`, `md`, `lg` and `xl` bullets respectively. The indentation follows the bullet size. Each item's content keeps its own typography.
+
 `--font-weight-normal`, `--font-weight-medium` and `--font-weight-semibold` control normal text, labels/buttons and emphasized text respectively. Text configured with `bold` follows `--font-weight-bold`, falling back to `700`. `--fi-letter-spacing-body` controls normal text tracking, `--fi-letter-spacing-title` section headings and the brand, and `--fi-letter-spacing-heading` page headings.
 
 ### Setting density, shape and elevation
@@ -159,7 +161,8 @@ Caption, body, title, large text, extra-large text and heading sizes default to 
 | `--fi-field-gap`, `--fi-schema-gap`, `--fi-section-padding`, `--fi-group-spacing`, `--fi-action-gap`, `--fi-page-padding` | Spacing for fields, schemas, sections, repeater items, actions and pages, scaled by layout density. |
 | `--fi-content-width`, `--fi-select-max-height` | Maximum panel content width, following `--container-7xl` with an `80rem` fallback, and select popup height, defaulting to `15rem`. The popup also respects UI SDK's available viewport height. Neither scales with density. |
 | `--fi-corner-radius` | Shared rounding baseline, following `--radius-md` with a `0.375rem` fallback. Inputs, buttons, navigation tracks and dropdown overlays share this shape. |
-| `--fi-surface-radius`, `--fi-overlay-radius`, `--fi-modal-radius` | Corner radii for cards and repeater items, dropdowns and modals. The modal role is reserved for future components. |
+| `--fi-surface-radius`, `--fi-overlay-radius`, `--fi-modal-radius` | Corner radii for cards and repeater items, dropdowns and modals. |
+| `--fi-backdrop-bg` | The dimmed background behind a modal. |
 | `--fi-option-radius`, `--fi-small-radius` | Options default to the overlay radius minus list padding, clamped at zero. The small radius is half the baseline, shared by badges and embedded clear/remove buttons. |
 | `--fi-control-shadow`, `--fi-surface-shadow`, `--fi-raised-shadow`, `--fi-overlay-shadow`, `--fi-modal-shadow` | Five elevation roles, with dark-mode highlights designed separately. Raised items sit inside recessed tracks; overlays float above content. The modal role is reserved for modal components. Use `0 0 0 0 transparent` for flat surfaces so composed focus halos remain valid; `none` can't appear in a comma-separated shadow list. |
 | `--fi-button-edge-shadow` | The solid button's inset top highlight and darker inner edge, separate from its elevation. |
@@ -310,9 +313,11 @@ The `--fi-` variables name the surfaces and foregrounds that change in dark mode
 Each part of a component has a semantic `fi-` class that you may style in your theme. Names follow the component and part they describe:
 
 - The panel: `.fi-layout`, `.fi-topbar`, `.fi-logo`, `.fi-topbar-item`, `.fi-topbar-item-btn`, `.fi-topbar-item-label`, `.fi-main` and `.fi-header-heading`. The current page's navigation item also has `.fi-active`.
+- Schemas: `.fi-sc`, `.fi-sc-item`, `.fi-sc-text` and `.fi-sc-unordered-list`.
 - Sections: `.fi-section`, `.fi-section-header`, `.fi-section-header-heading`, `.fi-section-header-description` and `.fi-section-content`.
 - Fields: `.fi-fo-field`, `.fi-fo-field-label`, `.fi-fo-field-wrp-helper-text`, `.fi-fo-field-wrp-error-message`, `.fi-input-wrp`, `.fi-input`, `.fi-input-wrp-prefix` and `.fi-input-wrp-suffix`.
 - Repeaters: `.fi-fo-repeater`, `.fi-fo-repeater-items`, `.fi-fo-repeater-item` and `.fi-fo-repeater-item-actions`.
+- Entries: `.fi-entry`, `.fi-entry-label`, `.fi-entry-content`, `.fi-entry-value`, `.fi-repeatable` and `.fi-repeatable-table`.
 
 Style a component's state, such as whether it's open or checked, from the `data-*` attributes it sets, not from classes. For example, a [custom field](custom-components#writing-a-custom-field) may set `data-required` on its label.
 

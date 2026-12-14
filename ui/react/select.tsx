@@ -77,6 +77,10 @@ export interface SelectProps {
     optionsLimit?: number | null
     /** Whether filtering `options` matches letter case instead of using the default language-aware search. */
     caseSensitiveSearch?: boolean
+    /** With `multiple`, how many options can be chosen. Once reached, the others can't be. */
+    maxItems?: number | null
+    /** Shown once `maxItems` options are chosen, with `:count` for `maxItems`. */
+    maxItemsMessage?: string | null
     placeholder?: string
     helperText?: string
     /** The validation message from the server. */
@@ -124,6 +128,8 @@ export function Select({
     searchDebounce = 300,
     optionsLimit,
     caseSensitiveSearch = false,
+    maxItems,
+    maxItemsMessage,
     placeholder,
     helperText,
     error,
@@ -163,12 +169,16 @@ export function Select({
     }, [remoteQuery])
     // Remembers the labels of options the user chose, which a new search may not include.
     const [chosenLabels, setChosenLabels] = useState<Record<string, string>>({})
-    // Whether an uncontrolled multiple select has chosen values, to hide the placeholder.
-    const [hasDefaultChoices, setHasDefaultChoices] = useState(
-        Boolean(toList(defaultValue)?.length),
+    // How many values an uncontrolled multiple select holds, to hide the placeholder.
+    const [defaultChoiceCount, setDefaultChoiceCount] = useState(
+        toList(defaultValue)?.length ?? 0,
     )
-    const hasChoices =
-        value === undefined ? hasDefaultChoices : Boolean(toList(value)?.length)
+    const choiceCount =
+        value === undefined ? defaultChoiceCount : (toList(value)?.length ?? 0)
+    const maxSelected =
+        maxItems != null && Number.isInteger(maxItems) && maxItems > 0
+            ? maxItems
+            : undefined
     // A multiple select always filters as the user types in it.
     const filterable = searchable || multiple || search !== undefined
     const options = distinctOptions(initialOptions)
@@ -203,7 +213,7 @@ export function Select({
         onValueChange: (next: string | string[] | null) => {
             const chosen = [next ?? []].flat()
 
-            setHasDefaultChoices(chosen.length > 0)
+            setDefaultChoiceCount(chosen.length)
             setChosenLabels((current) => ({
                 ...current,
                 ...Object.fromEntries(
@@ -282,6 +292,7 @@ export function Select({
                 <Combobox<string, true>
                     {...root}
                     multiple
+                    maxSelected={maxSelected}
                     value={toList(value)}
                     defaultValue={toList(defaultValue)}
                 >
@@ -327,7 +338,9 @@ export function Select({
                         <ComboboxInput
                             id={id}
                             className="fi-input"
-                            placeholder={hasChoices ? undefined : placeholder}
+                            placeholder={
+                                choiceCount > 0 ? undefined : placeholder
+                            }
                         />
                     </ComboboxChips>
                     <ComboboxContent className="fi-dropdown-panel">
@@ -352,6 +365,25 @@ export function Select({
                             }
                         </ComboboxList>
                         {messages(ComboboxEmpty, ComboboxStatus)}
+                        <ComboboxValue>
+                            {(state) => (
+                                <p
+                                    className="fi-select-input-max-items-message"
+                                    role="status"
+                                >
+                                    {maxSelected !== undefined &&
+                                    (state.value as string[]).length >=
+                                        maxSelected
+                                        ? (
+                                              maxItemsMessage ||
+                                              'Only :count can be selected.'
+                                          ).replaceAll(':count', () =>
+                                              String(maxSelected),
+                                          )
+                                        : null}
+                                </p>
+                            )}
+                        </ComboboxValue>
                     </ComboboxContent>
                 </Combobox>
             ) : (

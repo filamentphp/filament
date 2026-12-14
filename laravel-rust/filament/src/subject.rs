@@ -10,11 +10,11 @@ use crate::Context;
 use crate::forms::CallbackFuture;
 use crate::tree::lock;
 
-type Instance = Arc<dyn Any + Send + Sync>;
+pub(crate) type Instance = Arc<dyn Any + Send + Sync>;
 type Resolver = Arc<dyn Fn(Context) -> CallbackFuture<Option<Instance>> + Send + Sync>;
 
-/// A trusted type and optional object shared by forms, layout components and custom fields.
-/// Subject neither fills fields nor persists their state.
+/// A trusted type and optional object shared by schemas and components. Entries read
+/// a [`Value`] subject by name. A subject neither fills fields nor persists their state.
 #[derive(Clone)]
 pub struct Subject(Arc<Configuration>);
 
@@ -110,10 +110,9 @@ impl Subject {
                 _ => false,
             };
             if same
-                && (self.0.resolve.is_none()
-                    || parent_same
-                        && kept.parent_version == parent_version
-                        && kept.container == context.container())
+                && parent_same
+                && kept.container == context.container()
+                && (self.0.resolve.is_none() || kept.parent_version == parent_version)
             {
                 // Explicit replacements survive state changes. Resolvers can depend on item order.
                 if self.0.resolve.is_none()
@@ -160,6 +159,20 @@ impl Subject {
         );
 
         Ok(context.with_subject(Some(scope)))
+    }
+}
+
+impl From<Value> for Subject {
+    fn from(value: Value) -> Self {
+        let instance: Instance = Arc::new(value);
+        Self(Arc::new(Configuration {
+            subject_type: Some(TypeId::of::<Value>()),
+            resolver_type: Some(TypeId::of::<Value>()),
+            resolve: Some(Arc::new(move |_| {
+                let instance = Arc::clone(&instance);
+                Box::pin(async move { Ok(Some(instance)) })
+            })),
+        }))
     }
 }
 
@@ -228,10 +241,17 @@ pub(crate) type Replacement = Arc<Pending>;
 impl Context {
     #[cfg(feature = "database")]
     pub(crate) fn for_record<M: Send + Sync + 'static>(&self, instance: Option<M>) -> Self {
+        self.for_instance(
+            TypeId::of::<M>(),
+            instance.map(|instance| Arc::new(instance) as Instance),
+        )
+    }
+
+    pub(crate) fn for_instance(&self, subject_type: TypeId, value: Option<Instance>) -> Self {
         self.with_subject(Some(Arc::new(Scope {
-            subject_type: TypeId::of::<M>(),
+            subject_type,
             instance: Mutex::new(InstanceState {
-                value: instance.map(|instance| Arc::new(instance) as Instance),
+                value,
                 ..InstanceState::default()
             }),
             parent: self.subject.clone(),

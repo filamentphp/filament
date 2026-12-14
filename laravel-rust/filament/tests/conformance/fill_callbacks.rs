@@ -1,5 +1,5 @@
 use filament::forms::{Form, Repeater, TextInput};
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 use filament::{Context, Page};
 use laravel::validation::InvalidInput;
 use serde_json::{Value, json};

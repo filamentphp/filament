@@ -1,5 +1,5 @@
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
-use filament::schema::{Component, CustomComponent, Section, Text};
+use filament::schemas::{Component, CustomComponent, Section, Text};
 use filament::{Context, Page, Subject};
 use laravel::model::model;
 use laravel::validation::InvalidInput;
@@ -236,7 +236,7 @@ fn methods(subject: Subject) -> Form {
 }
 
 fn nested(subject: Subject) -> Form {
-    Form::new("nested").max_items(1).schema([
+    Form::new("nested").item_limit(1).schema([
         Component::from(TextInput::new("headline")),
         Section::new("Parent")
             .key("parent")

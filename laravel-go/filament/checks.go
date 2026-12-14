@@ -3,16 +3,20 @@ package filament
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+
+	"go.laravel.com/config"
 )
 
 // check returns every reason the panel can't work as configured, joined in
 // the order they're defined, or nil when it can. Each problem is listed once,
 // however many times it repeats. laravel-go names the package in front of the
 // error, so the problems don't.
-func (p *Panel) check() error {
+func (p *Panel) check(filesystems config.Filesystems) (map[*Page]int64, error) {
 	var problems []error
+	uploadLimits := map[*Page]int64{}
 
 	listed := map[string]bool{}
 	list := func(found ...error) {
@@ -33,15 +37,34 @@ func (p *Panel) check() error {
 			list(pageAt.problem("another page in the panel has the same slug"))
 		}
 
-		pageProblems, err := page.check(pageAt)
+		resolved, err := resolveTree(page.schema, nil, resolveMode{})
 		if err != nil {
-			return err
+			return nil, err
+		}
+		pageProblems, err := resolved.check(pageAt)
+		if err != nil {
+			return nil, err
 		}
 
 		list(pageProblems...)
+		for index := range resolved.entries {
+			entry := &resolved.entries[index]
+			if entry.dynamic {
+				// A callback's policies aren't known before Laravel reads the body.
+				// Allow its default multipart size, still checking the selected policy.
+				uploadLimits[page] = max(uploadLimits[page], 16<<20)
+			}
+			if upload := entry.upload; upload != nil {
+				if entry.key == "" {
+					list(pageAt.problem("a component accepting uploads needs a Key"))
+				}
+				list(upload.check(pageAt.and("upload", upload.name), filesystems)...)
+				uploadLimits[page] = max(uploadLimits[page], upload.maxBytes+uploadOverhead+maxMethodBody)
+			}
+		}
 	}
 
-	return errors.Join(problems...)
+	return uploadLimits, errors.Join(problems...)
 }
 
 // check returns the problems of the page's components: those of its forms,
@@ -49,16 +72,27 @@ func (p *Panel) check() error {
 // absolute key, which a request or a partial render couldn't tell apart.
 // Components that only a [ComponentBase.Schema] callback returns
 // aren't checked.
-func (p *Page) check(pageAt location) ([]error, error) {
-	resolved, err := resolveTree(p.schema, nil, resolveMode{})
-	if err != nil {
-		return nil, err
-	}
-
+func (t *tree) check(pageAt location) ([]error, error) {
 	var problems []error
 
-	for index := range resolved.entries {
-		entry := &resolved.entries[index]
+	for index := range t.entries {
+		entry := &t.entries[index]
+		// The startup tree already includes form descendants. Check each
+		// surface once, including its fixed footer when the body is dynamic.
+		for _, name := range slices.Sorted(maps.Keys(entry.surfaces)) {
+			modal := entry.surfaces[name]
+			schema, _ := modal.schema.Value()
+			surface, err := modal.resolve(schema, nil, resolveMode{})
+			if err != nil {
+				return nil, err
+			}
+			issues, err := surface.check(pageAt.and("component", entry.key).and("surface", name))
+			if err != nil {
+				return nil, err
+			}
+			problems = append(problems, issues...)
+		}
+
 		if form := entry.form(); form != nil {
 			formProblems, err := form.check(pageAt.and("form", entry.key), entry.key)
 			if err != nil {
@@ -69,14 +103,14 @@ func (p *Page) check(pageAt location) ([]error, error) {
 		}
 	}
 
-	for index := range resolved.entries {
-		entry := &resolved.entries[index]
+	for index := range t.entries {
+		entry := &t.entries[index]
 		if entry.key == "" && len(entry.methods()) > 0 {
 			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs a Key from an embedded ComponentBase, which addresses them", entry.kind())))
 		}
 	}
 
-	for _, key := range resolved.duplicateKeys() {
+	for _, key := range t.duplicateKeys() {
 		problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the key %q, so give one of them another Key", key)))
 	}
 
@@ -88,7 +122,7 @@ func (p *Page) check(pageAt location) ([]error, error) {
 // fields may share a state path when their keys differ, but one's state path
 // can't hold another's, except a repeater's, which holds its items'. A
 // repeater's items show as `*`.
-func (f *Form) check(formAt location, key string) ([]error, error) {
+func (f *formSettings) check(formAt location, key string) ([]error, error) {
 	resolved, err := resolveTree(f.schema, levels(key), resolveMode{})
 	if err != nil {
 		return nil, err
@@ -103,10 +137,13 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 		field := entry.field
 		fieldAt := formAt.and("field", entry.path)
 
+		if field.SimpleItem() != "" && field.ItemIdentity() != "" {
+			problems = append(problems, fieldAt.problem("a simple collection cannot have item identity, which needs items that are maps"))
+		}
+
 		for _, problem := range field.Problems() {
 			problems = append(problems, fieldAt.problem(problem))
 		}
-
 		// Keys a callback returns can't be checked without a request.
 		fixedKeys, _ := field.rendersOnlyKeys.Value()
 		for _, name := range fixedKeys {
@@ -120,8 +157,8 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 			continue
 		}
 
-		if field.maxItemsSet {
-			problems = append(problems, fieldAt.problem("MaxItems only applies to a field with items, such as a repeater"))
+		if field.itemLimitSet {
+			problems = append(problems, fieldAt.problem("ItemLimit only applies to a field with items, such as a repeater"))
 		}
 
 		// A value can't be both a field's and an object holding others'.

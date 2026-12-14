@@ -2,10 +2,11 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use laravel::OrAbort;
+use laravel::config::filesystems::Filesystems;
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
-use laravel::http::middleware::LimitBody;
-use laravel::http::{IntoMiddleware, Json, MiddlewareGroup, Redirect, Request};
+use laravel::http::middleware::{LimitBody, LimitUploads};
+use laravel::http::{IntoMiddleware, IntoResponse, Json, MiddlewareGroup, Redirect, Request};
 use laravel::inertia::{self, props};
 use laravel::routing::Router;
 use laravel::validation::InvalidInput;
@@ -14,6 +15,7 @@ use serde_json::{Map, Value};
 
 use crate::Context;
 use crate::page::Page;
+use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
 
 /// The theme of panels that don't set their own, which the Vite plugin adds to the app's build.
 const DEFAULT_THEME: &str = "node_modules/@filament-hq/ui/core/theme.css";
@@ -31,7 +33,7 @@ const MAX_METHOD_DEPTH: usize = 64;
 
 /// The longest `component` or `method`, in bytes, that a request that calls a component's
 /// method may name.
-const MAX_ADDRESS_BYTES: usize = 1024;
+pub(crate) const MAX_ADDRESS_BYTES: usize = 1024;
 
 /// What a request over one of the limits of a method request gets, with a `413`, as Laravel's
 /// own body limit answers.
@@ -58,8 +60,8 @@ const TOO_LARGE: &str = "The POST data is too large.";
 /// list of every mistake, such as two fields of a form with the same name.
 #[derive(Clone, Debug)]
 pub struct Panel {
-    id: String,
-    path: String,
+    pub(crate) id: String,
+    pub(crate) path: String,
     brand_name: String,
     vite_theme: Option<String>,
     middleware_group: Option<MiddlewareGroup>,
@@ -166,22 +168,11 @@ impl Panel {
         }
     }
 
-    /// The pages that get routes: the first of each slug, since a later one could never be
-    /// reached. [`Panel::problems`] reports the others.
-    fn routed_pages(&self) -> Vec<&Arc<Page>> {
-        let mut slugs = BTreeSet::new();
-
-        self.pages
-            .iter()
-            .filter(|page| slugs.insert(page.slug()))
-            .collect()
-    }
-
     /// What's wrong with the setup of the panel's pages, forms, and fields, each with its
     /// location, such as `panel "admin", page "settings", form "settings", field "owner": ...`.
     /// Every page and form is checked, even a duplicate, and each line appears once, in
     /// definition order.
-    async fn problems(&self) -> laravel::Result<Vec<String>> {
+    async fn problems(&self, filesystems: &Filesystems) -> laravel::Result<Vec<String>> {
         let panel = format!("panel \"{}\"", self.id);
         let mut problems = Vec::new();
         let mut slugs = BTreeSet::new();
@@ -195,7 +186,7 @@ impl Panel {
                 ));
             }
 
-            for problem in page.problems().await? {
+            for problem in page.problems(filesystems).await? {
                 problems.push(format!("{location}{problem}"));
             }
         }
@@ -213,7 +204,7 @@ impl ServiceProvider for Panel {
             environment.add_function("filament_vite", crate::vite::render);
         });
 
-        let panel = self.clone();
+        let panel = Arc::new(self.clone());
         let inherits_web_middleware = panel.middleware_group.is_none();
 
         let register = move |route: &mut Router| {
@@ -234,14 +225,20 @@ impl ServiceProvider for Panel {
                     });
                 }
 
-                for page in panel.routed_pages() {
+                // Register only the first route for each slug. `problems()` reports collisions.
+                let mut posts = BTreeSet::new();
+                for page in &panel.pages {
+                    if !posts.insert(page.slug().to_owned()) {
+                        continue;
+                    }
                     let url = panel.url(page);
-                    register_methods(route, &url, page);
+                    register_methods(route, &url, page, &panel);
 
-                    let panel = panel.clone();
+                    let panel = Arc::clone(&panel);
                     let page = Arc::clone(page);
 
                     route.get(&url.clone(), move |request: Request| {
+                        let panel = Arc::clone(&panel);
                         let panel_props = panel.props(&page);
                         let view_data = panel.view_data();
                         let page = Arc::clone(&page);
@@ -253,7 +250,9 @@ impl ServiceProvider for Panel {
                                 methods_url.push('?');
                                 methods_url.push_str(query);
                             }
-                            let page = page.props(&methods_url, &Context::new(request)).await?;
+                            let page = page
+                                .props(&methods_url, &Context::new(request, panel))
+                                .await?;
 
                             Ok::<_, laravel::Error>(
                                 inertia::render(
@@ -278,11 +277,11 @@ impl ServiceProvider for Panel {
     /// Stops the app from starting when a page, form, or field can't work as configured, such
     /// as a select that searches the server without `resolve_options_using()`, so the mistake shows
     /// at startup instead of on a request.
-    fn boot(&self, _app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
+    fn boot(&self, app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
         let panel = self.clone();
 
         async move {
-            let problems = panel.problems().await?;
+            let problems = panel.problems(&app.config().filesystems).await?;
 
             if problems.is_empty() {
                 Ok(())
@@ -306,14 +305,27 @@ fn normalize_path(path: &str) -> String {
 /// allows a form (`SERVER_MAX_INPUT_VARS`, 1,000 by default), as [`limit_body`] counts them,
 /// which fails with a `413`, nested at most [`MAX_METHOD_DEPTH`] levels deep, which fails with
 /// a `400`.
-fn register_methods(route: &mut Router, url: &str, page: &Arc<Page>) {
+fn register_methods(route: &mut Router, url: &str, page: &Arc<Page>, panel: &Arc<Panel>) {
+    let throttle = UploadThrottle {
+        page: Arc::clone(page),
+        panel: Arc::clone(panel),
+    };
+    let upload_limit = page
+        .upload_limit()
+        .saturating_add(FORM_OVERHEAD)
+        .saturating_add(MAX_METHOD_BODY);
     let page = Arc::clone(page);
+    let panel = Arc::clone(panel);
 
     route
         .post(url, move |request: Request| {
             let page = Arc::clone(&page);
+            let panel = Arc::clone(&panel);
 
             async move {
+                if let Some(upload) = request.extension::<Arc<PendingUpload>>() {
+                    return upload.handle().await;
+                }
                 require_json(&request)?;
 
                 if request.header("x-inertia").is_some() {
@@ -328,14 +340,16 @@ fn register_methods(route: &mut Router, url: &str, page: &Arc<Page>) {
                 input.require()?;
 
                 let response = page
-                    .call(Context::new(request), input)
+                    .call(Context::new(request, panel), input)
                     .await?
                     .or_abort(404)?;
 
-                Ok::<_, laravel::Error>(Json(response))
+                Ok(Json(response).into_response())
             }
         })
-        .middleware(LimitBody::bytes(MAX_METHOD_BODY));
+        .middleware(LimitBody::bytes(MAX_METHOD_BODY))
+        .middleware(LimitUploads::bytes(upload_limit))
+        .middleware(throttle);
 }
 
 /// Fails with a `415` unless the request's body is JSON.
@@ -381,7 +395,7 @@ struct ViewData {
 /// Fails with a `413` when `body`, a method request's, holds more values than the app's
 /// `server.max_input_vars`, counting each member of an object and each item of a list, its own
 /// members too, or with a `400` when it nests more than [`MAX_METHOD_DEPTH`] levels deep.
-fn limit_body(body: &Map<String, Value>) -> laravel::Result<()> {
+pub(crate) fn limit_body(body: &Map<String, Value>) -> laravel::Result<()> {
     let max = laravel::config().server.max_input_vars;
     let mut count = 0;
     // Each value with the level it's at: the body's members are at the first.
@@ -419,6 +433,8 @@ fn limit_body(body: &Map<String, Value>) -> laravel::Result<()> {
 pub(crate) struct MethodRequest {
     /// The component's absolute key, such as `settings.city`.
     pub(crate) component: String,
+    /// The absolute key of the form containing the component, if specified.
+    pub(crate) form: Option<String>,
     pub(crate) method: String,
     pub(crate) arguments: Option<Map<String, Value>>,
     /// The values of the form around the component, as the browser has them.
@@ -434,7 +450,7 @@ pub(crate) struct MethodRequest {
 impl MethodRequest {
     /// Fails with a `422` when the component or the method is empty, or longer than
     /// [`MAX_ADDRESS_BYTES`].
-    fn require(&self) -> laravel::Result<()> {
+    pub(crate) fn require(&self) -> laravel::Result<()> {
         let mut invalid = InvalidInput::new();
 
         for (name, value) in [("component", &self.component), ("method", &self.method)] {

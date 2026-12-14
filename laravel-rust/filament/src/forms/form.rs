@@ -1,4 +1,5 @@
 mod hooks;
+mod local_items;
 mod values;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -17,12 +18,16 @@ use super::{
     CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys, join, relative,
     set_path,
 };
+use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
-use crate::props::Prop;
-use crate::schema::{Breakpoint, Component, Gap, Inner, Method, Node, Responsive, Span};
+use crate::props::{Prop, non_empty};
+use crate::schemas::{
+    Breakpoint, Component, Dispatch, Gap, Inner, Method, MethodMode, MethodResponse, Modal, Node,
+    Responsive, ResultSerializationError, Span, Surfaces,
+};
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
@@ -31,11 +36,12 @@ use values::{Input, inside};
 pub(crate) use values::{RESOLVE_LIMIT, keyed_items};
 
 type FillUsingFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
-type SubmitUsingFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
+type SubmitUsingFn =
+    Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
 
 /// The most items a form's fields with items hold together from a request, unless
-/// [`Form::max_items`] sets another.
-pub const DEFAULT_FORM_MAX_ITEMS: usize = 500;
+/// [`Form::item_limit`] sets another.
+pub const DEFAULT_FORM_ITEM_LIMIT: usize = 500;
 
 /// The most fields with hooks, their own or those of the components around them, that one
 /// request may say the user changed. A request with more fails with a `422` before any hook runs.
@@ -55,11 +61,12 @@ const SUBMIT: &str = "submit";
 pub struct Form {
     pub(crate) key: String,
     pub(crate) schema: Schema,
+    pub(crate) surfaces: Surfaces,
     columns: Option<Responsive<usize>>,
     gap: Option<Gap>,
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
-    pub(crate) max_items: Limit,
+    pub(crate) item_limit: Limit,
     fill_using: Option<FillUsingFn>,
     submit_using: Option<SubmitUsingFn>,
     subject: Option<Subject>,
@@ -74,11 +81,12 @@ impl Form {
         Self {
             key: key.into(),
             schema: Schema::default(),
+            surfaces: Surfaces::default(),
             columns: None,
             gap: None,
             column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
-            max_items: Limit::from(DEFAULT_FORM_MAX_ITEMS),
+            item_limit: Limit::from(DEFAULT_FORM_ITEM_LIMIT),
             fill_using: None,
             submit_using: None,
             subject: None,
@@ -86,11 +94,18 @@ impl Form {
         }
     }
 
+    /// Replaces or removes a modal owned by this form, in its draft scope.
+    #[must_use]
+    pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<Modal>>) -> Self {
+        self.surfaces.set(name.into(), modal.into());
+        self
+    }
+
     /// Binds a trusted subject without filling or persisting values.
     /// Every form starts a fresh boundary, even inside a bound component.
     #[must_use]
-    pub fn subject(mut self, subject: Subject) -> Self {
-        self.subject = Some(subject);
+    pub fn subject(mut self, subject: impl Into<Subject>) -> Self {
+        self.subject = Some(subject.into());
         self
     }
 
@@ -108,7 +123,10 @@ impl Form {
     }
 
     async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
-        let context = context.with_subject(None);
+        let mut context = context
+            .with_subject(None)
+            .with_entry_scope(&EntryScope::default());
+        context.form_key = Some(Arc::from(key));
 
         if let Some(persistence) = &self.persistence {
             if self.subject.is_some() || self.fill_using.is_some() || self.submit_using.is_some() {
@@ -175,19 +193,19 @@ impl Form {
     }
 
     /// Sets the most items the form's fields with items, such as nested repeaters, hold together
-    /// from a request, [`DEFAULT_FORM_MAX_ITEMS`] until it's set: a number, or a closure that
+    /// from a request, [`DEFAULT_FORM_ITEM_LIMIT`] until it's set: a number, or a closure that
     /// works it out from the [`Context`] each time a request needs it, which gets the request but
     /// no form state, as a [`Limit`] says. A request with more fails with a `422`. Each field's
-    /// own `max_items()` applies too.
+    /// own `item_limit()` applies too.
     #[must_use]
-    pub fn max_items(mut self, max: impl Into<Limit>) -> Self {
-        self.max_items = max.into();
+    pub fn item_limit(mut self, max: impl Into<Limit>) -> Self {
+        self.item_limit = max.into();
         self
     }
 
     /// Sets the label of the submit button: text, or a closure that works it out from the
     /// [`Context`] and the form's initial state each time the page renders, such as "Create" or
-    /// "Save" for a new or an existing record.
+    /// "Save" for a new or an existing record. Empty text hides the button.
     #[must_use]
     pub fn submit_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.submit_action_label = label.into();
@@ -225,6 +243,9 @@ impl Form {
     /// [`Context::state`], without disabled and hidden fields. The form then shows the values
     /// that [`Form::fill_using`] loads.
     ///
+    /// [`Context::arguments`] holds untrusted submitter arguments separately from `T`.
+    /// They override matching opening arguments for this submission.
+    ///
     /// An empty text input and an empty select submit `null`, so their fields in `T` need an
     /// `Option` unless they're required. A disabled field isn't submitted, so its field in `T`
     /// needs `#[serde(default)]` or an `Option`, and so does a field that can be hidden.
@@ -234,23 +255,43 @@ impl Form {
     /// [`InvalidInput`], whose messages show under the fields whose state paths it names, as
     /// validation messages do.
     #[must_use]
-    pub fn submit_using<T, F, Fut>(mut self, submit: F) -> Self
+    pub fn submit_using<T, F, Fut>(self, submit: F) -> Self
     where
         T: DeserializeOwned,
         F: Fn(Context, T) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
     {
-        self.submit_using = Some(Arc::new(move |context, values| {
-            match serde_json::from_value(Value::Object(values)) {
-                Ok(input) => Box::pin(submit(context, input)),
-                // The handler's type doesn't match the fields: a bug in the app, not invalid input.
-                Err(error) => Box::pin(async move {
-                    Err(laravel::Error::msg(format!(
-                        "the form's state doesn't fit its submit handler's type: {error}"
-                    )))
-                }),
-            }
-        }));
+        self.submit_result_using(submit)
+    }
+
+    /// Like [`Form::submit_using`], but returns a serializable result for a mounted form.
+    /// An owner handoff can read it through [`Context::submit_result`].
+    #[must_use]
+    pub fn submit_result_using<T, R, F, Fut>(mut self, submit: F) -> Self
+    where
+        T: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, T) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        self.submit_using =
+            Some(Arc::new(move |context, values| {
+                match serde_json::from_value(Value::Object(values)) {
+                    Ok(input) => {
+                        let result = submit(context, input);
+                        Box::pin(async move {
+                            Ok(serde_json::to_value(result.await?)
+                                .map_err(ResultSerializationError)?)
+                        })
+                    }
+                    // The handler's type doesn't match the fields: a bug in the app, not invalid input.
+                    Err(error) => Box::pin(async move {
+                        Err(laravel::Error::msg(format!(
+                            "the form's state doesn't fit its submit handler's type: {error}"
+                        )))
+                    }),
+                }
+            }));
         self
     }
 
@@ -269,7 +310,7 @@ impl Form {
 
         let tree = Arc::new(
             tree::resolve(
-                &self.schema.components,
+                &self.schema,
                 &levels(key),
                 &[],
                 Mode::Live {
@@ -294,33 +335,88 @@ impl Form {
         let state = self.initial_state(context, key).await?;
         let tree = self.tree(context, key, &state).await?;
 
+        if let Some(paths) = context.fill_paths.get(key) {
+            for path in paths {
+                let mut allowed = false;
+                for (index, field) in tree.fields_at(path) {
+                    if field.item_schema().is_none()
+                        && !tree.identities(index, &state).contains_key(path)
+                        && tree.hidden_disabled(index, context, &state).await? == (false, false)
+                    {
+                        allowed = true;
+                        break;
+                    }
+                }
+                if !allowed {
+                    return Err(laravel::Error::msg(format!(
+                        "surface fill target `{key}.{path}` must be an editable leaf field"
+                    )));
+                }
+            }
+        }
+
+        let root = tree.root(context).sharing(&state);
+        let surfaces = self.surfaces.render(&root).await?;
+        let mut props = Map::from_iter([
+            (
+                "state".to_owned(),
+                Value::Object(Self::browser_flat(&tree, context, &state).await?),
+            ),
+            (
+                "submitActionLabel".to_owned(),
+                non_empty(self.submit_action_label.resolve(&root).await?).into(),
+            ),
+        ]);
+        let schema = tree.render_all(&tree.roots, context, &state).await?;
+        if tree.has_collections()
+            && let Some(items) = self.local_items(context, key, &schema).await
+        {
+            props.insert("localItems".to_owned(), items);
+        }
+
         Ok(Node {
             kind: "form".to_owned(),
             key: Some(key.to_owned()).filter(|key| !key.is_empty()),
             hidden: false,
             hidden_when: None,
+            items_from: None,
+            surfaces,
             expressions: Map::new(),
-            props: Map::from_iter([
-                (
-                    "state".to_owned(),
-                    Value::Object(Self::browser_flat(&tree, context, &state).await?),
-                ),
-                (
-                    "submitActionLabel".to_owned(),
-                    Value::String(
-                        self.submit_action_label
-                            .resolve_in(&tree.root(context), &state)
-                            .await?,
-                    ),
-                ),
-            ]),
-            schema: tree.render_all(&tree.roots, context, &state).await?,
+            props,
+            schema,
             schema_layout: self
                 .schema
                 .layout
                 .with_overrides(self.columns.as_ref(), self.gap),
             column_span: self.column_span.clone(),
         })
+    }
+
+    async fn validate_parent(
+        &self,
+        context: &Context,
+        key: &str,
+        write: &Write<'_>,
+        action: &mut Context,
+    ) -> laravel::Result<Option<Value>> {
+        match self
+            .handle_submit(context, key, context.state(), write.input, None)
+            .await?
+        {
+            Submission::Accepted(data) => {
+                action.parent_data = Some(Arc::new(data.result));
+                Ok(None)
+            }
+            Submission::AfterCommitFailed(error) => Err(error),
+            Submission::Invalid(errors) => {
+                let mut response = json!({"result":null, "outcome":"halt"});
+                if write.mode == MethodMode::Apply {
+                    response = json!({"result":response});
+                }
+                response["errors"] = Value::Object(errors.fields);
+                Ok(Some(response))
+            }
+        }
     }
 
     /// Validates `state` and passes the values of the enabled, visible fields that are submitted,
@@ -336,6 +432,7 @@ impl Form {
         key: &str,
         state: &FormState,
         input: &Map<String, Value>,
+        submit: Option<(Dispatch<'_>, Map<String, Value>)>,
     ) -> laravel::Result<Submission> {
         let tree = self.tree(context, key, state).await?;
         let mut invalid = SubmissionErrors::default();
@@ -398,10 +495,10 @@ impl Form {
                 unvalidated.push(index);
             }
 
-            // A path that a disabled field, or one hidden by a fixed value or a closure, holds
-            // the server's value at, which the user can't change, has nothing to validate. One
-            // that a field the user can change shares holds the browser's value, which is.
+            // A protected server value normally needs no validation, unless the field needs
+            // to recheck it before submission, such as a reference that may have expired.
             if (resolved.disabled || resolved.hidden)
+                && !(is_submitted && field.validates_protected_state())
                 && tree.path_from_server(path, context, state).await?
             {
                 converted.push((index, field, path));
@@ -495,9 +592,30 @@ impl Form {
             conditions
         };
 
+        // Field transforms and the form handler must use the same access checks and
+        // original item keys. An empty map still denies access to hidden fields that
+        // opted into submission. Snapshots share the state until a callback changes it.
+        let mut submission = context.clone();
+        let mut uploads = None;
+        for (index, entry) in tree.entries.iter().enumerate() {
+            if entry.upload_policy().is_some()
+                && let Some(key) = &entry.key
+            {
+                let targets = uploads.get_or_insert_with(HashMap::new);
+                let (hidden, disabled) = tree.hidden_disabled(index, context, state).await?;
+                if !hidden {
+                    let at = tree.at(context, index).with_state(state.snapshot());
+                    targets.insert(key.clone(), at.disabled_around(disabled));
+                }
+            }
+        }
+        submission.form_uploads = uploads.map(Arc::new);
+
+        let saves = self.submit_using.is_some() || self.persistence.is_some();
+        let store_uploads = saves && matches!(submit, Some((Dispatch::Page, _)));
         for (index, field, path) in scalars {
-            let at = tree.at(context, index);
-            let value = match submitted_states.remove(&index) {
+            let at = tree.at(&submission, index);
+            let mut value = match submitted_states.remove(&index) {
                 Some(value) => value,
                 None => {
                     field
@@ -505,6 +623,9 @@ impl Form {
                         .await?
                 }
             };
+            if store_uploads && let Some(store) = &field.base().store_uploads {
+                value = (store.0)(at.with_state(state.snapshot()), value).await?;
+            }
             let value = field.apply_submit(&at, state, value).await?;
             set_path(&mut values, path, value);
         }
@@ -543,7 +664,7 @@ impl Form {
                     continue;
                 }
                 let transformed = field
-                    .apply_submit(&tree.at(context, index), state, value.clone())
+                    .apply_submit(&tree.at(&submission, index), state, value.clone())
                     .await?;
                 if transformed != value {
                     // A transform may reorder, remove or replace rows without retaining identity.
@@ -555,20 +676,61 @@ impl Form {
             set_path(&mut values, path, value);
         }
 
-        let writing = context.with_state(values.clone()).writing();
-        let result = match (&self.persistence, &self.submit_using) {
-            (Some(persistence), _) => {
-                (persistence.save)(writing.clone(), Arc::clone(&tree), submitted, conditions).await
-            }
-            (_, Some(submit)) => submit(writing.clone(), values).await.map(|()| None),
-            _ => Ok(None),
+        let Some((dispatch, arguments)) = submit else {
+            return Ok(Submission::Accepted(Value::Object(values).into()));
         };
-
-        if let Ok(Some(error)) = result {
-            return Ok(Submission::AfterCommitFailed(error));
+        let writing = submission.with_state(values.clone()).writing();
+        let result = async {
+            let result = match (&self.persistence, &self.submit_using) {
+                (Some(persistence), _) => {
+                    if let Some(error) = (persistence.save)(
+                        writing.clone(),
+                        Arc::clone(&tree),
+                        submitted,
+                        conditions,
+                    )
+                    .await?
+                    {
+                        return Ok(Submission::AfterCommitFailed(error));
+                    }
+                    Value::Null
+                }
+                (_, Some(submit)) => {
+                    // Only a handoff needs the original input after the handler consumes it.
+                    let data = if dispatch.applies() {
+                        values.clone()
+                    } else {
+                        mem::take(&mut values)
+                    };
+                    let handler = if arguments.is_empty() {
+                        writing.clone()
+                    } else {
+                        let mut merged = writing.arguments().clone();
+                        merged.extend(arguments);
+                        writing.with_arguments(merged)
+                    };
+                    submit(handler, data).await?
+                }
+                _ => Value::Null,
+            };
+            if saves {
+                context.mark_saved(key, true);
+            }
+            dispatch
+                .handoff(values, result)
+                .await
+                .map(Submission::Accepted)
         }
+        .await;
 
         if let Err(error) = result {
+            // Handoff validation cannot undo a successful local write.
+            if context.saved.get().is_some() {
+                return Err(error);
+            }
+            if error.downcast_ref::<ResultSerializationError>().is_some() {
+                return Ok(Submission::AfterCommitFailed(error));
+            }
             let Some(handler_invalid) = error
                 .downcast_ref::<InvalidInput>()
                 .filter(|input| !input.is_empty())
@@ -600,8 +762,10 @@ impl Form {
             return Ok(Submission::Invalid(invalid));
         }
 
-        let _ = writing.publish_subject();
-        Ok(Submission::Accepted)
+        if matches!(result, Ok(Submission::Accepted(_))) {
+            let _ = writing.publish_subject();
+        }
+        result
     }
 
     /// Validates `fields` against their `rules()`, adding the first message of each
@@ -690,14 +854,14 @@ impl Form {
     /// the form has no such component or method, or the component is hidden.
     ///
     /// A reading method, such as a select's `search`, may run alongside the form's other
-    /// requests, so its changes to the values are dropped, and the response holds only its
-    /// `result`.
+    /// requests, so its changes to the values are dropped.
     ///
     /// The form's `afterStateUpdated` and `submit`, and the writing methods of the components
     /// inside it, such as a repeater's `add`, send the user's changes: the
     /// `after_state_updated()` hooks of the fields in `request.updated` run in order, then the
-    /// writing method, then the hooks of the components around what changed, each once. The
-    /// response holds the `state` they changed, by state path. The form renders again, as its
+    /// writing method, then the hooks of the components around what changed, each once.
+    /// Actions that validate the form run pending ancestor hooks before validation instead.
+    /// The response holds the `state` they changed, by state path. The form renders again, as its
     /// `schema`, or as `nodes` by absolute key when everything that changed renders partially.
     /// `submit` then validates the values and returns `errors` by state path, or runs the
     /// form's submit handler and returns `submitted` with the form's state and schema as they load
@@ -708,11 +872,11 @@ impl Form {
         context: &Context,
         key: &str,
         request: MethodRequest,
+        dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
-        let bound = self.bound(context, key).await?;
-        let context = &bound;
         let MethodRequest {
             component,
+            form: _,
             method: name,
             arguments,
             state: input,
@@ -721,17 +885,17 @@ impl Form {
         } = request;
         let input = input.unwrap_or_default();
         let arguments = arguments.unwrap_or_default();
-        let state = self
-            .submitted_state(context, key, Input::Flat(&input), true)
-            .await?;
-        let tree = self.tree(context, key, &state).await?;
-        self.check_collection_keys(&tree, &input)?;
+        let (bound, state, mut tree) = self.resolve_request(context, key, &input).await?;
+        let context = &bound;
 
-        let submitting = component == key && name == SUBMIT;
-        let write = if component == key {
-            if name != AFTER_STATE_UPDATED && name != SUBMIT {
-                return Ok(None);
-            }
+        let mut submit = None;
+        let updated = updated.unwrap_or_default();
+        let mut collection_write = updated.iter().any(|path| {
+            tree.fields_at(path)
+                .any(|(_, field)| field.item_schema().is_some())
+        });
+        let write = if component == key && matches!(name.as_str(), AFTER_STATE_UPDATED | SUBMIT) {
+            dispatch.check(MethodMode::Write)?;
 
             // A form inside a disabled component can't change, so it can't send changes or
             // save, which would pass its handler none of its fields.
@@ -739,65 +903,72 @@ impl Form {
                 return Err(disabled_component());
             }
 
+            if name == SUBMIT {
+                submit = Some((dispatch, arguments));
+            }
             None
         } else {
-            let Some(index) = tree.index_of(&component) else {
-                return Ok(None);
-            };
-            let Some(method) = tree.entries[index].methods().remove(&name) else {
+            let Some((method, index)) = self.method(&tree, key, &component, &name) else {
                 return Ok(None);
             };
 
             // A hidden component can't be used. Its changes still reach the server through the
             // form, whose `run_hooks()` skips its hook, as it does a disabled one's.
-            if !tree.usable(index, context, &state, method.writes).await? {
+            if let Some(index) = index
+                && !tree
+                    .usable(index, context, &state, method.mode != MethodMode::Read)
+                    .await?
+            {
                 return Ok(None);
             }
-
-            if !method.writes {
-                return Self::read(&tree, index, &method, context, &state, arguments)
-                    .await
-                    .map(Some);
+            dispatch.check(method.mode)?;
+            if context.disabled_outside() && method.mode != MethodMode::Read {
+                return Err(disabled_component());
             }
 
+            if !method.mode.writes() {
+                let at = index.map_or_else(|| tree.root(context), |index| tree.at(context, index));
+                let response = method
+                    .call(at.with_state(state.snapshot()), arguments)
+                    .await?;
+                return Ok(Some(response.into()));
+            }
+
+            collection_write |= index
+                .and_then(|index| tree.entries[index].field())
+                .and_then(Field::item_schema)
+                .is_some();
             Some(Write {
+                input: &input,
                 component,
                 name,
+                mode: method.mode,
+                validate_parent: method.validate_parent,
+                identities: index.map(|index| tree.identities(index, &state)),
                 arguments,
             })
         };
 
-        let called = context.with_state(state.snapshot());
-        if self.persistence.is_some() {
-            called.state().track_writes();
-        }
+        let old = old.unwrap_or_default();
         let ran = self
-            .run_changes(
-                &called,
-                key,
-                &tree,
-                &updated.unwrap_or_default(),
-                &old.unwrap_or_default(),
-                write,
-            )
+            .run_changes(context, key, &mut tree, &updated, &old, write)
             .await?;
-        let Some((result, render)) = ran else {
+        let Some((mut response, mut render, written, convert_all)) = ran else {
             return Ok(None);
         };
 
         let after = self
-            .state_after_changes(context, key, &tree, &input, called.state())
+            .state_after_changes(context, key, &tree, &input, &written, convert_all)
             .await?;
         let changes = self.changed_state(context, key, &input, &after).await?;
-        let mut response = json!({ "result": result });
 
         if !changes.is_empty() {
             response["state"] = Value::Object(changes.clone());
         }
 
-        if submitting
+        if let Some(submit) = submit
             && self
-                .submit_into(&mut response, context, key, &after, &input)
+                .submit_into(&mut response, context, key, &after, &input, submit)
                 .await?
         {
             return Ok(Some(response));
@@ -805,8 +976,14 @@ impl Form {
 
         // A hook can reveal rows the browser retained. They aren't in the old
         // tree or the response delta, which includes only changed values.
-        let tree = self.tree(context, key, &after).await?;
-        let mut held = Self::flat(&tree, &after);
+        let settled = self.tree(context, key, &after).await?;
+        // A dynamic schema can remove or introduce a preview, so check both trees.
+        if collection_write && (tree.has_display_items() || settled.has_display_items()) {
+            render = Render::Form;
+        }
+        let mut held = Self::flat(&settled, &after);
+        self.render_surfaces(&mut response, &settled, context, &after)
+            .await?;
         held.extend(changes);
         self.render_into(&mut response, render, context, key, &held)
             .await?;
@@ -814,121 +991,191 @@ impl Form {
         Ok(Some(response))
     }
 
-    /// Runs the reading `method` of the component at `index` with the values `state`, and
-    /// returns the response, which holds only its `result`.
-    async fn read(
-        tree: &Tree,
-        index: usize,
-        method: &Method,
+    pub(crate) async fn resolve_request(
+        &self,
         context: &Context,
-        state: &FormState,
-        arguments: Map<String, Value>,
-    ) -> laravel::Result<Value> {
-        let at = tree.at(context, index).with_state(state.snapshot());
-        let result = method.call(at, arguments).await?;
-
-        Ok(json!({ "result": result }))
+        key: &str,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<(Context, FormState, Arc<Tree>)> {
+        let bound = self.bound(context, key).await?;
+        let state = self
+            .submitted_state(&bound, key, Input::Flat(input), true)
+            .await?;
+        let tree = self.tree(&bound, key, &state).await?;
+        self.check_collection_keys(&tree, input)?;
+        Ok((bound, state, tree))
     }
 
-    /// Runs the changes of a request in the state of `called`, whose components for the values
-    /// before them are `tree`: the hooks of the fields at the state paths in `updated`, with
-    /// their values before the change in `old`, then the writing method `write`, if any, then
-    /// the hooks of the components around what changed. Returns the method's result and what
-    /// renders again, or `None` when the hooks removed or hid the method's component.
+    fn method(
+        &self,
+        tree: &Tree,
+        key: &str,
+        component: &str,
+        name: &str,
+    ) -> Option<(Method, Option<usize>)> {
+        if component == key {
+            return Some((self.surfaces.method(name)?, None));
+        }
+        let index = tree.index_of(component)?;
+        Some((tree.entries[index].method(name)?, Some(index)))
+    }
+
+    fn changing(&self, context: &Context, tree: &Tree) -> Context {
+        let called = context.with_state(Arc::clone(&tree.values));
+        if self.persistence.is_some() {
+            called.state().track_writes();
+        }
+        called
+    }
+
+    /// Runs the hooks and optional write. `tree` tracks the last settled values so a
+    /// validating action's own changes aren't converted together with earlier hook writes.
     async fn run_changes(
         &self,
-        called: &Context,
+        context: &Context,
         key: &str,
-        tree: &Tree,
+        tree: &mut Arc<Tree>,
         updated: &[String],
         old: &Map<String, Value>,
-        write: Option<Write>,
-    ) -> laravel::Result<Option<(Value, Render)>> {
+        write: Option<Write<'_>>,
+    ) -> laravel::Result<Option<(Value, Render, FormState, bool)>> {
+        let mut called = self.changing(context, tree);
         // A field changed more than once counts in the place of its last change.
-        let updated = last_changes(tree, updated);
-
-        // Each hook may change which fields there are, so the form resolves again after each,
-        // and the browser decides how many there are.
-        let hooked = updated
-            .iter()
-            .filter(|path| tree.fields_at(path).any(|(index, _)| tree.has_hooks(index)))
-            .count();
-
-        if hooked > MAX_HOOKED_CHANGES {
-            return Err(InvalidInput::new()
-                .with("updated", "Too many fields changed at once.")
-                .into());
-        }
-
-        self.run_hooks(called, key, &updated, old).await?;
+        let updated = last_changes(tree, updated)?;
+        self.run_hooks(&called, key, &updated, old).await?;
         let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
-        let mut render = Render::after(tree, &updated, called).await?;
-        let mut result = Value::Null;
+        let mut render = Render::after(tree, &updated, &called).await?;
+        let mut response = json!({"result":null});
+        let mut convert_all = false;
 
         if let Some(write) = write {
-            // A schema callback may have replaced the method without changing the key.
-            let tree = self.tree(called, key, called.state()).await?;
-            let Some(index) = tree.index_of(&write.component) else {
-                return Ok(None);
-            };
-            let Some(method) = tree.entries[index].methods().remove(&write.name) else {
-                return Ok(None);
-            };
+            let mut bubbled = Vec::new();
+            if write.validate_parent && !bubbling.is_empty() {
+                bubbled = self
+                    .run_bubbled(&called, key, &bubbling, Some(&write.component))
+                    .await?;
+                bubbling.clear();
 
-            if !method.writes || !tree.usable(index, called, called.state(), true).await? {
-                return Ok(None);
+                // Settle defaults and protected values as on submit, before rechecking the action.
+                let settled = self
+                    .state_after_changes(context, key, tree, write.input, called.state(), false)
+                    .await?;
+                *tree = self.tree(context, key, &settled).await?;
+                called = self.changing(context, tree);
             }
+            let called = &called;
+            let tree = self.tree(called, key, called.state()).await?;
+            let Some((method, index)) = self.resolve_write(&tree, called, key, &write).await?
+            else {
+                return Ok(None);
+            };
 
             let (before, write_count) = called.state().checkpoint();
-            let writing = tree.at(called, index).writing();
-            result = method.call(writing.clone(), write.arguments).await?;
-            // Preserve the writing scope while the item check resolves the changed state.
-            let rollback = writing.publish_subject();
-
-            // Roll back additions past the form's limit or a sibling repeater's limit.
-            let too_many = match self.holds_too_many_items(called, key, &before).await {
-                Ok(too_many) => too_many,
-                Err(error) => {
-                    if let Some(rollback) = rollback {
-                        rollback();
-                    }
-                    return Err(error);
+            let mut writing = index
+                .map_or_else(|| tree.root(called), |index| tree.at(called, index))
+                .writing();
+            if method.validate_parent {
+                if let Some(invalid) = self
+                    .validate_parent(called, key, &write, &mut writing)
+                    .await?
+                {
+                    return Ok(Some((invalid, Render::Form, called.state().clone(), false)));
                 }
+                response["errors"] = json!({});
+            }
+            let mut method_response = match method.call(writing.clone(), write.arguments).await {
+                Err(ref error) if let Some(stop) = context.action_stop(error) => {
+                    response["outcome"] = Value::from(stop);
+                    Value::Null.into()
+                }
+                result => result?,
             };
-            let subject_changed = if too_many {
+            let applying = method.mode == MethodMode::Apply;
+            let rejected = applying && method_response.result.get("submitted").is_none()
+                || response.get("outcome").is_some();
+            // Preserve the writing scope while the item check resolves the changed state.
+            let rollback = if rejected {
+                called.state().restore(before.clone(), write_count);
+                None
+            } else {
+                writing.publish_subject()
+            };
+
+            // Keep the replacement only when the form and its repeaters pass the item check.
+            let too_many = self.holds_too_many_items(called, key, &before).await;
+            let subject_changed = if matches!(too_many, Ok(false)) {
+                rollback.is_some()
+            } else {
                 if let Some(rollback) = rollback {
                     rollback();
                 }
+                too_many?;
                 called.state().restore(before.clone(), write_count);
-                result = Value::Null;
+                if applying && !rejected {
+                    reject_handoff(context, &mut method_response.result)?;
+                } else if !applying {
+                    method_response = Value::Null.into();
+                }
                 false
-            } else {
-                rollback.is_some()
             };
+            method_response.write_to(&mut response);
 
-            // A method that changed nothing, such as deleting an item another request already
-            // deleted, runs no hooks.
-            if !called.state().holds(&before) {
-                bubbling.push(Changed::Component(write.component.clone()));
-            }
-
-            // A field's method, such as a repeater's, changes only the field, unless hooks
-            // change more.
-            render = render.and(
-                if !subject_changed
+            // Only field methods without hooks can render partially.
+            let partial = index.filter(|&index| {
+                !applying
+                    && !subject_changed
                     && tree.entries[index].field().is_some()
                     && !tree.has_hooks(index)
-                {
-                    Some(vec![write.component])
-                } else {
-                    None
-                },
-            );
+            });
+            render = render.and(partial.map(|_| vec![write.component]));
+
+            // An action may change how a sibling converts without editing that field.
+            // A successful subject replacement affects conversion but isn't a field edit.
+            let changed = !called.state().holds(&before);
+            convert_all =
+                (applying || method.mode == MethodMode::Action) && (changed || subject_changed);
+            if let Some(index) = index.filter(|_| changed) {
+                bubbling.push(Changed::Component {
+                    tree,
+                    index,
+                    bubbled,
+                });
+            }
         }
 
-        self.run_bubbled(called, key, &bubbling).await?;
+        if !bubbling.is_empty() {
+            self.run_bubbled(&called, key, &bubbling, None).await?;
+        }
 
-        Ok(Some((result, render)))
+        let written = called.state().clone();
+        Ok(Some((response, render, written, convert_all)))
+    }
+
+    // Hooks can replace the method or its item, hide the component or disable it.
+    async fn resolve_write(
+        &self,
+        tree: &Tree,
+        called: &Context,
+        key: &str,
+        write: &Write<'_>,
+    ) -> laravel::Result<Option<(Method, Option<usize>)>> {
+        let Some((method, index)) = self.method(tree, key, &write.component, &write.name) else {
+            return Ok(None);
+        };
+        if method.mode != write.mode || method.validate_parent != write.validate_parent {
+            return Ok(None);
+        }
+        if let Some(index) = index
+            && !tree.usable(index, called, called.state(), true).await?
+        {
+            return Ok(None);
+        }
+        if index.map(|index| tree.identities(index, called.state())) != write.identities {
+            return Err(InvalidInput::new()
+                .with("arguments", "The item has changed. Open the action again.")
+                .into());
+        }
+        Ok(Some((method, index)))
     }
 
     async fn holds_too_many_items(
@@ -946,13 +1193,13 @@ impl Form {
             let count = item_keys(&context.state().get(path)).count();
             total += count;
             if count > get_path(before, path).map_or(0, |value| item_keys(value).count())
-                && count > tree.max_items_at(context, path).await?
+                && count > tree.item_limit_at(context, path).await?
             {
                 return Ok(true);
             }
         }
 
-        Ok(total > self.max_items.resolve(context).await?)
+        Ok(total > self.item_limit.resolve(context).await?)
     }
 
     async fn state_after_changes(
@@ -962,6 +1209,7 @@ impl Form {
         before: &Tree,
         input: &Map<String, Value>,
         written: &FormState,
+        convert_all: bool,
     ) -> laravel::Result<FormState> {
         let (held, writes) = written.finish_writes();
 
@@ -993,8 +1241,18 @@ impl Form {
                     continue;
                 };
 
-                if get_path(&before.values, path) == Some(&value)
+                if (!convert_all && get_path(&before.values, path) == Some(&value))
                     || tree.path_from_server(path, context, &after).await?
+                {
+                    continue;
+                }
+
+                // A newly revealed relationship may have restored a different record at
+                // a helper's item key. Only explicit writes can override its loaded value.
+                if convert_all
+                    && self.persistence.is_some()
+                    && !source.wrote(path)
+                    && get_path(&held.snapshot(), path) != get_path(&after.snapshot(), path)
                 {
                     continue;
                 }
@@ -1031,8 +1289,13 @@ impl Form {
         key: &str,
         after: &FormState,
         input: &Map<String, Value>,
+        submit: (Dispatch<'_>, Map<String, Value>),
     ) -> laravel::Result<bool> {
-        let reloaded = match self.handle_submit(context, key, after, input).await? {
+        let dispatch = submit.0;
+        match self
+            .handle_submit(context, key, after, input, Some(submit))
+            .await?
+        {
             Submission::Invalid(errors) => {
                 if !errors.fields.is_empty() {
                     response["errors"] = Value::Object(errors.fields);
@@ -1042,36 +1305,54 @@ impl Form {
                 }
                 return Ok(false);
             }
-            Submission::AfterCommitFailed(error) => Err(error),
-            Submission::Accepted => self.reload(context, key).await,
-        };
-
-        match reloaded {
-            Ok(submitted) => response["submitted"] = submitted,
-            Err(error) if self.submit_using.is_some() || self.persistence.is_some() => {
-                // A retry could repeat the write. Discard even the pending hooks' state.
-                if error.status().is_client_error() {
-                    // Laravel doesn't report expected outcomes such as a denied read.
-                    tracing::warn!(form = key, status = %error.status(), "The saved form could not reload.");
-                }
-                laravel::report(error);
-                *response = json!({ "result": null, "savedWithoutReload": true });
+            Submission::AfterCommitFailed(error) => {
+                context.mark_saved(key, true);
+                return Err(error);
             }
-            Err(error) => return Err(error),
+            Submission::Accepted(result) => {
+                if dispatch.applies() {
+                    context.mark_saved(key, false);
+                }
+                result.write_to(response);
+            }
         }
 
+        let close = dispatch.close();
+        if let Some(close) = close {
+            response["completion"] = json!({"close":close});
+        }
+        // Persisted collections need their newly assigned record selectors before another save.
+        let reloaded = if close.is_some() && self.persistence.is_none() {
+            after.clone()
+        } else {
+            context.memo().forget();
+            self.initial_state(context, key).await?
+        };
+        let tree = self.tree(context, key, &reloaded).await?;
+        self.render_surfaces(response, &tree, context, &reloaded)
+            .await?;
+        response["submitted"] = json!({
+            "state": Self::browser_flat(&tree, context, &reloaded).await?,
+            "schema": tree.render_all(&tree.roots, context, &reloaded).await?,
+        });
         Ok(true)
     }
 
-    async fn reload(&self, context: &Context, key: &str) -> laravel::Result<Value> {
-        context.memo().forget();
-        let reloaded = self.initial_state(context, key).await?;
-        let tree = self.tree(context, key, &reloaded).await?;
-
-        Ok(json!({
-            "state": Self::browser_flat(&tree, context, &reloaded).await?,
-            "schema": tree.render_all(&tree.roots, context, &reloaded).await?,
-        }))
+    async fn render_surfaces(
+        &self,
+        response: &mut Value,
+        tree: &Tree,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<()> {
+        if !self.surfaces.is_empty() {
+            response["surfaces"] = Value::Object(
+                self.surfaces
+                    .render(&tree.root(context).sharing(state))
+                    .await?,
+            );
+        }
+        Ok(())
     }
 
     /// Adds what `render` asks for to `response`: the form's `schema`, or its `nodes` by
@@ -1093,19 +1374,16 @@ impl Form {
             .await?;
         let tree = self.tree(context, key, &rendered).await?;
 
-        match render {
-            Render::Keys(keys) if keys.iter().all(|key| tree.index_of(key).is_some()) => {
-                response["nodes"] =
-                    Value::Object(tree.render_keys(&keys, context, &rendered).await?);
-            }
-            // A component that the change removed renders with the whole form.
-            _ => {
-                response["schema"] =
-                    serde_json::to_value(tree.render_all(&tree.roots, context, &rendered).await?)
-                        .map_err(|error| {
+        if let Render::Keys(keys) = render
+            && let Some(nodes) = tree.render_keys(&keys, context, &rendered).await?
+        {
+            response["nodes"] = Value::Object(nodes);
+        } else {
+            response["schema"] =
+                serde_json::to_value(tree.render_all(&tree.roots, context, &rendered).await?)
+                    .map_err(|error| {
                         laravel::Error::msg(format!("the form doesn't serialize to JSON: {error}"))
                     })?;
-            }
         }
 
         Ok(())
@@ -1115,7 +1393,7 @@ impl Form {
     /// `field "owner": ...`. `key` is the form's absolute key. Components that only a
     /// `schema()` callback returns aren't checked, and a repeater's items show as `*`.
     pub(crate) async fn problems(&self, key: &str) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema.components, &levels(key), &[], Mode::Static).await?;
+        let tree = tree::resolve(&self.schema, &levels(key), &[], Mode::Static).await?;
         let keys: Vec<&str> = tree
             .entries
             .iter()
@@ -1141,9 +1419,9 @@ impl Form {
                 }
             }
 
-            if field.item_schema().is_none() && field.base().max_items.is_some() {
+            if field.item_schema().is_none() && field.base().item_limit.is_some() {
                 problems.push(format!(
-                    "field \"{path}\": max_items() only applies to a field with items, such as a repeater"
+                    "field \"{path}\": item_limit() only applies to a field with items, such as a repeater"
                 ));
             }
 
@@ -1187,7 +1465,7 @@ impl From<Form> for Component {
 enum Submission {
     Invalid(SubmissionErrors),
     AfterCommitFailed(laravel::Error),
-    Accepted,
+    Accepted(MethodResponse),
 }
 
 #[derive(Default)]
@@ -1225,9 +1503,13 @@ fn handler_path(path: &str, lists: &HashMap<&str, SubmittedList<'_>>) -> Option<
 
 /// A writing method that a request calls: the absolute key of its component, the method and the
 /// arguments the browser sent.
-struct Write {
+struct Write<'a> {
+    input: &'a Map<String, Value>,
     component: String,
     name: String,
+    mode: MethodMode,
+    validate_parent: bool,
+    identities: Option<Map<String, Value>>,
     arguments: Map<String, Value>,
 }
 
@@ -1252,6 +1534,11 @@ impl Render {
                 let here = tree.at(context, index);
                 let renders_only = field.renders_only().resolve(&here).await?;
                 let itself = field.base().renders_only_itself.resolve(&here).await?;
+                // A deferred hook can replace the collection's rows outside the requested keys.
+                if field.item_schema().is_some() && tree.has_hooks(index) {
+                    render = Self::Form;
+                    continue;
+                }
                 render = render.and(field.renders_only_keys(renders_only, itself).map(|names| {
                     names
                         .iter()
@@ -1279,6 +1566,28 @@ impl Render {
             }
         }
     }
+}
+
+/// An owner can reject a handoff even though the mounted form's own validation passed.
+fn reject_handoff(context: &Context, result: &mut Value) -> laravel::Result<()> {
+    if context.saved.get().is_some_and(|saved| saved.local) {
+        return Err(laravel::Error::msg(
+            "the handoff exceeds the form item limit",
+        ));
+    }
+    if let Some(response) = result.as_object_mut() {
+        if let Some(submitted) = response.remove("submitted") {
+            response.insert("schema".to_owned(), submitted["schema"].clone());
+        }
+        response.remove("completion");
+        response.remove("replacement");
+        response.insert("result".to_owned(), Value::Null);
+        response.insert(
+            "formErrors".to_owned(),
+            json!(["The change exceeds the form item limit."]),
+        );
+    }
+    Ok(())
 }
 
 /// The `403` for a writing method, or a form's change or submission, that a disabled component

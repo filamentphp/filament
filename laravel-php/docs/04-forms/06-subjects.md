@@ -4,7 +4,7 @@ title: Subjects
 
 ## Introduction
 
-A subject supplies a server-owned object and its class to a component and its callbacks. It does not fill fields, save records, authorize access or start transactions. Use `subject()` with an Eloquent model or any native PHP object, including service-backed records. Forms without a subject remain data-only.
+A subject supplies a server-owned array, object or class to a schema or component and its callbacks. It does not fill fields, save records, authorize access or start transactions. Use `subject()` with an array for [read-only entries](../05-infolists/01-overview.md), an Eloquent model or any native PHP object, including service-backed records.
 
 Use [persistence](07-persistence.md) when you want Filament to load and save an explicit set of Eloquent attributes and owned relationships.
 
@@ -20,7 +20,7 @@ Form::make('post')
     ->subject(Post::class);
 ```
 
-In callbacks, `$subjectType` is the class name and `$subject` is the native object or `null`. You can also request the subject by its native type, such as `?Post $post`. `Context::getSubjectType()`, `getSubject()` and `getParentSubject()` provide the same context explicitly. Passing a different class to `getSubject(Post::class)` is a configuration error.
+In callbacks, `$subjectType` is the class name and `$subject` is the native object or `null`. For arrays, request `array $subject` by name. Its `$subjectType` is `null`. You can also request an object by its native type, such as `?Post $post`. `Context::getSubjectType()`, `getSubject()` and `getParentSubject()` provide the same context explicitly. Passing a different class to `getSubject(Post::class)` is a configuration error.
 
 Neither the class nor the record is serialized into form state. Project only the attributes the browser needs with `fillUsing()`.
 
@@ -84,9 +84,9 @@ Your service handles access checks and writes. `ModelPersistence` is only for au
 
 ## Inheriting and overriding context
 
-Containers, fields, custom components and repeater items inherit their nearest subject. A state path only nests values; it does not select a related record. Every `Form` starts an independent subject boundary.
+Schemas, layouts, fields, custom components and repeater items inherit their nearest subject. A layout's `statePath()` scopes field and entry lookups without selecting a related record. Every `Form` starts an independent subject boundary. Binding a subject to its child schema changes what the children see, while the form's callbacks and persistence still use the form's subject.
 
-A child's `subject()` replaces both type and object. `subject(Post::class)` clears the inherited object even when the class matches. `subject(null)` clears both. A child resolver receives its parent's context, while the child's callbacks receive the newly resolved context. `$parentSubject` supplies the immediate parent's object.
+A child's `subject()` replaces the inherited subject. `subject(Post::class)` clears the inherited instance even when the class matches. `subject(null)` clears both type and instance. A child resolver receives its parent's context, while the child's callbacks receive the newly resolved context. `$parentSubject` supplies the immediate parent's array or object.
 
 Give dynamic scopes distinct component keys when they represent distinct records or roles. Reuse the same callback or object when rebuilding the same existing-record scope inside a dynamic schema. A different callback or object starts a new resolution.
 
@@ -108,7 +108,7 @@ Form::make('post')
     });
 ```
 
-Configure a subject on this form, and perform your own authorization and transaction handling. The replacement must match the bound class. The handler immediately sees its staged replacement; Filament publishes it only after the handler succeeds. A successful submission refills from the replacement. A handler validation error retains the user's input and original subject. Reading methods and display callbacks cannot replace the record.
+Configure a subject on this form, and perform your own authorization and transaction handling. The replacement must match the bound class or be another array for an array subject. The handler immediately sees its staged replacement; Filament publishes it only after the handler succeeds. A successful submission refills from the replacement. A handler validation error retains the user's input and original subject. Reading methods and display callbacks cannot replace the record.
 
 The replacement lasts for this request only. A later request must resolve and authorize the record again, using an edit route or server-owned continuation. Replacing the subject does not undo application database writes when a handler fails.
 

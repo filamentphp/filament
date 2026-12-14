@@ -7,7 +7,8 @@ pub fn create() -> Application {
 }
 
 pub fn configure() -> ApplicationBuilder {
-    crate::configure()
+    // The panel chooses its upload disk before `for_testing` applies environment overrides.
+    crate::app::configure_with_document_storage(false)
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
             ("APP_ENV", "testing"),

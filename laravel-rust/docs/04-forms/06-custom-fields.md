@@ -137,6 +137,8 @@ Use `field.validation_message()` with a constraint key and default message so ap
 
 The field gets `rules()`, `validation_attribute()`, `validation_messages()` and `validated()` from `field_builders!`. The form runs `rules()` after `validate_state()` passes.
 
+By default a hidden or disabled field that opts into submission skips validation of its protected server value. To check it before submission too, return `true` from `validates_protected_state()`. Use this for values whose authorization can change, such as [file uploads](file-upload).
+
 ## Converting the value
 
 The `Field` trait's other methods have defaults that suit a field holding one value. You may override them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted. The submitted conversion reads the state as it was validated:
@@ -146,6 +148,8 @@ The `Field` trait's other methods have defaults that suit a field holding one va
 - `submitted_state()` converts the valid value to the one the submit handler receives, such as an empty text to `null`. An app's `submit_using()` runs after it.
 
 Make `browser_state()` idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fill_using()` instead.
+
+By default, a custom field needs the server to [create or duplicate a repeater item](repeater#editing-items-without-a-request). Return `true` from `supports_local_items()` only when the browser can reuse your field's rendering for any item without application callbacks or server-only data. For a scalar field, also return `true` from `has_fixed_default()` only when `default_state()` returns a constant browser value without running application code. Filament can then send that value to the browser even when no items exist.
 
 ## Adding methods
 
@@ -164,15 +168,23 @@ fn problems(&self) -> Vec<String> {
 }
 ```
 
+A field created by a dynamic schema must also check its configuration at request time. To receive files or look up file metadata, return a reference to your [upload policy](uploads#enabling-uploads-on-a-custom-component) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
+
 ## Holding a list of items
 
 A field whose value is a list of items, as a [repeater](repeater)'s is, stores a `Prop<filament::Schema>` and returns a reference from `fn item_schema(&self) -> Option<&Prop<Schema>>`. Use `Prop::fixed(schema)` for fixed components or `Prop::from(|context: Context| async move { Ok(schema) })` for a callback. The callback resolves inside each item with its current values, subject, stable `item_key()` and zero-based `item_index()`. Startup checks inspect only fixed schemas. Return `Some(&self.schema)` even when the schema has no components: a present empty schema still means a collection. `None`, the default, means a scalar field.
 
-The schema configures the components and [columns](../schemas/overview#setting-columns) inside each item, not the list of items. It holds no request-local parent or state. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DEFAULT_MAX_ITEMS` items. You may change that using the `max_items()` method every field has, such as in its constructor. It accepts a fixed number too. Its closure doesn't receive the form's state, so the user can't raise the limit.
+The schema configures the components and [columns](../schemas/overview#setting-columns) inside each item, not the list of items. It holds no request-local parent or state. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DEFAULT_ITEM_LIMIT` items. You may change that using the `item_limit()` method every field has, such as in its constructor. It accepts a fixed number too. Its closure doesn't receive the form's state, so the user can't raise the limit.
 
-<DynamicSetting language="rust" methods="max_items()" expressions="none" />
+<DynamicSetting language="rust" methods="item_limit()" expressions="none" />
 
-Each item renders as a `repeater-item` node. To send props with each, such as whether the user may delete it, return them from `item_props()`, which works them out inside the item, so `context.get()` reads its fields. Settings among them follow their expressions in the browser, as a field's own props do. The repeater sends its `deletable` and `duplicable` settings this way. Items with a record identity always send `duplicable: false`.
+Each item renders as a `collection-item` node. To use your own [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component), override `fn item_kind(&self) -> &'static str` with its registered type. Filament supplies the `item` prop with the item's key. Return additional props from `item_props()`, where `context.get()` reads the item's fields. Settings among them follow their expressions in the browser, as a field's own props do.
+
+The built-in repeater uses `repeater-item` and supplies its own `deletable` and `duplicable` settings. A custom field with `item_identity()` must enforce its own copying rules in its methods. Neither a browser item key nor a record selector grants access to a record.
+
+Override `validate_item_schema()` if your renderer needs a particular number of immediate children. Filament passes the count, including hidden components, and `None` for the props when checking a fixed schema at startup. At render time it supplies the field's resolved props, once for a fixed schema even when the collection is empty, or for each dynamically resolved item schema. Return an error for an invalid configuration.
+
+By default, [targeting an item](live-updates#rendering-only-some-components-again) refreshes only that item unless a `schema()` callback builds the collection field. Return `true` from `should_render_with_item()` to always refresh the whole collection field instead, for example when you need to check the item schema against the field's current props.
 
 When each item holds one field and the field's value should be a flat list of that field's values, as a [simple repeater](repeater#repeating-one-field)'s is, return the field's name from `simple_item()` too. The form then fills each item from one value, held under that name, and submits each item as its value.
 

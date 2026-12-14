@@ -12,8 +12,8 @@ use Filament\Page;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Schema;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -47,7 +47,7 @@ class Projects extends Page
                         TextInput::make('name')->label('Project name')->required()->maxLength(100),
                         Repeater::make('tasks')
                             ->relationship(persistence: ModelPersistence::make()->orderColumn('position'))
-                            ->addActionLabel('Add task')->maxItems(20)->schema([
+                            ->addActionLabel('Add task')->itemLimit(20)->schema([
                                 TextInput::make('name')->label('Task name')->required()->maxLength(100),
                             ]),
                         Section::make('Project brief')

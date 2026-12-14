@@ -521,7 +521,19 @@ export default function fileUploadFormComponent({
                     return
                 }
 
-                if (!this.shouldUpdateState) {
+                // Replacing a stored file updates the state before its replacement
+                // starts uploading. Keep files that do not have a server ID yet.
+                const shouldUpdateFiles = () =>
+                    this.shouldUpdateState &&
+                    !this.pond
+                        .getFiles()
+                        .some(
+                            (file) =>
+                                file.origin === FilePond.FileOrigin.INPUT &&
+                                !file.serverId,
+                        )
+
+                if (!shouldUpdateFiles()) {
                     return
                 }
 
@@ -582,7 +594,12 @@ export default function fileUploadFormComponent({
 
                 const files = await this.getFiles()
 
-                if (isDestroyed || !this.pond) {
+                if (
+                    isDestroyed ||
+                    !this.pond ||
+                    !shouldUpdateFiles() ||
+                    newState !== JSON.stringify(this.state)
+                ) {
                     return
                 }
 

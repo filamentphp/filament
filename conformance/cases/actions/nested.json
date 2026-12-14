@@ -1,0 +1,101 @@
+{
+    "description": "A rejected rename rolls back the enclosing draft. Retrying reads only the inner mount arguments and updates only that draft, not the page.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings.editTitle",
+                    "method": "surface",
+                    "state": { "title": "Page" },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "mount": { "title": "Outer mount", "outerOnly": true },
+                        "request": {
+                            "component": "form.rename",
+                            "method": "applySurface",
+                            "state": { "title": "Outer" },
+                            "arguments": {
+                                "surface": "modal",
+                                "key": "modal",
+                                "mount": { "title": "Inner mount" },
+                                "request": {
+                                    "component": "form",
+                                    "method": "submit",
+                                    "state": { "title": "Taken" },
+                                    "arguments": { "title": "Argument" }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "schema": "$any",
+                        "result": {
+                            "result": null,
+                            "errors": { "title": "Unavailable" }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings.editTitle",
+                    "method": "surface",
+                    "state": { "title": "Page" },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "mount": { "title": "Outer mount", "outerOnly": true },
+                        "request": {
+                            "component": "form.rename",
+                            "method": "applySurface",
+                            "state": { "title": "Outer" },
+                            "arguments": {
+                                "surface": "modal",
+                                "key": "modal",
+                                "mount": { "title": "Inner mount" },
+                                "request": {
+                                    "component": "form",
+                                    "method": "submit",
+                                    "state": { "title": "Inner" },
+                                    "arguments": { "title": "Argument" }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "schema": "$any",
+                        "state": { "title": "Inner" },
+                        "result": {
+                            "result": {
+                                "previous": "Outer",
+                                "mount": { "title": "Inner mount" }
+                            },
+                            "submitted": {
+                                "state": { "title": "Inner" },
+                                "schema": "$any"
+                            },
+                            "completion": { "close": true }
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

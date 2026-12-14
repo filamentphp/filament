@@ -3,9 +3,10 @@
 namespace Filament;
 
 use Filament\Forms\Components\Form;
-use Filament\Forms\State;
-use Filament\Schema\Components\Component;
-use Filament\Schema\Tree;
+use Filament\Forms\FormState;
+use Filament\Http\UploadRequest;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Tree;
 use Illuminate\Support\Str;
 
 class Page
@@ -58,55 +59,35 @@ class Page
     }
 
     /**
-     * @param  array{component: string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, wireState?: array<array-key, mixed>, updated: list<string>, old: array<string, mixed>}  $request
-     * @return array<string, mixed>
+     * @param  UploadRequest | array{component: string, form?: ?string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>}  $request
+     * @return ($request is UploadRequest ? Upload : array<string, mixed>)
      */
-    public function call(Context $context, array $request): array
+    public function call(Context $context, array | UploadRequest $request): array | Upload
     {
-        $state = new State;
+        $state = new FormState;
         $tree = new Tree($this->getSchema(), $context, $state);
+        $component = $request instanceof UploadRequest ? $request->component : $request['component'];
+        $form = $request instanceof UploadRequest ? $request->form : ($request['form'] ?? null);
 
-        // Prefer an exact form key. A dotted field key can also start with a sibling form's key.
-        $form = null;
-
-        foreach ($tree->entries as $entry) {
-            if (! $entry->component instanceof Form) {
-                continue;
-            }
-
-            if ($request['component'] === $entry->key) {
-                $form = $entry;
-
-                break;
-            }
-
-            if ($form === null && str_starts_with($request['component'], $entry->key . '.')) {
-                $form = $entry;
-            }
+        // Dotted keys can share a prefix across forms. Resolve only the requested form.
+        if ($form !== null && $form !== '') {
+            $entry = $tree->find($form);
+            abort_unless($entry?->component instanceof Form && ($component === $form || str_starts_with($component, $form . '.')), 404);
+        } else {
+            $entry = $tree->formFor($component);
         }
 
-        if ($form?->component instanceof Form) {
-            abort_if($form->isHidden($context, $state), 404);
+        if ($entry?->component instanceof Form) {
+            abort_if($entry->isHidden($context, $state), 404);
 
-            return $form->component->call($context, $form->key, $request, $form->isDisabled($context, $state));
+            return $entry->component->call($context, $entry->key, $request, $entry->isDisabled($context, $state));
         }
 
-        $entry = $tree->find($request['component']);
-        $method = $entry?->component->getMethods()[$request['method']] ?? null;
-
-        if ($entry === null || $method === null || $entry->isHidden($context, $state)) {
-            abort(404);
+        if ($request instanceof UploadRequest) {
+            return $request->resolve($tree->find($component), $context, $state);
         }
 
-        abort_if($method->isWriting() && $entry->isDisabled($context, $state), 403, 'This component is disabled.');
-
-        $here = $entry->context($context, $state);
-
-        if ($method->isWriting()) {
-            $here = $here->writingSubjects();
-        }
-
-        return ['result' => $method->call($here, $request['arguments'], $entry->component)];
+        return $tree->callComponent($context, $state, $request);
     }
 
     /** @return array{title: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string}} */

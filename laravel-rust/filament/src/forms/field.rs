@@ -7,13 +7,14 @@ use laravel::validation::Rule;
 use serde_json::{Map, Value, json};
 
 use super::{
-    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, default_label,
-    item_keys, non_empty, skeleton,
+    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, item_keys, skeleton,
 };
-use crate::props::{Prop, Props};
-use crate::schema::{Component, Gap, Inner, Method, Node, Responsive, Schema, SchemaLayout, Span};
+use crate::props::{Prop, Props, default_label, non_empty};
+use crate::schemas::{
+    Component, Gap, Inner, Method, Modal, Node, Responsive, Schema, SchemaLayout, Span, Surfaces,
+};
 use crate::tree::{Inherited, OwnFlags, Resolution};
-use crate::{Context, Subject};
+use crate::{Context, Subject, Upload};
 
 pub(crate) type TransformFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
@@ -43,8 +44,8 @@ impl fmt::Debug for FieldTransform {
     }
 }
 
-/// The most items a field with items holds from a request, unless its `max_items()` sets another.
-pub const DEFAULT_MAX_ITEMS: usize = 100;
+/// The most items a field with items holds from a request, unless its `item_limit()` sets another.
+pub const DEFAULT_ITEM_LIMIT: usize = 100;
 
 /// A field: a component whose value its form holds, validates and submits. Filament's own
 /// fields implement it, and so does a custom field:
@@ -121,6 +122,26 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// field is hidden, unless an `Expression` hides it.
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props>;
 
+    /// Whether the browser can reuse this field's rendering across collection items.
+    /// Opt in only when rendering (including slots and item settings) needs no application
+    /// callbacks or server data, and all changing settings use browser expressions.
+    /// Filament checks the shared [`FieldBase`] settings separately.
+    fn supports_local_items(&self) -> bool {
+        false
+    }
+
+    /// Whether all collection controls stay current after any local edit, including
+    /// when removing or moving existing keyed rows without a reusable example.
+    fn supports_local_item_controls(&self) -> bool {
+        self.supports_local_items()
+    }
+
+    /// Whether [`Self::default_state`] always returns the same browser value without
+    /// running application code, so it can be sent as a default for new items.
+    fn has_fixed_default(&self) -> bool {
+        false
+    }
+
     /// The value the field starts with when the form fills none, in its browser representation.
     /// `null` by default. An app's `fill_using()` may transform it, after which
     /// [`Field::browser_state`] normalizes the result.
@@ -157,10 +178,21 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Box::pin(async move { Ok(field.required_error(value)) })
     }
 
+    /// Whether to validate even a hidden or disabled field's protected server value when
+    /// submitting it. Override this for values whose authorization can change after filling.
+    fn validates_protected_state(&self) -> bool {
+        false
+    }
+
     /// The methods the field's React component calls, by name, made with [`Method::new`] or
     /// [`Method::write`], such as a select's `search`. None by default.
     fn methods(&self) -> BTreeMap<String, Method> {
         BTreeMap::new()
+    }
+
+    /// Extra schema nodes in the field's scope or, with an item key, that item's scope.
+    fn slots(&self, _context: &Context, _item: Option<(&str, usize, usize)>) -> Vec<Component> {
+        Vec::new()
     }
 
     /// Each problem with the field's setup, as a sentence about the field. The panel reports
@@ -169,11 +201,16 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Vec::new()
     }
 
+    /// The policy authorizing uploads and metadata on this field. No uploads by default.
+    fn upload_policy(&self) -> Option<&Upload> {
+        None
+    }
+
     /// The components inside each of the field's items, for a field whose value is a list of
     /// items, such as a [`Repeater`](super::Repeater), or `None` for a field with one value, as
     /// by default. The form then holds the value as items keyed in order, fills them from a
     /// list or an object, sends the browser the item keys in order at the field's state path
-    /// and each item's values under `<state path>.<item key>`, renders a `repeater-item` node
+    /// and each item's values under `<state path>.<item key>`, renders a [`Field::item_kind`] node
     /// for each item, and submits them as a list. [`Field::browser_state`],
     /// [`Field::default_state`] and [`Field::submitted_state`] aren't called.
     /// Return `Some` even for an empty schema to keep collection semantics. Its columns and gap
@@ -181,6 +218,33 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// item, with its subject and current values, and is skipped during startup checks.
     fn item_schema(&self) -> Option<&Prop<Schema>> {
         None
+    }
+
+    /// The frontend type of each item wrapper, which receives its `item` key and
+    /// [`Field::item_props`].
+    fn item_kind(&self) -> &'static str {
+        "collection-item"
+    }
+
+    /// Whether a partial render targeting a whole item should refresh the field
+    /// instead, so its props and item schemas are resolved and checked together.
+    fn should_render_with_item(&self) -> bool {
+        false
+    }
+
+    /// Checks the immediate child count, including hidden children. Fixed schemas are
+    /// checked without props at startup. Rendering supplies the field's resolved
+    /// props, once for a fixed schema or for each dynamically resolved schema.
+    ///
+    /// # Errors
+    /// Return a configuration error if the schema doesn't fit the field.
+    fn validate_item_schema(
+        &self,
+        component_count: usize,
+        props: Option<&Map<String, Value>>,
+    ) -> laravel::Result<()> {
+        let _ = (component_count, props);
+        Ok(())
     }
 
     /// The name of the one field each item holds, for a field with [`Field::item_schema`] whose
@@ -191,7 +255,7 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         None
     }
 
-    /// The props of one item's `repeater-item` node besides its `item` key, for a field with
+    /// The props of one item's node besides its `item` key, for a field with
     /// [`Field::item_schema`], built with [`Props`] so the browser follows their
     /// [`Expression`](crate::expression::Expression)s. `context` is inside the item, so
     /// [`Context::get`] reads its fields, such as `context.get("status")`. None by default.
@@ -219,6 +283,7 @@ impl<F: Field> From<F> for Component {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct FieldBase {
+    pub(crate) surfaces: Surfaces,
     #[cfg(feature = "database")]
     pub(crate) attribute: Option<crate::persistence::model::ColumnBinding>,
     #[cfg(feature = "database")]
@@ -260,6 +325,7 @@ pub struct FieldBase {
     pub fill_using: Option<FieldTransform>,
     #[doc(hidden)]
     pub submit_using: Option<FieldTransform>,
+    pub(crate) store_uploads: Option<FieldTransform>,
     #[doc(hidden)]
     pub after_state_updated: Option<AfterStateUpdated>,
     #[doc(hidden)]
@@ -268,9 +334,9 @@ pub struct FieldBase {
     pub renders_only_itself: Prop<bool>,
     #[doc(hidden)]
     pub renders_only: Prop<Vec<String>>,
-    /// The most items given to `max_items()`, or `None` for [`DEFAULT_MAX_ITEMS`].
+    /// The most items given to `item_limit()`, or `None` for [`DEFAULT_ITEM_LIMIT`].
     #[doc(hidden)]
-    pub max_items: Option<Limit>,
+    pub item_limit: Option<Limit>,
     #[doc(hidden)]
     pub rules: Prop<Vec<Rule>>,
     #[doc(hidden)]
@@ -282,6 +348,11 @@ pub struct FieldBase {
 }
 
 impl FieldBase {
+    #[doc(hidden)]
+    pub fn surface(&mut self, name: String, modal: Option<Modal>) {
+        self.surfaces.set(name, modal);
+    }
+
     /// The base of a field of the React component type `kind`, such as `rating`, for the form
     /// value `name`, labelled from its name until it gets a label: `owner_id` is labelled
     /// "Owner id".
@@ -294,6 +365,7 @@ impl FieldBase {
             #[cfg(feature = "database")]
             relationship: None,
             subject: None,
+            surfaces: Surfaces::default(),
             kind: kind.into(),
             label: Prop::fixed(default_label(&name.name)),
             key: None,
@@ -310,11 +382,12 @@ impl FieldBase {
             submitted_when_disabled: Prop::fixed(false),
             fill_using: None,
             submit_using: None,
+            store_uploads: None,
             after_state_updated: None,
             live: Prop::fixed(None),
             renders_only_itself: Prop::fixed(false),
             renders_only: Prop::fixed(Vec::new()),
-            max_items: None,
+            item_limit: None,
             rules: Prop::fixed(Vec::new()),
             validation_attribute: Prop::fixed(String::new()),
             validation_messages: Prop::fixed(BTreeMap::new()),
@@ -448,14 +521,18 @@ impl ResolvedField {
             return attribute.clone();
         }
 
-        let mut characters = self.label.chars();
+        Self::label_for_validation(&self.label)
+    }
+
+    pub(super) fn label_for_validation(label: &str) -> String {
+        let mut characters = label.chars();
 
         match (characters.next(), characters.next()) {
             (Some(first), second) if !second.is_some_and(char::is_uppercase) => first
                 .to_lowercase()
-                .chain(self.label[first.len_utf8()..].chars())
+                .chain(label[first.len_utf8()..].chars())
                 .collect(),
-            _ => self.label.clone(),
+            _ => label.to_owned(),
         }
     }
 
@@ -501,12 +578,12 @@ impl dyn Field {
         self.base().after_state_updated.as_ref()
     }
 
-    /// The most items the field holds, as `max_items()` sets it, for the request in `context`,
+    /// The most items the field holds, as `item_limit()` sets it, for the request in `context`,
     /// without the form's state.
-    pub(crate) async fn max_items(&self, context: &Context) -> laravel::Result<usize> {
-        match &self.base().max_items {
+    pub(crate) async fn item_limit(&self, context: &Context) -> laravel::Result<usize> {
+        match &self.base().item_limit {
             Some(max) => max.resolve(context).await,
-            None => Ok(DEFAULT_MAX_ITEMS),
+            None => Ok(DEFAULT_ITEM_LIMIT),
         }
     }
 
@@ -725,7 +802,9 @@ impl dyn Field {
             key,
             hidden: true,
             hidden_when: None,
+            items_from: None,
             props: Map::new(),
+            surfaces: Map::new(),
             expressions: Map::new(),
             schema: Vec::new(),
             schema_layout: SchemaLayout::default(),
@@ -783,23 +862,8 @@ impl dyn Field {
 
         // A field is disabled while any component around it is, so its expression is any of
         // theirs.
-        if !locked {
-            let mut expressions = inherited.disabled_when.clone();
-            expressions.extend(own.disabled_when.clone());
-
-            match expressions.len() {
-                0 => {}
-                1 => {
-                    shared
-                        .expressions
-                        .insert("disabled".to_owned(), expressions.remove(0));
-                }
-                _ => {
-                    shared
-                        .expressions
-                        .insert("disabled".to_owned(), json!({ "any": expressions }));
-                }
-            }
+        if let Some(expression) = inherited.disabled_expression(own) {
+            shared.expressions.insert("disabled".to_owned(), expression);
         }
 
         props.extend(shared);

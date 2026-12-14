@@ -5,15 +5,18 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Concerns\CanLimitItemCount;
 use Filament\Forms\Rules\SelectValue;
 use Filament\Forms\SelectOption;
-use Filament\Schema\Method;
+use Filament\Schemas\Method;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use stdClass;
 
 class Select extends Field
 {
+    use CanLimitItemCount;
+
     public const int MAX_LABELS = 100;
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
@@ -61,6 +64,9 @@ class Select extends Field
     protected string | Expression | Closure | null $clearActionLabel = null;
 
     /** @var string | Expression<string> | Closure | null */
+    protected string | Expression | Closure | null $maxItemsMessage = null;
+
+    /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $placeholder = null;
 
     protected int | Closure $searchDebounce = 300;
@@ -82,6 +88,22 @@ class Select extends Field
     public function getType(): string
     {
         return 'select';
+    }
+
+    public function supportsLocalItems(bool $fromState): bool
+    {
+        return static::class === self::class && $this->hasFixedItemSettings() && ($this->options instanceof Expression
+            || (is_array($this->options) && array_all($this->options, static fn (mixed $option): bool => ! $option instanceof SelectOption || $option::class === SelectOption::class)));
+    }
+
+    public function hasLocalItemDefault(): bool
+    {
+        if (! is_bool($this->isMultiple) || $this->fillUsing !== null) {
+            return false;
+        }
+
+        return parent::hasLocalItemDefault()
+            || (is_array($this->default) && array_is_list($this->default) && array_all($this->default, static fn (mixed $value): bool => is_scalar($value)));
     }
 
     /** @param array<array-key, string | SelectOption> | Expression<mixed> | Closure $options */
@@ -249,6 +271,14 @@ class Select extends Field
         return $this;
     }
 
+    /** @param string | Expression<string> | Closure | null $message */
+    public function maxItemsMessage(string | Expression | Closure | null $message): static
+    {
+        $this->maxItemsMessage = $message;
+
+        return $this;
+    }
+
     /** @param string | Expression<string> | Closure | null $text */
     public function placeholder(string | Expression | Closure | null $text): static
     {
@@ -292,6 +322,8 @@ class Select extends Field
         if (is_int($this->searchDebounce) && $this->searchDebounce < 0) {
             throw new LogicException('searchDebounce() must be a non-negative integer number of milliseconds.');
         }
+
+        $this->validateItemCountConfiguration();
 
         if (is_int($this->optionsLimit) && $this->optionsLimit < 1) {
             throw new LogicException('optionsLimit() must be a positive integer, or null for every match.');
@@ -531,6 +563,8 @@ class Select extends Field
             'searchDebounce' => $this->getSearchDebounce($context),
             'optionsLimit' => $optionsLimit,
             'caseSensitiveSearch' => $this->evaluateBoolean($this->isSearchCaseSensitive, $context, 'caseSensitiveSearch'),
+            ...$this->getItemCountProps($context),
+            'maxItemsMessage' => $this->evaluateText($this->maxItemsMessage, $context, 'maxItemsMessage'),
             'clearable' => $this->evaluateBoolean($this->isClearable, $context, 'clearable'),
             'noOptionsMessage' => $this->evaluateText($this->noOptionsMessage, $context, 'noOptionsMessage'),
             'noSearchResultsMessage' => $this->evaluateText($this->noSearchResultsMessage, $context, 'noSearchResultsMessage'),

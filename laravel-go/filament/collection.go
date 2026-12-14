@@ -1,0 +1,122 @@
+package filament
+
+// ItemSchemaValidator checks the number of immediate components, including
+// hidden ones, in a collection or display item. Fixed schemas are checked at
+// startup when available and when rendering the collection, even if empty.
+// Dynamic schemas are checked when each item renders.
+type ItemSchemaValidator interface {
+	ValidateItemSchema(componentCount int) error
+}
+
+func validateFixedItemSchema(component Component, setting *Prop[*Schema]) error {
+	if setting != nil {
+		if schema, fixed := setting.Value(); fixed {
+			return validateItemSchema(component, len(schema.children()))
+		}
+	}
+
+	return nil
+}
+
+func validateItemSchema(component Component, componentCount int) error {
+	if validator, ok := component.(ItemSchemaValidator); ok {
+		return validator.ValidateItemSchema(componentCount)
+	}
+
+	return nil
+}
+
+// CollectionBase gives a field a schema for each keyed item in its state.
+type CollectionBase[Self any] struct {
+	FieldBase[Self]
+	schema     Prop[*Schema]
+	simpleItem string
+}
+
+// NewCollectionBase creates a collection field with an empty item schema.
+func NewCollectionBase[Self any](self Self, kind, name string) CollectionBase[Self] {
+	return CollectionBase[Self]{FieldBase: NewFieldBase(self, kind, name), schema: fixed(NewSchema(nil))}
+}
+
+// Columns overrides [Schema.Columns] inside each item, even when Schema is
+// set later or returns a schema from a callback.
+func (r *CollectionBase[Self]) Columns[V int | Columns](columns V) Self {
+	r.itemLayout.columns = new(NewColumns(columns))
+
+	return r.self
+}
+
+// Gap overrides [Schema.Gap] inside each item, independently of Columns.
+func (r *CollectionBase[Self]) Gap(gap Gap) Self {
+	r.itemLayout.gap = new(checkedGap(gap))
+
+	return r.self
+}
+
+// Schema sets each item's components, fixed or resolved inside that item from
+// its current state. Callbacks never run during startup checks. It replaces
+// [CollectionBase.Simple].
+func (r *CollectionBase[Self]) Schema[V []Component | *Schema | func(*Context) ([]Component, error) | func(*Context) (*Schema, error)](components V) Self {
+	r.schema = schemaSetting(components)
+	r.simpleItem = ""
+
+	return r.self
+}
+
+// Simple makes each item hold one field, so the collection's value is a flat
+// list, such as a list of email addresses. The form fills the items from that list and
+// submits them as one. Inside an item, the value is still under the field's
+// name, so ctx.Get("email") reads it and a hook sets the items as maps, such
+// as []any{map[string]any{"email": "dan@example.com"}}. It replaces
+// [CollectionBase.Schema].
+func (r *CollectionBase[Self]) Simple(field Field) Self {
+	r.schema = fixed(NewSchema([]Component{field}))
+	r.simpleItem = field.base().name
+
+	return r.self
+}
+
+// ItemSchema returns the presentation schema inside each item, empty until
+// Schema sets it.
+func (r *CollectionBase[Self]) ItemSchema() *Prop[*Schema] { return &r.schema }
+
+// SimpleItem returns the name of the one field each item holds, which
+// [CollectionBase.Simple] sets, or "".
+func (r *CollectionBase[Self]) SimpleItem() string { return r.simpleItem }
+
+// Items returns a detached copy of the collection in a field method.
+func (r *CollectionBase[Self]) Items(ctx *Context) Items {
+	items, _ := ctx.State.Get(ctx.where.path).(Items)
+
+	return items
+}
+
+// SetItems replaces the collection in a field's write method. Preserve existing
+// keys and use [Items.NewKey] for each added item.
+func (r *CollectionBase[Self]) SetItems(ctx *Context, items Items) {
+	ctx.State.Set(ctx.where.path, items)
+}
+
+// ItemsFull checks the item limit in a collection's write method.
+func (r *CollectionBase[Self]) ItemsFull(ctx *Context, items Items) (bool, error) {
+	itemLimit, err := ctx.where.tree.itemLimitAt(ctx, ctx.where.path)
+
+	return len(items) >= itemLimit, err
+}
+
+// ItemContext scopes settings to an item present when the method started.
+// A newly added item inherits the collection's subject until the next schema resolution.
+func (r *CollectionBase[Self]) ItemContext(ctx *Context, key string) *Context {
+	here := ctx.where
+	here.container = with(with(ctx.where.container, r.base().name), key)
+
+	inside := at(ctx, here, ctx.State)
+	if index, exists := ctx.itemIndexes[key]; exists {
+		item := &ctx.where.tree.entries[index]
+		inside.itemKey, inside.itemIndex = key, item.position
+		inside.subject = item.subject
+		inside.where.entryScope = item.entryScope
+	}
+
+	return inside
+}

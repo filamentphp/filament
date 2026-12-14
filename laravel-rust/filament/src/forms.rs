@@ -11,9 +11,9 @@
 /// what they set in its [`FieldBase`]: `key()`, `column_span()`, `column_span_full()`,
 /// `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
-/// `after_state_updated()`, `live()`, the partial renders, `max_items()`, `validated()`, `rules()`,
+/// `after_state_updated()`, `live()`, the partial renders, `item_limit()`, `validated()`, `rules()`,
 /// `validation_attribute()` and `validation_messages()`. Value settings take a fixed value,
-/// a closure or an [`Expression`](crate::expression::Expression), except `max_items()`, which takes a [`Limit`],
+/// a closure or an [`Expression`](crate::expression::Expression), except `item_limit()`, which takes a [`Limit`],
 /// and `rules()`, which takes rules or a closure, since rules run only on the server.
 /// Lifecycle callbacks take closures.
 /// They're inherent methods, so apps call them without importing a trait. Filament's own fields
@@ -23,10 +23,17 @@ macro_rules! field_builders {
     ($field:ty) => {
         $crate::__persistence_field_builders!($field);
         impl $field {
-            /// Replaces the inherited model and record for this field and its item schema.
+            /// Replaces or removes a named modal owned by the field.
             #[must_use]
-            pub fn subject(mut self, subject: $crate::Subject) -> Self {
-                $crate::forms::Field::base_mut(&mut self).subject = Some(subject);
+            pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<$crate::schemas::Modal>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).surface(name.into(), modal.into());
+                self
+            }
+
+            /// Replaces the inherited subject for this field and its item schema.
+            #[must_use]
+            pub fn subject(mut self, subject: impl Into<$crate::Subject>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).subject = Some(subject.into());
                 self
             }
 
@@ -49,7 +56,7 @@ macro_rules! field_builders {
             #[must_use]
             pub fn column_span(
                 mut self,
-                span: impl Into<$crate::schema::Responsive<$crate::schema::Span>>,
+                span: impl Into<$crate::schemas::Responsive<$crate::schemas::Span>>,
             ) -> Self {
                 $crate::forms::Field::base_mut(&mut self).column_span = span.into();
                 self
@@ -58,7 +65,7 @@ macro_rules! field_builders {
             /// Spans the whole row at every width.
             #[must_use]
             pub fn column_span_full(self) -> Self {
-                self.column_span([($crate::schema::Breakpoint::Default, $crate::schema::Span::Full)])
+                self.column_span([($crate::schemas::Breakpoint::Default, $crate::schemas::Span::Full)])
             }
 
             /// Sets the label shown above the field: text, a closure that works it out from the
@@ -187,8 +194,9 @@ macro_rules! field_builders {
             /// browser's value, which is validated; the user can't see its error, so keep it
             /// valid with hooks. While a fixed value or a closure hides it, the user can't
             /// change it, so it submits the value the server holds for it, its filled value or
-            /// its default, whatever the browser sends, without validation. Inside a field with
-            /// items, such as a repeater, that opts in, every field opts in.
+            /// its default, whatever the browser sends. Only fields that opt into validating
+            /// protected state, such as file uploads, validate it. Inside a field with items,
+            /// such as a repeater, that opts in, every field opts in.
             #[must_use]
             pub fn submitted_when_hidden(
                 mut self,
@@ -201,9 +209,9 @@ macro_rules! field_builders {
             /// Sets whether the field submits while it's disabled, by itself or with a component
             /// around it, which leaves it out otherwise, as [`submitted()`](Self::submitted)
             /// takes it. The user can't change it, so it submits the value the server holds for
-            /// it, its filled value or its default, whatever the browser sends, without
-            /// validation. Inside a field with items, such as a repeater, that opts in, every
-            /// field opts in.
+            /// it, its filled value or its default, whatever the browser sends. Only fields that
+            /// opt into validating protected state, such as file uploads, validate it. Inside a
+            /// field with items, such as a repeater, that opts in, every field opts in.
             #[must_use]
             pub fn submitted_when_disabled(
                 mut self,
@@ -349,7 +357,7 @@ macro_rules! field_builders {
             }
 
             /// Sets the most items a field with items, such as a repeater, holds,
-            /// [`DEFAULT_MAX_ITEMS`]($crate::forms::DEFAULT_MAX_ITEMS) until it's set: a number,
+            /// [`DEFAULT_ITEM_LIMIT`]($crate::forms::DEFAULT_ITEM_LIMIT) until it's set: a number,
             /// or a closure that works it out from the [`Context`]($crate::Context) each time
             /// it's needed, which gets the request but no form state, as a
             /// [`Limit`]($crate::forms::Limit) says. The user can't add or duplicate items past it, and a request with
@@ -357,8 +365,8 @@ macro_rules! field_builders {
             /// item's components resolve for every request. Keep it as low as the form needs.
             /// The panel's startup check reports it on a field without items.
             #[must_use]
-            pub fn max_items(mut self, max: impl Into<$crate::forms::Limit>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).max_items = Some(max.into());
+            pub fn item_limit(mut self, max: impl Into<$crate::forms::Limit>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).item_limit = Some(max.into());
                 self
             }
         }
@@ -368,7 +376,9 @@ macro_rules! field_builders {
 mod after_state_updated;
 mod field;
 mod field_name;
+mod file_upload;
 mod form;
+mod item_count;
 mod limit;
 mod repeater;
 mod select;
@@ -378,22 +388,22 @@ mod text_input;
 use std::future::Future;
 use std::pin::Pin;
 
-use laravel::str::Str;
 use serde_json::Value;
 
 pub use after_state_updated::AfterStateUpdated;
 #[doc(hidden)]
 pub use field::FieldTransform;
 pub(crate) use field::valid_item_key;
-pub use field::{DEFAULT_MAX_ITEMS, Field, FieldBase, Live, ResolvedField};
+pub use field::{DEFAULT_ITEM_LIMIT, Field, FieldBase, Live, ResolvedField};
 pub use field_name::FieldName;
+pub use file_upload::{FileUpload, FileUploadImage, FileUploadLayout, FileUploadResizeMode};
 pub(crate) use form::disabled_component;
 #[cfg(feature = "database")]
 pub(crate) use form::submitted_anyway;
-pub use form::{DEFAULT_FORM_MAX_ITEMS, Form, MAX_HOOKED_CHANGES};
+pub use form::{DEFAULT_FORM_ITEM_LIMIT, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
-pub use repeater::{Alignment, Repeater};
+pub use repeater::{Repeater, RepeaterAction};
 pub use select::{Select, SelectDefault, SelectOption};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
@@ -435,19 +445,4 @@ fn float_text(float: f64) -> String {
     }
 
     float.to_string()
-}
-
-/// `text`, or `None` when it's empty, so the frontend gets `null` as it does for an unset text.
-#[must_use]
-pub(crate) fn non_empty(text: String) -> Option<String> {
-    Some(text).filter(|text| !text.is_empty())
-}
-
-/// The label of a field without one: the name after its last `.`, in kebab case as
-/// `Str::kebab()` makes it, with `-` and `_` as spaces and the first letter uppercased. So
-/// `owner_id` becomes "Owner id" and `siteName` becomes "Site name".
-fn default_label(name: &str) -> String {
-    let name = name.rsplit('.').next().unwrap_or(name);
-
-    name.kebab().replace(['-', '_'], " ").upper_first()
 }

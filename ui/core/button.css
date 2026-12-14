@@ -1,5 +1,5 @@
 .fi-btn {
-    @apply gap-fi-control-gap rounded-fi px-fi-control-inline py-fi-control-block inline-flex items-center justify-center;
+    @apply gap-fi-control-gap rounded-fi px-fi-control-inline py-fi-control-block inline-flex items-center justify-center justify-self-start;
 
     min-height: var(--fi-control-min-height);
     border: 0;
@@ -63,6 +63,9 @@
 }
 
 .fi-btn-solid:not(.fi-btn-secondary) {
+    /* Apply the resolved fill and label together, without fading from primary. */
+    transition-property: outline-color, box-shadow, transform;
+
     &:hover:not(:disabled, [aria-disabled='true']) {
         background-color: var(--fi-button-bg);
         box-shadow: var(--fi-button-edge-shadow), var(--fi-raised-shadow);
@@ -87,6 +90,51 @@
     line-height: var(--fi-line-height-lg);
 }
 
-.fi-btn svg {
+.fi-btn svg:not(.fi-icon, .fi-icon *) {
     @apply size-4 shrink-0;
+}
+
+.fi-btn-link {
+    @apply p-0;
+
+    box-shadow: none;
+
+    &:hover:not(:disabled, [aria-disabled='true']) {
+        background-color: transparent;
+        text-decoration: underline;
+    }
+}
+
+.fi-btn-icon-only {
+    @apply px-fi-control-block;
+
+    min-width: var(--fi-control-min-height);
+}
+
+.fi-btn-label {
+    @apply hidden;
+
+    /* While the icon is unavailable, its fallback already shows the label. */
+    .fi-btn:not(:has(.fi-btn-icon)) & {
+        @apply hidden;
+    }
+
+    &[data-from='sm'] {
+        @apply sm:inline;
+    }
+    &[data-from='md'] {
+        @apply md:inline;
+    }
+    &[data-from='lg'] {
+        @apply lg:inline;
+    }
+}
+
+.fi-btn-tooltip,
+.fi-action-notification {
+    @apply bg-fi-surface rounded-fi text-fi-tight max-w-xs px-3 py-2 wrap-anywhere;
+
+    color: var(--fi-text-color);
+    box-shadow: var(--fi-overlay-shadow);
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
 }

@@ -3,7 +3,11 @@ import { useContext, useEffect, useId, useRef } from 'react'
 import type { FieldProps, FormValue, MethodResponse } from '../core/contract'
 import { ownValue } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
-import { FormContext, useFormContext } from './form'
+import { FormContext, type FormWriteOptions, useFormContext } from './form'
+import {
+    MethodTransportContext,
+    SurfaceActivityContext,
+} from './surface-context'
 
 /**
  * Returns the functions that run the methods of the component at the
@@ -15,48 +19,68 @@ import { FormContext, useFormContext } from './form'
  * - `write()` runs a writing method, such as a repeater's `add`, in turn with
  *   the form's other requests and with its changes, and resolves to the
  *   response, whose values and render the form applies. The form shows a
- *   failure. It needs a form around the component.
+ *   failure. Outside a form it sends an independent request with empty state.
  */
 export function useComponentMethod(key: string) {
     const methodsUrl = useContext(MethodsUrlContext)
     const form = useContext(FormContext)
+    const transport = useContext(MethodTransportContext)
+    const activity = useContext(SurfaceActivityContext)
+
+    const read = (
+        method: string,
+        methodArguments: Record<string, unknown>,
+        signal: AbortSignal,
+        mode: 'read' | 'isolated' = 'read',
+    ): Promise<MethodResponse> => {
+        if (form) {
+            return form.call(key, method, methodArguments, signal, mode)
+        }
+
+        return (
+            transport ??
+            ((request, signal) => callMethod(methodsUrl, request, signal))
+        )(
+            {
+                component: key,
+                method,
+                arguments: methodArguments,
+                state: {},
+            },
+            signal,
+            mode,
+        )
+    }
 
     return {
+        read,
         call: async <Result,>(
-            method: string,
-            methodArguments: Record<string, unknown>,
-            signal: AbortSignal,
-        ): Promise<Result> => {
-            if (form) {
-                return form.call<Result>(key, method, methodArguments, signal)
-            }
-
-            const response = await callMethod<Result>(
-                methodsUrl,
-                {
-                    component: key,
-                    method,
-                    arguments: methodArguments,
-                    state: {},
-                },
-                signal,
-            )
-
-            return response.result
-        },
+            ...parameters: Parameters<typeof read>
+        ): Promise<Result> => (await read(...parameters)).result as Result,
         write: (
             method: string,
             methodArguments: Record<string, unknown>,
+            options?: FormWriteOptions,
         ): Promise<MethodResponse<unknown>> => {
             if (!form) {
-                return Promise.reject(
-                    new Error(
-                        `Filament runs the writing method \`${method}\` only inside a form.`,
-                    ),
-                )
+                const release = activity?.beginWrite()
+                return (
+                    transport ??
+                    ((request, signal) =>
+                        callMethod(methodsUrl, request, signal))
+                )(
+                    {
+                        component: key,
+                        method,
+                        arguments: methodArguments,
+                        state: {},
+                    },
+                    options?.signal,
+                    'write',
+                ).finally(() => release?.())
             }
 
-            return form.write(key, method, methodArguments)
+            return form.write(key, method, methodArguments, options)
         },
     }
 }

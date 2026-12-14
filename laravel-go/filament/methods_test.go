@@ -20,6 +20,8 @@ import (
 	gocmp "github.com/google/go-cmp/cmp"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 // citiesPage returns a client for a page whose form has a select of cities
@@ -27,16 +29,16 @@ import (
 func citiesPage(t *testing.T) *laraveltest.Client {
 	t.Helper()
 
-	return newPage(t, filament.NewForm("form").Schema([]filament.Component{
-		filament.NewTextInput("country").Live(true),
-		filament.NewSelect("city").Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+	return newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("country").Live(true),
+		forms.NewSelect("city").Options(func(ctx *filament.Context) ([]forms.SelectOption, error) {
 			state := ctx.State
 
 			if state.Get("country") == nil {
 				return nil, nil
 			}
 
-			return []filament.SelectOption{filament.NewSelectOption(state.String("country")+"-city", "City")}, nil
+			return []forms.SelectOption{forms.NewSelectOption(state.String("country")+"-city", "City")}, nil
 		}),
 	}))
 }
@@ -118,9 +120,9 @@ func TestAMethodNeedsAComponentAtItsAbsoluteKeyThatHasIt(t *testing.T) {
 func TestACustomComponentsMethodGetsItsArgumentsAndItsFormsState(t *testing.T) {
 	client := newPage(t,
 		newGreeter("greeter"),
-		filament.NewForm("form").Schema([]filament.Component{
-			filament.NewTextInput("name"),
-			filament.NewSection("Inside").Schema([]filament.Component{newGreeter("greeter")}),
+		forms.NewForm("form").Schema([]filament.Component{
+			forms.NewTextInput("name"),
+			schemas.NewSection("Inside").Schema([]filament.Component{newGreeter("greeter")}),
 		}),
 	)
 
@@ -147,6 +149,38 @@ func TestACustomComponentsMethodGetsItsArgumentsAndItsFormsState(t *testing.T) {
 	client.PostJSON(methodsURL, map[string]any{"component": "greeter", "method": "greet"}).
 		AssertUnprocessable().
 		AssertJSONPath("errors.arguments.0", "The arguments are invalid.")
+}
+
+func TestMethodsResolveOnlyTheRequestedFormWhenKeysOverlap(t *testing.T) {
+	client := newPage(t,
+		forms.NewForm("files").Schema([]filament.Component{
+			forms.NewTextInput("name"),
+			schemas.NewSection("Tools").Schema(func(*filament.Context) ([]filament.Component, error) {
+				return []filament.Component{newGreeter("archive.dynamic")}, nil
+			}),
+		}),
+		forms.NewForm("files.archive").Schema([]filament.Component{newGreeter("other")}),
+		forms.NewForm("file"),
+		newGreeter("files.archive.page"),
+	)
+	request := call("files.archive.dynamic", "greet", map[string]any{"greeting": "Hello"}, map[string]any{"name": "Dan"})
+	request["form"] = "files"
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.text", "Hello, Dan")
+	for _, form := range []string{"files.archive", "file", "unknown", ""} {
+		request["form"] = form
+		client.PostJSON(methodsURL, request).AssertNotFound()
+	}
+	request["component"] = "files.archive.other"
+	client.PostJSON(methodsURL, request).AssertOK()
+	request["form"] = "files"
+	client.PostJSON(methodsURL, request).AssertNotFound()
+	request["component"] = "files.archive.page"
+	client.PostJSON(methodsURL, request).AssertNotFound()
+	request["form"] = "files.archive.page"
+	client.PostJSON(methodsURL, request).AssertNotFound()
+	delete(request, "form")
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.text", "Hello, ")
+	assertSubmitted(t, client.PostJSON(methodsURL, map[string]string{"form": "files.archive", "component": "files.archive", "method": "submit"}))
 }
 
 func TestTheMethodsRouteRejectsABodyOfTheWrongShape(t *testing.T) {
@@ -186,7 +220,7 @@ func TestFormRoutesNeedAJSONBody(t *testing.T) {
 }
 
 func TestASubmissionWithoutStateUsesTheDefaults(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{filament.NewTextInput("name").Required(true)}))
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{forms.NewTextInput("name").Required(true)}))
 
 	for _, state := range []any{nil, map[string]any{}, map[string]any{"other": "x"}} {
 		errors := assertErrors(t, client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": state}), "name")
@@ -196,9 +230,9 @@ func TestASubmissionWithoutStateUsesTheDefaults(t *testing.T) {
 
 func TestASubmitErrorReachesTheResponse(t *testing.T) {
 	failWith := func(err error) *laraveltest.Client {
-		return newPage(t, filament.NewForm("form").
+		return newPage(t, forms.NewForm("form").
 			SubmitUsing(func(*filament.Context, map[string]any) error { return err }).
-			Schema([]filament.Component{filament.NewTextInput("name")}))
+			Schema([]filament.Component{forms.NewTextInput("name")}))
 	}
 
 	submit(failWith(web.Errorf(http.StatusConflict, "The post changed.")), map[string]any{"name": "Dan"}).
@@ -213,8 +247,8 @@ func TestASubmitErrorReachesTheResponse(t *testing.T) {
 }
 
 func TestAnExcludedRepeaterHasNoSubmittedPositionsEvenWhenAnItemHasANumericKey(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
-		filament.NewRepeater("members").Submitted(false).Schema([]filament.Component{filament.NewTextInput("email")}),
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewRepeater("members").Submitted(false).Schema([]filament.Component{forms.NewTextInput("email")}),
 	}).SubmitUsing(func(*filament.Context, map[string]any) error {
 		var invalid validation.Errors
 		invalid.Add("members.0.email", "No submitted member.")
@@ -227,9 +261,9 @@ func TestAnExcludedRepeaterHasNoSubmittedPositionsEvenWhenAnItemHasANumericKey(t
 
 func TestRepeatersSharingAPathSubmitOneListAndMapErrorsOnce(t *testing.T) {
 	var submitted any
-	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
-		filament.NewRepeater("members").Key("names").Schema([]filament.Component{filament.NewTextInput("name")}),
-		filament.NewRepeater("members").Key("emails").Schema([]filament.Component{filament.NewTextInput("email")}),
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewRepeater("members").Key("names").Schema([]filament.Component{forms.NewTextInput("name")}),
+		forms.NewRepeater("members").Key("emails").Schema([]filament.Component{forms.NewTextInput("email")}),
 	}).SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 		submitted = values["members"]
 		var invalid validation.Errors
@@ -251,8 +285,8 @@ func TestRepeatersSharingAPathSubmitOneListAndMapErrorsOnce(t *testing.T) {
 func TestSubmitErrorsFollowSimpleRepeaterItemsUnlessTheTransformChangedTheList(t *testing.T) {
 	for _, reorder := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reorder=%t", reorder), func(t *testing.T) {
-			client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
-				filament.NewRepeater("groups").Simple(filament.NewRepeater("members").Simple(filament.NewTextInput("email").Required(true)).
+			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+				forms.NewRepeater("groups").Simple(forms.NewRepeater("members").Simple(forms.NewTextInput("email").Required(true)).
 					SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 						if reorder {
 							slices.Reverse(value.([]any))
@@ -290,15 +324,15 @@ func TestASuccessfulSubmitReportsReloadFailuresWithoutReturningState(t *testing.
 		t.Run(stage, func(t *testing.T) {
 			saves := 0
 			failure := web.Errorf(http.StatusForbidden, "Private details")
-			client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
-				filament.NewTextInput("name").Default("Private value").Label(func(*filament.Context) (string, error) {
+			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+				forms.NewTextInput("name").Default("Private value").Label(func(*filament.Context) (string, error) {
 					if saves > 0 && stage == "render" {
 						return "", failure
 					}
 
 					return "Name", nil
 				}),
-				filament.NewSection("Status").Schema(func(*filament.Context) ([]filament.Component, error) {
+				schemas.NewSection("Status").Schema(func(*filament.Context) ([]filament.Component, error) {
 					if saves > 0 && stage == "panic" {
 						panic(failure)
 					}
@@ -340,16 +374,16 @@ func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 
 	var submitted profile
 
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		SubmitUsing(func(_ *filament.Context, values profile) error {
 			submitted = values
 
 			return nil
 		}).
 		Schema([]filament.Component{
-			filament.NewTextInput("name"),
-			filament.NewTextInput("email"),
-			filament.NewSection("Address").StatePath("address").Schema([]filament.Component{filament.NewTextInput("city")}),
+			forms.NewTextInput("name"),
+			forms.NewTextInput("email"),
+			schemas.NewSection("Address").StatePath("address").Schema([]filament.Component{forms.NewTextInput("city")}),
 		}))
 
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "email": "", "address.city": "York"}))
@@ -360,9 +394,9 @@ func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 	}
 
 	// A type that doesn't fit the form is the app's bug, not the user's input.
-	misfit := newPage(t, filament.NewForm("form").
+	misfit := newPage(t, forms.NewForm("form").
 		SubmitUsing(func(*filament.Context, struct{ Name int }) error { return nil }).
-		Schema([]filament.Component{filament.NewTextInput("name")}))
+		Schema([]filament.Component{forms.NewTextInput("name")}))
 
 	submit(misfit, map[string]any{"name": "Dan"}).AssertStatus(http.StatusInternalServerError)
 }
@@ -385,7 +419,7 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 		}
 	}
 
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"price": "0"}, nil }).
 		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 			submitted = values
@@ -393,13 +427,13 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 			return nil
 		}).
 		Schema([]filament.Component{
-			filament.NewSelect("plan").Options([]filament.SelectOption{filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")}),
+			forms.NewSelect("plan").Options([]forms.SelectOption{forms.NewSelectOption("free", "Free"), forms.NewSelectOption("paid", "Paid")}),
 			// The free plan shows its price, which the user can't change.
-			filament.NewTextInput("price").Key("free_price").Disabled(true).Visible(plan("free")).
+			forms.NewTextInput("price").Key("free_price").Disabled(true).Visible(plan("free")).
 				AfterStateUpdated(hook("free")).RendersOnlyItself(true),
-			filament.NewTextInput("price").Key("paid_price").Required(true).Visible(plan("paid")).
+			forms.NewTextInput("price").Key("paid_price").Required(true).Visible(plan("paid")).
 				AfterStateUpdated(hook("paid")).RendersOnlyItself(true),
-			filament.NewTextInput("note"),
+			forms.NewTextInput("note"),
 		}))
 
 	// On the paid plan, the price the user typed is kept, and only the shown
@@ -446,12 +480,12 @@ func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.
 		}
 	}
 
-	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
-		filament.NewTextInput("plan"),
-		filament.NewTextInput("price").Key("first").
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("plan"),
+		forms.NewTextInput("price").Key("first").
 			Disabled(func(*filament.Context) (bool, error) { return false, nil }).
 			AfterStateUpdated(hook("first", "free")),
-		filament.NewTextInput("price").Key("second").
+		forms.NewTextInput("price").Key("second").
 			Visible(func(ctx *filament.Context) (bool, error) { return ctx.State.String("plan") == "paid", nil }).
 			AfterStateUpdated(hook("second", "")),
 	}))
@@ -469,10 +503,10 @@ func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.
 }
 
 func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"locked": "kept"}, nil }).
 		Schema([]filament.Component{
-			filament.NewTextInput("title").AfterStateUpdated(func(ctx *filament.Context) error {
+			forms.NewTextInput("title").AfterStateUpdated(func(ctx *filament.Context) error {
 				title := ctx.State.String("title")
 
 				ctx.State.Set("title", title)
@@ -488,9 +522,9 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 
 				return nil
 			}),
-			filament.NewTextInput("slug"),
-			filament.NewSelect("owner_id").Options([]filament.SelectOption{filament.NewSelectOption("5", "Five")}),
-			filament.NewTextInput("locked").Disabled(true).AfterStateUpdated(func(*filament.Context) error {
+			forms.NewTextInput("slug"),
+			forms.NewSelect("owner_id").Options([]forms.SelectOption{forms.NewSelectOption("5", "Five")}),
+			forms.NewTextInput("locked").Disabled(true).AfterStateUpdated(func(*filament.Context) error {
 				t.Error("the hook of a disabled field ran")
 
 				return nil
@@ -536,31 +570,31 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 		return nil
 	}
 
-	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
-		filament.NewTextInput("title").AfterStateUpdated(func(ctx *filament.Context) error {
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("title").AfterStateUpdated(func(ctx *filament.Context) error {
 			titleRuns.Add(1)
 			ctx.State.Set("slug", strings.ToLower(ctx.State.String("title")))
 
 			return nil
 		}),
 		// Sees the slug the title's hook set before it.
-		filament.NewTextInput("slug").AfterStateUpdated(func(ctx *filament.Context) error {
+		forms.NewTextInput("slug").AfterStateUpdated(func(ctx *filament.Context) error {
 			ctx.State.Set("path", "/"+ctx.State.String("slug"))
 
 			return nil
 		}),
-		filament.NewTextInput("path"),
-		filament.NewTextInput("locked").Disabled(true).AfterStateUpdated(panics),
-		filament.NewTextInput("secret").Hidden(true).AfterStateUpdated(panics),
-		filament.NewSelect("owner").
-			SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
+		forms.NewTextInput("path"),
+		forms.NewTextInput("locked").Disabled(true).AfterStateUpdated(panics),
+		forms.NewTextInput("secret").Hidden(true).AfterStateUpdated(panics),
+		forms.NewSelect("owner").
+			SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
 				path := ctx.State.String("path")
 				// Dropped: a method only reads.
 				ctx.State.Set("title", "changed")
 
-				return []filament.SelectOption{filament.NewSelectOption("1", path)}, nil
+				return []forms.SelectOption{forms.NewSelectOption("1", path)}, nil
 			}).
-			ResolveOptionsUsing(func(*filament.Context, []string) ([]filament.SelectOption, error) { return nil, nil }),
+			ResolveOptionsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
 	}))
 
 	assertTitleRuns := func(want int32) {
@@ -611,7 +645,7 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t *testing.T) {
 	var submitted map[string]any
 
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 			submitted = values
 
@@ -619,19 +653,19 @@ func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t 
 		}).
 		Schema([]filament.Component{
 			// A key nests keys, and a state path nests state, each on its own.
-			filament.NewSection("Billing").Key("billing").StatePath("address").Schema([]filament.Component{
-				filament.NewTextInput("city").Required(true).AfterStateUpdated(func(ctx *filament.Context) error {
+			schemas.NewSection("Billing").Key("billing").StatePath("address").Schema([]filament.Component{
+				forms.NewTextInput("city").Required(true).AfterStateUpdated(func(ctx *filament.Context) error {
 					city := ctx.State.String("address.city")
 					ctx.State.Set("address.postcode", city[:1]+"1")
 
 					return nil
 				}),
 			}),
-			filament.NewSection("Contact").StatePath("contact").Schema([]filament.Component{
-				filament.NewTextInput("email").Required(true),
-				filament.NewTextInput("address.postcode").Key("postcode"),
+			schemas.NewSection("Contact").StatePath("contact").Schema([]filament.Component{
+				forms.NewTextInput("email").Required(true),
+				forms.NewTextInput("address.postcode").Key("postcode"),
 			}),
-			filament.NewTextInput("address.postcode"),
+			forms.NewTextInput("address.postcode"),
 		}))
 
 	client.Get(editPage).
@@ -851,8 +885,8 @@ func TestAMethodNeedsEachRequiredArgumentAsEncodingJSONNamesIt(t *testing.T) {
 }
 
 func TestRequiredFieldsAreCheckedThroughTopLevelPointersAndMaps(t *testing.T) {
-	client := newPage(t, newShaped(), filament.NewForm("form").Schema([]filament.Component{
-		filament.NewTextInput("row.item"),
+	client := newPage(t, newShaped(), forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("row.item"),
 	}).SubmitUsing(func(_ *filament.Context, values map[string]shapedBase) error {
 		if values["row"].Item != "book" {
 			t.Errorf("got %v, want a book", values)
@@ -945,9 +979,9 @@ func TestEveryArgumentAliasMustIndependentlyFitItsNativeField(t *testing.T) {
 func TestTypedSubmissionsValidateEveryBoundAlias(t *testing.T) {
 	invalid := false
 	submissions := 0
-	client := newRawInputPage(t, filament.NewForm("form").Schema([]filament.Component{
-		filament.NewTextInput("names").SubmitUsing(func(*filament.Context, any) (any, error) { return []string{}, nil }),
-		filament.NewTextInput("NAMES").SubmitUsing(func(*filament.Context, any) (any, error) {
+	client := newRawInputPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("names").SubmitUsing(func(*filament.Context, any) (any, error) { return []string{}, nil }),
+		forms.NewTextInput("NAMES").SubmitUsing(func(*filament.Context, any) (any, error) {
 			if invalid {
 				return nil, nil
 			}
@@ -975,7 +1009,7 @@ func TestTypedSubmissionsValidateEveryBoundAlias(t *testing.T) {
 
 func TestTypedSubmissionsKeepOptionalEmbeddingsAndCustomDecoders(t *testing.T) {
 	submissions := 0
-	optional := newRawInputPage(t, filament.NewForm("form").Schema([]filament.Component{filament.NewTextInput("title")}).
+	optional := newRawInputPage(t, forms.NewForm("form").Schema([]filament.Component{forms.NewTextInput("title")}).
 		SubmitUsing(func(_ *filament.Context, arguments struct {
 			Title string `json:"title"`
 			*OptionalArgumentGroup
@@ -989,7 +1023,7 @@ func TestTypedSubmissionsKeepOptionalEmbeddingsAndCustomDecoders(t *testing.T) {
 			return nil
 		}))
 	assertSubmitted(t, submit(optional, map[string]any{"title": "Submitted"}))
-	custom := newRawInputPage(t, filament.NewForm("form").SubmitUsing(func(_ *filament.Context, _ struct{ *argumentDecoder }) error {
+	custom := newRawInputPage(t, forms.NewForm("form").SubmitUsing(func(_ *filament.Context, _ struct{ *argumentDecoder }) error {
 		submissions++
 		return nil
 	}))

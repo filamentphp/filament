@@ -1,19 +1,11 @@
 import { createContext } from 'react'
 
 import type { FormValue, MethodResponse } from '../core/contract'
+import { xsrfToken } from '../core/xsrf'
 import { MethodError } from './method-error'
 
 /** The page's `methodsUrl`, which runs its components' methods. */
 export const MethodsUrlContext = createContext<string | null>(null)
-
-/** The CSRF token that the server sets in the `XSRF-TOKEN` cookie, as Inertia sends it. */
-function xsrfToken(): string | undefined {
-    const cookie = document.cookie
-        .split('; ')
-        .find((entry) => entry.startsWith('XSRF-TOKEN='))
-
-    return cookie && decodeURIComponent(cookie.slice('XSRF-TOKEN='.length))
-}
 
 /**
  * Runs a component's method on the server. It posts the values of the form
@@ -26,6 +18,7 @@ export async function callMethod<Result>(
     methodsUrl: string | null,
     body: {
         component: string
+        form?: string
         method: string
         arguments: Record<string, unknown>
         state: Record<string, FormValue>

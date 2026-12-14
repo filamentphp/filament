@@ -41,6 +41,15 @@
                                             "seen": "",
                                             "text": ""
                                         },
+                                        "localItems": {
+                                            "limit": 500,
+                                            "fields": {
+                                                "rows": {
+                                                    "limit": 100,
+                                                    "mode": "existing"
+                                                }
+                                            }
+                                        },
                                         "submitActionLabel": "Save"
                                     },
                                     "schema": [
@@ -291,6 +300,9 @@
                                                 "searchDebounce": 300,
                                                 "optionsLimit": null,
                                                 "caseSensitiveSearch": false,
+                                                "minItems": null,
+                                                "maxItems": null,
+                                                "maxItemsMessage": null,
                                                 "clearable": true,
                                                 "noOptionsMessage": null,
                                                 "noSearchResultsMessage": null,
@@ -370,6 +382,9 @@
                                                 "searchDebounce": 300,
                                                 "optionsLimit": null,
                                                 "caseSensitiveSearch": false,
+                                                "minItems": null,
+                                                "maxItems": null,
+                                                "maxItemsMessage": null,
                                                 "clearable": true,
                                                 "noOptionsMessage": null,
                                                 "noSearchResultsMessage": null,

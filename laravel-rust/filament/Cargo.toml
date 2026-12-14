@@ -16,6 +16,7 @@ name = "filament"
 
 [features]
 database = ["laravel/database"]
+s3 = ["laravel/s3", "dep:aws-config", "dep:aws-sdk-s3", "dep:aws-smithy-http-client", "dep:tokio"]
 
 [[test]]
 name = "conformance"
@@ -35,13 +36,21 @@ allow_attributes_without_reason = "warn"
 pedantic = { level = "warn", priority = -1 }
 
 [dependencies]
+aws-config = { version = "1.13", default-features = false, optional = true }
+aws-sdk-s3 = { version = "1", default-features = false, optional = true }
+aws-smithy-http-client = { version = "1.5", default-features = false, features = ["rustls-ring"], optional = true }
 bigdecimal = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+infer = "0.19"
 laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia", "minijinja"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+tokio = { version = "1", features = ["sync"], optional = true }
 tracing = "0.1"
 
 [dev-dependencies]
+axum = "0.8"
 jsonschema = { version = "0.64.1", default-features = false }
 # The tests run on SQLite, MySQL, MariaDB, or PostgreSQL, whichever `DATABASE_URL` names.
 laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite", "database-mysql", "database-postgres"] }

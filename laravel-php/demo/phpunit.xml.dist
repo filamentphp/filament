@@ -12,5 +12,6 @@
         <env name="DB_DATABASE" value=":memory:"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="CACHE_STORE" value="array"/>
+        <env name="FILAMENT_DEMO_S3" value="false" force="true"/>
     </php>
 </phpunit>

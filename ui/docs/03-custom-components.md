@@ -38,13 +38,15 @@ For more than a few lines of JSX, put the React component in its own file, such 
 Each registered function renders one node. It receives six arguments:
 
 1. The node's `props`.
-2. Its child components, already rendered, as `children`.
+2. Its body `children`, as a React node.
 3. The child nodes themselves, as `schema`.
 4. The node's absolute `key`, or `''` when it has none.
 5. The immediate child schema's `layout` (`SchemaLayout` or `undefined`).
-6. Its named `slots`, a record of already-rendered content, separate from the body.
+6. Its named `slots`, a record of React nodes, separate from the body.
 
-The parent grid applies your component's `columnSpan` automatically. Rendered `children` already include their [layout](pages-and-schemas#laying-out-a-schema). If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} layout={layout} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
+The parent grid applies your component's `columnSpan` automatically. `children` already includes its [layout](pages-and-schemas#laying-out-a-schema). If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} layout={layout} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
+
+When the parent requires specific child elements, use `<Schema schema={schema} unwrapped />` to omit the grid and its item wrappers. The registry still resolves keys, visibility, slots and expressions. For example, use `RepeatableTable` from `@filament-hq/ui/react` with `label` and `columns` and render the unwrapped schema as its children. Register each row's type to return a `<tr>` containing `<RepeatableTableCells schema={schema} />` with the row's own child schema. The cells keep their positions when a component is hidden.
 
 If you return text alongside hidden inputs, wrap the text in an element such as `<span>`. When every top-level element has the `hidden` attribute or is an `<input type="hidden">`, the grid leaves the cell out and cannot apply a span to bare text. Use the schema's visibility setting to hide a whole component.
 
@@ -73,11 +75,34 @@ registerComponents({
 })
 ```
 
+### Rendering lists and hiding empty containers
+
+Set `hideWhenEmpty` on a renderer that only wraps its body. If a section contains only this component, its toggle disappears when you hide the last item. Leave `hideWhenEmpty` unset to show an empty state or [named slots](#rendering-named-slots) without a body.
+
+Pass `list="ul"` or `list="ol"` to `Schema` to render each visible body component in a `<li>`. The list uses the schema's columns, gaps and spans. Use `className` to style it:
+
+```tsx
+import { type ComponentRenderer, registerComponents, Schema } from '@filament-hq/ui/react'
+
+const steps: ComponentRenderer = (_props, _children, schema, _key, layout) => (
+    <Schema schema={schema} layout={layout} list="ol" className="app-steps" />
+)
+steps.hideWhenEmpty = true
+
+registerComponents({ steps })
+```
+
+Filament checks [schema visibility](#following-expressions) without calling child renderers. Returning `null` from a child doesn't tell its parent that the child is hidden. A replacement renderer doesn't inherit `hideWhenEmpty` from the built-in renderer.
+
+Set `isRegistration` on your renderer to a function of its fixed props when a component needs to mount without taking up a layout position. For example, a custom button renderer can use `props => props.hiddenTrigger === true` to keep [actions with hidden triggers](forms#replacing-an-action-after-success) available without adding a list item or grid cell.
+
+Set `layoutOnly: true` on a layout renderer to mount those registrations outside its visible content. This keeps an open draft when the layout disappears because its last visible item was hidden. Filament still checks the layout's visibility and `disabled` setting. Leave this unset when a component provides its own state, renders only some children or changes their context.
+
 ### Rendering named slots
 
 Backend layout components configure named content with `slot()` in PHP, `slot()` in Rust and `Slot()` in Go. Sections use slots for their `header` and `footer` content.
 
-The registry separates these nodes from body `children` and raw body `schema`, then passes rendered content in the sixth argument. Empty or hidden content is absent. Render only positions your component supports:
+The registry separates these nodes from body `children` and raw body `schema`, then passes them in the sixth argument. Slots without visible content are absent by default. Set `preserveEmptySlots` on your renderer to receive `null` for an empty slot, for example when hiding a custom button should also suppress the default button. Filament only calls child renderers for the `children` and slots you render:
 
 ```tsx
 import { registerComponents } from '@filament-hq/ui/react'
@@ -94,6 +119,54 @@ registerComponents({
 ```
 
 Slot children use the normal component registry, expressions and form context. A slot name adds a level to both component keys and field state paths; it does not create a new form. Keep form state, validation and persistence on the enclosing form. Do not put interactive schema content inside a heading or a paragraph.
+
+### Opening owned surfaces
+
+A schema component can own separately mounted content, independently of its body and slots. Register a modal on a keyed component with `surface('details', Modal::make())` in Laravel PHP, `surface("details", Modal::new())` in Laravel Rust or `Surface("details", schemas.NewModal())` in Laravel Go. The node's wrapper carries named `surfaces` definitions. The schema renderer manages their instances. Custom components need no hidden button or custom transport:
+
+```tsx
+import { Button, registerComponents, useSurface } from '@filament-hq/ui/react'
+
+interface StatusCardProps {
+    componentKey: string
+    status: string
+}
+
+export function StatusCard({ componentKey, status }: StatusCardProps) {
+    const { open } = useSurface(componentKey)
+
+    return (
+        <div className="app-status-card">
+            <p>{status}</p>
+            <Button
+                onClick={(event) =>
+                    open('details', { source: 'status-card' }, { trigger: event.currentTarget })
+                }
+            >
+                View details
+            </Button>
+        </div>
+    )
+}
+
+registerComponents({
+    'status-card': (props: { status: string }, _children, _schema, key) => (
+        <StatusCard {...props} componentKey={key} />
+    ),
+})
+```
+
+Use the renderer's absolute key, and register `details` on that keyed backend component. `open()` captures JSON arguments for the mounted instance; they remain untrusted server input. Built-in buttons use the same mechanism: their `surface` prop is a name, not a content definition. Buttons cannot have ordinary children or named slots.
+
+Before starting asynchronous work in a click handler, use `canOpen('details')` on the same `useSurface()` result to skip the work if the surface is already open or unavailable. This is a point-in-time check. `open()` checks again and returns `false` if it cannot open the surface.
+
+Pass `trigger` in the optional third argument to return focus to the opening control, even if activating it didn't focus it. Otherwise Filament remembers the focused element at open. You can also pass `color` here to choose a [color](06-colors.md) for the generated submit button. These options stay in the browser, separate from the mount arguments.
+
+The renderer normally mounts `SurfaceOwner` around your component. A custom state boundary can set `ownsSurfaces: true` on its renderer function and receive the definitions as the seventh argument, after `slots`. It must mount the exported `SurfaceOwner` inside its own state provider, passing `componentKey`, `definitions` and its children. By default, `SurfaceOwner` inherits the enclosing form and repeater item's lifetime, so an editor cannot follow a reused key to a different item. The built-in Form uses this capability so its surfaces read its current unsaved state and reconcile Apply through its own queue. Form responses replace their owned definitions, including removals; unchanged definition keys preserve open instances within the same lifetime.
+
+Content may be read-only or contain explicit forms with isolated drafts. Ordinary rerenders keep an instance; removing the definition or owner, or changing its definition `key`, invalidates it and its descendants. No closed DOM is mounted. Editors prepare lazily by default. Serialized `content` can include forms and opens without a request, but exposes the last rendered snapshot in the payload. See [mounting schema modals](forms#mounting-schema-modals) for request routing, completion and dismissal boundaries.
+
+Only modal and slideover presentations are implemented. For client-only content, use the public [Modal and Confirmation components](forms#using-dialogs-in-custom-views); `ModalSurface` is internal and is not a public export.
 
 ### Following expressions
 
@@ -142,7 +215,7 @@ export function TemplatePicker({ componentKey }: TemplatePickerProps) {
 }
 ```
 
-A writing method needs a form around the component. Outside one, `write()` rejects.
+A writing method outside a form sends an independent request with empty state. Handle its errors in your component; it does not update other components or render a form response.
 
 ## Writing a custom field
 
@@ -249,6 +322,10 @@ Filament converts values before queued requests read them and marks the converte
 Only fields with the same component type, key and name are converted. Initial values and newly added fields keep the representation supplied by the backend. A replacement renderer owns its conversion function too. See [handling failed requests](forms#handling-failed-requests) when a server response cannot be applied.
 
 In the browser, a field hidden by an expression can still convert its value, for example when a select switches between one choice and a list. When fields share a state path, only visible fields can convert the shared value. If their converters disagree or all the fields are hidden, the browser leaves the value alone.
+
+### Controlling repeater duplication
+
+If a field's value belongs to a particular repeater item, attach a pure `canDuplicateValue(value)` function to its renderer. Returning `false` disables Duplicate for the item and its enclosing items. For example, `FileUpload` blocks duplication while a reference is temporary because the new item would have a different key. This is a browser control. Always validate the submitted value on the server.
 
 ## Shipping components in a package
 

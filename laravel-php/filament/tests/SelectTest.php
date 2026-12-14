@@ -10,8 +10,8 @@ use Filament\Forms\SelectOption;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 
 it('fills selects in browser representation and labels the first enabled option for each value', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
@@ -22,18 +22,20 @@ it('fills selects in browser representation and labels the first enabled option 
                 SelectOption::make('2', 'Later'),
             ]),
             Select::make('tags')->multiple()->options(['1' => 'One', 'true' => 'Yes', 'false' => 'No']),
-            Select::make('single')->options([2 => 'Review']),
+            Select::make('single')->options([2 => 'Review', 3 => 'Pending'])
+                ->disableOptionWhen(static fn (string $value, string $state): bool => $value === '3' && $state === '2'),
             Select::make('empty')->multiple(),
-            Select::make('transformed')->multiple()->fillUsing(static fn (array $value): array => [...$value, '1'])->options([1 => 'One']),
-            Select::make('explicit_null')->multiple()->default(null)->fillUsing(static fn (null $value): array => ['1'])->options([1 => 'One']),
-            Select::make('fallback')->default(42)->fillUsing(static fn (mixed $value): string => 'id-' . $value)->options(['id-42' => 'Answer']),
+            Select::make('transformed')->multiple()->fillUsing(static fn (array $state): array => [...$state, '1'])->options([1 => 'One']),
+            Select::make('explicit_null')->multiple()->default(null)->fillUsing(static fn (null $state): array => ['1'])->options([1 => 'One']),
+            Select::make('fallback')->default(42)->fillUsing(static fn (mixed $state): string => 'id-' . $state)->options(['id-42' => 'Answer']),
         ]),
     ])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.state', ['status' => '2', 'tags' => ['1', 'true', 'false'], 'single' => '2', 'empty' => [], 'transformed' => ['1'], 'explicit_null' => ['1'], 'fallback' => 'id-42'])
         ->assertJsonPath('props.page.schema.0.schema.0.props.optionLabels.2', 'Review')
-        ->assertJsonPath('props.page.schema.0.schema.1.props.options.0', ['value' => '1', 'label' => 'One']);
+        ->assertJsonPath('props.page.schema.0.schema.1.props.options.0', ['value' => '1', 'label' => 'One'])
+        ->assertJsonPath('props.page.schema.0.schema.2.props.options.1.disabled', true);
 });
 
 it('rejects children and schema callbacks on selects without evaluating them', function (): void {
@@ -58,7 +60,7 @@ it('uses current scoped options for submission and preserves native application 
                 TextInput::make('country'),
                 Select::make('city')->required()->options(static fn (Get $get): array => $get('country') === 'fr' ? ['paris' => 'Paris'] : ['london' => 'London'])
                     ->rules(['not_in:london'])->validationMessages(['not_in' => 'Choose another city.'])
-                    ->submitUsing(static fn (string $value): string => strtoupper($value)),
+                    ->submitUsing(static fn (string $state): string => strtoupper($state)),
             ]),
             Select::make('ignored')->options([])->rules(['exclude']),
         ]),
@@ -82,17 +84,49 @@ it('uses literal `in` and `max` messages for built-in select validation', functi
         Form::make('form')->schema([
             Select::make('city')->options(['paris' => 'Paris'])->validationAttribute('destination')
                 ->validationMessages(['in' => 'Pick an available :attribute.']),
-            Select::make('owners')->multiple()->searchOptionsUsing(static fn (): array => [])
-                ->resolveOptionsUsing(static fn (): array => [])
+            Select::make('owners')->multiple()->options(['1' => 'Ada', '2' => 'Grace', '3' => 'Linus'])->maxItems(2)
                 ->validationMessages(static fn (): array => ['max' => 'Select at most :max :attribute.']),
         ]),
     ])])->register();
 
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
-        'city' => 'london', 'owners' => array_map(strval(...), range(1, 101)),
+        'city' => 'london', 'owners' => ['1', '2', '3'],
     ]])->assertOk()->assertJsonPath('errors', [
-        'city' => 'Pick an available destination.', 'owners' => 'Select at most 100 owners.',
+        'city' => 'Pick an available destination.', 'owners' => 'Select at most 2 owners.',
     ]);
+});
+
+it('uses overridden `getMinItems()` and `getMaxItems()` for rendering and validation', function (): void {
+    $select = new class('tags') extends Select
+    {
+        public function getMinItems(Context $context): ?int
+        {
+            return 1;
+        }
+
+        public function getMaxItems(Context $context): ?int
+        {
+            return 2;
+        }
+    };
+
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            $select->multiple()->maxItems(1)->options(['news' => 'News', 'guides' => 'Guides', 'releases' => 'Releases']),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.minItems', 1)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.maxItems', 2);
+
+    foreach ([[], ['news', 'guides', 'releases']] as $tags) {
+        $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['tags' => $tags]])
+            ->assertOk()->assertJsonStructure(['errors' => ['tags']]);
+    }
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['tags' => ['news', 'guides']]])
+        ->assertOk()->assertJsonMissingPath('errors');
 });
 
 it('rejects malformed, disabled, forged and duplicate browser choices', function (bool $multiple, mixed $value): void {
@@ -326,6 +360,15 @@ it('rejects a fixed `optionsLimit()` below 1 at startup', function (): void {
 
     Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$select])])])->register();
 })->throws(LogicException::class, 'optionsLimit() must be a positive integer');
+
+it('rejects fixed item counts no selection satisfies at startup', function (Select $select, string $message): void {
+    expect(static fn () => Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$select])])])->register())
+        ->toThrow(LogicException::class, $message);
+})->with([
+    'negative minimum' => [fn (): Select => Select::make('tags')->multiple()->minItems(-1), 'minItems() must be a non-negative integer'],
+    'zero maximum' => [fn (): Select => Select::make('tags')->multiple()->maxItems(0), 'maxItems() must be a positive integer'],
+    'minimum above maximum' => [fn (): Select => Select::make('tags')->multiple()->minItems(3)->maxItems(2), 'minItems() must not be greater than maxItems()'],
+]);
 
 it('protects search methods with field and ancestor visibility and disabling', function (bool $hidden, bool $disabled, bool $ancestor, int $status): void {
     $select = Select::make('owner')->searchOptionsUsing(static fn (): array => ['1' => 'Ada'])->resolveOptionsUsing(static fn (): array => ['1' => 'Ada']);

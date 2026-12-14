@@ -7,45 +7,71 @@ title: Repeater
 The repeater holds a list of items that each have the same fields, which the user adds, deletes, duplicates and reorders:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewRepeater("members").
+forms.NewRepeater("members").
 	Columns(2).
 	Schema([]filament.Component{
-		filament.NewTextInput("name").
+		forms.NewTextInput("name").
 			Required(true),
-		filament.NewSelect("role").
-			Options([]filament.SelectOption{
-				filament.NewSelectOption("admin", "Admin"),
-				filament.NewSelectOption("editor", "Editor"),
+		forms.NewSelect("role").
+			Options([]forms.SelectOption{
+				forms.NewSelectOption("admin", "Admin"),
+				forms.NewSelectOption("editor", "Editor"),
 			}),
 	})
 ```
 
 Use [`Columns()` and `Gap()`](../schemas/overview#setting-columns) to arrange fields inside each item, not the list of items.
 
+To display a collection without editing it or to preview these items as the user edits them, use a [repeatable entry](../infolists/repeatable-entry).
+
+## Editing items without a request
+
+With a fixed form like the one above, users can add, insert, duplicate, delete and reorder items in the browser. Filament sends one example item per repeater with the initial form, including nested repeaters that start empty. This makes the initial response larger but avoids a request for each edit. The browser respects the [item limits](#limiting-processed-items), and the server checks them again when it receives the form.
+
+Local changes follow the same [hook timing](live-updates#running-a-hook-when-a-field-changes) as other non-live edits. `AfterStateUpdated()` waits for the next live update, writing method or submission. Set `Live(true)` on the repeater itself if a change to its items needs a server response immediately. This doesn't make the fields inside each item live.
+
+You can use simple, nested and table repeaters, sections, text inputs, selects with fixed options or browser expressions, and direct [previews](../infolists/repeatable-entry#previewing-a-repeater).
+
+Filament checks what each edit needs. An unrelated field with a label callback, a disabled input or a server search doesn't prevent local edits. The form's `FillUsing()` and `SubmitUsing()` can still load and save the data.
+
+- Adding or inserting needs a reusable item and fixed defaults. A default callback, default expression or `FillUsing()` on a scalar field makes these operations request the server for that list. Adding a parent with an empty nested list doesn't need the child fields' defaults.
+- Duplicating needs a reusable item but copies the current values. A server search, a [custom field](custom-fields) without reusable rendering, a record identity or `FillUsing()` on the repeater prevents the browser from creating rows in that branch. Record-backed rows can't be duplicated.
+- Deleting and reordering can reuse existing rows, even when adding requires a request. A callback controlling any item operation, such as `Addable()` or `Deletable()`, sends every list edit in that branch to the server. Even a move can change which row you may delete. Customized buttons and protected state can also require a request for every edit.
+
+A branch includes the outer repeater and its nested lists. If any item needs the server to render it, the browser won't create or duplicate rows anywhere in that branch. Other repeaters can still use their own templates.
+
+If Filament can't determine the item limits, field paths or affected previews in advance, it uses requests for the whole form. Examples include dynamic child schemas, overlapping paths and previews the browser can't rebuild. Validation and saving still run on the server.
+
 ## Choosing each item's fields
 
 Pass a callback to `Schema()` to choose fields from the current item's values. Make controlling fields live to show changes immediately:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewRepeater("contacts").
+forms.NewRepeater("contacts").
 	Schema(func(ctx *filament.Context) ([]filament.Component, error) {
-		name := filament.NewTextInput("name").
+		name := forms.NewTextInput("name").
 			Required(true)
 
 		if ctx.String("kind") == "company" {
-			name = filament.NewTextInput("company_name").
+			name = forms.NewTextInput("company_name").
 				Required(true)
 		}
 
 		return []filament.Component{
-			filament.NewSelect("kind").
-				Options([]filament.SelectOption{
-					filament.NewSelectOption("person", "Person"),
-					filament.NewSelectOption("company", "Company"),
+			forms.NewSelect("kind").
+				Options([]forms.SelectOption{
+					forms.NewSelectOption("person", "Person"),
+					forms.NewSelectOption("company", "Company"),
 				}).
 				Default("person").
 				Live(true),
@@ -58,7 +84,7 @@ The callback reads state inside the item, including nested items. Use `../../` t
 
 A newly appearing field uses its default if it has no value to fill. In a [relationship repeater](persistence#mapping-allowed-attributes), Filament checks the selected record's stored attribute first. Existing fields keep their values. Removed fields leave state, validation and submission. Adding and duplicating items resolve each resulting item's schema.
 
-Return a `*Schema` to vary the columns or gap by item. Each `Schema()` call replaces the previous schema, but [settings on the repeater](../schemas/overview#replacing-layout-settings) override the corresponding settings on every item's schema.
+Return a `*filament.Schema` to vary the columns or gap by item. Each `Schema()` call replaces the previous schema, but [settings on the repeater](../schemas/overview#replacing-layout-settings) override the corresponding settings on every item's schema.
 
 Callbacks do not run during startup checks, so duplicate keys and overlapping field paths fail the request instead. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
 
@@ -86,10 +112,10 @@ The form's [`FillUsing()`](overview#filling-a-form) fills them from a list too.
 When each item holds just one value, such as an email address to invite, pass that field to the `Simple()` method instead of a schema. The repeater shows each field beside its item's buttons where space allows, without the field's label, and its value is a flat list of the field's values:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewRepeater("invitations").
-	Simple(filament.NewTextInput("email").
+forms.NewRepeater("invitations").
+	Simple(forms.NewTextInput("email").
 		Email().
 		Required(true))
 ```
@@ -100,32 +126,117 @@ Calling `Simple()` replaces the `Schema()`, and calling `Schema()` replaces `Sim
 
 Nested simple repeaters keep the same unframed layout. Use an ordinary outer repeater if users need visually distinct groups.
 
+## Editing items in a table
+
+Use `Table()` to line up fields under shared headings. Pass one `schemas.TableColumn` per immediate component in the item schema, in order, including hidden components and actions you add to `Schema()`. The repeater's own buttons don't need columns, even when you customize them. Filament checks fixed item schemas at startup when available and when rendering the repeater, even if it's empty. If a callback defines each item's schema, Filament checks each row when rendering it, after filling values and defaults:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewRepeater("members").
+	Table([]schemas.TableColumn{
+		schemas.NewTableColumn("Member").
+			MarkAsRequired(true),
+		schemas.NewTableColumn("Role").
+			Width("12rem"),
+	}).
+	Schema([]filament.Component{
+		forms.NewTextInput("name").
+			Label("Member").
+			Required(true),
+		forms.NewSelect("role").
+			Options([]forms.SelectOption{
+				forms.NewSelectOption("member", "Member"),
+				forms.NewSelectOption("lead", "Team lead"),
+			}),
+	})
+```
+
+`MarkAsRequired(true)` marks the heading only. Use `Required(true)` on the field for validation. Keep meaningful field labels for the stacked layout in narrow containers. The [same column settings](../infolists/repeatable-entry#displaying-a-table) apply to read-only tables.
+
+Pass `nil` or an empty slice to `Table()` to remove the table without changing how items are stored. Calling `Simple()` replaces the table with a [flat list](#repeating-one-field). Configuring a nonempty table after `Simple()` keeps that field but submits each item as a map again.
+
 ## Setting the add button's label
 
 The button that adds an item is labelled "Add to" and the repeater's label until you set another using the `AddActionLabel()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewRepeater("members").
+forms.NewRepeater("members").
 	AddActionLabel("Add member")
 ```
 
 <DynamicSetting language="go" methods="AddActionLabel()" expressions="browser" />
+
+## Customizing repeater buttons
+
+Use `ModifyDeleteActionUsing()` to customize the existing delete button. For example, ask for [confirmation](../schemas/actions#asking-for-confirmation) before removing an item from the draft:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewRepeater("members").
+	ModifyDeleteActionUsing(func(action *schemas.Action) *schemas.Action {
+		return action.RequiresConfirmation(true)
+	}).
+	Schema([]filament.Component{forms.NewTextInput("name")})
+```
+
+Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related record.
+
+You can also customize the other buttons with `ModifyAddActionUsing()`, `ModifyAddBetweenActionUsing()`, `ModifyMoveUpActionUsing()`, `ModifyMoveDownActionUsing()` and `ModifyDuplicateActionUsing()`. Each callback receives a fresh [action](../schemas/actions) with its operation configured. Here the add button gets a new label and icon, and the delete button opens a custom confirmation naming the member:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewRepeater("members").
+	ModifyAddActionUsing(func(action *schemas.Action) *schemas.Action {
+		return action.
+			Label("Invite member").
+			Icon(filament.HeroiconPlus)
+	}).
+	ModifyDeleteActionUsing(func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
+		return action.
+			Label("Remove").
+			Modal(schemas.NewModal().
+				Heading("Remove " + ctx.String("name") + "?")), nil
+	}).
+	Schema([]filament.Component{forms.NewTextInput("name")})
+```
+
+The contextual callback reads the current item's fields, its schema's subject, `ctx.ItemKey()` and `ctx.ItemIndex()`. The add action runs in the repeater's scope instead. Keep customization callbacks read-only: they run while resolving the schema, not just on click. Return `nil` to keep the supplied action or return another component to replace it. Replacing the component or its `Action()` also replaces the default operation. Calling a customization method again replaces its callback; pass a typed nil function to restore the default.
+
+The repeater's capability settings still control which buttons appear. Default operations check those settings and limits again on the server. Adding a confirmation or a required action form only controls that interaction. Validate the final collection when submitting or persisting the surrounding form.
 
 ## Preventing changes to the items
 
 The user adds, deletes, duplicates and reorders items until you prevent it using the `Addable()`, `Deletable()`, `Duplicable()` and `Reorderable()` methods. The fields inside the items stay editable, so a list whose items come from elsewhere can still have its values changed:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewRepeater("members").
+forms.NewRepeater("members").
 	Addable(false).
 	Deletable(false).
 	Duplicable(false).
 	Reorderable(false).
-	Schema([]filament.Component{filament.NewTextInput("name")})
+	Schema([]filament.Component{forms.NewTextInput("name")})
 ```
 
 <DynamicSetting language="go" methods="Addable() Deletable() Duplicable() Reorderable()" expressions="browser" />
@@ -133,33 +244,36 @@ filament.NewRepeater("members").
 `Addable()` and `Reorderable()` are worked out for the whole repeater, and `Deletable()` and `Duplicable()` for each item, inside it, so `ctx.Get()` reads the item's own fields:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewRepeater("members").
+forms.NewRepeater("members").
 	Deletable(func(ctx *filament.Context) (bool, error) {
 		return ctx.String("role") != "owner", nil
 	}).
 	Schema([]filament.Component{
-		filament.NewTextInput("name"),
-		filament.NewTextInput("role"),
+		forms.NewTextInput("name"),
+		forms.NewTextInput("role"),
 	})
 ```
 
-The browser hides the buttons for changes these settings don't allow, and the server works them out again for each request, so a request that makes one anyway changes nothing. They control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so check them there, such as their count, when a rule must hold for the saved data.
+The browser hides buttons for changes these settings don't allow. The server checks the settings again when handling a repeater action request. These settings control the buttons, not what the form submits. Validate the submitted items and authorize changes on the server, including when edits happen locally.
 
 ## Inserting items between others
 
 The user adds items at the end of the list. You may also let them add an item between two others using the `AddBetween()` method, which shows a button between each pair of items:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewRepeater("members").
+forms.NewRepeater("members").
 	AddBetween(true).
 	AddBetweenActionLabel("Add a member here")
 ```
 
-The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenActionLabel()` method. Adding between items also requires `Addable(true)` and respects [`MaxItems()`](#limiting-the-number-of-items).
+The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook follows the [same timing](#editing-items-without-a-request) as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenActionLabel()` method. Adding between items also requires `Addable(true)` and respects [`ItemLimit()`](#limiting-processed-items).
 
 <DynamicSetting language="go" methods="AddBetween() AddBetweenActionLabel()" expressions="browser" />
 
@@ -168,9 +282,12 @@ The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()`
 The add button sits at the start of the line under the items until you move it using the `AddActionAlignment()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewRepeater("members").
+forms.NewRepeater("members").
 	AddActionAlignment(filament.AlignmentCenter)
 ```
 
@@ -178,46 +295,51 @@ It takes `AlignmentStart`, `AlignmentCenter` or `AlignmentEnd`.
 
 <DynamicSetting language="go" methods="AddActionAlignment()" expressions="browser" />
 
-## Limiting the number of items
+## Limiting processed items
 
-A repeater holds at most 100 items, `DefaultMaxItems`, until you set another limit using the `MaxItems()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
+A repeater processes at most 100 items, `filament.DefaultItemLimit`, until you set another limit using the `ItemLimit()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewRepeater("members").
-	MaxItems(20)
+forms.NewRepeater("members").
+	ItemLimit(20)
 ```
 
-<DynamicSetting language="go" methods="MaxItems()" expressions="none" />
+<DynamicSetting language="go" methods="ItemLimit()" expressions="none" />
 
 Its callback works out the limit from the request each time it's needed, without the form's state, since a limit read from the browser's state would let the user raise it.
 
 If several repeaters share a state path, the lowest item limit applies to the list. Each item counts once toward the form's limit.
 
-Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DefaultFormMaxItems`, so nested repeaters can't multiply. You may change that limit using the form's `MaxItems()` method:
+Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `filament.DefaultFormItemLimit`, so nested repeaters can't multiply. You may change that limit using the form's `ItemLimit()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewForm("settings").
-	MaxItems(1000)
+forms.NewForm("settings").
+	ItemLimit(1000)
 ```
 
 A form with many items may also need a higher `SERVER_MAX_INPUT_VARS` setting, which defaults to 1,000. Item keys and field values count toward this limit, and each request must still fit in 512 KiB.
 
 A form filled, or set by a hook, with more items than a limit fails the request, naming the field, since that's a mistake in the app.
 
+These limits bound the work a request may cause. They don't validate how many items the user should add, so check a business requirement, such as a minimum item count, with a [validation rule](overview#adding-validation-rules).
+
 ## Item keys and state paths
 
-Each item has a key, which the server makes when the form fills or the user adds the item. It follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
+Each item gets a key when the form fills or the user adds the item. The browser generates keys for local additions. The key follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
 
 Callbacks and expressions inside an item read its fields with `ctx.Get()` or `ctx.String()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewTextInput("total").
+forms.NewTextInput("total").
 	Placeholder(func(ctx *filament.Context) (string, error) {
 		return ctx.String("quantity") + " less " + ctx.String("../../discount"), nil
 	})
@@ -232,14 +354,15 @@ Use `Relationship()` when the repeater edits an [owned relationship](persistence
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 
 	"app/models"
 )
 
-filament.NewRepeater("notes").
+forms.NewRepeater("notes").
 	Relationship[models.Post, models.PostNote]("Notes").
 	Schema([]filament.Component{
-		filament.NewTextInput("body").
+		forms.NewTextInput("body").
 			Required(true),
 	})
 ```
@@ -266,10 +389,13 @@ Record-backed items have no duplicate button, and direct duplicate requests fail
 A [hook](live-updates#running-a-hook-when-a-field-changes) may set the repeater's value to a list of item values, which get keys as a fill's do. A map of item values keeps its keys, in sorted order:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewSelect("team").
-	Options([]filament.SelectOption{filament.NewSelectOption("core", "Core team")}).
+forms.NewSelect("team").
+	Options([]forms.SelectOption{forms.NewSelectOption("core", "Core team")}).
 	Live(true).
 	AfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("members", []any{

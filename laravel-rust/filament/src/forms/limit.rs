@@ -5,7 +5,7 @@ use super::FormState;
 use crate::Context;
 use crate::props::Prop;
 
-/// A limit on what a request may hold, such as a field's or a form's `max_items()`: a number,
+/// A limit on what a request may hold, such as a field's or a form's `item_limit()`: a number,
 /// or a closure that works it out from the [`Context`] each time a request needs it. The closure
 /// gets the request, such as to read the user's plan, but no form state, since the browser
 /// sends the state and a limit on it can't trust it, so [`Context::state`] is empty. It takes no
@@ -16,12 +16,16 @@ use crate::props::Prop;
 /// use filament::forms::Repeater;
 ///
 /// Repeater::new("members")
-///     .max_items(when(state("plan").is("pro"), 10, 2));
+///     .item_limit(when(state("plan").is("pro"), 10, 2));
 /// ```
 #[derive(Clone)]
 pub struct Limit(Prop<usize>);
 
 impl Limit {
+    pub(crate) fn fixed(&self) -> Option<usize> {
+        self.0.value().copied()
+    }
+
     /// The limit for the request in `context`, which a closure gets without the form's state.
     pub(crate) async fn resolve(&self, context: &Context) -> laravel::Result<usize> {
         self.0.resolve_in(context, &FormState::default()).await

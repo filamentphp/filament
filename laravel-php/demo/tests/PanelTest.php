@@ -58,7 +58,10 @@ it('runs live hooks, displays native validation errors and reloads session-backe
         'component' => 'settings', 'method' => 'afterStateUpdated', 'updated' => ['site_name'],
         'old' => ['site_name' => 'Acme Studio'],
         'state' => ['site_name' => 'North Studio', 'slug' => 'acme-studio', 'support_email' => 'hello@example.com'],
-    ])->assertOk()->assertJsonPath('state.slug', 'north-studio')->assertJsonPath('schema.3.props.content', 'Preview: North Studio');
+    ])->assertOk()->assertJsonPath('state.slug', 'north-studio')
+        ->assertJsonPath('schema.3.props.state', 'North Studio')
+        ->assertJsonPath('schema.3.expressions.state.entryState.0.state', 'site_name')
+        ->assertJsonPath('schema.4.props.state', 'Customers can contact you by email.');
 
     $this->postJson('/admin/site', [
         'component' => 'settings', 'method' => 'submit',
@@ -86,6 +89,9 @@ it('runs live hooks, displays native validation errors and reloads session-backe
         'component' => 'settings', 'method' => 'submit',
         'state' => ['site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => '', 'support_phone' => '+44 20 7946 0000'],
     ])->assertOk()->assertJsonPath('submitted.state.support_phone', '+44 20 7946 0000')
+        ->assertJsonPath('submitted.schema.4.props.state', null)
+        ->assertJsonPath('submitted.schema.4.props.placeholder', 'Customers can contact you by phone.')
+        ->assertJsonMissingPath('submitted.state.contact_method')
         ->assertSessionHas('site-settings.support_phone', '+44 20 7946 0000');
 });
 
@@ -124,4 +130,23 @@ it('saves nested teams as ordered lists and reloads them with fresh item keys', 
         'teams' => ['0', '1'], 'teams.0.name' => 'Support', 'teams.0.members' => [], 'teams.1.name' => 'Engineering',
         'teams.1.members' => ['0'], 'teams.1.members.0.name' => 'Ada Lovelace', 'teams.1.members.0.role' => 'lead',
     ]);
+});
+
+it('previews the submitted email unless preparing another invitation', function (): void {
+    $email = 'ada@example.com';
+    $invite = fn (array $arguments) => $this->postJson('/admin/teams', [
+        'component' => 'shortcuts.tools.invite', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) $arguments, 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['email' => $email], 'arguments' => (object) $arguments,
+        ]],
+    ])->assertOk()->assertJsonPath('result.result', $email);
+
+    $invite(['repeat' => true])->assertJsonMissingPath('result.replacement');
+    $response = $invite([])
+        ->assertJsonPath('result.replacement', ['action' => 'review', 'arguments' => ['email' => $email]]);
+
+    $this->postJson('/admin/teams', [
+        'component' => 'shortcuts.tools.review', 'method' => 'prepareSurface',
+        'arguments' => ['surface' => 'modal', 'mount' => $response->json('result.replacement.arguments')],
+    ])->assertOk()->assertJsonPath('result.schema.0.props.content', 'Prepared for ' . $email);
 });

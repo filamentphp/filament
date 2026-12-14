@@ -1,7 +1,7 @@
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation, Relationship};
-use filament::schema::{Component, Section, Text};
+use filament::schemas::{Component, Section, Text};
 use filament::{Context, Page};
 
 use crate::models::{Project, ProjectBrief, Task};
@@ -73,7 +73,7 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
                         ),
                     )
                     .add_action_label("Add task")
-                    .max_items(20)
+                    .item_limit(20)
                     .schema([TextInput::new(Task::name)
                         .label("Task name")
                         .required(true)

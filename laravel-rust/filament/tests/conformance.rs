@@ -1,7 +1,11 @@
 //! The shared conformance cases in `conformance/cases/`, which Laravel PHP and Laravel Go run too,
 //! against the fixture panel that `conformance/README.md` describes.
 
+#[path = "conformance/actions.rs"]
+mod actions;
 mod common;
+#[path = "conformance/entries.rs"]
+mod entries;
 #[path = "conformance/fill_callbacks.rs"]
 mod fill_callbacks;
 #[path = "conformance/persistence.rs"]
@@ -24,15 +28,18 @@ use std::time::Duration;
 
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
-    Alignment, BoxFuture, Field, FieldBase, Form, InputType, Live, Repeater, ResolvedField, Select,
-    SelectOption, TextInput,
+    BoxFuture, Field, FieldBase, FileUpload, FileUploadImage, FileUploadLayout, Form, InputType,
+    Live, Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
+use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schema::{
+use filament::schemas::{
     Breakpoint, Component, CustomComponent, Gap, HeadingLevel, Section, Span, Text, TextSize,
-    TextWeight,
+    TextWeight, UnorderedList,
 };
-use filament::{Color, Context, Page, Panel, Schema};
+use filament::{Alignment, Color, Context, Page, Panel, Schema, Upload};
+use laravel::http::client::Attachment;
+use laravel::storage;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
@@ -157,6 +164,23 @@ fn fixture() -> Panel {
 
     let expressions = expressions();
 
+    let documents = Upload::new("documents")
+        .max_bytes(68)
+        .accepted_mime_types(["image/png"])
+        .scope_using(|_| async { Ok(Some("member".to_owned())) })
+        .preview_url_using(|_, _| async { Ok(Some(String::new())) })
+        .download_url_using(|_, _| async { Ok(Some(" \u{a0}\u{feff}".to_owned())) });
+    let receipts = Upload::new("receipts")
+        .max_bytes(68)
+        .accepted_mime_types(["image/png"])
+        .rate_limit(1)
+        .metadata_rate_limit(2)
+        .scope_using(|_| async { Ok(Some("member".to_owned())) });
+    let restricted = Upload::new("restricted")
+        .max_bytes(1024)
+        .accepted_mime_types(["image/png"])
+        .scope_using(|_| async { Ok(None) });
+
     Panel::new("admin").pages([
         Page::new("conformance")
             .title("Conformance")
@@ -174,6 +198,9 @@ fn fixture() -> Panel {
         schema_layout(),
         dynamic_items(),
         section_slots::page(),
+        actions::page(),
+        entries::page(),
+        entries::repeatable(),
         subjects::page(),
         Page::new("numbers").title("Numbers").schema([numbers()]),
         persistence::page(),
@@ -181,12 +208,42 @@ fn fixture() -> Panel {
         Page::new("text-colors").schema([text_colors()]),
         Page::new("custom-colors").schema([custom_colors()]),
         selects(),
+        select_counts(),
         option_predicates(),
         text_inputs(),
+        Page::new("upload-access").schema([
+            Form::new("files").schema([
+                Component::from(FileUpload::new("documents").upload(documents.clone())),
+                FileUpload::new("receipts").upload(receipts).into(),
+                FileUpload::new("restricted").upload(restricted).into(),
+                FileUpload::new("hidden").upload(documents.clone()).hidden(true).into(),
+                FileUpload::new("disabled").upload(documents.clone()).disabled(true).into(),
+                TextInput::new("ordinary").into(),
+                FileUpload::new("sibling").upload(documents.clone()).into(),
+                FileUpload::new("photo").key("archive.photo").upload(documents.clone()).into(),
+                Repeater::new("rows").key("archive.rows").into(),
+            ]),
+            Form::new("files.archive").schema([FileUpload::new("documents").upload(documents.clone())]),
+        ]),
+        Page::new("file-upload").schema([Form::new("files")
+            .schema([
+                FileUpload::new("cover").upload(documents.clone()).required(true),
+                FileUpload::new("photos")
+                    .upload(documents)
+                    .multiple(true)
+                    .with_file_names(true)
+                    .reorderable(true)
+                    .layout(FileUploadLayout::Grid)
+                    .max_files(2)
+                    .max_parallel_uploads(1)
+                    .image(FileUploadImage::new().editor(true).aspect_ratio(1.0)),
+            ])
+            .submit_using(|_, _: Value| async { Ok(()) })]),
         repeater_operations(),
         repeater_simple(),
         sections(),
         section_collapse(),
+        unordered_list(),
         Page::new("repeater-simple-invalid").schema([Form::new("form").schema([Section::new(
             "Dynamic",
         )
@@ -697,6 +754,67 @@ fn schema_layout() -> Page {
         .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
         .gap(Gap::Compact),
     )
+}
+
+/// Multiple selects whose chosen values count within fixed, callback and expression limits, a
+/// single select that ignores them, and a select that searches the server past its own cap.
+fn select_counts() -> Page {
+    let options = || {
+        [
+            SelectOption::new("a", "A"),
+            SelectOption::new("b", "B"),
+            SelectOption::new("c", "C"),
+            SelectOption::new("d", "D"),
+            SelectOption::new("x", "X").disabled(true),
+        ]
+    };
+    let strict = || state("mode").is("strict");
+
+    Page::new("select-counts").schema([accepting(
+        "counts",
+        vec![
+            Component::from(TextInput::new("mode")),
+            Select::new("tags")
+                .multiple(true)
+                .options(options())
+                .min_items(1)
+                .max_items(3)
+                .into(),
+            Select::new("worded")
+                .multiple(true)
+                .options(options())
+                .min_items(2)
+                .max_items(2)
+                .max_items_message("Only :count fit.")
+                .validation_messages([
+                    ("min_items", "Pick at least :min."),
+                    ("max_items", "Pick at most :max."),
+                ])
+                .into(),
+            Select::new("following")
+                .multiple(true)
+                .options(options())
+                .min_items(|context: Context| async move {
+                    Ok((context.get_string("mode").as_deref() == Some("strict")).then_some(1))
+                })
+                .max_items(when(strict(), Some(1), Some(3)))
+                .max_items_message(when(strict(), "Strict mode allows one.", ""))
+                .into(),
+            Select::new("single").options(options()).min_items(2).into(),
+            Select::new("remote")
+                .multiple(true)
+                .max_items(200)
+                .validation_messages([("max_items", "Remote allows :max.")])
+                .search_options_using(|_, _: String| async { Ok(Vec::new()) })
+                .resolve_options_using(|_, values: Vec<String>| async move {
+                    Ok(values
+                        .into_iter()
+                        .map(|value| SelectOption::new(value.clone(), value))
+                        .collect())
+                })
+                .into(),
+        ],
+    )])
 }
 
 /// Selects with fixed messages, callback messages, and expression messages.
@@ -1296,7 +1414,7 @@ fn repeater_operations() -> Page {
                 Repeater::new("rows")
                     .add_between(true)
                     .add_between_action_label("Add a row here")
-                    .max_items(4)
+                    .item_limit(4)
                     .after_state_updated(|context: Context| async move {
                         context.set("touched", "yes");
                         Ok(())
@@ -1323,7 +1441,7 @@ fn repeater_simple() -> Page {
             vec![
                 Repeater::new("emails")
                     .simple(TextInput::new("email").email().required(true))
-                    .max_items(3)
+                    .item_limit(3)
                     .into(),
             ],
         )
@@ -1554,6 +1672,9 @@ fn record_items() -> Page {
                         .schema([TextInput::new("body")
                             .disabled(protected_items)
                             .submitted_when_disabled(true)])
+                        .into(),
+                    TextEntry::new("status")
+                        .state(when(state("_record").is_filled(), "Existing", "New"))
                         .into(),
                 ])
                 .into(),
@@ -1881,6 +2002,61 @@ fn sections() -> Page {
     ])
 }
 
+fn unordered_list() -> Page {
+    Page::new("unordered-list").schema([
+        Component::from(UnorderedList::new()),
+        UnorderedList::new()
+            .size(TextSize::Md)
+            .columns(2)
+            .schema([Text::new("Terms")])
+            .into(),
+        recording(
+            "plan",
+            vec![
+                UnorderedList::new()
+                    .size(|context: Context| async move {
+                        Ok(if context.get("tier") == "plus" {
+                            TextSize::Lg
+                        } else {
+                            TextSize::Xs
+                        })
+                    })
+                    .schema([TextInput::new("tier")
+                        .default("basic")
+                        .required(true)
+                        .live(true)])
+                    .into(),
+                UnorderedList::new()
+                    .key("benefits")
+                    .size(when(state("tier").is("plus"), TextSize::Xl, TextSize::Sm))
+                    .schema(|context: Context| async move {
+                        let reports = Text::new("Reports <CSV>")
+                            .key("reports")
+                            .size(TextSize::Lg)
+                            .hidden(state("tier").is("trial"));
+                        let access =
+                            CustomComponent::new("wrap", ())
+                                .key("access")
+                                .schema([Text::new("")
+                                    .content(|context: Context| async move {
+                                        let tier = context.get_string("tier").unwrap_or_default();
+                                        Ok(format!("Access: {tier}"))
+                                    })
+                                    .key("label")]);
+
+                        Ok(match context.get_string("tier").as_deref() {
+                            Some("none") => vec![],
+                            Some("plus") => vec![access.into(), reports.into()],
+                            _ => vec![reports.into(), access.into()],
+                        })
+                    })
+                    .into(),
+            ],
+        )
+        .into(),
+    ])
+}
+
 fn section_collapse() -> Page {
     Page::new("section-collapse").schema([recording(
         "collapse",
@@ -1953,8 +2129,15 @@ fn section_collapse() -> Page {
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text
 /// keyed `received`, lists them: each by its path, sorted, with its JSON value.
-fn recording(key: &str, mut schema: Vec<Component>) -> Form {
-    let received = Arc::new(Mutex::new(None::<Value>));
+fn recording(key: &str, schema: Vec<Component>) -> Form {
+    recording_into(key, schema, Arc::default())
+}
+
+fn recording_into(
+    key: &str,
+    mut schema: Vec<Component>,
+    received: Arc<Mutex<Option<Value>>>,
+) -> Form {
     let listed = Arc::clone(&received);
 
     schema.push(
@@ -2225,11 +2408,11 @@ fn submission() -> Form {
 /// Repeaters that hold at most 2 items, and 4 together.
 fn limits() -> Form {
     Form::new("limits")
-        .max_items(4)
+        .item_limit(4)
         .schema([
             Component::from(
                 Repeater::new("members")
-                    .max_items(2)
+                    .item_limit(2)
                     .schema([Component::from(TextInput::new("name"))]),
             ),
             Repeater::new("notes")
@@ -2396,7 +2579,7 @@ fn plans() -> Form {
         .schema([
             Component::from(TextInput::new("plan")),
             Repeater::new("seats")
-                .max_items(|context: Context| async move {
+                .item_limit(|context: Context| async move {
                     Ok(
                         if context.state().get_string("plan").as_deref() == Some("pro") {
                             10
@@ -2480,7 +2663,7 @@ fn concealed() -> Form {
 /// A form that holds at most 3 items, in a repeater that holds more by itself.
 fn crowded() -> Form {
     Form::new("crowded")
-        .max_items(3)
+        .item_limit(3)
         .schema([Repeater::new("members").schema([Component::from(TextInput::new("name"))])])
         .submit_using(|_, _: Value| async { Ok(()) })
 }
@@ -2494,7 +2677,7 @@ fn busy() -> Form {
         .schema([
             Component::from(
                 Repeater::new("entries")
-                    .max_items(200)
+                    .item_limit(200)
                     .schema([Component::from(TextInput::new("text").after_state_updated(
                         move |_: Context| {
                             counted.fetch_add(1, Ordering::SeqCst);
@@ -3388,7 +3571,7 @@ fn nested_submission() -> Form {
     recording(
         "nested_submission",
         vec![
-            Component::from(TextInput::new("show")),
+            Component::from(TextInput::new("show").max_length(3)),
             Repeater::new("rows")
                 .schema([
                     Component::from(TextInput::new("code")),
@@ -3396,7 +3579,10 @@ fn nested_submission() -> Form {
                         .submit_using(|context: Context, value: Value| async move {
                             let code = context.get_string("code").unwrap_or_default();
 
-                            Ok(Value::from(format!("{}/{code}", value.as_str().unwrap_or_default())))
+                            Ok(Value::from(format!(
+                                "{}/{code}",
+                                value.as_str().unwrap_or_default()
+                            )))
                         })
                         .into(),
                     Section::new("Meta")
@@ -3416,7 +3602,9 @@ fn nested_submission() -> Form {
                             Ok(context.get_string("code").as_deref() == Some("keep"))
                         })
                         .submit_using(|_, value: Value| async move {
-                            Ok(Value::from(value.as_str().unwrap_or_default().to_uppercase()))
+                            Ok(Value::from(
+                                value.as_str().unwrap_or_default().to_uppercase(),
+                            ))
                         })
                         .into(),
                 ])
@@ -3425,6 +3613,31 @@ fn nested_submission() -> Form {
                 .hidden(state("show").is_blank())
                 .submitted_when_hidden(true)
                 .schema([TextInput::new("e")])
+                .into(),
+            Repeater::new("teams")
+                .hidden(true)
+                .submitted_when_hidden(true)
+                .schema(|_| async {
+                    Ok(vec![
+                        Component::from(TextInput::new("name")),
+                        TextInput::new("role")
+                            .default("Member")
+                            .submitted(false)
+                            .into(),
+                        Repeater::new("members")
+                            .schema(|_| async { Ok(vec![Component::from(TextInput::new("name"))]) })
+                            .into(),
+                    ])
+                })
+                .into(),
+            TextEntry::new("preview")
+                .state(|context: Context| async move { Ok(context.get("note")) })
+                .into(),
+            TextInput::new("note")
+                .default("Draft")
+                .visible(
+                    |context: Context| async move { Ok(context.get("teams.0.role") == "Member") },
+                )
                 .into(),
             Repeater::new("tags")
                 .submit_using(|_, value: Value| async move {
@@ -3438,7 +3651,10 @@ fn nested_submission() -> Form {
         ],
     )
     .fill_using(|_| async {
-        Ok(json!({ "rows": [{ "code": "keep", "locked": "first" }, { "code": "drop", "locked": "second" }] }))
+        Ok(json!({
+            "rows": [{ "code": "keep", "locked": "first" }, { "code": "drop", "locked": "second" }],
+            "teams": [{ "name": "Engineering", "members": [{ "name": "Ada" }] }]
+        }))
     })
 }
 
@@ -3705,7 +3921,7 @@ fn customs() -> Form {
             ),
             TextInput::new("summary").into(),
             Checklist::new("checks", vec![Component::from(TextInput::new("entry"))])
-                .max_items(2)
+                .item_limit(2)
                 .into(),
             Repeater::new("rows").schema([Bag::new("bag")]).into(),
             CustomComponent::new("card", json!({}))
@@ -3741,10 +3957,15 @@ fn bubbling() -> Form {
                             ]),
                     ),
                     Repeater::new("rows")
+                        .renders_only(["/log"])
                         .after_state_updated(log("rows"))
-                        .schema([Section::new("Row")
-                            .after_state_updated(log("row"))
-                            .schema([TextInput::new("x").after_state_updated(log("x"))])])
+                        .schema(
+                            [Section::new("Row").after_state_updated(log("row")).schema([
+                                TextInput::new("x")
+                                    .required(true)
+                                    .after_state_updated(log("x")),
+                            ])],
+                        )
                         .into(),
                 ])
                 .into(),
@@ -3779,18 +4000,33 @@ async fn every_conformance_case_passes() {
             .unwrap_or(&path)
             .display()
             .to_string();
-        let case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
+        let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
         let app = common::app([fixture()]);
+        let steps = case["steps"].as_array_mut().expect("steps");
+        if steps
+            .iter()
+            .any(|step| step["request"].get("file").is_some())
+        {
+            app.scope(async || storage::fake("local"))
+                .await
+                .expect("fake upload disk");
+        }
 
-        for (index, step) in case["steps"].as_array().expect("steps").iter().enumerate() {
+        let mut uploaded: Option<Value> = None;
+        for (index, step) in steps.iter_mut().enumerate() {
+            let mut want = expected(&step["response"]);
+            for message in [&mut step["request"], &mut want] {
+                if message["json"]["reference"] == "$upload" {
+                    message["json"]["reference"] = uploaded.clone().expect("previous upload");
+                }
+            }
+            if step["request"]["json"]["state"]["cover"] == "$upload" {
+                step["request"]["json"]["state"]["cover"] =
+                    uploaded.clone().expect("previous upload");
+            }
             let response = send(&app, &step["request"]).await;
-            let problems = check(
-                &step["request"],
-                &expected(&step["response"]),
-                &response,
-                &schema,
-            );
+            let problems = check(&step["request"], &want, &response, &schema);
 
             if !problems.is_empty() {
                 let _ = writeln!(
@@ -3800,6 +4036,12 @@ async fn every_conformance_case_passes() {
                     problems.join("\n  ")
                 );
                 break;
+            }
+            if step["request"].get("file").is_some() && want["status"] == 201 {
+                let body: Value = serde_json::from_str(&response.text()).expect("upload JSON");
+                let reference = &body["reference"];
+                assert!(reference.as_str().expect("reference").starts_with("tmp:"));
+                uploaded = Some(reference.clone());
             }
         }
     }
@@ -3841,6 +4083,16 @@ async fn send(app: &Application, request: &Value) -> TestResponse {
 
     if let Some(json) = request.get("json") {
         pending = pending.json(json);
+    } else if let Some(file) = request.get("file") {
+        if let Some(fields) = request.get("fields") {
+            pending = pending.form(fields);
+        }
+        let bytes: Vec<u8> = serde_json::from_value(file["bytes"].clone()).expect("file bytes");
+        pending = pending.attach(
+            "file",
+            Attachment::from_data(bytes, file["name"].as_str().expect("file name"))
+                .mime(file["type"].as_str().expect("file type")),
+        );
     } else if let Some(body) = request.get("body") {
         pending = pending.body(body.as_str().expect("a raw body is text").to_owned());
     }
@@ -3879,8 +4131,14 @@ fn check(
     }
 
     let want = expected.get("json");
+    let upload = matches!(status, 200 | 201)
+        && request["headers"].as_object().is_some_and(|headers| {
+            headers
+                .keys()
+                .any(|name| name.eq_ignore_ascii_case("X-Filament-Upload"))
+        });
 
-    if want.is_none() && status != 200 {
+    if want.is_none() && status != 200 && !upload {
         return problems;
     }
 
@@ -3894,7 +4152,9 @@ fn check(
         matches(want, &body, "$", &mut problems);
     }
 
-    if status == 200 {
+    if upload {
+        conforms(schema, "UploadFile", &body, "$", &mut problems);
+    } else if status == 200 {
         if request["method"] == "POST" {
             conforms(schema, "MethodResponse", &body, "$", &mut problems);
         }

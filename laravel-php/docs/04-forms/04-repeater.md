@@ -24,7 +24,23 @@ Repeater::make('members')
 
 Use [`columns()` and `gap()`](../03-schemas/01-overview.md#configuring-the-layout) to arrange the fields inside each item, not the list of items.
 
-Users can add, delete, duplicate and reorder items with buttons. Table layouts and drag-and-drop ordering are not implemented yet.
+Users can add, delete, duplicate and reorder items with buttons. Drag-and-drop ordering is not implemented yet. Use a [repeatable entry](../05-infolists/02-repeatable-entry.md) to display a read-only list, grid or table, including a [preview of the repeater](../05-infolists/02-repeatable-entry.md#previewing-a-repeater).
+
+## Editing items without a request
+
+In a fixed form like the example above, Filament sends the item layout and defaults with the page so the browser can add, insert, duplicate, delete and reorder items without a request. This also works with nested repeaters, `simple()`, fixed tables, sections, text inputs, selects and matching `fromState()` previews. You can use browser [expressions](../03-schemas/02-expressions.md) for settings such as labels, select options and per-item buttons. The initial page includes an example of each item even when the repeater starts empty, so keep defaults and options suitable for the browser.
+
+Local edits follow the same [hook timing](05-live-updates.md#running-a-hook-when-a-field-changes) as other non-live changes. `afterStateUpdated()` waits for the next live update, writing method or submission. Call `live()` on the repeater itself if its buttons should make a request immediately. A live field inside an item doesn't make the repeater live.
+
+Filament checks what each edit needs. An unrelated field with a label callback, a disabled input or a server search doesn't prevent local edits. The form's `fillUsing()` and `submitUsing()` can still load and save the data.
+
+- Adding or inserting needs a reusable item and fixed defaults. A default callback, default expression or `fillUsing()` on a scalar field makes these operations request the server for that list. Adding a parent with an empty nested list doesn't need the child fields' defaults.
+- Duplicating needs a reusable item but copies the current values. A server search, a [custom field](01-overview.md#supporting-local-repeater-edits) without reusable rendering, a record identity or `fillUsing()` on the repeater prevents the browser from creating rows in that branch. Record-backed rows can't be duplicated.
+- Deleting and reordering can reuse existing rows, even when adding requires a request. A callback controlling any item operation, such as `addable()` or `deletable()`, sends every list edit in that branch to the server. Even a move can change which row you may delete. Customized buttons and protected state can also require a request for every edit.
+
+A branch includes the outer repeater and its nested lists. If any item needs the server to render it, the browser won't create or duplicate rows anywhere in that branch. Other repeaters can still use their own templates.
+
+If Filament can't determine the [item limits](#limiting-processed-items), field paths or affected previews in advance, it uses requests for the whole form. Examples include dynamic child schemas, overlapping paths and previews the browser can't rebuild. Validation and saving still run on the server.
 
 ## Choosing each item's fields
 
@@ -48,7 +64,9 @@ Repeater::make('contacts')
     ]);
 ```
 
-The callback reads state inside the item, including nested items. Use `../../` to read fields beside the repeater, or `/` for the form root. Inject `Context` to read `getItemKey()` and `getItemIndex()`: the key follows the item through reordering, while the zero-based index reflects its current position. These selectors are untrusted, not record identities or authorization checks.
+In the `schema()` callback, `$get` reads fields inside the current item, while `$state` holds this repeater's items. In a nested repeater, `$state` contains only the items under the current parent. While Filament loads a relationship, it calls the schema to decide which attributes to load. At that point `$state` can be empty or contain only the rows loaded so far. Use `$subject` to read the current record.
+
+Use `../../` to read fields beside the repeater, or `/` for the form root. Inject `Context` to read `getItemKey()` and `getItemIndex()`: the key follows the item through reordering, while the zero-based index reflects its current position. These selectors are untrusted, not record identities or authorization checks.
 
 Return a `Schema` to vary the columns or gap by item. Each `schema()` call replaces the previous schema. A setting on the repeater overrides the matching setting for every item.
 
@@ -82,6 +100,8 @@ The repeater starts empty when no source exists. `default()` is not supported; s
 
 Each working item has a key. A loaded list uses `0`, `1` and so on; newly added items get random keys. These keys identify UI items, not database records. Never use them as authorization or record ownership checks. Ordinary repeaters do not load or save relationships.
 
+For [files inside a repeater](09-file-upload.md#saving-files-inside-a-repeater), use `storeFiles()` or `storeFileUsing()` on the file field. They target the current item even after reordering, before Filament turns keyed items into a list.
+
 ## Repeating one field
 
 When each item holds just one value, such as an email address to invite, pass that field to `simple()` instead of a schema. The repeater shows each field beside its item's buttons where space allows, without the field's label, and its value is a flat list of the field's values:
@@ -105,6 +125,40 @@ When throwing a [validation exception from the form's submit handler](01-overvie
 Calling `simple()` replaces the `schema()`, and calling `schema()` replaces `simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
 
 Nested simple repeaters keep the same unframed layout. Use an ordinary outer repeater if users need visually distinct groups.
+
+## Editing items in a table
+
+Pass one `TableColumn` per immediate component in `schema()` in the same order, including hidden components and actions you add to the schema. A section occupies one cell regardless of how many fields it contains. The repeater's own buttons don't need columns, even when you customize them:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\TableColumn;
+
+Repeater::make('members')
+    ->table([
+        TableColumn::make('Member')
+            ->markAsRequired(),
+        TableColumn::make('Role')
+            ->width('12rem'),
+    ])
+    ->schema([
+        TextInput::make('name')
+            ->label('Member')
+            ->required(),
+        Select::make('role')
+            ->options(['member' => 'Member', 'lead' => 'Team lead']),
+    ]);
+```
+
+`markAsRequired()` marks the heading only. Use `required()` on the field to enforce validation. Keep meaningful field labels for the stacked layout in narrow containers. The [column settings](../05-infolists/02-repeatable-entry.md#displaying-items-in-a-table) are shared with repeatable entries.
+
+<DynamicSetting language="php" methods="table() markAsRequired()" expressions="none" />
+
+The `table()` callback resolves once per rendered repeater, not per row. `$state` holds the repeater's items. Filament checks fixed columns and schemas at startup. If a callback builds the repeater, Filament checks the counts when rendering, after filling values and defaults. A fixed item schema must match the headings even when the repeater is empty. For a `schema()` callback, each rendered row must match.
+
+`simple()` replaces the table and schema. Passing nonempty columns or a callback to `table()` after `simple()` keeps the field but switches back to items containing named values, even if the callback returns no columns. `table(null)` and `table([])` clear the table without changing the current item shape.
 
 ## Reading and changing item state
 
@@ -197,9 +251,9 @@ Repeater::make('members')
     ]);
 ```
 
-In per-item callbacks, `$subject` and `$parentSubject` refer to the item's bound record and its parent. `$value` still contains the whole repeater's current value; use `$context->get()` to read the current item's fields.
+In per-item callbacks, `$subject` and `$parentSubject` refer to the item's bound record and its parent. `$state` still contains the whole repeater's current value; use `$context->get()` to read the current item's fields.
 
-The browser hides the buttons for changes these settings don't allow, and the server evaluates them again for each request, so a request that makes one anyway changes nothing. They control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so validate them there, such as their count, when a rule must hold for the saved data.
+The browser hides the buttons for changes these settings don't allow. When a button sends a request, the server checks the setting again. These settings control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so validate them there, such as their count, when a rule must hold for the saved data.
 
 ## Inserting items between others
 
@@ -213,7 +267,7 @@ Repeater::make('members')
     ->addBetweenActionLabel('Add a member here');
 ```
 
-The new item gets its fields' defaults, and the repeater's `afterStateUpdated()` hook runs, as for an item added at the end. Adding between items needs `addable()` too, and stops at the repeater's item limit.
+The new item gets its fields' defaults, and the repeater's `afterStateUpdated()` hook follows the same [timing](#editing-items-without-a-request) as for an item added at the end. Adding between items needs `addable()` too, and stops at the repeater's item limit.
 
 <DynamicSetting language="php" methods="addBetween() addBetweenActionLabel()" expressions="browser" />
 
@@ -222,7 +276,7 @@ The new item gets its fields' defaults, and the repeater's `afterStateUpdated()`
 The add button sits at the start of the line under the items until you move it using `addActionAlignment()`:
 
 ```php
-use Filament\Forms\Alignment;
+use Filament\Alignment;
 use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')
@@ -231,19 +285,58 @@ Repeater::make('members')
 
 <DynamicSetting language="php" methods="addActionAlignment()" expressions="browser" />
 
+## Confirming removal
+
+Use `modifyDeleteActionUsing()` to ask before removing an item from the draft. For the default dialog, call `$action->requiresConfirmation()`. To choose the question and button labels, pass a `Modal` instead:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
+
+Repeater::make('members')
+    ->modifyDeleteActionUsing(static fn (Action $action): Action => $action
+        ->label('Remove')
+        ->modal(Modal::make()
+            ->heading('Remove this member?')
+            ->description('Save the form to apply the change.')
+            ->submitActionLabel('Remove member')
+            ->cancelActionLabel('Keep member')))
+    ->schema([
+        TextInput::make('name')->required(),
+    ]);
+```
+
+Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related database record. The callback receives the default removal action in the item's context. Return it fluently or modify it without returning anything.
+
+In all six action customization callbacks, `$state` holds the repeater's items, including when the repeater is nested. For an item action, `Get $get` reads that item's fields. For example, use `count($state)` for the number of members and `$get('name')` for the member being removed. You can also inject `Context` or application services.
+
+Calling `modifyDeleteActionUsing()` again replaces the callback; passing `null` restores the default button. Pass a callback to [the action's `modal()` method](../03-schemas/03-actions.md#customizing-a-modal) to keep existing modal settings.
+
+The confirmation condition and text accept fixed values, callbacks or expressions. Callbacks run during server rendering, not when the user opens the modal. Expressions follow the current item's draft values in the browser without a request. Prepared text is already available to the browser: do not put protected information in it and rely on the closed modal to conceal it.
+
+<DynamicSetting language="php" methods="requiresConfirmation() label() heading() description() submitActionLabel() cancelActionLabel()" expressions="browser" />
+
+Opening or cancelling the confirmation sends no request and creates no hidden modal content for the other items. Confirmation uses the existing ordered form-update pipeline, including pending field hooks and server-side `deletable()` checks, without validating unrelated required fields. Confirmation is an interaction safeguard, not authorization; the server does not require proof that a caller opened the dialog.
+
+While removal is pending, repeated confirmation and dismissal are blocked. Failure or a refused removal keeps the dialog open with an error so the user can retry or cancel. Reordering preserves its target; removing the target, replacing its record selector or successfully submitting the form discards its open confirmation. Cancelling before confirmation leaves the draft unchanged; dismissing UI cannot undo server work already started.
+
+All six repeater controls use `Action`. Customize the others with `modifyAddActionUsing()`, `modifyAddBetweenActionUsing()`, `modifyMoveUpActionUsing()`, `modifyMoveDownActionUsing()` and `modifyDuplicateActionUsing()`, and add `requiresConfirmation()` to any of them. You can change their presentation, icon, visibility and disabled state, or explicitly replace their operation. See [Actions](../03-schemas/03-actions.md) for standalone buttons, links, icon buttons and the shared customization API.
+
 ## Limiting processed items
 
-Each repeater processes at most 100 items, and the form at most 500 items across all nested repeaters. Set `maxItems()` on a field or form to change these processing limits. Its callback receives the request and dependency injection but no form state, so a browser cannot choose its own limit:
+Each repeater processes at most 100 items, and the form at most 500 items across all nested repeaters. Set `itemLimit()` on a field or form to change these processing limits. Its callback receives the request and dependency injection but no form state, so a browser cannot choose its own limit:
 
 ```php
 use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')
-    ->maxItems(25);
+    ->itemLimit(25);
 ```
 
-<DynamicSetting language="php" methods="maxItems()" expressions="none" />
+<DynamicSetting language="php" methods="itemLimit()" expressions="none" />
 
-When repeaters share a state path, the lowest `maxItems()` limit applies to the shared list. Its items count once toward the form's limit.
+When repeaters share a state path, the lowest `itemLimit()` limit applies to the shared list. Its items count once toward the form's limit.
 
 Exceeding a limit in browser state returns HTTP 422. Adding or duplicating past either the field or form limit changes nothing. Exceeding a limit in a server fill or hook is an application error. These limits bound processing; use native Laravel validation rules for business requirements such as a minimum item count.

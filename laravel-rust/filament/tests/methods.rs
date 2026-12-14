@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schema::{Component, CustomComponent, Section};
+use filament::schemas::{Component, CustomComponent, Section};
 use filament::{Context, Page, Panel};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;

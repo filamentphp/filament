@@ -1,5 +1,5 @@
 {
-    "description": "A field's `max_items` callback doesn't get the browser's state, which could raise its own limit: a repeater that holds 10 items on the pro plan and 2 otherwise holds 2 whatever plan the browser sends, so 3 items fail with a 422 at its path, and adding an item at 2 changes nothing.",
+    "description": "A field's `item_limit` callback doesn't get the browser's state, which could raise its own limit: a repeater that holds 10 items on the pro plan and 2 otherwise holds 2 whatever plan the browser sends, so 3 items fail with a 422 at its path, and adding an item at 2 changes nothing.",
     "steps": [
         {
             "request": {

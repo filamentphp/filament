@@ -11,6 +11,7 @@ Shared HTTP cases keep Filament's implementations aligned with each other and wi
 - The `validation` page holds one form, `validation`, whose fields attach application rules, a validation attribute, built-in message overrides, a rules callback, a rule inside repeater items, a rule reading an item by its key and `validated(false)`, with `received` last.
 - The `lock-resolution` page exercises cyclic protection and a hidden controlling value. All three implementations reject unresolved protected state with `422`, while retaining browser edits when restoring the controlling value unlocks a field.
 - The `section-collapse` page exercises independent fixed, callback and expression collapse settings, default omission and replacement. Its collapsed section retains body, header and footer fields through fill, validation and submission; browser storage and interaction are covered by the shared UI tests.
+- On `/admin/upload-access`, the `files.documents` and `files.receipts` components accept PNG files up to 68 bytes (the size of the fixture image) for the same member, without an existing file resolver. Each accepts only its own temporary references. The `documents` link callbacks return empty and whitespace-only strings, so neither URL appears in the metadata. `receipts` allows one upload and two metadata requests per minute. Other components cover denied, hidden, disabled and ordinary fields. Native tests exercise direct uploads, application handoff and storage.
 
 ## A case
 
@@ -28,15 +29,34 @@ Each file in `cases/<area>/` is one case, with steps that run in order against a
 }
 ```
 
-- `request` has `method` (`GET` or `POST`), `path`, optional `headers`, and a body as `json` or raw text as `body`. Every request sends `Accept: application/json`.
+- `request` has `method` (`GET` or `POST`), `path`, optional `headers`, and a body as `json`, raw text as `body`, or `file` with `name`, declared MIME `type` and a list of `bytes` for one multipart file. Every request sends `Accept: application/json`.
+- Send uploads to the page's methods URL with `X-Filament-Upload: upload` and multipart `request.fields` containing `component`, the owning `form` if applicable and JSON-encoded `state`. For lookups use `X-Filament-Upload: metadata` and JSON. In a lookup's request and expected response, `"reference": "$upload"` stands for the temporary reference from the last successful multipart upload in this case. The `/admin/file-upload` page's `files` form also accepts this placeholder in `state.cover`. Its `cover` and `photos` fields share a policy but can't exchange temporary references.
 - `response` has `status` and, optionally, `json`, which the body must match: objects must have exactly the keys given unless they hold `"$etc": true`, and `"$any"` matches any value.
 - A difference that was accepted on purpose puts Rust or Go's response under `"rust"` or `"go"`. PHP always checks the shared response. Add a `note` to the step saying why, and the commit or thread that decided it.
-- Every 200 from the methods URL must fit `MethodResponse`, and every Inertia visit's (`X-Inertia` header) `panel` and `page` props must fit `Panel` and `Page`, from `contract.schema.json`.
+- Every successful ordinary method response must fit `MethodResponse`, successful file and metadata responses must fit `UploadFile`, and every Inertia visit's (`X-Inertia` header) `panel` and `page` props must fit `Panel` and `Page`, from `contract.schema.json`.
 
 The `designing-neo-apis` skill lists the differences between Laravel PHP, Laravel Rust and Laravel Go accepted on purpose.
 
 Write expected values from the contract and the rules in `laravel-php/AGENTS.md`, `laravel-rust/AGENTS.md` and `laravel-go/AGENTS.md`, not from what one language returns. `bin/check laravel-php`, `bin/check laravel-rust` and `bin/check laravel-go` include their respective runners; changes to shared cases or the schema must select all three CI jobs. Conformance covers the implemented shared protocol, not specification completeness or production performance.
 
+## Testing direct uploads in an orb
+
+With the root npm dependencies installed, run `.agents/demo restart laravel-php laravel-rust laravel-go` to build the current demos and migrate their databases. Then run `.agents/rustfs test` or select a subset, such as `.agents/rustfs test laravel-go`. This opt-in check needs the orb's Chromium and the Linux x86-64 RustFS binary, which the script downloads and verifies on first use.
+
+The check runs a separate loopback instance of each built demo in turn. Chromium cancels a multipart upload, retries an interrupted second part without resending the first, recovers a lost completion response and uploads a small file in a single PUT. It compares the original SHA-256 digest with the temporary preview and the browser download after saving and reloading. The normal portals keep using local storage.
+
+`.agents/rustfs start` starts just the private bucket. Use `.agents/rustfs exec <command>` to give one command the matching S3 settings, TLS certificate and `FILAMENT_DEMO_S3=true`. RustFS listens on port 19000 and allows browser PUTs and GETs from the test origin on port 19001. `.agents/rustfs stop` stops the service and leaves its data under `~/.local/share/filament-rustfs` for reuse. Use test files only.
+
 ## The contract's JSON Schema
 
 `contract.schema.json` is generated from `ui/core/contract.ts`, the one source of the props' types. After changing the contract, run `npm install` once and then `npm run schema` here, and commit the result; CI fails when it's stale (`npm run schema:check`).
+
+## Running the Teams browser integration
+
+This opt-in suite visits `/admin/teams` on three running demos without mocking HTTP. It is separate from the UI fixtures and `bin/check`. From the repository root, with the root npm dependencies installed, run `npx playwright install chromium` once. Pass the demo URLs in Laravel PHP, Laravel Rust and Laravel Go order. In an orb with all three demos running via `.agents/demo`, use Bash:
+
+```bash
+node conformance/browser/teams.mjs $(jq -r '.links[0].url' .amp/portals/laravel-{php,rust,go}-demo.json)
+```
+
+Each test uses a fresh browser context to retry a rejected nested name edit, confirm add, insert, move up, move down, duplicate and remove, then save and reload the ordered members and their roles. A second isolated context checks that another visitor still sees the defaults. No existing browser session is used or reset.

@@ -97,6 +97,93 @@
                 "path": "/admin/combinations",
                 "json": {
                     "component": "bubbling",
+                    "method": "submit",
+                    "updated": ["rows"],
+                    "old": { "rows": [] },
+                    "state": {
+                        "log": "",
+                        "a": "",
+                        "b": "",
+                        "rows": ["new"],
+                        "rows.new.x": "",
+                        "list": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "log": "rows outer " },
+                    "errors": { "rows.new.x": "$any" },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations",
+                "json": {
+                    "component": "bubbling",
+                    "method": "afterStateUpdated",
+                    "updated": ["rows", "rows.new.x"],
+                    "old": { "rows": [] },
+                    "state": {
+                        "log": "",
+                        "a": "",
+                        "b": "",
+                        "rows": ["new"],
+                        "rows.new.x": "1",
+                        "list": ["l"],
+                        "list.l.y": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "log": "x row rows outer " },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations",
+                "json": {
+                    "component": "bubbling",
+                    "method": "afterStateUpdated",
+                    "updated": ["rows.r.x", "rows"],
+                    "old": { "rows": ["removed", "r"] },
+                    "state": {
+                        "log": "",
+                        "a": "",
+                        "b": "",
+                        "rows": ["r"],
+                        "rows.r.x": "1",
+                        "list": ["l"],
+                        "list.l.y": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "log": "x row rows outer " },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations",
+                "json": {
+                    "component": "bubbling",
                     "method": "afterStateUpdated",
                     "updated": ["a", "rows.r.x"],
                     "state": {

@@ -1,9 +1,7 @@
-import axe from 'axe-core'
-import { build } from 'esbuild'
-import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
+
+import { checkAccessibility, schemaPage } from './schema-page.mjs'
 
 function field(name, label, live = null) {
     return {
@@ -23,72 +21,6 @@ function details(columns) {
             columnSpan: { lg: 2 },
         }),
         schema: [field('first', 'First name'), field('last', 'Last name')],
-    }
-}
-
-async function schemaPage(context, schema, respond) {
-    const dependencies = resolve('laravel-php/demo/node_modules')
-    const bundle = await build({
-        entryPoints: ['ui/tests/browser/fixtures/schema.tsx'],
-        outfile: 'schema.js',
-        bundle: true,
-        write: false,
-        jsx: 'automatic',
-        nodePaths: [dependencies],
-        alias: {
-            '@filament-hq/ui/react': resolve('ui/react/index.ts'),
-            '@filament-hq/ui/theme.css': resolve(
-                dependencies,
-                '@filament-hq/ui/core/theme.css',
-            ),
-            react: resolve(dependencies, 'react'),
-            'react-dom': resolve(dependencies, 'react-dom'),
-        },
-        define: { 'process.env.NODE_ENV': '"development"' },
-    })
-    const browser = await chromium.launch()
-    context.after(() => browser.close())
-    const page = await browser.newPage({
-        viewport: { width: 1280, height: 900 },
-    })
-    await page.route('http://filament.test/', (route) => {
-        if (route.request().method() === 'POST') {
-            return route.fulfill({
-                json: respond(route.request().postDataJSON()),
-            })
-        }
-        return route.fulfill({
-            contentType: 'text/html',
-            body: '<!doctype html><html lang="en"><title>Schema layout</title><body><div id="root"></div></body></html>',
-        })
-    })
-    await page.goto('http://filament.test/')
-    await page.evaluate((schema) => {
-        window.exampleSchema = schema
-    }, schema)
-    await page.addStyleTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
-            .text,
-    })
-    await page.addScriptTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
-            .text,
-    })
-
-    return page
-}
-
-async function checkAccessibility(page) {
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    await page.addScriptTag({ content: axe.source })
-    for (const theme of ['light', 'dark']) {
-        await page.evaluate((theme) => {
-            document.documentElement.classList.toggle('dark', theme === 'dark')
-        }, theme)
-        const violations = await page.evaluate(
-            async () => (await window.axe.run()).violations,
-        )
-        expect(violations, theme).toEqual([])
     }
 }
 
@@ -586,6 +518,173 @@ test('wrapped labels, a long select value and validation feedback fit a nested c
         ).toBe(width)
     }
     await checkAccessibility(page)
+})
+
+test('`UnorderedList` lays out visible items and preserves their identity through reordering', async (context) => {
+    const reports = {
+        type: 'text',
+        key: 'settings.benefits.reports',
+        props: { content: 'Reports <em>CSV</em>', size: 'lg' },
+    }
+    const access = {
+        type: 'plain',
+        key: 'settings.benefits.access',
+        props: { content: 'basic' },
+        expressions: { content: { state: 'tier' } },
+        // `plain` ignores its children, so they need no registered renderer.
+        schema: [{ type: 'unregistered', props: {} }],
+    }
+    const benefits = {
+        type: 'unordered-list',
+        key: 'settings.benefits',
+        props: { size: 'sm' },
+        expressions: {
+            size: {
+                if: [
+                    { eq: [{ state: 'tier' }, { value: 'plus' }] },
+                    { value: 'xl' },
+                    { value: 'sm' },
+                ],
+            },
+        },
+        schemaLayout: { columns: { md: 2 } },
+        schema: [reports, { type: 'text', hidden: true, props: {} }, access],
+    }
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { submitActionLabel: 'Save', state: { tier: 'basic' } },
+                schema: [field('tier', 'Tier', { onBlur: true }), benefits],
+            },
+        ],
+        () => ({
+            result: null,
+            nodes: {
+                [benefits.key]: { ...benefits, schema: [access, reports] },
+            },
+        }),
+    )
+    const list = page.getByRole('list')
+    const items = list.getByRole('listitem')
+    const first = items.first()
+    const markerSize = () =>
+        first.evaluate((item) => getComputedStyle(item, '::marker').fontSize)
+    const tier = page.getByRole('textbox', { name: 'Tier' })
+
+    await expect(list).toHaveJSProperty('tagName', 'UL')
+    await expect(items).toHaveText(['Reports <em>CSV</em>', 'basic'])
+    await expect(first).toHaveCSS('display', 'list-item')
+    await expect(first).toHaveCSS('list-style-type', 'disc')
+    expect(await markerSize()).toBe('14px')
+    expect((await first.boundingBox()).y).toBe(
+        (await items.last().boundingBox()).y,
+    )
+    await checkAccessibility(page)
+
+    const original = await first.elementHandle()
+    await tier.fill('plus')
+    await expect(items).toHaveText(['Reports <em>CSV</em>', 'plus'])
+    expect(await markerSize()).toBe('20px')
+    await expect(page.getByText('plus')).toHaveCSS('font-size', '14px')
+    await expect(page.getByText('Reports <em>CSV</em>')).toHaveCSS(
+        'font-size',
+        '18px',
+    )
+    await tier.blur()
+    await expect(items).toHaveText(['plus', 'Reports <em>CSV</em>'])
+    expect(
+        await items
+            .last()
+            .evaluate((item, previous) => item === previous, original),
+    ).toBe(true)
+})
+
+test('`UnorderedList` omits empty items and leaves no section toggle when the last nested item disappears', async (context) => {
+    const list = (schema) => ({
+        type: 'unordered-list',
+        props: { size: null },
+        schema,
+    })
+    const group = (child) => ({ type: 'group', props: {}, schema: [child] })
+    const backups = {
+        type: 'text',
+        props: { content: 'Daily backups' },
+        hiddenWhen: { eq: [{ state: 'tier' }, { value: 'none' }] },
+    }
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: { submitActionLabel: 'Save', state: { tier: 'basic' } },
+            schema: [
+                field('tier', 'Tier'),
+                {
+                    type: 'section',
+                    props: { heading: 'Benefits', collapsible: true },
+                    schema: [
+                        list([group(group(list([backups])))]),
+                        {
+                            type: 'slot',
+                            props: { slot: 'footer' },
+                            schema: [list([])],
+                        },
+                    ],
+                },
+            ],
+        },
+    ])
+    const tier = page.getByRole('textbox', { name: 'Tier' })
+    const toggle = page.getByRole('button', { name: 'Benefits' })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByRole('listitem')).toHaveCount(2)
+
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await tier.fill('none')
+    await expect(page.getByRole('list', { includeHidden: true })).toHaveCount(0)
+    await expect(toggle).toHaveCount(0)
+
+    await tier.fill('plus')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByText('Daily backups')).toBeHidden()
+    await toggle.click()
+    await expect(page.getByText('Daily backups')).toBeVisible()
+    await checkAccessibility(page)
+})
+
+test('custom and standalone lists render only body items and leave unused slots unmounted', async (context) => {
+    const slot = (name, child) => ({
+        type: 'slot',
+        props: { slot: name },
+        schema: [child],
+    })
+    const items = [
+        {
+            type: 'card',
+            props: {},
+            schema: [
+                slot('header', { type: 'text', props: { content: 'Reports' } }),
+                slot('unused', { type: 'unregistered', props: {} }),
+            ],
+        },
+        {
+            type: 'card',
+            props: {},
+            schema: [slot('header', { type: 'text', hidden: true, props: {} })],
+        },
+        { type: 'plain', props: { content: null } },
+        slot('footer', { type: 'text', props: { content: 'Summary' } }),
+    ]
+    const page = await schemaPage(context, [
+        { type: 'ordered-list', props: {}, schema: items },
+        { type: 'direct-list', props: { items } },
+    ])
+
+    await expect(page.locator('ul > li')).toHaveText(['Reports', 'Overview'])
+    await expect(page.locator('ol > li')).toHaveText(['Reports', 'Overview'])
 })
 
 test('named section slots preserve form state, expressions, errors and focus through partial renders', async (context) => {

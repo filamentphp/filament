@@ -2,6 +2,7 @@
 // Neo backends send to the shared frontend, from the types in
 // ui/core/contract.ts. With `--check`, fails instead when the file is stale.
 
+import { deepStrictEqual } from 'node:assert'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createGenerator } from 'ts-json-schema-generator'
@@ -34,6 +35,16 @@ const builtIns = Object.keys(schema.definitions.SchemaComponentProps.properties)
 schema.definitions.CustomSchemaComponent.properties.type.not = {
     enum: builtIns,
 }
+
+// Validate children once, outside `anyOf`. Otherwise validators can descend
+// into the same subtree for every built-in type at every nesting level.
+const component = schema.definitions.BuiltInSchemaComponent
+const children = component.anyOf[0].properties.schema
+for (const variant of component.anyOf) {
+    deepStrictEqual(variant.properties.schema, children)
+    variant.properties.schema = {}
+}
+component.properties = { schema: children }
 
 const json = `${JSON.stringify(schema, null, 4)}\n`
 

@@ -4,7 +4,7 @@ title: Subjects
 
 ## Introduction
 
-A subject supplies a server-owned type and optional object to a component's callbacks. It does not fill fields, save records, grant permissions or manage transactions. You may bind a model, service or another struct. Forms without a subject work with data and services alone.
+A subject supplies a server-owned type and optional object to callbacks. It does not fill fields, save records, grant permissions or manage transactions. You may bind a model, service, another struct or a JSON value. [Entries](../infolists/overview#reading-structured-data) read JSON subjects by name. Forms without a subject work with data and services alone.
 
 Ordinary structs and string-named fields do not need Filament's `database` feature. The native model descriptors below need that feature and a Laravel database driver. To load and save models automatically, use [persistence](persistence) instead.
 
@@ -92,7 +92,7 @@ For an intentional rename, use `TextInput::new("headline").attribute(Post::title
 
 ## Inheriting and overriding context
 
-Ordinary containers and repeater items inherit their nearest subject. A state path only nests values; it never selects a related record. The same `subject()` setting is available on layout components, custom components and fields.
+Ordinary containers and repeater items inherit their nearest subject. You can set `subject()` on a schema for all its children, or on a layout component, custom component or field for that component and its children. A body schema doesn't change the subject of its owner or its named slots. State paths nest field values and JSON entry lookups but never select related records.
 
 An explicit child subject replaces both type and object. `Subject::of::<Post>()` clears the inherited object even when the type matches; `Subject::none()` clears both. A child resolver receives the parent's context for scoped lookup and authorization, while the child's callbacks and descendants receive its resolved context. `context.parent_subject::<Post>()?` reads the immediate parent's object. Siblings remain independent, and every `Form` starts a fresh subject boundary.
 
@@ -106,7 +106,7 @@ Reuse a subject configuration when rebuilding the same existing-record scope ins
 
 ## Replacing the subject after an application write
 
-After your submit handler or a writing component method creates or updates an object, call `context.replace_subject(post)?` with it. The replacement must match the subject type. The handler sees it immediately, but other callbacks receive it only after the handler succeeds. Child resolvers run again when their parent changes; explicit type-only child subjects remain independent.
+After your submit handler or a writing component method creates or updates an object, call `context.replace_subject(post)?` with it. The replacement must match the subject type. The handler sees it immediately, but other callbacks receive it only after the handler succeeds. Child resolvers run again when their parent changes. A type-only child keeps its own replacement when you replace the object in the same parent scope, but not when you move the child to a different parent scope or state container.
 
 A state-only ancestor refresh preserves a successful child replacement. A different ancestor key or subject configuration, or explicit parent subject replacement, resets dependent existing-record scopes.
 

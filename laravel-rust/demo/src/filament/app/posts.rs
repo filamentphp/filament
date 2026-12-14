@@ -1,6 +1,6 @@
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Relationship};
-use filament::schema::{Component, Section, Text};
+use filament::schemas::{Component, Section, Text};
 use filament::{Context, Page};
 use laravel::OrAbort;
 use laravel::auth::Authorizable;

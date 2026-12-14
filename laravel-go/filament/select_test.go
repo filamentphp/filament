@@ -10,20 +10,21 @@ import (
 	gocmp "github.com/google/go-cmp/cmp"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
 func TestASelectSendsItsProps(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
-		filament.NewSelect("owner_id"),
-		filament.NewSelect("status").
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewSelect("owner_id"),
+		forms.NewSelect("status").
 			Label("Status").
 			Placeholder("Pick one").
 			HelperText("Where the post is.").
-			Options([]filament.SelectOption{filament.NewSelectOption("draft", "Draft"), {Value: "archived", Label: "Archived", Disabled: true}}).
+			Options([]forms.SelectOption{forms.NewSelectOption("draft", "Draft"), {Value: "archived", Label: "Archived", Disabled: true}}).
 			Searchable(true).
 			Required(true).
 			Disabled(true),
-		filament.NewSelect("tags").Multiple(true),
+		forms.NewSelect("tags").Multiple(true),
 	}))
 
 	client.Get(editPage).
@@ -35,7 +36,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 			"clearable": true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
 			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
 			"searchInputLabel": nil, "removeOptionActionLabel": nil, "clearActionLabel": nil,
-			"searchDebounce": 300, "optionsLimit": nil, "caseSensitiveSearch": false,
+			"searchDebounce": 300, "optionsLimit": nil, "caseSensitiveSearch": false, "minItems": nil, "maxItems": nil, "maxItemsMessage": nil,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "status", "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
@@ -48,36 +49,36 @@ func TestASelectSendsItsProps(t *testing.T) {
 			"clearable":    true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
 			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
 			"searchInputLabel": nil, "removeOptionActionLabel": nil, "clearActionLabel": nil,
-			"searchDebounce": 300, "optionsLimit": nil, "caseSensitiveSearch": false,
+			"searchDebounce": 300, "optionsLimit": nil, "caseSensitiveSearch": false, "minItems": nil, "maxItems": nil, "maxItemsMessage": nil,
 		}).
 		AssertProp("page.schema.0.schema.2.props.multiple", true)
 }
 
 func TestSelectRejectsInvalidSearchDebounceCallbacks(t *testing.T) {
 	for _, delay := range []time.Duration{-time.Millisecond, time.Nanosecond} {
-		field := filament.NewSelect("owner").SearchDebounce(func(*filament.Context) (time.Duration, error) {
+		field := forms.NewSelect("owner").SearchDebounce(func(*filament.Context) (time.Duration, error) {
 			return delay, nil
 		})
-		client := newPage(t, filament.NewForm("form").Schema([]filament.Component{field}))
+		client := newPage(t, forms.NewForm("form").Schema([]filament.Component{field}))
 		client.Get(editPage).AssertInternalServerError()
 	}
 }
 
 func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
-	options := []filament.SelectOption{filament.NewSelectOption("draft", "Draft")}
-	selectField := filament.NewSelect("status").Options(options)
-	options[0] = filament.NewSelectOption("changed", "Changed")
+	options := []forms.SelectOption{forms.NewSelectOption("draft", "Draft")}
+	selectField := forms.NewSelect("status").Options(options)
+	options[0] = forms.NewSelectOption("changed", "Changed")
 
-	newPage(t, filament.NewForm("form").Schema([]filament.Component{selectField})).
+	newPage(t, forms.NewForm("form").Schema([]filament.Component{selectField})).
 		Get(editPage).AssertProp("page.schema.0.schema.0.props.options.0.value", "draft")
 }
 
 // submitSelect posts value as the select's value, and returns the field's
 // error message, or "". The app doesn't trim or convert the value first.
-func submitSelect(t *testing.T, selectField *filament.Select, value any) string {
+func submitSelect(t *testing.T, selectField *forms.Select, value any) string {
 	t.Helper()
 
-	client := newRawInputPage(t, filament.NewForm("form").Schema([]filament.Component{selectField}))
+	client := newRawInputPage(t, forms.NewForm("form").Schema([]filament.Component{selectField}))
 
 	errors, _ := submit(client, map[string]any{"status": value}).AssertOK().JSON[map[string]any]()["errors"].(map[string]any)
 	message, _ := errors["status"].(string)
@@ -89,15 +90,15 @@ func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
 	invalid := "The selected status is invalid."
 	required := "The status field is required."
 
-	single := func() *filament.Select {
-		return filament.NewSelect("status").
-			Options([]filament.SelectOption{filament.NewSelectOption("draft", "Draft"), filament.NewSelectOption("1", "One"), {Value: "archived", Label: "Archived", Disabled: true}})
+	single := func() *forms.Select {
+		return forms.NewSelect("status").
+			Options([]forms.SelectOption{forms.NewSelectOption("draft", "Draft"), forms.NewSelectOption("1", "One"), {Value: "archived", Label: "Archived", Disabled: true}})
 	}
-	multiple := func() *filament.Select { return single().Multiple(true) }
+	multiple := func() *forms.Select { return single().Multiple(true) }
 
 	for _, test := range []struct {
 		name        string
-		selectField *filament.Select
+		selectField *forms.Select
 		value       any
 		want        string
 	}{
@@ -132,7 +133,7 @@ func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
 func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	var submitted map[string]any
 
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"country": "fr"}, nil }).
 		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 			state := values
@@ -142,15 +143,15 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 			return nil
 		}).
 		Schema([]filament.Component{
-			filament.NewSelect("country").Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("us", "United States")}).Disabled(true),
-			filament.NewSelect("city").Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+			forms.NewSelect("country").Options([]forms.SelectOption{forms.NewSelectOption("fr", "France"), forms.NewSelectOption("us", "United States")}).Disabled(true),
+			forms.NewSelect("city").Options(func(ctx *filament.Context) ([]forms.SelectOption, error) {
 				state := ctx.State
 
 				if state.String("country") == "fr" {
-					return []filament.SelectOption{filament.NewSelectOption("Paris", "Paris")}, nil
+					return []forms.SelectOption{forms.NewSelectOption("Paris", "Paris")}, nil
 				}
 
-				return []filament.SelectOption{filament.NewSelectOption("New York", "New York")}, nil
+				return []forms.SelectOption{forms.NewSelectOption("New York", "New York")}, nil
 			}),
 		}))
 
@@ -174,7 +175,7 @@ func TestAnEmptySingleSelectSubmitsNull(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
-		Schema([]filament.Component{filament.NewSelect("status").Options([]filament.SelectOption{filament.NewSelectOption("a", "A")})}))
+		Schema([]filament.Component{forms.NewSelect("status").Options([]forms.SelectOption{forms.NewSelectOption("a", "A")})}))
 
 	for _, status := range []any{"", nil} {
 		assertSubmitted(t, submit(client, map[string]any{"status": status}))
@@ -187,8 +188,8 @@ func TestAMultipleSelectFilledWithRepeatedValuesHoldsEachOnce(t *testing.T) {
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"tags": []any{1, "2", 1, 2}}, nil }).
-		Schema([]filament.Component{filament.NewSelect("tags").Multiple(true).Options([]filament.SelectOption{
-			filament.NewSelectOption("1", "One"), filament.NewSelectOption("2", "Two"),
+		Schema([]filament.Component{forms.NewSelect("tags").Multiple(true).Options([]forms.SelectOption{
+			forms.NewSelectOption("1", "One"), forms.NewSelectOption("2", "Two"),
 		})}))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.tags", []any{"1", "2"})
@@ -204,24 +205,24 @@ func TestAMultipleSelectFilledWithRepeatedValuesHoldsEachOnce(t *testing.T) {
 func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 	var seen []string
 
-	vandal := func(ctx *filament.Context) ([]filament.SelectOption, error) {
+	vandal := func(ctx *filament.Context) ([]forms.SelectOption, error) {
 		state := ctx.State
 
 		seen = append(seen, state.String("country"))
 		state.Set("country", "changed")
 
-		return []filament.SelectOption{filament.NewSelectOption("a", "A")}, nil
+		return []forms.SelectOption{forms.NewSelectOption("a", "A")}, nil
 	}
 
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"country": "fr", "first": "a", "second": "a"}, nil
 		}).
 		Schema([]filament.Component{
-			filament.NewTextInput("country"),
+			forms.NewTextInput("country"),
 			stateVandal{},
-			filament.NewSelect("first").Options(vandal),
-			filament.NewSelect("second").Options(vandal),
+			forms.NewSelect("first").Options(vandal),
+			forms.NewSelect("second").Options(vandal),
 		}))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.country", "fr")
@@ -250,14 +251,14 @@ func (v stateVandal) Render(ctx *filament.Context) (filament.Node, error) {
 }
 
 // people are the records that searchPeople finds.
-var people = []filament.SelectOption{
-	filament.NewSelectOption("1", "Ada Lovelace"),
-	filament.NewSelectOption("2", "Alan Turing"),
-	filament.NewSelectOption("3", "Grace Hopper"),
+var people = []forms.SelectOption{
+	forms.NewSelectOption("1", "Ada Lovelace"),
+	forms.NewSelectOption("2", "Alan Turing"),
+	forms.NewSelectOption("3", "Grace Hopper"),
 }
 
-func searchPeople(_ *filament.Context, search string) ([]filament.SelectOption, error) {
-	var matches []filament.SelectOption
+func searchPeople(_ *filament.Context, search string) ([]forms.SelectOption, error) {
+	var matches []forms.SelectOption
 
 	for _, person := range people {
 		if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
@@ -268,8 +269,8 @@ func searchPeople(_ *filament.Context, search string) ([]filament.SelectOption, 
 	return matches, nil
 }
 
-func resolvePeople(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
-	var matches []filament.SelectOption
+func resolvePeople(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+	var matches []forms.SelectOption
 	for _, person := range people {
 		if slices.Contains(values, person.Value) {
 			matches = append(matches, person)
@@ -280,16 +281,16 @@ func resolvePeople(_ *filament.Context, values []string) ([]filament.SelectOptio
 }
 
 func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testing.T) {
-	initial := []filament.SelectOption{filament.NewSelectOption("1", "Ada"), filament.NewSelectOption("9", "Former reviewer")}
-	client := newPage(t, filament.NewForm("form").
+	initial := []forms.SelectOption{forms.NewSelectOption("1", "Ada"), forms.NewSelectOption("9", "Former reviewer")}
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"owner": "3", "reviewers": []any{"1", "9"}}, nil
 		}).
 		Schema([]filament.Component{
-			filament.NewSelect("owner").SearchOptionsUsing(searchPeople).ResolveOptionsUsing(resolvePeople),
-			filament.NewSelect("reviewers").Multiple(true).
+			forms.NewSelect("owner").SearchOptionsUsing(searchPeople).ResolveOptionsUsing(resolvePeople),
+			forms.NewSelect("reviewers").Multiple(true).
 				SearchOptionsUsing(searchPeople).
-				Options(filament.When(filament.State("owner").Is("3"), initial, []filament.SelectOption{})).
+				Options(filament.When(filament.State("owner").Is("3"), initial, []forms.SelectOption{})).
 				ResolveOptionsUsing(resolvePeople),
 		}))
 
@@ -317,10 +318,10 @@ func TestARemoteResolverCannotMutateTheExpectedIDsOrTheirOrder(t *testing.T) {
 	var resolved []string
 	var submitted map[string]any
 	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewSelect("owners").Multiple(true).SearchOptionsUsing(searchPeople).
-			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+		forms.NewSelect("owners").Multiple(true).SearchOptionsUsing(searchPeople).
+			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 				values[0] = "injected"
-				return []filament.SelectOption{filament.NewSelectOption("01", "Leading one"), filament.NewSelectOption("1", "One"), filament.NewSelectOption("injected", "Unrequested")}, nil
+				return []forms.SelectOption{forms.NewSelectOption("01", "Leading one"), forms.NewSelectOption("1", "One"), forms.NewSelectOption("injected", "Unrequested")}, nil
 			}).DisableOptionWhen(func(_ *filament.Context, value, label string) (bool, error) {
 			resolved = append(resolved, value)
 			return false, nil
@@ -336,16 +337,16 @@ func TestARemoteResolverCannotMutateTheExpectedIDsOrTheirOrder(t *testing.T) {
 func TestAMultipleSelectBoundsResolutionBatches(t *testing.T) {
 	lookups := 0
 
-	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
-		filament.NewSelect("owners").
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewSelect("owners").
 			Multiple(true).
 			SearchOptionsUsing(searchPeople).
-			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 				lookups++
-				options := []filament.SelectOption{}
+				options := []forms.SelectOption{}
 				for _, value := range values {
 					if value != "nope" {
-						options = append(options, filament.NewSelectOption(value, "Person "+value))
+						options = append(options, forms.NewSelectOption(value, "Person "+value))
 					}
 				}
 
@@ -420,7 +421,7 @@ func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) 
 	var submitted map[string]any
 
 	team := func(ctx *filament.Context) (bool, error) { return ctx.String("plan") == "team", nil }
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"plan": "team", "tags": "a"}, nil
 		}).
@@ -430,13 +431,13 @@ func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) 
 			return nil
 		}).
 		Schema([]filament.Component{
-			filament.NewTextInput("plan").Live(true),
-			filament.NewSelect("tags").
-				Options([]filament.SelectOption{filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")}).
+			forms.NewTextInput("plan").Live(true),
+			forms.NewSelect("tags").
+				Options([]forms.SelectOption{forms.NewSelectOption("a", "A"), forms.NewSelectOption("b", "B")}).
 				Multiple(team).
 				Searchable(team),
-			filament.NewSelect("role").
-				Options([]filament.SelectOption{filament.NewSelectOption("editor", "Editor"), filament.NewSelectOption("viewer", "Viewer")}).
+			forms.NewSelect("role").
+				Options([]forms.SelectOption{forms.NewSelectOption("editor", "Editor"), forms.NewSelectOption("viewer", "Viewer")}).
 				Default(func(*filament.Context) (string, error) { return "editor", nil }),
 		}))
 
@@ -462,14 +463,14 @@ func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) 
 }
 
 func TestAnEmptyScalarDefaultMeansNoSelectionInTheCurrentMode(t *testing.T) {
-	client := newRawInputPage(t, filament.NewForm("form").
+	client := newRawInputPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"loaded": ""}, nil }).
 		Schema([]filament.Component{
-			filament.NewSelect("fixed").Default(""),
-			filament.NewSelect("derived").Default(func(*filament.Context) (string, error) { return "", nil }),
-			filament.NewSelect("multiple").Multiple(true).Default(""),
-			filament.NewSelect("loaded").Default("draft"),
-			filament.NewSelect("transformed").Default("").FillUsing(func(_ *filament.Context, value any) (any, error) {
+			forms.NewSelect("fixed").Default(""),
+			forms.NewSelect("derived").Default(func(*filament.Context) (string, error) { return "", nil }),
+			forms.NewSelect("multiple").Multiple(true).Default(""),
+			forms.NewSelect("loaded").Default("draft"),
+			forms.NewSelect("transformed").Default("").FillUsing(func(_ *filament.Context, value any) (any, error) {
 				if value == "" {
 					return "draft", nil
 				}
@@ -489,17 +490,17 @@ func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *
 	multiple := func(ctx *filament.Context) (bool, error) { return ctx.String("plan") == "1", nil }
 	fields := func() []filament.Component {
 		return []filament.Component{
-			filament.NewSelect("plan").Options([]filament.SelectOption{filament.NewSelectOption("1", "Pro"), filament.NewSelectOption("2", "Solo")}),
-			filament.NewSelect("features").
-				Options([]filament.SelectOption{filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")}).
+			forms.NewSelect("plan").Options([]forms.SelectOption{forms.NewSelectOption("1", "Pro"), forms.NewSelectOption("2", "Solo")}),
+			forms.NewSelect("features").
+				Options([]forms.SelectOption{forms.NewSelectOption("a", "A"), forms.NewSelectOption("b", "B")}).
 				Multiple(multiple),
 		}
 	}
 
 	// A default the plan gets is what the features see.
 	defaulted := fields()
-	defaulted[0] = defaulted[0].(*filament.Select).Default("1")
-	client := newPage(t, filament.NewForm("form").
+	defaulted[0] = defaulted[0].(*forms.Select).Default("1")
+	client := newPage(t, forms.NewForm("form").
 		SubmitUsing(func(ctx *filament.Context, _ map[string]any) error {
 			submitted = ctx.State.All()
 
@@ -518,7 +519,7 @@ func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *
 
 	// A filled number the plan converts to text is what the features see, so
 	// they keep both.
-	client = newPage(t, filament.NewForm("form").
+	client = newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"plan": 1, "features": []any{"a", "b"}}, nil
 		}).

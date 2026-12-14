@@ -17,6 +17,8 @@ The page and visible components may also send `schemaLayout` to [arrange their i
 
 Always use the server-advertised `page.methodsUrl`, which targets the page's POST route and preserves its query context. The same path's GET route renders the page. Do not substitute `window.location` or append `/methods`. Send form values and method arguments only in the JSON body, with `Accept: application/json` and the CSRF token, as the shared method client does. Do not send `X-Inertia`: method calls return JSON rather than an Inertia page, and a JSON method request carrying that header fails with `400`.
 
+For a component inside a form, send the form's absolute key as `form` alongside the absolute `component` key. For example, `files.archive.photo` could mean a field keyed `archive.photo` in `files` or a field keyed `photo` in `files.archive`. The server looks up the component only in the specified form. The shared method and [upload](uploads) clients include the owning key automatically.
+
 ### Resolving Filament's pages
 
 `createPageResolver()` creates the `resolve` option of `createInertiaApp()`. It resolves Filament's pages itself, and your app's through the function you pass:
@@ -153,3 +155,15 @@ A `null` size or weight uses the defaults: body size and normal weight for ordin
 Like other component props, each setting may have an entry in the node's `expressions`; the generic schema renderer applies these as form values change. Custom components can use the exported `Color`, `TextSize`, and `TextWeight` types and the same expression mechanism.
 
 Text and badges render escaped text, not HTML. Badges are noninteractive and do not announce updates as live regions. Give a status meaningful text rather than relying on color alone, and preserve contrast when overriding theme palettes.
+
+## Rendering unordered lists
+
+An `unordered-list` node uses its `schema` for items. `UnorderedListProps` contains `size` (`TextSize | null`), which sets the bullet size independently of the content. `null` uses the theme's body size.
+
+When rendering the list yourself, pass `<UnorderedList schema={nodes} layout={layout} size={size} />`. The list renders a `<ul>` with one `<li>` per visible body component, using the same [layout](#laying-out-a-schema), registered renderers, expressions and keys as `Schema`. Give items stable keys so they keep their identity when reordered.
+
+The built-in list doesn't display [named slots](custom-components#rendering-named-slots). The form can still validate and submit fields in those slots, so an empty required field can block submission. Put fields in the list body unless you register a renderer that displays the slot.
+
+Filament omits the list if its schema is empty or you hide every item. To hide a custom item, use `hidden` or `hiddenWhen` on its schema node. If your renderer returns `<MyComponent />`, the `<li>` remains even when `MyComponent` returns `null`.
+
+Use `text` for escaped strings. Only send data the user may see, and give custom content meaningful text and accessible names for any controls.

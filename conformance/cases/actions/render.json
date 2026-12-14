@@ -1,0 +1,408 @@
+{
+    "description": "Action presentation is independent of the operation. A confirmation and a preloaded editor include content; a lazy surface does not.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/actions",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "button",
+                                    "key": "viewProjects",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "View projects",
+                                        "presentation": "link",
+                                        "color": "navy",
+                                        "url": "/admin/projects"
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "settings",
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "settings.reset",
+                                            "props": {
+                                                "$etc": true,
+                                                "actionName": "reset",
+                                                "presentation": "icon",
+                                                "icon": "heroicon-trash",
+                                                "color": "danger",
+                                                "surface": "modal",
+                                                "requiresConfirmation": false,
+                                                "action": {
+                                                    "method": "action",
+                                                    "writing": true
+                                                }
+                                            },
+                                            "expressions": {
+                                                "requiresConfirmation": {
+                                                    "eq": [
+                                                        { "state": "title" },
+                                                        { "value": "Draft" }
+                                                    ]
+                                                }
+                                            },
+                                            "surfaces": {
+                                                "modal": {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "heading": "Reset title?"
+                                                    },
+                                                    "action": true,
+                                                    "applyForm": null,
+                                                    "defaultFooter": true,
+                                                    "content": {
+                                                        "schema": [
+                                                            {
+                                                                "$etc": true,
+                                                                "type": "slot",
+                                                                "props": {
+                                                                    "slot": "footer"
+                                                                },
+                                                                "schema": [
+                                                                    {
+                                                                        "$etc": true,
+                                                                        "key": "footer.cancel",
+                                                                        "props": {
+                                                                            "$etc": true,
+                                                                            "modalLabel": "cancel",
+                                                                            "close": true
+                                                                        }
+                                                                    },
+                                                                    {
+                                                                        "$etc": true,
+                                                                        "key": "footer.delete",
+                                                                        "props": {
+                                                                            "$etc": true,
+                                                                            "actionName": "delete",
+                                                                            "surface": "modal",
+                                                                            "cancelParentActions": "reset",
+                                                                            "cancelParentActionsOnClose": true
+                                                                        },
+                                                                        "surfaces": {
+                                                                            "modal": {
+                                                                                "$etc": true,
+                                                                                "action": true
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                    {
+                                                                        "$etc": true,
+                                                                        "key": "footer.submit",
+                                                                        "props": {
+                                                                            "$etc": true,
+                                                                            "modalLabel": "submit",
+                                                                            "submit": true,
+                                                                            "presentation": "link"
+                                                                        }
+                                                                    }
+                                                                ]
+                                                            }
+                                                        ]
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "settings.editTitle",
+                                            "props": {
+                                                "$etc": true,
+                                                "label": "Edit title",
+                                                "color": "warning",
+                                                "surface": "modal",
+                                                "action": null
+                                            },
+                                            "expressions": {
+                                                "color": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "title"
+                                                                },
+                                                                {
+                                                                    "value": "Draft"
+                                                                }
+                                                            ]
+                                                        },
+                                                        { "value": "success" },
+                                                        { "value": "warning" }
+                                                    ]
+                                                }
+                                            },
+                                            "surfaces": {
+                                                "modal": {
+                                                    "$etc": true,
+                                                    "action": false,
+                                                    "applyForm": "form",
+                                                    "unsavedChangesAlert": true,
+                                                    "closeAfterSubmit": false,
+                                                    "defaultFooter": false,
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "slideOver": true,
+                                                        "heading": "Edit title",
+                                                        "width": "lg",
+                                                        "alignment": "center",
+                                                        "slideOverPosition": "start",
+                                                        "stickyHeader": true,
+                                                        "stickyFooter": true,
+                                                        "closeButton": false,
+                                                        "closeByClickingAway": false,
+                                                        "closeByEscaping": false,
+                                                        "autofocus": false,
+                                                        "icon": "pencil",
+                                                        "eyebrow": "Settings"
+                                                    },
+                                                    "content": {
+                                                        "fill": {
+                                                            "form": {
+                                                                "title": {
+                                                                    "state": "title"
+                                                                }
+                                                            }
+                                                        },
+                                                        "schema": [
+                                                            {
+                                                                "$etc": true,
+                                                                "key": "form",
+                                                                "props": {
+                                                                    "$etc": true,
+                                                                    "submitActionLabel": null
+                                                                },
+                                                                "schema": [
+                                                                    "$any",
+                                                                    {
+                                                                        "$etc": true,
+                                                                        "key": "form.rename",
+                                                                        "surfaces": {
+                                                                            "modal": {
+                                                                                "$etc": true,
+                                                                                "applyForm": "form"
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                    {
+                                                                        "key": "form.modalFooter",
+                                                                        "type": "slot",
+                                                                        "props": {
+                                                                            "slot": "modalFooter"
+                                                                        },
+                                                                        "schema": [
+                                                                            {
+                                                                                "$etc": true,
+                                                                                "key": "form.modalFooter.review",
+                                                                                "props": {
+                                                                                    "$etc": true,
+                                                                                    "validateParentForm": true,
+                                                                                    "surface": "modal"
+                                                                                }
+                                                                            }
+                                                                        ]
+                                                                    }
+                                                                ]
+                                                            },
+                                                            {
+                                                                "$etc": true,
+                                                                "type": "slot",
+                                                                "schema": [
+                                                                    {
+                                                                        "$etc": true,
+                                                                        "key": "footer.apply",
+                                                                        "props": {
+                                                                            "$etc": true,
+                                                                            "submit": true
+                                                                        }
+                                                                    },
+                                                                    {
+                                                                        "$etc": true,
+                                                                        "key": "footer.cancel",
+                                                                        "props": {
+                                                                            "$etc": true,
+                                                                            "close": true
+                                                                        }
+                                                                    },
+                                                                    {
+                                                                        "key": "footer.review",
+                                                                        "type": "footer-action",
+                                                                        "props": {
+                                                                            "form": "form",
+                                                                            "action": "form.modalFooter.review"
+                                                                        }
+                                                                    },
+                                                                    {
+                                                                        "$etc": true,
+                                                                        "key": "footer.independent",
+                                                                        "type": "button"
+                                                                    }
+                                                                ]
+                                                            }
+                                                        ]
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "schema": [
+                                                {
+                                                    "key": "settings.visit",
+                                                    "type": "button",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "disabled": true
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "settings.finish"
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "action-group",
+                                            "key": "settings.tools",
+                                            "props": {
+                                                "label": "Tools",
+                                                "icon": "heroicon-plus",
+                                                "color": "warning",
+                                                "disabled": false
+                                            },
+                                            "expressions": {
+                                                "disabled": {
+                                                    "eq": [
+                                                        { "state": "title" },
+                                                        { "value": "Locked" }
+                                                    ]
+                                                }
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "action-group",
+                                                    "key": "settings.tools.reports",
+                                                    "props": {
+                                                        "label": "Reports",
+                                                        "buttonGroup": true,
+                                                        "disabled": false
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "button",
+                                                            "key": "settings.tools.reports.export",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "arguments": {
+                                                                    "format": "csv"
+                                                                },
+                                                                "disabled": false,
+                                                                "action": {
+                                                                    "method": "action",
+                                                                    "writing": true
+                                                                }
+                                                            },
+                                                            "expressions": {
+                                                                "disabled": {
+                                                                    "eq": [
+                                                                        {
+                                                                            "state": "title"
+                                                                        },
+                                                                        {
+                                                                            "value": "Locked"
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "history",
+                                    "surfaces": {
+                                        "details": {
+                                            "key": "v2",
+                                            "action": false,
+                                            "applyForm": null,
+                                            "unsavedChangesAlert": false,
+                                            "defaultFooter": true,
+                                            "closeAfterSubmit": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "cancelActionLabel": "Close"
+                                            },
+                                            "expressions": {}
+                                        }
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "settings.preview",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Preview"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings.reset",
+                    "method": "surface",
+                    "state": { "title": "Draft" },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "footer.delete",
+                            "method": "action",
+                            "arguments": {},
+                            "state": {}
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": { "result": true } }
+            }
+        }
+    ]
+}

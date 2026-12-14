@@ -1,0 +1,469 @@
+{
+    "description": "Repeated entries scope each item to its own subject, render only the selected values and separate the item grid from each item's columns. A form preview follows keyed rows without registering any additional fields, including when the last row disappears.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/repeatable-entries",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "repeatable-entry",
+                                    "props": {
+                                        "label": "Teams",
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "placeholder": null,
+                                        "contained": true,
+                                        "table": null
+                                    },
+                                    "schemaLayout": { "columns": { "lg": 2 } },
+                                    "schema": [
+                                        {
+                                            "type": "repeatable-item",
+                                            "key": "$any",
+                                            "props": {},
+                                            "schemaLayout": {
+                                                "columns": { "lg": 2 }
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "text-entry",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "label": "Name",
+                                                        "state": "Design"
+                                                    }
+                                                },
+                                                {
+                                                    "type": "repeatable-entry",
+                                                    "props": {
+                                                        "label": "Members",
+                                                        "hiddenLabel": false,
+                                                        "inlineLabel": false,
+                                                        "placeholder": "Nobody",
+                                                        "contained": false,
+                                                        "table": null
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "repeatable-item",
+                                                            "key": "$any",
+                                                            "props": {},
+                                                            "schema": [
+                                                                {
+                                                                    "type": "text-entry",
+                                                                    "props": {
+                                                                        "$etc": true,
+                                                                        "state": "Ada"
+                                                                    }
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "type": "repeatable-item",
+                                                            "key": "$any",
+                                                            "props": {},
+                                                            "schema": [
+                                                                {
+                                                                    "type": "text-entry",
+                                                                    "props": {
+                                                                        "$etc": true,
+                                                                        "state": "Grace"
+                                                                    }
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "repeatable-item",
+                                            "key": "$any",
+                                            "props": {},
+                                            "schemaLayout": {
+                                                "columns": { "lg": 2 }
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "text-entry",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "state": "Sales"
+                                                    }
+                                                },
+                                                {
+                                                    "type": "repeatable-entry",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "placeholder": "Nobody",
+                                                        "contained": false
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "form",
+                                    "key": "edit",
+                                    "props": {
+                                        "$etc": true,
+                                        "localItems": {
+                                            "limit": 500,
+                                            "fields": {
+                                                "teams": {
+                                                    "limit": 100,
+                                                    "mode": "create"
+                                                }
+                                            },
+                                            "state": {
+                                                "teams.__fi__.name": ""
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "repeater",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "addActionLabel": ""
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "edit.teams.__fi__",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "item": "__fi__"
+                                                            },
+                                                            "schema": [
+                                                                {
+                                                                    "$etc": true,
+                                                                    "props": {
+                                                                        "$etc": true,
+                                                                        "name": "teams.__fi__.name"
+                                                                    }
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "repeatable-entry",
+                                                    "itemsFrom": "teams",
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "repeatable-item",
+                                                            "schema": [
+                                                                {
+                                                                    "$etc": true,
+                                                                    "expressions": {
+                                                                        "state": {
+                                                                            "entryState": [
+                                                                                {
+                                                                                    "state": "teams.__fi__.name"
+                                                                                },
+                                                                                {
+                                                                                    "value": null
+                                                                                }
+                                                                            ]
+                                                                        }
+                                                                    }
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        "state": {
+                                            "teams": ["0"],
+                                            "teams.0.name": "Marketing"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "repeater",
+                                            "key": "edit.teams",
+                                            "props": {
+                                                "$etc": true,
+                                                "table": [
+                                                    {
+                                                        "label": "Team",
+                                                        "required": true,
+                                                        "hiddenHeaderLabel": false,
+                                                        "wrapHeader": false,
+                                                        "alignment": "start",
+                                                        "width": null
+                                                    }
+                                                ]
+                                            }
+                                        },
+                                        {
+                                            "type": "repeatable-entry",
+                                            "props": {
+                                                "label": "Teams",
+                                                "hiddenLabel": false,
+                                                "inlineLabel": false,
+                                                "placeholder": "Empty",
+                                                "contained": true,
+                                                "table": [
+                                                    {
+                                                        "label": "Team",
+                                                        "hiddenHeaderLabel": false,
+                                                        "wrapHeader": false,
+                                                        "alignment": "start",
+                                                        "width": null
+                                                    }
+                                                ]
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "repeatable-item",
+                                                    "key": "$any",
+                                                    "props": {},
+                                                    "schema": [
+                                                        {
+                                                            "type": "text-entry",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "state": "Marketing"
+                                                            },
+                                                            "expressions": {
+                                                                "state": {
+                                                                    "entryState": [
+                                                                        {
+                                                                            "state": "teams.0.name"
+                                                                        },
+                                                                        {
+                                                                            "value": null
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "conditional"
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "mixed",
+                                    "props": {
+                                        "$etc": true,
+                                        "localItems": {
+                                            "limit": 500,
+                                            "fields": {
+                                                "contacts": {
+                                                    "limit": 100,
+                                                    "mode": "create"
+                                                },
+                                                "codes": {
+                                                    "limit": 100,
+                                                    "mode": "copy"
+                                                },
+                                                "records": {
+                                                    "limit": 100,
+                                                    "mode": "existing"
+                                                },
+                                                "approvals": {
+                                                    "limit": 100,
+                                                    "mode": "server"
+                                                },
+                                                "steps": {
+                                                    "limit": 100,
+                                                    "mode": "server"
+                                                }
+                                            },
+                                            "state": {
+                                                "contacts.__fi__.name": "New"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "hidden": true,
+                                                    "$etc": true
+                                                },
+                                                {
+                                                    "key": "mixed.contacts",
+                                                    "$etc": true
+                                                },
+                                                {
+                                                    "key": "mixed.codes",
+                                                    "$etc": true
+                                                },
+                                                {
+                                                    "hidden": true,
+                                                    "$etc": true
+                                                },
+                                                {
+                                                    "hidden": true,
+                                                    "$etc": true
+                                                },
+                                                { "hidden": true, "$etc": true }
+                                            ]
+                                        }
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "pinned",
+                                    "props": {
+                                        "submitActionLabel": "Save",
+                                        "state": {
+                                            "contacts": ["0"],
+                                            "contacts.0.name": "Ada",
+                                            "teams": []
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeatable-entries",
+                "json": {
+                    "component": "edit",
+                    "method": "submit",
+                    "updated": ["teams"],
+                    "old": { "teams": [] },
+                    "state": { "teams": ["new"], "teams.new.name": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": { "teams.new.name": "$any" },
+                    "schema": [
+                        { "$etc": true, "type": "repeater" },
+                        {
+                            "$etc": true,
+                            "type": "repeatable-entry",
+                            "schema": [
+                                { "$etc": true, "type": "repeatable-item" }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeatable-entries",
+                "json": {
+                    "component": "edit.teams",
+                    "method": "delete",
+                    "arguments": { "item": "north" },
+                    "state": { "teams": ["north"], "teams.north.name": "North" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "teams": [] },
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "type": "repeater",
+                            "key": "edit.teams"
+                        },
+                        {
+                            "type": "repeatable-entry",
+                            "props": { "$etc": true, "placeholder": "Empty" }
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeatable-entries",
+                "json": {
+                    "component": "conditional.teams",
+                    "method": "add",
+                    "arguments": {},
+                    "state": { "teams": [] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        { "$etc": true, "type": "repeater" },
+                        {
+                            "$etc": true,
+                            "type": "section",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "repeatable-entry",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "repeatable-item"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeatable-entries",
+                "json": {
+                    "component": "conditional.teams",
+                    "method": "delete",
+                    "arguments": { "item": "north" },
+                    "state": { "teams": ["north"], "teams.north.name": "North" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        { "$etc": true, "type": "repeater" },
+                        {
+                            "$etc": true,
+                            "type": "section",
+                            "schema": [{ "$etc": true, "type": "text" }]
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

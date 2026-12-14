@@ -9,7 +9,7 @@ use std::time::Duration;
 use filament::Context;
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schema::{Component, CustomComponent};
+use filament::schemas::{Component, CustomComponent};
 use laravel::testing::prelude::*;
 
 use common::{METHODS, PAGE, Submission, Submitted};
@@ -65,6 +65,9 @@ async fn a_select_sends_its_props_and_options() {
                 "searchDebounce": 300,
                 "optionsLimit": null,
                 "caseSensitiveSearch": false,
+                "minItems": null,
+                "maxItems": null,
+                "maxItemsMessage": null,
             },
         }),
     );
@@ -148,7 +151,7 @@ async fn an_empty_scalar_default_means_no_selection_in_the_current_mode() {
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "loaded": "" })) })
-            .schema([
+            .schema(vec![
                 Select::new("fixed").default(""),
                 Select::new("derived").default(|_| async { Ok(String::new()) }),
                 Select::new("multiple").multiple(true).default(""),

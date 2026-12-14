@@ -8,10 +8,9 @@ import (
 // Page is a page of a panel, served at the panel's path followed by its slug,
 // such as /admin/settings.
 type Page struct {
-	slug         string
-	title        string
-	schema       []Component
-	schemaLayout schemaLayout
+	slug   string
+	title  string
+	schema *Schema
 }
 
 // NewPage returns a page with this slug, which is also its title until
@@ -30,8 +29,7 @@ func (p *Page) Title(title string) *Page {
 
 // Schema sets the components that make up the page's content.
 func (p *Page) Schema[V []Component | *Schema](components V) *Page {
-	schema := fixedSchema(components)
-	p.schema, p.schemaLayout = schema.components, schema.layout
+	p.schema = fixedSchema(components)
 
 	return p
 }
@@ -44,8 +42,6 @@ type pageProps struct {
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
-	ctx = withMemo(ctx)
-
 	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
 	if err != nil {
 		return pageProps{}, err
@@ -53,14 +49,18 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 
 	schema, err := resolved.renderRoots(ctx, NewFormState(nil))
 
-	return pageProps{Title: p.title, MethodsURL: url, Schema: schema, SchemaLayout: p.schemaLayout}, err
+	return pageProps{Title: p.title, MethodsURL: url, Schema: schema, SchemaLayout: p.schema.wireLayout()}, err
 }
 
 // methodResponse is what a component's method sends back, as
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
-	Result any            `json:"result"`
-	State  map[string]any `json:"state,omitempty"`
+	Outcome     string                     `json:"outcome,omitempty"`
+	Replacement *actionReplacement         `json:"replacement,omitempty"`
+	Surfaces    map[string]modalDefinition `json:"surfaces,omitempty"`
+	Completion  *completion                `json:"completion,omitempty"`
+	Result      any                        `json:"result"`
+	State       map[string]any             `json:"state,omitempty"`
 	*submissionErrors
 	Submitted *submittedForm      `json:"submitted,omitempty"`
 	Schema    []wireNode          `json:"schema,omitzero"`
@@ -68,8 +68,27 @@ type methodResponse struct {
 }
 
 type submissionErrors struct {
-	Errors     map[string]string `json:"errors,omitempty"`
+	Errors     map[string]string `json:"errors,omitzero"`
 	FormErrors []string          `json:"formErrors,omitempty"`
+}
+
+func (r *methodResponse) setResult(result any, method string) {
+	switch value := result.(type) {
+	case actionResult:
+		r.Result, r.Replacement = value.result, value.replacement
+	case actionOutcome:
+		r.Outcome = string(value)
+	case *submissionErrors:
+		r.submissionErrors = value
+		// Parent errors belong to the owner, but the interruption belongs to the editor.
+		if method == "applySurface" {
+			r.Result = &methodResponse{Outcome: "halt"}
+		} else {
+			r.Outcome = "halt"
+		}
+	default:
+		r.Result = result
+	}
 }
 
 // submittedForm is a form after a submit succeeded: its values and
@@ -79,68 +98,96 @@ type submittedForm struct {
 	Schema []wireNode     `json:"schema"`
 }
 
+// requestTarget selects the page component or the one form whose state may
+// resolve the requested child. Never probe another form's dynamic schema.
+func (t *tree) requestTarget(component, form string) int {
+	if form != "" {
+		index := t.indexOf(form)
+		if index < 0 || t.entries[index].form() == nil || component != form && !strings.HasPrefix(component, form+".") {
+			return -1
+		}
+
+		return index
+	}
+	if index := t.indexOf(component); index >= 0 {
+		return index
+	}
+
+	for {
+		separator := strings.LastIndexByte(component, '.')
+		if separator < 0 {
+			return -1
+		}
+		component = component[:separator]
+		if index := t.indexOf(component); index >= 0 && t.entries[index].form() != nil {
+			return index
+		}
+	}
+}
+
 // call runs a component's method for request and returns the response. A
 // component in a form runs with the values the browser sent for it, as
-// [Form.call] describes. Outside a form, it has no values, and only returns
+// [formSettings.call] describes. Outside a form, it has no values, and only returns
 // its Result. ok is false when the page has no such component or method, or
 // the component is hidden.
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
-	ctx = withMemo(ctx)
-
 	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
 	if err != nil {
 		return response, true, err
 	}
 
-	// Prefer an exact form key. A dotted field key can also start with a sibling form's key.
-	owner := -1
-	for index := range resolved.entries {
-		entry := &resolved.entries[index]
-		if entry.form() == nil || entry.key == "" {
-			continue
-		}
-		if request.Component == entry.key {
-			owner = index
-			break
-		}
-		if owner < 0 && strings.HasPrefix(request.Component, entry.key+".") {
-			owner = index
-		}
-	}
+	return resolved.dispatch(ctx, request, nil)
+}
 
-	if owner >= 0 {
-		entry := &resolved.entries[owner]
-		// A disabled ancestor also prevents the form's own writes, which
-		// would otherwise submit without any of its fields.
-		_, own := entry.methods()[request.Method]
-		usable, disabled, err := resolved.usable(ctx, owner, NewFormState(nil), own && request.Component == entry.key)
-		if !usable {
-			return response, err != nil, err
-		}
+func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {
+	memoOf(ctx).method = request
 
-		return entry.form().call(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, request)
-	}
-
-	index := resolved.indexOf(request.Component)
+	index := t.requestTarget(request.Component, request.Form)
 	if index < 0 {
 		return response, false, nil
 	}
 
-	method, ok := resolved.entries[index].methods()[request.Method]
+	entry := &t.entries[index]
+	if form := entry.form(); form != nil {
+		// A disabled form can't submit: its handler would receive no fields.
+		own := request.Method == submit || request.Method == afterStateUpdated
+		usable, disabled, err := t.usable(ctx, index, NewFormState(nil), own && request.Component == entry.key)
+		if !usable {
+			return response, err != nil, err
+		}
+
+		if surface != nil {
+			applying := request.Component == entry.key && request.Method == submit && entry.key == surface.modal.applyForm
+			if applying != surface.applying {
+				return response, true, errForbiddenSurface()
+			}
+		}
+
+		return form.call(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, request, surface)
+	}
+
+	if surface != nil && surface.applying {
+		return response, true, errForbiddenSurface()
+	}
+	method, ok := entry.method(request.Method)
 	if !ok {
 		return response, false, nil
 	}
 
-	if usable, _, err := resolved.usable(ctx, index, NewFormState(nil), method.writes); !usable {
+	if usable, _, err := t.usable(ctx, index, NewFormState(nil), method.writes || method.isolated); !usable {
 		return response, err != nil, err
 	}
+	if surface != nil && surface.readOnly && (method.writes || method.isolated) {
+		return response, true, errForbiddenSurface()
+	}
 
-	called := resolved.contextFor(ctx, index, NewFormState(nil))
+	called := t.contextFor(ctx, index, NewFormState(nil))
 	if method.writes {
 		called = called.writing()
 	}
-	response.Result, err = method.call(called, request.Arguments)
-	if err == nil {
+	result, err := method.call(called, request.Arguments)
+	response.setResult(result, request.Method)
+	if nested, _ := response.Result.(*methodResponse); err == nil && response.Outcome == "" && (nested == nil || nested.Submitted != nil) {
 		called.publishSubjects()
 	}
 

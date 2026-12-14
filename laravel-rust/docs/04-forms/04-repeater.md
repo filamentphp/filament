@@ -8,7 +8,7 @@ The repeater holds a list of items which the user can add, delete, duplicate and
 
 ```rust
 use filament::forms::{Repeater, Select, TextInput};
-use filament::schema::Component;
+use filament::schemas::Component;
 
 Repeater::new("members")
     .columns(2)
@@ -20,7 +20,25 @@ Repeater::new("members")
     ])
 ```
 
-Use [`columns()` and `gap()`](../schemas/overview#setting-columns) to arrange the fields inside each item, not the list of items.
+Use [`columns()` and `gap()`](../schemas/overview#setting-columns) to arrange the fields inside each item, not the list of items. To display a collection without editing it or to [preview the repeater](../infolists/repeatable-entry#previewing-a-repeater), use `RepeatableEntry`.
+
+## Editing items without a request
+
+When the browser has everything it needs to render a new item, it adds, inserts, duplicates, deletes and reorders items without a request. The initial page includes an example item with its browser-visible defaults for each repeater, even if the list starts empty. Nested lists start empty when you add a parent. The [item limits](#limiting-processed-items) still apply.
+
+These edits work like changes to other non-live fields. The repeater's [`after_state_updated()` hook](live-updates#running-a-hook-when-a-field-changes) waits for the next live update, writing method or submission, so it may see several edits together. Set `live(true)` on the repeater itself if each list change needs the server. This doesn't make the fields inside the items live.
+
+Use fixed schemas, limits and defaults with `TextInput`, `Select`, `Section` and [form previews](../infolists/repeatable-entry#previewing-a-repeater). Simple, nested and table repeaters with fixed headers work too. You can use [browser expressions](../schemas/expressions) for settings such as a field's label, select options or an item's delete button.
+
+Filament checks what each edit needs. An unrelated field with a label callback, a disabled input or a server search doesn't prevent local edits. The form's `fill_using()` and `submit_using()` can still load and save the data.
+
+- Adding or inserting needs a reusable item and fixed defaults. A default callback, default expression or `fill_using()` on a scalar field makes these operations request the server for that list. Adding a parent with an empty nested list doesn't need the child fields' defaults.
+- Duplicating needs a reusable item but copies the current values. A server search, a [custom field](custom-fields) without reusable rendering, a record identity or `fill_using()` on the repeater prevents the browser from creating rows in that branch. Record-backed rows can't be duplicated.
+- Deleting and reordering can reuse existing rows, even when adding requires a request. A callback controlling any item operation, such as `addable()` or `deletable()`, sends every list edit in that branch to the server. Even a move can change which row you may delete. Customized buttons and protected state can also require a request for every edit.
+
+A branch includes the outer repeater and its nested lists. If any item needs the server to render it, the browser won't create or duplicate rows anywhere in that branch. Other repeaters can still use their own templates.
+
+If Filament can't determine the item limits, field paths or affected previews in advance, it uses requests for the whole form. Examples include dynamic child schemas, overlapping paths and previews the browser can't rebuild. Validation and saving still run on the server.
 
 ## Choosing each item's fields
 
@@ -29,7 +47,7 @@ Pass a closure to `schema()` to choose fields from the current item's values. Ma
 ```rust
 use filament::Context;
 use filament::forms::{Repeater, Select, TextInput};
-use filament::schema::Component;
+use filament::schemas::Component;
 
 Repeater::new("contacts")
     .schema(|context: Context| async move {
@@ -99,9 +117,41 @@ Repeater::new("invitations")
 
 The form's `fill_using()` fills it from a list of values, such as `["dan@example.com", "ryan@example.com"]`, and the submit handler receives one, as `Vec<String>`. Each item still has a key, and holds its value under the field's name, so validation errors show at `invitations.<item key>.email`, and callbacks inside an item read it with `context.get("email")`. A hook that sets the items sets them that way too, such as `json!([{ "email": "dan@example.com" }])`. The field may be a repeater with `simple()` too, for a list of lists, or a [custom field](custom-fields).
 
-Calling `simple()` replaces the `schema()`, and calling `schema()` replaces `simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
+Calling `simple()` replaces the `schema()` and clears any [table columns](#editing-items-in-a-table). Calling `schema()` replaces `simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
 
 Nested simple repeaters keep the same unframed layout. Use an ordinary outer repeater if users need visually distinct groups.
+
+## Editing items in a table
+
+Use `table()` to display one row per item. Pass one `TableColumn` per immediate component in schema order, including hidden components and actions you add to `schema()`. The repeater's own buttons don't need columns, even when you customize them. A mismatch fails at startup for fixed schemas and columns, or at render time for callbacks:
+
+```rust
+use filament::forms::{Repeater, Select, TextInput};
+use filament::schemas::{Component, TableColumn};
+
+Repeater::new("members")
+    .table([
+        TableColumn::new("Member")
+            .mark_as_required(true),
+        TableColumn::new("Role")
+            .width("12rem"),
+    ])
+    .schema([
+        Component::from(TextInput::new("name")
+            .label("Member")
+            .required(true)),
+        Component::from(Select::new("role")
+            .options([("admin", "Admin"), ("editor", "Editor")])),
+    ])
+```
+
+`mark_as_required(true)` marks the header only. Use `required(true)` on the field for validation. Keep field labels meaningful when the items stack in narrow containers. The [header settings](../infolists/repeatable-entry#displaying-a-table) are shared with read-only tables.
+
+A nonempty `table()` or a `table()` callback replaces `simple()` and keeps its field as the item schema. The form then fills and submits a list of objects, even if the callback returns no columns. Pass `table([])` to clear the table without changing how items are stored.
+
+<DynamicSetting language="rust" methods="table()" expressions="none" />
+
+<DynamicSetting language="rust" methods="mark_as_required()" expressions="server" />
 
 ## Setting the add button's label
 
@@ -115,6 +165,40 @@ Repeater::new("members")
 ```
 
 <DynamicSetting language="rust" methods="add_action_label()" expressions="browser" />
+
+## Customizing repeater buttons
+
+Each callback receives a fresh [action](../schemas/actions) with the repeater operation already configured. For a default [confirmation](../schemas/actions#asking-for-confirmation), return `Ok(action.requires_confirmation(true))`. To customize the dialog, pass a `Modal` instead:
+
+```rust
+use filament::Heroicon;
+use filament::forms::{Repeater, TextInput};
+use filament::schemas::Modal;
+
+Repeater::new("members")
+    .modify_add_action_using(|_, action| async move {
+        Ok(action
+            .label("Add member")
+            .icon(Heroicon::Plus))
+    })
+    .modify_delete_action_using(|_, action| async move {
+        Ok(action
+            .icon_button()
+            .icon(Heroicon::Trash)
+            .modal(Modal::new()
+                .heading("Remove this member?")
+                .submit_action_label("Remove")))
+    })
+    .schema([TextInput::new("name")])
+```
+
+Use `modify_add_action_using()`, `modify_add_between_action_using()`, `modify_move_up_action_using()`, `modify_move_down_action_using()`, `modify_duplicate_action_using()` or `modify_delete_action_using()`. Keep these callbacks read-only: they run when resolving the schema, not just on a click.
+
+The Add callback runs inside the collection. Use `context.get("../title")` to read a field beside the repeater. The other callbacks run inside the item with its schema's [subject](subjects), where you can read `context.item_key()`, `context.item_index()` and fields such as `context.get("name")`. Use `context.get("../../title")` to reach the same field beside the repeater from an item.
+
+Return the configured action or another component. Replacing the component or its operation replaces the default behavior. Calling the same method again replaces its callback. To remove a customization, import `filament::forms::RepeaterAction` and call `reset_action(RepeaterAction::Delete)`, for example.
+
+The repeater's settings still determine which buttons appear. Default operations recheck their capabilities and limits on the server. A confirmation or action form guards only that invocation, not other ways of editing a draft. Validate and authorize the final collection before saving.
 
 ## Preventing changes to the items
 
@@ -149,7 +233,7 @@ Repeater::new("members")
     ])
 ```
 
-The browser hides the buttons for changes these settings don't allow, and the server works them out again for each request, so a request that makes one anyway changes nothing. They control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so check them there, such as their count, when a rule must hold for the saved data.
+The browser hides buttons for changes these settings don't allow. The server checks the settings again when a request calls a repeater action directly. They don't restrict the list the browser submits. Validate the submitted items and authorize any changes before saving them.
 
 ## Inserting items between others
 
@@ -163,7 +247,7 @@ Repeater::new("members")
     .add_between_action_label("Add a member here")
 ```
 
-The new item gets its fields' defaults, and the repeater's `after_state_updated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `add_between_action_label()` method. Adding between items needs `addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
+The new item gets its fields' defaults, with the same [hook timing](#editing-items-without-a-request) as an item added at the end. The button is labelled "Insert between" until you set another using the `add_between_action_label()` method. Adding between items needs `addable()` too, and stops at the repeater's [item limit](#limiting-processed-items).
 
 <DynamicSetting language="rust" methods="add_between() add_between_action_label()" expressions="browser" />
 
@@ -172,7 +256,8 @@ The new item gets its fields' defaults, and the repeater's `after_state_updated(
 The add button sits at the start of the line under the items until you move it using the `add_action_alignment()` method:
 
 ```rust
-use filament::forms::{Alignment, Repeater};
+use filament::Alignment;
+use filament::forms::Repeater;
 
 Repeater::new("members")
     .add_action_alignment(Alignment::Center)
@@ -182,39 +267,41 @@ It takes `Alignment::Start`, `Alignment::Center` or `Alignment::End`.
 
 <DynamicSetting language="rust" methods="add_action_alignment()" expressions="browser" />
 
-## Limiting the number of items
+## Limiting processed items
 
-A repeater holds at most 100 items, `DEFAULT_MAX_ITEMS`, until you set another limit using the `max_items()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
+A repeater processes at most 100 items, `DEFAULT_ITEM_LIMIT`, until you set another limit using the `item_limit()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
 
 ```rust
 use filament::forms::Repeater;
 
 Repeater::new("members")
-    .max_items(20)
+    .item_limit(20)
 ```
 
-<DynamicSetting language="rust" methods="max_items()" expressions="none" />
+<DynamicSetting language="rust" methods="item_limit()" expressions="none" />
 
 Its closure works out the limit from the request each time it's needed, without the form's state, since a limit read from the browser's state would let the user raise it.
 
-When repeaters share a state path, the lowest `max_items()` limit applies to the shared list. Its items count once toward the form's limit.
+When repeaters share a state path, the lowest `item_limit()` limit applies to the shared list. Its items count once toward the form's limit.
 
-Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DEFAULT_FORM_MAX_ITEMS`, so nested repeaters can't multiply. You may change that limit using the form's `max_items()` method:
+Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DEFAULT_FORM_ITEM_LIMIT`, so nested repeaters can't multiply. You may change that limit using the form's `item_limit()` method:
 
 ```rust
 use filament::forms::Form;
 
 Form::new("settings")
-    .max_items(1000)
+    .item_limit(1000)
 ```
 
 Each request also holds at most as many values as the app's `SERVER_MAX_INPUT_VARS` allows a form, 1,000 by default, and each item's key and each of its fields' values counts, so a form whose items hold more values than that in total also needs that setting raised.
 
 A form filled, or set by a hook, with more items than a limit fails the request, naming the field, since that's a mistake in the app.
 
+These limits bound the work a request may cause. They don't validate how many items the user should add, so check a business requirement, such as a minimum item count, with a [validation rule](overview#adding-validation-rules).
+
 ## Reading item state
 
-Each item has a key, which the server makes when the form fills or the user adds the item. It follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
+Each item gets a key when the form fills or the user adds the item. It follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
 
 Closures and expressions inside an item read its fields with `context.get()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
 

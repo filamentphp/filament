@@ -3,9 +3,9 @@ use laravel::validation::{Rule, Rules, ValidationError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{BoxFuture, Field, FieldBase, ResolvedField, non_empty, to_text};
+use super::{BoxFuture, Field, FieldBase, ResolvedField, to_text};
 use crate::Context;
-use crate::props::{Prop, Props};
+use crate::props::{Prop, Props, non_empty};
 
 /// What a [`TextInput`] holds, which sets its HTML input type and how it validates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,6 +284,26 @@ impl Field for TextInput {
 
     fn base_mut(&mut self) -> &mut FieldBase {
         &mut self.field
+    }
+
+    fn supports_local_items(&self) -> bool {
+        self.input_type.is_local()
+            && self.placeholder.is_local()
+            && self.prefix.is_local()
+            && self.suffix.is_local()
+            && self.max_length.is_local()
+            && self.datalist.is_local()
+            && self.revealable.is_local()
+            && self.copyable.is_local()
+            && self.copy_message.is_local()
+            && self.copy_message_duration.is_local()
+            && self.min_value.is_local()
+            && self.max_value.is_local()
+            && self.step.is_local()
+    }
+
+    fn has_fixed_default(&self) -> bool {
+        self.default.value().is_some() && self.input_type.value().is_some()
     }
 
     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {

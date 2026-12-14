@@ -32,7 +32,7 @@ impl Input<'_> {
         })
     }
 
-    fn wrote(&self, path: &str) -> bool {
+    pub(super) fn wrote(&self, path: &str) -> bool {
         matches!(self, Self::State { state, .. }
             if matches!(self.last_write(path), Some(StateWrite::Explicit(_)))
                 && get_path(&state.snapshot(), path).is_some())
@@ -207,7 +207,7 @@ impl Form {
         mut source: impl FnMut(&Tree, usize, &dyn Field, &str) -> Option<Value> + Send,
         protected: Option<&BTreeMap<String, Value>>,
     ) -> laravel::Result<Arc<Tree>> {
-        let form_max = self.max_items.resolve(context).await?;
+        let form_max = self.item_limit.resolve(context).await?;
         let mut total = 0;
         let mut helper_counts = BTreeMap::new();
         let mut filled = Map::new();
@@ -316,7 +316,7 @@ impl Form {
                         helper_counts.insert(path.to_owned(), items.len());
                     }
                     total += items.len();
-                    let max = tree.max_items_at(context, path).await?;
+                    let max = tree.item_limit_at(context, path).await?;
                     check_items(path, key, items.len(), max, total, form_max, browser)?;
                 }
 
@@ -751,8 +751,8 @@ impl Form {
             let from_server = tree.path_from_server(path, context, after).await?;
 
             let items = field.to_browser(&here, after, after.get(path)).await?;
-            flatten(field, path, items.clone(), &mut held);
             let value = field.flat(items.clone());
+            held.insert(path.to_owned(), value.clone());
 
             if sent.as_ref() != Some(&value) && (sent.is_none() || !from_server) {
                 changes.insert(path.to_owned(), value);
@@ -762,7 +762,11 @@ impl Form {
                 for (key, item) in items {
                     let prefix = format!("{path}.{key}.");
                     let path = format!("{prefix}{identity}");
+                    if !tree.paths.selectors.contains_key(&path) {
+                        continue;
+                    }
                     let value = item.get(identity).cloned().unwrap_or(Value::Null);
+                    held.insert(path.clone(), value.clone());
                     if input.get(&path) != Some(&value) {
                         changes.insert(path, value);
                         replaced.push(prefix);
@@ -802,8 +806,13 @@ impl Form {
 
         for (_, field, path) in tree.fields() {
             if !tree.path_withheld(path, context, state).await? {
-                flatten(field, path, state.get(path), &mut flat);
+                flat.insert(path.to_owned(), field.flat(state.get(path)));
             }
+        }
+
+        // A visible field may share rows with a hidden field that owns their selectors.
+        for (path, selector) in &tree.paths.selectors {
+            flat.insert(path.clone(), selector.read(state));
         }
 
         Ok(flat)
@@ -841,7 +850,7 @@ async fn check_shared_items(
 ) -> laravel::Result<()> {
     for path in tree.shared_item_paths() {
         if let Some(Value::Object(items)) = get_path(&tree.values, path) {
-            let max = tree.max_items_at(context, path).await?;
+            let max = tree.item_limit_at(context, path).await?;
             check_items(path, key, items.len(), max, total, form_max, browser)?;
         }
     }
@@ -875,10 +884,10 @@ fn check_items(
             )
             .into()),
         () if count > max => Err(laravel::Error::msg(format!(
-            "the field `{path}` of the form `{key}` holds {count} items, more than its max_items() of {max}"
+            "the field `{path}` of the form `{key}` holds {count} items, more than its item_limit() of {max}"
         ))),
         () if total > form_max => Err(laravel::Error::msg(format!(
-            "the fields of the form `{key}` hold {total} items, more than its max_items() of {form_max}"
+            "the fields of the form `{key}` hold {total} items, more than its item_limit() of {form_max}"
         ))),
         () => Ok(()),
     }

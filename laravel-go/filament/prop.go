@@ -135,6 +135,12 @@ func (p Prop[T]) resolve(ctx context.Context, state *FormState) (T, error) {
 	switch {
 	case p.resolved:
 	case p.using != nil:
+		if ctx.Value(itemTemplateKey{}) != nil {
+			var zero T
+
+			return zero, fmt.Errorf("filament: item templates cannot evaluate callbacks")
+		}
+
 		return p.using(newContext(ctx, state))
 	case p.expr != nil:
 		return result[T](p.expr.evaluate(at(ctx, whereOf(ctx), state)))
@@ -146,6 +152,20 @@ func (p Prop[T]) resolve(ctx context.Context, state *FormState) (T, error) {
 // dynamic reports whether the setting depends on the request or the form's
 // state, rather than being fixed.
 func (p Prop[T]) dynamic() bool { return p.using != nil || p.expr != nil }
+
+func (p Prop[T]) hasCallback() bool { return p.using != nil }
+
+// HasCallbacks reports whether any setting needs the server rather than a
+// fixed value or a browser expression, without evaluating it.
+func HasCallbacks(settings ...interface{ hasCallback() bool }) bool {
+	for _, setting := range settings {
+		if setting.hasCallback() {
+			return true
+		}
+	}
+
+	return false
+}
 
 // exprAt returns the setting's Expression with absolute state paths, for a
 // component in the container with the state path levels container, or nil.

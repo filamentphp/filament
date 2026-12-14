@@ -7,13 +7,13 @@ title: Select
 The select allows the user to choose from a list of options:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("status").
-	Options([]filament.SelectOption{
-		filament.NewSelectOption("draft", "Draft"),
-		filament.NewSelectOption("reviewing", "Reviewing"),
-		filament.NewSelectOption("published", "Published"),
+forms.NewSelect("status").
+	Options([]forms.SelectOption{
+		forms.NewSelectOption("draft", "Draft"),
+		forms.NewSelectOption("reviewing", "Reviewing"),
+		forms.NewSelectOption("published", "Published"),
 	})
 ```
 
@@ -24,11 +24,11 @@ Each option is a value the form submits and a label the user sees. A submitted v
 You may show an option without letting the user choose it by setting its `Disabled` field. The form rejects it too:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("status").
-	Options([]filament.SelectOption{
-		filament.NewSelectOption("draft", "Draft"),
+forms.NewSelect("status").
+	Options([]forms.SelectOption{
+		forms.NewSelectOption("draft", "Draft"),
 		{Value: "published", Label: "Published", Disabled: true},
 	})
 ```
@@ -38,12 +38,15 @@ To apply one rule across the list, use `DisableOptionWhen()`. The callback recei
 <DynamicSetting language="go" methods="DisableOptionWhen()" expressions="none" />
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewSelect("status").
-	Options([]filament.SelectOption{
-		filament.NewSelectOption("draft", "Draft"),
-		filament.NewSelectOption("published", "Published"),
+forms.NewSelect("status").
+	Options([]forms.SelectOption{
+		forms.NewSelectOption("draft", "Draft"),
+		forms.NewSelectOption("published", "Published"),
 	}).
 	DisableOptionWhen(func(ctx *filament.Context, value, label string) (bool, error) {
 		return value == "published" && ctx.String("reviewed") != "yes", nil
@@ -63,19 +66,22 @@ Keep database queries outside this per-option callback. It does not reduce how m
 Use a callback to load options each time the form renders, such as the cities of the chosen country:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewSelect("city").
-	Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+forms.NewSelect("city").
+	Options(func(ctx *filament.Context) ([]forms.SelectOption, error) {
 		cities := map[string][]string{
 			"gb": {"Edinburgh", "London", "Manchester"},
 			"fr": {"Lyon", "Marseille", "Paris"},
 		}[ctx.String("country")]
 
-		options := make([]filament.SelectOption, 0, len(cities))
+		options := make([]forms.SelectOption, 0, len(cities))
 
 		for _, city := range cities {
-			options = append(options, filament.NewSelectOption(city, city))
+			options = append(options, forms.NewSelectOption(city, city))
 		}
 
 		return options, nil
@@ -90,12 +96,15 @@ Make each field it reads [live](live-updates) with `Live(true)` so the options u
 When there are a few fixed lists to choose from, you may pass an [expression](../schemas/expressions) instead, which the browser follows as the user types, without the field it reads being live. The page holds every list the expression can return:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewSelect("city").
-	Options(filament.Switch(filament.State("country"), []filament.SelectOption{},
-		filament.Case("gb", []filament.SelectOption{filament.NewSelectOption("london", "London")}),
-		filament.Case("fr", []filament.SelectOption{filament.NewSelectOption("paris", "Paris")}),
+forms.NewSelect("city").
+	Options(filament.Switch(filament.State("country"), []forms.SelectOption{},
+		filament.Case("gb", []forms.SelectOption{forms.NewSelectOption("london", "London")}),
+		filament.Case("fr", []forms.SelectOption{forms.NewSelectOption("paris", "Paris")}),
 	))
 ```
 
@@ -104,20 +113,20 @@ filament.NewSelect("city").
 You may let the user filter the options by typing using the `Searchable()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("country").
-	Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
+forms.NewSelect("country").
+	Options([]forms.SelectOption{forms.NewSelectOption("fr", "France"), forms.NewSelectOption("gb", "United Kingdom")}).
 	Searchable(true)
 ```
 
 By default, matching follows the user's language, ignoring case and accents that the language treats as equivalent. Use `CaseSensitiveSearch()` when case distinguishes options, such as codes:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("currency").
-	Options([]filament.SelectOption{filament.NewSelectOption("usd", "USD"), filament.NewSelectOption("usd-legacy", "usd")}).
+forms.NewSelect("currency").
+	Options([]forms.SelectOption{forms.NewSelectOption("usd", "USD"), forms.NewSelectOption("usd-legacy", "usd")}).
 	Searchable(true).
 	CaseSensitiveSearch(true)
 ```
@@ -131,10 +140,10 @@ It applies to options the browser filters. A [server search](#searching-the-serv
 `OptionsLimit()` shows at most that many matching options while the user can filter the list, as a searchable or multiple select. It narrows the list as the user types, so long lists stay quick to scan:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("country").
-	Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
+forms.NewSelect("country").
+	Options([]forms.SelectOption{forms.NewSelectOption("fr", "France"), forms.NewSelectOption("gb", "United Kingdom")}).
 	Searchable(true).
 	OptionsLimit(20)
 ```
@@ -153,17 +162,18 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-var people = []filament.SelectOption{
-	filament.NewSelectOption("1", "Ada Lovelace"),
-	filament.NewSelectOption("2", "Alan Turing"),
+var people = []forms.SelectOption{
+	forms.NewSelectOption("1", "Ada Lovelace"),
+	forms.NewSelectOption("2", "Alan Turing"),
 }
 
-filament.NewSelect("owner").
+forms.NewSelect("owner").
 	Options(people[:1]).
-	SearchOptionsUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
-		var matches []filament.SelectOption
+	SearchOptionsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
+		var matches []forms.SelectOption
 
 		for _, person := range people {
 			if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
@@ -173,8 +183,8 @@ filament.NewSelect("owner").
 
 		return matches, nil
 	}).
-	ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
-		var matches []filament.SelectOption
+	ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+		var matches []forms.SelectOption
 
 		for _, person := range people {
 			if slices.Contains(values, person.Value) {
@@ -211,10 +221,10 @@ A select that searches the server waits until typing pauses for 300 milliseconds
 import (
 	"time"
 
-	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-filament.NewSelect("owner").
+forms.NewSelect("owner").
 	SearchDebounce(500 * time.Millisecond)
 ```
 
@@ -227,14 +237,14 @@ A longer delay sends fewer requests; a shorter one shows results sooner. `0` sea
 You may let the user choose several options using the `Multiple()` method. The value becomes a list:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("tags").
+forms.NewSelect("tags").
 	Multiple(true).
-	Options([]filament.SelectOption{
-		filament.NewSelectOption("news", "News"),
-		filament.NewSelectOption("guides", "Guides"),
-		filament.NewSelectOption("releases", "Releases"),
+	Options([]forms.SelectOption{
+		forms.NewSelectOption("news", "News"),
+		forms.NewSelectOption("guides", "Guides"),
+		forms.NewSelectOption("releases", "Releases"),
 	})
 ```
 
@@ -242,28 +252,56 @@ A multiple select that is filled with `nil` holds no options, and submits an emp
 
 <DynamicSetting language="go" methods="Multiple() Searchable()" expressions="browser" />
 
+### Limiting how many options are chosen
+
+You may require a multiple select to hold at least or at most a number of options using the `MinItems()` and `MaxItems()` methods:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewSelect("tags").
+	Multiple(true).
+	Options([]forms.SelectOption{
+		forms.NewSelectOption("news", "News"),
+		forms.NewSelectOption("guides", "Guides"),
+		forms.NewSelectOption("releases", "Releases"),
+	}).
+	MinItems(1).
+	MaxItems(2)
+```
+
+<DynamicSetting language="go" methods="MinItems() MaxItems()" expressions="browser" />
+
+Once the user chooses `MaxItems()` options, the others can't be chosen until they remove one, and the list shows "Only :count can be selected." You may change that text using the `MaxItemsMessage()` method, in which `:count` is the maximum. The server checks both limits on submit whatever the browser sends. An empty selection fails `MinItems()` even when the field isn't [required](overview#validating-fields). `0` sets no limit, and a fixed negative limit or a fixed minimum above a fixed maximum is reported when the panel starts. A single select ignores both limits.
+
+<DynamicSetting language="go" methods="MaxItemsMessage()" expressions="browser" />
+
+The failures use the `min_items` and `max_items` messages, which you may replace using [`ValidationMessages()`](overview#changing-built-in-validation-messages), with `:min` and `:max` for the limits.
+
+These limits validate the user's choice. They aren't the [`ItemLimit()`](repeater#limiting-processed-items) a field with items has, which bounds the work a request may cause, and they don't raise the 100 values a [select that searches the server](#searching-the-server) accepts.
+
 ## Setting the default value
 
 Use `Default("draft")` for one choice:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("status").
-	Options([]filament.SelectOption{filament.NewSelectOption("draft", "Draft"), filament.NewSelectOption("published", "Published")}).
+forms.NewSelect("status").
+	Options([]forms.SelectOption{forms.NewSelectOption("draft", "Draft"), forms.NewSelectOption("published", "Published")}).
 	Default("draft")
 ```
 
 For a multiple select, pass an ordered slice of option values:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("tags").
+forms.NewSelect("tags").
 	Multiple(true).
-	Options([]filament.SelectOption{
-		filament.NewSelectOption("news", "News"),
-		filament.NewSelectOption("guides", "Guides"),
+	Options([]forms.SelectOption{
+		forms.NewSelectOption("news", "News"),
+		forms.NewSelectOption("guides", "Guides"),
 	}).
 	Default([]string{"guides", "news"})
 ```
@@ -285,9 +323,9 @@ You may set the text shown when nothing is chosen using the `Placeholder()` meth
 <DynamicSetting language="go" methods="Placeholder()" expressions="browser" />
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("country").
+forms.NewSelect("country").
 	Placeholder("Select a country")
 ```
 
@@ -298,10 +336,10 @@ For a single select, this text appears in the select button. For a multiple sele
 The user can clear a single select back to nothing chosen with the button beside its value. You may remove the button using the `Clearable()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("status").
-	Options([]filament.SelectOption{filament.NewSelectOption("draft", "Draft"), filament.NewSelectOption("published", "Published")}).
+forms.NewSelect("status").
+	Options([]forms.SelectOption{forms.NewSelectOption("draft", "Draft"), forms.NewSelectOption("published", "Published")}).
 	Clearable(false)
 ```
 
@@ -314,9 +352,9 @@ Clearing is separate from [`Required()`](overview#validating-fields): a required
 You may replace the select's messages and search input placeholder, such as to translate them, using these methods:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("status").
+forms.NewSelect("status").
 	NoOptionsMessage("No statuses yet.").
 	NoSearchResultsMessage("No matching statuses.").
 	SearchPrompt("Start typing a status.").
@@ -345,9 +383,9 @@ Clearing the search restores the initial options or, if there are none, the sear
 You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `RemoveOptionActionLabel()`:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("status").
+forms.NewSelect("status").
 	Searchable(true).
 	SearchInputLabel("Find :label").
 	ClearActionLabel("Empty :label")
@@ -356,9 +394,9 @@ filament.NewSelect("status").
 `SearchPlaceholder()` and `SearchInputLabel()` apply only to a single select. A multiple select searches in its inline input beside the chosen options, uses the field's label as its accessible name, and uses [`Placeholder()`](#setting-a-placeholder) when no options are chosen. It ignores `SearchPlaceholder()` and `SearchInputLabel()`. Use `RemoveOptionActionLabel()` to label its remove buttons:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("tags").
+forms.NewSelect("tags").
 	Multiple(true).
 	RemoveOptionActionLabel("Drop :label")
 ```
@@ -372,9 +410,9 @@ Empty text restores the English fallback for messages, the search placeholder an
 A select that searches the server announces a positive result count. The `SearchResultsMessage()` method takes translated forms for the language's Unicode cardinal plural categories (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the localized number. Include `other` in every nonempty map:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewSelect("owner").
+forms.NewSelect("owner").
 	SearchResultsMessage(map[string]string{
 		"locale": "pl",
 		"one":    ":count wynik",

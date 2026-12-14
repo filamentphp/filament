@@ -22,7 +22,7 @@ For example, customer and fulfilment panels can reuse cancellation behavior whil
 
 Actions can be created wherever they are needed in a schema, without requiring a resource or shared application execution. Navigating to a help page or opening a dialog are valid UI-only actions; they do not need an API or agent equivalent.
 
-Actions and similar UI controls should share presentation configuration methods where they express the same things. Developers should not need a different way to configure the same visual treatment simply because a control is an action.
+Actions and similar UI controls should share presentation configuration where they express the same things. Developers should not need a different way to configure the same visual treatment simply because a control is an action.
 
 An action can combine shared application behavior with UI-specific interaction. Placing an action in a schema does not automatically expose it to an API or agent.
 
@@ -32,7 +32,7 @@ Implementations must support these configurable UI capabilities around actions:
 
 | Capability | Required support |
 | --- | --- |
-| Confirmation | Ask for confirmation before execution. |
+| Confirmation | Ask before execution, optionally depending on the current draft. Skipping confirmation never skips required input or validation. |
 | Dialog content | Render schemas containing input, read-only content, or both in a dialog. |
 | Multi-step input | Collect input across multiple steps where needed. |
 | Cancellation | Cancel the interaction before execution. |

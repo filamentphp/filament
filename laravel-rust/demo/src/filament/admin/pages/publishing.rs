@@ -1,6 +1,6 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, SelectOption};
-use filament::schema::Section;
+use filament::schemas::Section;
 use filament::{Context, Page};
 use serde_json::{Value, json};
 

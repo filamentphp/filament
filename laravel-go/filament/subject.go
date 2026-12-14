@@ -7,7 +7,7 @@ import (
 )
 
 // Subject supplies a trusted type and optional object without filling or persisting form
-// state. Use the same configuration on forms, layout components and custom
+// state. Use the same configuration on schemas, forms, layout components and custom
 // fields. A nil Subject explicitly stops inheritance.
 type Subject struct {
 	subjectType  reflect.Type
@@ -18,6 +18,16 @@ type Subject struct {
 // NewSubject identifies a native type without constructing an instance.
 func NewSubject[T any]() *Subject {
 	return &Subject{subjectType: reflect.TypeFor[T]()}
+}
+
+// NewMapSubject snapshots values for entries to read by name. Use
+// [Subject.ResolveUsing] on a map subject for request-specific values instead.
+func NewMapSubject(values map[string]any) *Subject {
+	snapshot := cloneValue(values).(map[string]any)
+
+	return NewSubject[map[string]any]().ResolveUsing(func(*Context) (*map[string]any, error) {
+		return &snapshot, nil
+	})
 }
 
 // ResolveUsing resolves an existing instance on the server. The callback must
@@ -91,13 +101,13 @@ func (setting subjectSetting) context(ctx *Context, address string) (*Context, e
 	memo := memoOf(ctx)
 	if memo != nil {
 		if kept, ok := memo.subjects[address]; ok && kept.configuration.subjectType == configuration.subjectType {
-			same := kept.configuration == configuration || kept.configuration.resolve == nil && configuration.resolve == nil
-			parentSame := kept.parent == ctx.subject && kept.parentVersion == parentVersion
-			containerSame := kept.container == strings.Join(ctx.where.container, ".")
-			// An explicit replacement remains authoritative for this request.
-			inputSame := kept.scope.revision > 0 || kept.parentResolution == parentResolution && kept.state.sameValues(ctx.State)
-			if same && (configuration.resolve == nil || parentSame && containerSame) {
-				if configuration.resolve == nil || inputSame {
+			// A type-only child belongs to its parent scope, but does not
+			// depend on which instance is bound there.
+			typeOnly := kept.configuration.resolve == nil && configuration.resolve == nil
+			sameScope := kept.parent == ctx.subject && kept.container == strings.Join(ctx.where.container, ".")
+			if sameScope && (typeOnly || kept.configuration == configuration && kept.parentVersion == parentVersion) {
+				// An explicit replacement remains authoritative for this request.
+				if typeOnly || kept.scope.revision > 0 || kept.parentResolution == parentResolution && kept.state.sameValues(ctx.State) {
 					here.subject = kept.scope
 
 					return &here, nil
@@ -174,6 +184,7 @@ func recordContext[T any](ctx *Context, instance *T) *Context {
 
 // Subject returns the nearest resolved instance, or nil when none is bound.
 // Asking for a different type is a developer error, not an absent instance.
+// A map[string]any subject is copied so callbacks cannot mutate the snapshot.
 func (c *Context) Subject[T any]() (*T, error) {
 	if c.subject == nil {
 		return nil, nil
@@ -182,15 +193,26 @@ func (c *Context) Subject[T any]() (*T, error) {
 		return nil, errors.New("filament: the requested instance type does not match the subject type")
 	}
 
-	instance := c.subject.instance
-	if replacement, ok := c.replacements[c.subject]; ok {
-		instance = replacement
-	}
+	instance := c.subjectInstance()
 	if instance == nil {
 		return nil, nil
 	}
+	if _, ok := instance.(*map[string]any); ok {
+		instance = cloneValue(instance)
+	}
 
 	return instance.(*T), nil
+}
+
+func (c *Context) subjectInstance() any {
+	if c.subject == nil {
+		return nil
+	}
+	if replacement, ok := c.replacements[c.subject]; ok {
+		return replacement
+	}
+
+	return c.subject.instance
 }
 
 // ReplaceSubject replaces this scope's instance after application code writes it.

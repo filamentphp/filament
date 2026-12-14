@@ -15,6 +15,41 @@ export interface NavigationItem {
     active: boolean
 }
 
+/** Authorized metadata returned by an upload endpoint, never a storage path. */
+export interface UploadFile {
+    /** A temporary reference starting with `tmp:` or an application identifier. */
+    reference: string
+    /**
+     * Bytes.
+     * @asType integer
+     * @minimum 0
+     */
+    size: number
+    mimeType: string
+    /** An optional display image, never used for opening or editing. */
+    thumbnailUrl?: string
+    previewUrl?: string
+    /** Overrides the preview destination for Open, without changing the editor source. */
+    openUrl?: string
+    downloadUrl?: string
+}
+
+/** A signed PUT destination for one file or one multipart upload part. */
+export interface UploadDestination {
+    url: string
+    headers: Record<string, string>
+}
+
+/** An opaque handle for one S3 multipart upload. */
+export interface MultipartUploadTicket {
+    ticket: string
+}
+
+/** Only the panel can exchange a whole-file upload ticket for a file. */
+export interface UploadTicket extends UploadDestination {
+    ticket: string
+}
+
 /**
  * A column count or numeric span.
  * @minimum 1
@@ -55,6 +90,8 @@ export interface Page {
      * body also holds the state paths of the fields `updated` since the
      * server last saw them, in the order of their last change, and the `old`
      * value of each. The server runs the hooks of those that have any.
+     * Uploads POST to this same URL with `X-Filament-Upload`, the component
+     * key and current state. They don't submit changes or run update hooks.
      */
     methodsUrl: string
     schema: SchemaComponent[]
@@ -74,9 +111,19 @@ export interface SchemaComponentProps {
         slot: string
     }
     text: TextProps
+    button: ActionProps
+    /** A footer position for an action or group rendered against a local form. */
+    'footer-action': { form: string; action: string }
+    'action-group': ActionGroupProps
+    'text-entry': EntryProps
+    'repeatable-entry': RepeatableEntryProps
+    'repeatable-item': Record<string, never>
+    'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
+    'file-upload': FileUploadFieldProps
     select: SelectFieldProps
+    'collection-item': CollectionItemProps
     repeater: RepeaterFieldProps
     'repeater-item': RepeaterItemProps
 }
@@ -101,6 +148,8 @@ export type BuiltInSchemaComponent = {
          * `true`, as the user changes the form. The server applies it too.
          */
         hiddenWhen?: Expression
+        /** In an item template only, the absolute path of the collection being previewed. */
+        itemsFrom?: string
         props: SchemaComponentProps[Type]
         /**
          * Expressions that work out props, by name, in the browser as the
@@ -108,6 +157,7 @@ export type BuiltInSchemaComponent = {
          */
         expressions?: Record<string, Expression>
         schema?: SchemaComponent[]
+        surfaces?: Record<string, ModalSurfaceDefinition>
         schemaLayout?: SchemaLayout
         columnSpan?: ColumnSpan
     }
@@ -123,9 +173,11 @@ export interface CustomSchemaComponent {
     key?: string
     hidden?: false
     hiddenWhen?: Expression
+    itemsFrom?: string
     props: Record<string, unknown>
     expressions?: Record<string, Expression>
     schema?: SchemaComponent[]
+    surfaces?: Record<string, ModalSurfaceDefinition>
     schemaLayout?: SchemaLayout
     columnSpan?: ColumnSpan
 }
@@ -148,6 +200,8 @@ export interface HiddenSchemaComponent {
  *
  * - `state`: the value of the field at this state path, absolute in the form,
  *   or `null`.
+ * - `entryState`: the first nonblank scalar from the source and default,
+ *   or `null` if neither supplies one.
  * - `value`: a fixed value.
  * - `eq`: whether two values are the same JSON, without converting types,
  *   comparing numbers by value.
@@ -166,6 +220,7 @@ export interface HiddenSchemaComponent {
  */
 export type Expression =
     | { state: string }
+    | { entryState: [Expression, Expression] }
     | { value: FormValue }
     | { eq: [Expression, Expression] }
     | { in: [Expression, Expression] }
@@ -189,12 +244,17 @@ export type Expression =
 export type SchemaComponent =
     BuiltInSchemaComponent | CustomSchemaComponent | HiddenSchemaComponent
 
-/**
- * What the server sends back from a component's method: only its `result`,
- * except from a form's `afterStateUpdated` and `submit`.
- */
+/** A successful action can open a sibling dialog with fresh opening arguments. */
+export interface ActionReplacement {
+    action: string
+    arguments?: Record<string, unknown>
+}
+
+/** The application result is independent of form updates and action transitions. */
 export interface MethodResponse<Result = unknown> {
     result: Result
+    outcome?: 'halt' | 'cancel'
+    replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
     /** Validation messages by state path, from a form's `submit` that didn't save. */
@@ -212,6 +272,8 @@ export interface MethodResponse<Result = unknown> {
     schema?: SchemaComponent[]
     /** Only some of the form's components, rendered again, by key. */
     nodes?: Record<string, SchemaComponent>
+    /** Replaces this form's own surface definitions on a processed write; omission means empty. */
+    surfaces?: Record<string, ModalSurfaceDefinition>
 }
 
 /** A semantic HTML heading level. */
@@ -243,11 +305,129 @@ export interface SectionProps extends DisclosureProps {
  */
 export type Color = string
 
+/** Position along the line in the current reading direction. */
+export type Alignment = 'start' | 'center' | 'end'
+
 /** A schema text's font size. */
 export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 
 /** A schema text's font weight. */
 export type TextWeight = 'normal' | 'medium' | 'semibold' | 'bold'
+
+/** Prepared props, with expressions evaluated against the enclosing form. */
+export interface PreparedProps<Props> {
+    props: Props
+    expressions?: Record<string, Expression>
+}
+
+/** The presentation and default footer labels of a modal. */
+export interface ModalProps {
+    slideOver?: boolean
+    width?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | 'full'
+    alignment?: Alignment
+    slideOverPosition?: 'start' | 'end'
+    stickyHeader?: boolean
+    stickyFooter?: boolean
+    closeButton?: boolean
+    closeByClickingAway?: boolean
+    closeByEscaping?: boolean
+    autofocus?: boolean
+    icon?: string | null
+    eyebrow?: string | null
+    heading: string
+    description: string | null
+    submitActionLabel: string
+    cancelActionLabel: string
+}
+
+/** Separately mounted content. Explicit forms own any editable state. */
+export interface SurfaceContent {
+    schema: SchemaComponent[]
+    schemaLayout?: SchemaLayout
+    /** Opening-time browser-value overlays, by exact local form key and field state path. */
+    fill?: Record<string, Record<string, Expression>>
+}
+
+/** Application results and successful UI completion have separate meanings. */
+export interface SurfaceResponse extends MethodResponse<unknown> {
+    completion?: { close: boolean }
+}
+
+export interface ModalSurfaceDefinition extends PreparedProps<ModalProps> {
+    key: string
+    applyForm: string | null
+    unsavedChangesAlert: boolean
+    /** The opening button has an operation to run on agreement. */
+    action?: boolean
+    defaultFooter?: boolean
+    closeAfterSubmit?: boolean
+    content?: SurfaceContent
+}
+
+export interface ActionGroupProps {
+    label: string
+    buttonGroup?: boolean
+    icon?: string | null
+    color?: Color | null
+    disabled?: boolean
+}
+
+/** A schema button, styled independently of whether it navigates or runs a method. */
+export interface ActionProps {
+    label: string
+    /** Register the dialog without rendering a control. */
+    hiddenTrigger?: true
+    arguments?: Record<string, unknown>
+    size?: 'sm' | 'md' | 'lg'
+    outlined?: boolean
+    iconPosition?: 'before' | 'after'
+    labeledFrom?: 'sm' | 'md' | 'lg'
+    tooltip?: string | null
+    badge?: string | null
+    keyBindings?: string[]
+    extraAttributes?: Record<string, string>
+    openUrlInNewTab?: boolean
+    postToUrl?: boolean
+    /** On successful submission reset to the opening state, retaining these field paths. */
+    resetFormAfterSubmit?: string[]
+    /** Allow opening this dialog via the action query parameter. */
+    openFromUrl?: boolean
+    successNotificationTitle?: string | null
+    failureNotificationTitle?: string | null
+    successRedirectUrl?: string | null
+    /** Local key for dialogs and actions whose own key contains a dot. */
+    actionName?: string
+    modalLabel?: 'submit' | 'cancel'
+    cancelParentActions?: true | string
+    cancelParentActionsOnClose?: true | string
+    color?: Color | null
+    presentation?: 'button' | 'link' | 'icon'
+    icon?: string | null
+    url?: string | null
+    disabled?: boolean
+    action?: {
+        component?: string
+        method: string
+        arguments?: Record<string, unknown>
+        writing: boolean
+        /** Only present while the configured control retains its default operation. */
+        repeaterOperation?:
+            | 'add'
+            | 'addBetween'
+            | 'moveUp'
+            | 'moveDown'
+            | 'delete'
+            | 'duplicate'
+    } | null
+    surface?: string | null
+    /** Only simple operations may skip their confirmation. Input schemas always open. */
+    requiresConfirmation?: boolean
+    /** Validate the enclosing draft before opening as well as on execution. */
+    validateParentForm?: boolean
+    /** A local form key, or true for the enclosing form, primary form or opening operation, in that order. */
+    submit?: string | true | null
+    close?: boolean
+}
 
 /** The `props` of a `text` component. */
 export interface TextProps {
@@ -258,11 +438,73 @@ export interface TextProps {
     badge: boolean
 }
 
+/** The label and empty state shared by scalar and collection entries. */
+export interface EntryLabelProps {
+    label: string
+    placeholder: string | null
+    hiddenLabel: boolean
+    inlineLabel: boolean
+}
+
+/** A labelled read-only value. Entries have no field name or form state. */
+export interface EntryProps extends EntryLabelProps {
+    /** Includes any default. Only null displays the placeholder. */
+    state: string | number | boolean | null
+    alignment: Alignment
+    tooltip: string | null
+    url: string | null
+    openUrlInNewTab: boolean
+}
+
+/** A collection of keyed `repeatable-item` schemas, without the underlying records. */
+export interface RepeatableEntryProps extends EntryLabelProps {
+    contained: boolean
+    /** One heading per immediate component in the item schema, including hidden cells. */
+    table: TableColumn[] | null
+}
+
+export interface TableColumn {
+    label: string
+    /** Marks the heading without changing field validation. */
+    required?: boolean
+    hiddenHeaderLabel: boolean
+    wrapHeader: boolean
+    alignment: Alignment
+    width: string | null
+}
+
+/** The `props` of an `unordered-list`. Each component in its `schema` is one item. */
+export interface UnorderedListProps {
+    /** The bullet size, independent of the content of each item. */
+    size: TextSize | null
+}
+
 /** The `props` of a `form` component. Its fields are in its `schema`. */
 export interface FormProps {
     /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
-    submitActionLabel: string
+    submitActionLabel: string | null
+    /** Absent when structural edits need a server render. */
+    localItems?: LocalItems
+}
+
+/** Local collection operations and reusable rows. Never part of submitted state. */
+export interface LocalItems {
+    /** Maximum number of items across the form, including nested items. */
+    limit: number
+    /** Absolute collection paths, with `__fi__` in place of each enclosing item key. */
+    fields: Record<
+        string,
+        {
+            limit: number
+            /** Most the browser can do: create from defaults, copy a row,
+             * move/remove existing rows, or just count them toward the limit. */
+            mode: 'create' | 'copy' | 'existing' | 'server'
+        }
+    >
+    /** Hidden nodes retain the corresponding live subtree without templating it. */
+    schema?: SchemaComponent[]
+    state?: Record<string, FormValue>
 }
 
 /**
@@ -308,6 +550,65 @@ export type LiveDebounce = number
  * @asType integer
  */
 export type TextInputMaxLength = number
+
+/**
+ * S3 multipart part size in bytes, only for direct uploads.
+ * @minimum 5242880
+ * @maximum 5368709120
+ * @asType integer
+ */
+export type UploadChunkBytes = number
+
+/** The `props` of a `file-upload` component. Only references and optional display names enter form state. */
+export interface FileUploadFieldProps extends FieldProps {
+    direct: boolean
+    acceptedMimeTypes: string[]
+    mimeTypeMap: Record<string, string>
+    minBytes: number
+    maxBytes: number
+    chunkBytes: UploadChunkBytes | null
+    fetchFileInformation: boolean
+    multiple: boolean
+    minFiles: number
+    maxFiles: number
+    maxParallelUploads: number
+    withFileNames: boolean
+    appendFiles: boolean
+    reorderable: boolean
+    removable: boolean
+    pasteable: boolean
+    previewable: boolean
+    openable: boolean
+    downloadable: boolean
+    layout: 'list' | 'grid' | 'avatar'
+    placeholder: string | null
+    uploadingMessage: string | null
+    uploadFailedMessage: string | null
+    image: FileUploadImage | null
+}
+
+/** Image transforms run before transfer. Ratios are width divided by height. */
+export interface FileUploadImage {
+    editor: boolean
+    /** Apply EXIF orientation before cropping or resizing. */
+    orientFromExif: boolean
+    /** Convert a local SVG to PNG in the editor before uploading. */
+    importSvg: boolean
+    /** Ask for a crop on a ratio mismatch without enabling the full editor. */
+    cropOnly: boolean
+    /** Keep the original bytes and validate the stored image dimensions on submission. */
+    validateOnly: boolean
+    circle: boolean
+    aspectRatio: number | null
+    aspectRatioOptions: number[]
+    resizeWidth: number | null
+    resizeHeight: number | null
+    resizeMode: 'contain' | 'cover' | 'force'
+    upscale: boolean
+    viewportWidth: number
+    viewportHeight: number
+    fillColor: string | null
+}
 
 /** The `props` of a `text-input` component. */
 export interface TextInputFieldProps extends FieldProps {
@@ -379,6 +680,19 @@ export interface SelectFieldProps extends FieldProps {
     /** Whether filtering `options` matches letter case instead of using the default language-aware search. */
     caseSensitiveSearch: boolean
     /**
+     * The fewest values a multiple select accepts, or `null` for no minimum.
+     * The server checks the count on submit; a single select ignores it.
+     */
+    minItems: SelectItemCount | null
+    /**
+     * The most values a multiple select accepts, or `null` for no maximum.
+     * At the maximum, the options not chosen can't be chosen. The server
+     * checks the count on submit; a single select ignores it.
+     */
+    maxItems: SelectItemCount | null
+    /** Shown in the list at `maxItems`, in which `:count` is the maximum. */
+    maxItemsMessage: string | null
+    /**
      * Whether a single select has a button that returns it to nothing
      * chosen. Clearing a required select still fails on submit.
      */
@@ -423,6 +737,12 @@ export type SelectSearchDebounce = number
  */
 export type SelectOptionsLimit = number
 
+/**
+ * @minimum 1
+ * @asType integer
+ */
+export type SelectItemCount = number
+
 /** Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback. */
 export type SelectPluralMessage = Partial<
     Record<'zero' | 'one' | 'two' | 'few' | 'many' | 'other', string>
@@ -435,9 +755,11 @@ export type SelectPluralMessage = Partial<
  * writing methods change the items: `add` with `{}`, or `{ after }` to add an
  * item right after another, `delete` and `duplicate` with `{ item }`, and
  * `reorder` with `{ items }`, which holds every key once. The server checks
- * whether each is allowed again, and changes nothing when it isn't.
+ * button permissions when handling these methods. Non-live repeaters can
+ * apply equivalent edits locally when the form supplies `localItems`.
  */
 export interface RepeaterFieldProps extends FieldProps {
+    /** An empty string uses “Add to” and the current expression-driven field label. */
     addActionLabel: string
     /** Whether the user can add items. */
     addable: boolean
@@ -448,9 +770,17 @@ export interface RepeaterFieldProps extends FieldProps {
     /** The label of the buttons that add an item between two others. */
     addBetweenActionLabel: string
     /** Where the add button sits under the items. */
-    addActionAlignment: 'start' | 'center' | 'end'
+    addActionAlignment: Alignment
     /** Whether each item holds one field, shown beside its actions where space allows, without its label. */
     simple: boolean
+    /** One heading per immediate component in the item schema, excluding the actions. */
+    table?: TableColumn[]
+}
+
+export interface CollectionItemProps {
+    [key: string]: unknown
+    /** @pattern ^[a-zA-Z0-9_-]{1,64}$ */
+    item: string
 }
 
 /**
@@ -458,11 +788,7 @@ export interface RepeaterFieldProps extends FieldProps {
  * whether the user can delete or duplicate it, which are allowed when left
  * out. Record-backed items send `duplicable: false`.
  */
-export interface RepeaterItemProps {
-    /** Custom collection fields may supply additional item props. */
-    [key: string]: unknown
-    /** @pattern ^[a-zA-Z0-9_-]{1,64}$ */
-    item: string
+export interface RepeaterItemProps extends CollectionItemProps {
     deletable?: boolean
     duplicable?: boolean
 }

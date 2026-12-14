@@ -5,9 +5,11 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Concerns\HasItemLimit;
 use Filament\Schema;
-use Filament\Schema\Components\Component;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Concerns\HasItemLimit;
+use Filament\Schemas\Concerns\HasName;
+use Filament\Schemas\Slot;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
@@ -16,8 +18,9 @@ use stdClass;
 abstract class Field extends Component
 {
     use HasItemLimit;
+    use HasName;
 
-    public const DEFAULT_MAX_ITEMS = 100;
+    public const DEFAULT_ITEM_LIMIT = 100;
 
     protected ?string $attribute = null;
 
@@ -33,14 +36,28 @@ abstract class Field extends Component
         return $this->attribute ?? $this->getName();
     }
 
-    /** The context is inside the item; null checks fixed configuration without running callbacks. */
+    /**
+     * The context is inside the item; `null` checks fixed configuration without running callbacks.
+     * Override `hasDynamicSchema()` too if you build children from context outside `schema()`.
+     */
     public function getItemSchema(?Context $context = null): ?Schema
     {
         return null;
     }
 
+    public function getItemType(): string
+    {
+        return 'collection-item';
+    }
+
+    /** Whether a partial render targeting an item must refresh the collection as a whole. */
+    public function shouldRenderWithItem(): bool
+    {
+        return false;
+    }
+
     /**
-     * The props of one item's `repeater-item` node besides its `item` key, for a field with an item schema. The
+     * The props of one item's node besides its `item` key, for a field with an item schema. The
      * context is inside the item, so `$context->get('status')` reads its fields. Settings sent with `$context->prop()`
      * send their expressions too.
      *
@@ -49,6 +66,18 @@ abstract class Field extends Component
     public function getItemProps(Context $context): array
     {
         return [];
+    }
+
+    /** @return list<Slot> */
+    public function getItemSlots(string $item, int $index): array
+    {
+        return [];
+    }
+
+    /** @internal A collection must opt into editing existing items without refreshing its controls. */
+    public function hasFixedItemControls(): bool
+    {
+        return false;
     }
 
     /**
@@ -124,16 +153,6 @@ abstract class Field extends Component
         $this->key = $name;
     }
 
-    public static function make(string $name): static
-    {
-        return app(static::class, ['name' => $name]);
-    }
-
-    public function getName(): string
-    {
-        return $this->name;
-    }
-
     public function statePath(string $path): static
     {
         if ($path !== '') {
@@ -153,20 +172,17 @@ abstract class Field extends Component
 
     public function getLabel(Context $context): string
     {
-        return $this->evaluate($this->label, $context) ?? Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab(Str::afterLast($this->getName(), '.'))));
+        return $this->evaluate($this->label, $context) ?? static::generateDefaultLabel($this->getName());
+    }
+
+    protected static function formatLabelForSentence(string $label): string
+    {
+        return preg_match('/^\p{Uppercase}/u', mb_substr($label, 1, 1)) ? $label : Str::lcfirst($label);
     }
 
     public function getValidationAttribute(Context $context): string
     {
-        $attribute = $this->evaluate($this->validationAttribute, $context);
-
-        if ($attribute !== null) {
-            return $attribute;
-        }
-
-        $label = $this->getLabel($context);
-
-        return preg_match('/^\p{Uppercase}/u', mb_substr($label, 1, 1)) ? $label : Str::lcfirst($label);
+        return $this->evaluate($this->validationAttribute, $context) ?? static::formatLabelForSentence($this->getLabel($context));
     }
 
     /** @param string | Expression<string> | Closure | null $text */
@@ -202,6 +218,16 @@ abstract class Field extends Component
         return $this->fillValue($context, $this->evaluate($this->default, $context));
     }
 
+    /** Whether a new item can use a constant browser value without running application code. */
+    public function hasLocalItemDefault(): bool
+    {
+        if ($this->fillUsing !== null) {
+            return false;
+        }
+
+        return $this->default === null || (is_scalar($this->default) && (! is_float($this->default) || is_finite($this->default)));
+    }
+
     public function fillUsing(Closure $callback): static
     {
         $this->fillUsing = $callback;
@@ -211,7 +237,7 @@ abstract class Field extends Component
 
     public function fillValue(Context $context, mixed $value): mixed
     {
-        $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['value' => $value]);
+        $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['state' => $value]);
 
         if (($name = $this->getSimpleItem()) !== null) {
             $value = $value instanceof stdClass ? (array) $value : $value;
@@ -263,6 +289,12 @@ abstract class Field extends Component
         return $this->evaluateBoolean($this->isSubmittedWhenHidden, $context);
     }
 
+    /** @internal */
+    public function maySubmitWhenHidden(): bool
+    {
+        return $this->isSubmittedWhenHidden !== false;
+    }
+
     /** @param bool | Expression<bool> | Closure $condition */
     public function submittedWhenDisabled(bool | Expression | Closure $condition = true): static
     {
@@ -290,7 +322,7 @@ abstract class Field extends Component
 
     public function submitValue(Context $context, mixed $value): mixed
     {
-        return $this->submitUsing === null ? $value : $this->evaluate($this->submitUsing, $context, ['value' => $value]);
+        return $this->submitUsing === null ? $value : $this->evaluate($this->submitUsing, $context, ['state' => $value]);
     }
 
     public function toBrowser(Context $context, mixed $value): mixed
@@ -335,6 +367,17 @@ abstract class Field extends Component
 
     /** @return list<mixed> */
     protected function getTypeRules(Context $context): array
+    {
+        return [];
+    }
+
+    /**
+     * Checks that must also run for submitted server-protected values, such as reference authorization.
+     * `$wireValue` preserves JSON objects for unchanged browser input and is `null` otherwise.
+     *
+     * @return list<mixed>
+     */
+    public function getSubmissionRules(Context $context, mixed $wireValue): array
     {
         return [];
     }
@@ -391,6 +434,7 @@ abstract class Field extends Component
         return [...$this->evaluate($this->rendersOnly, $context), ...($this->evaluateBoolean($this->rendersOnlyItself, $context) ? [$this->getKey() ?? ''] : [])];
     }
 
+    /** @return array{label: string, ...<string, mixed>} */
     public function getProps(Context $context): array
     {
         return [

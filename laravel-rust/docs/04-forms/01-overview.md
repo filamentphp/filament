@@ -49,6 +49,7 @@ Filament provides these fields:
 
 - [Text input](text-input)
 - [Select](select)
+- [File upload](file-upload)
 - [Repeater](repeater)
 
 You may also build your own [custom fields](custom-fields).
@@ -120,6 +121,8 @@ Form::new("settings")
 > The submitted values come from the browser, so check what the user may change from the request, as [authorizing users](../security/authorizing-users) explains.
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `fill_using()` loads.
+
+In `submit_using()` or `submit_result_using()`, use `context.arguments()` to read the [submit action's arguments](../schemas/actions#submitting-another-entry) separately from the validated fields. On a page form or a form submitted independently in a modal, these arguments apply only to the submit handler. They override matching opening arguments without changing the form state. Validate them before use and authorize the requested operation on the server.
 
 If the handler succeeds but reloading or rendering the form returns an error, Filament reports the error on the server and tells the user the save succeeded without returning stale form data. Reload the page before making more changes. Retrying the submission could repeat the write.
 
@@ -212,7 +215,7 @@ TextInput::new("support_email")
 
 ## Setting the default value of a field
 
-Fields that hold one value, such as the [text input](text-input#setting-the-default-value) and the [select](select#setting-the-default-value), have a `default()` method, which sets the value the field starts with when the form's fill has none.
+The [text input](text-input#setting-the-default-value) and the [select](select#setting-the-default-value) have a `default()` method, which sets the value the field starts with when the form's fill has none. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Validating fields
 
@@ -325,7 +328,10 @@ Filament's built-in constraints use these keys:
 - `min_value` and `max_value`: a number is below its `min_value()`, with `:min`, or above its `max_value()`, with `:max`.
 - `step`: a number doesn't land on a `step()`, with `:step` and `:min`, the minimum the steps count from.
 - `in`: a select's value isn't one of its options.
-- `max_items`: a select that searches the server holds more values than it can check.
+- `min_items` and `max_items`: a multiple select holds fewer options than its `min_items()`, with `:min`, or more than its `max_items()`, with `:max`.
+- `file`: a file upload has an invalid value or unavailable reference.
+- `min_files` and `max_files`: a file upload has too few or too many files, with `:min` or `:max`.
+- `dimensions`: an image has an unreadable header or the wrong aspect ratio.
 - `list`: a field with items, such as a repeater, doesn't hold a list.
 
 An empty or blank message keeps the default one. These messages don't apply to `rules()`. Set those with each rule's `.message()`.
@@ -346,7 +352,7 @@ TextInput::new("token")
     .rules([Rule::min_length(10)])
 ```
 
-`validated(false)` can't skip validation of a submitted browser value. [Disabled](#disabling-a-field) and [hidden](#hiding-a-field) fields skip validation by default. If you opt into submitting them, Filament validates browser values but skips protected server values. A repeater that skips validation skips the fields inside its items too.
+`validated(false)` can't skip validation of a submitted browser value. [Disabled](#disabling-a-field) and [hidden](#hiding-a-field) fields skip validation by default. If you opt into submitting them, Filament validates browser values but normally skips protected server values. [File uploads](file-upload) also validate submitted server values because access can change. A repeater that skips validation skips the fields inside its items too.
 
 ## Disabling a field
 
@@ -363,7 +369,7 @@ TextInput::new("site_name")
 
 A disabled field keeps its initial value, or its default when the fill has none. It isn't submitted, its hook doesn't run, and a method can't change it.
 
-You may submit a disabled field anyway using the `submitted_when_disabled()` method. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
+You may submit a disabled field anyway using the `submitted_when_disabled()` method. The submit handler then receives the value the server has for it, not the browser's:
 
 <DynamicSetting language="rust" methods="submitted_when_disabled()" expressions="server" />
 

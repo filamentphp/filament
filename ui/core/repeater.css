@@ -46,34 +46,26 @@
 }
 
 .fi-fo-repeater-item-actions {
-    @apply gap-fi-action flex justify-end;
+    @apply gap-fi-action flex flex-wrap items-center justify-end;
+
+    & > .fi-sc {
+        @apply block;
+
+        & > .fi-sc-item > .fi-sc {
+            @apply block;
+        }
+    }
 }
 
-.fi-fo-repeater-item-action {
-    @apply p-0;
+.fi-repeatable-table-actions > .fi-fo-repeater-item-actions {
+    min-height: var(--fi-control-min-height);
 
-    border: 0;
-    background: none;
-    color: var(--fi-muted-color);
-    font: inherit;
-    font-size: var(--fi-font-size-body);
-    font-weight: var(--font-weight-medium, 500);
-    line-height: var(--fi-line-height-tight);
-    cursor: pointer;
-
-    &:hover:not([aria-disabled='true']) {
-        color: var(--fi-text-color);
-        text-decoration: underline;
+    @container fi-repeatable (width >= 36rem) {
+        @apply w-max whitespace-nowrap;
     }
 
-    &:focus-visible {
-        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
-        outline-offset: var(--fi-focus-offset);
-    }
-
-    &[aria-disabled='true'] {
-        opacity: var(--fi-opacity-disabled);
-        cursor: default;
+    @container fi-repeatable (36rem <= width < 46rem) {
+        @apply max-w-40;
     }
 }
 

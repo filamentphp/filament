@@ -4,6 +4,7 @@ import { afterEach, test } from 'node:test'
 
 import type {
     FormValue,
+    LocalItems,
     MethodResponse,
     SchemaComponent,
 } from '../core/contract.ts'
@@ -102,7 +103,9 @@ test('`mergeReturnedState()` counts an equal copy of a submitted list as unchang
             { tags: ['news'] },
             { tags: [] },
         ),
-        { tags: [] },
+        {
+            tags: [],
+        },
     )
 })
 
@@ -242,6 +245,7 @@ afterEach(() => {
 function harness(
     initial: Record<string, FormValue>,
     initialSchema?: SchemaComponent[],
+    localItems?: LocalItems,
 ) {
     let values = { ...initial }
     let schema = initialSchema ?? []
@@ -258,6 +262,7 @@ function harness(
         {
             values: () => values,
             ...(initialSchema ? { schema: () => schema } : {}),
+            localItems,
             setValues: (next, nextSchema) => {
                 values = next
                 schema = nextSchema
@@ -712,6 +717,71 @@ test('`FormUpdates.submit()` loads the returned values, except fields edited whi
     assert.deepEqual(form.requests[1].request.old, { notes: '', title: 'b' })
 })
 
+test('a queued repeat retains the values actually sent after a preceding live update', async () => {
+    const form = harness({ name: '', role: 'Reader' })
+    const repeat = { state: form.values(), schema: [], retain: ['role'] }
+    form.set('name', 'Ada')
+    const update = form.updates.update()
+    await tick()
+    const first = form.updates.submit({}, repeat)
+    form.requests[0].resolve({ result: null, state: { role: 'Editor' } })
+    await update
+    await tick()
+    assert.deepEqual(form.requests[1].request.state, {
+        name: 'Ada',
+        role: 'Editor',
+    })
+    form.requests[1].resolve({
+        result: null,
+        submitted: { state: {}, schema: [] },
+    })
+    await first
+    assert.deepEqual(form.values(), { name: '', role: 'Editor' })
+
+    form.set('name', 'Grace')
+    const second = form.updates.submit({}, repeat)
+    await tick()
+    assert.deepEqual(form.requests[2].request.updated, ['name'])
+    assert.deepEqual(form.requests[2].request.state, {
+        name: 'Grace',
+        role: 'Editor',
+    })
+    form.requests[2].resolve({
+        result: null,
+        submitted: { state: {}, schema: [] },
+    })
+    await second
+    assert.deepEqual(form.values(), { name: '', role: 'Editor' })
+    assert.deepEqual(repeat.state, { name: '', role: 'Reader' })
+})
+
+test('a repeat submit merges newer typing over the opening draft and keeps it pending', async () => {
+    const form = harness({ title: '', notes: 'Default' })
+    form.set('title', 'First')
+    form.set('notes', 'First notes')
+    const submit = form.updates.submit(
+        {},
+        {
+            state: { title: '', notes: 'Default' },
+            schema: [],
+            retain: [],
+        },
+    )
+    await tick()
+    form.set('title', 'Second')
+    form.requests[0].resolve({
+        result: null,
+        submitted: {
+            state: { title: 'First', notes: 'First notes' },
+            schema: [],
+        },
+    })
+    await submit
+    assert.deepEqual(form.values(), { title: 'Second', notes: 'Default' })
+    assert.deepEqual(await form.nextUpdated(), ['title'])
+    assert.deepEqual(form.requests[1].request.old, { title: '' })
+})
+
 test('`FormUpdates.destroy()` stops waiting requests and reports no failure', async () => {
     const form = harness({ title: 'a' })
 
@@ -834,6 +904,246 @@ test('`FormUpdates.write()` runs writes queued back to back in turn, each with t
     assert.deepEqual(form.values().members, ['x', 'z', 'y'])
 })
 
+test('`FormUpdates.write()` copies nested rows within the combined limit and submits pending changes in order', async () => {
+    const teams = (items: string[]) => ({
+        key: 'groups',
+        type: 'list',
+        props: { name: 'teams' },
+        schema: items.map((item) => ({
+            key: `groups.${item}`,
+            type: 'row',
+            props: { item },
+            schema: [
+                {
+                    key: `groups.${item}.people`,
+                    type: 'list',
+                    props: { name: `teams.${item}.members` },
+                    schema: [
+                        {
+                            key: `groups.${item}.people.__fi__`,
+                            type: 'row',
+                            props: { item: '__fi__' },
+                        },
+                    ],
+                },
+            ],
+        })),
+    })
+    const form = harness({ teams: [] }, [teams([])], {
+        limit: 4,
+        fields: {
+            teams: { limit: 5, mode: 'create' },
+            'teams.__fi__.members': { limit: 3, mode: 'create' },
+        },
+        schema: [teams(['__fi__'])],
+        state: {
+            'teams.__fi__.members': ['__fi__'],
+            'teams.__fi__.members.__fi__.name': 'New',
+        },
+    })
+    await form.updates.write('groups', 'add', {}, { edit: { name: 'teams' } })
+    const [team] = form.values().teams as string[]
+    const members = `teams.${team}.members`
+    assert.deepEqual(form.values(), { teams: [team], [members]: [] })
+    await form.updates.write(
+        `groups.${team}.people`,
+        'add',
+        {},
+        { edit: { name: members } },
+    )
+    const [member] = form.values()[members] as string[]
+    assert.equal(form.values()[`${members}.${member}.name`], 'New')
+    form.set(`${members}.${member}.name`, 'Ada')
+    const duplicate = () =>
+        form.updates.write(
+            'groups',
+            'duplicate',
+            { item: team },
+            { edit: { name: 'teams', copy: team } },
+        )
+    await duplicate()
+    await duplicate()
+    const [, copy] = form.values().teams as string[]
+    assert.deepEqual(form.values().teams, [team, copy])
+    assert.deepEqual(form.values()[`teams.${copy}.members`], [member])
+    assert.equal(form.values()[`teams.${copy}.members.${member}.name`], 'Ada')
+    assert.equal(form.renders.length, 3)
+    assert.equal(form.requests.length, 0)
+    form.set(`teams.${copy}.members.${member}.name`, 'Grace')
+    form.set(`teams.${copy}.members.${member}.name`, 'Ada')
+
+    const removal = form.updates.write(
+        'groups',
+        'delete',
+        { item: team },
+        { edit: { name: 'teams', remove: team } },
+    )
+    const submit = form.updates.submit()
+    await removal
+    await tick()
+    assert.deepEqual(form.requests[0].request, {
+        method: 'submit',
+        updated: ['teams'],
+        old: { teams: [] },
+        state: {
+            teams: [copy],
+            [`teams.${copy}.members`]: [member],
+            [`teams.${copy}.members.${member}.name`]: 'Ada',
+        },
+    })
+    form.requests[0].resolve({ result: null })
+    await submit
+})
+
+test('`FormUpdates.write()` refreshes a preview inside an unrelated row and skips undone edits to new fields', async () => {
+    const list = { type: 'list', key: 'people', props: { name: 'people' } }
+    const groups = (item: string, items: string[]) => ({
+        type: 'list',
+        key: 'groups',
+        props: { name: 'groups' },
+        schema: [
+            {
+                type: 'row',
+                key: `groups.${item}`,
+                props: { item },
+                schema: [
+                    {
+                        type: 'preview',
+                        key: `groups.${item}.preview`,
+                        itemsFrom: 'people',
+                        props: {},
+                        schema: items.map((preview) => ({
+                            type: 'display',
+                            key: `groups.${item}.preview.${preview}`,
+                            props: {},
+                        })),
+                    },
+                ],
+            },
+        ],
+    })
+    // Custom props don't make a layout a collection or preview.
+    const layout = (child: SchemaComponent) => ({
+        type: 'layout',
+        key: 'directory',
+        props: { name: 'people', itemsFrom: 'people' },
+        schema: [child],
+    })
+    const form = harness(
+        { people: [], groups: ['one'] },
+        [list, layout(groups('one', []))],
+        {
+            limit: 10,
+            fields: {
+                people: { limit: 5, mode: 'create' },
+                groups: { limit: 5, mode: 'create' },
+            },
+            schema: [
+                {
+                    ...list,
+                    schema: [
+                        {
+                            type: 'row',
+                            key: 'people.__fi__',
+                            props: { item: '__fi__' },
+                        },
+                    ],
+                },
+                layout(groups('__fi__', ['preview'])),
+            ],
+            state: {
+                'people.__fi__.name': 'New',
+                'people.__fi__.role': 'Member',
+            },
+        },
+    )
+    await form.updates.write('people', 'add', {}, { edit: { name: 'people' } })
+    const [person] = form.values().people as string[]
+    assert.equal(
+        form.renders[0][1].schema?.[0].schema?.[0].schema?.[0].schema?.length,
+        1,
+    )
+    const name = `people.${person}.name`
+    const role = `people.${person}.role`
+    form.set(name, 'Ada')
+    form.set(role, 'Lead')
+    form.set(role, 'Member')
+    assert.deepEqual(await form.nextUpdated(), ['people', name])
+    assert.deepEqual(form.requests[0].request.old, { people: [], [name]: null })
+    form.set(name, 'New')
+    assert.deepEqual(await form.nextUpdated(), [name])
+    await form.updates.write(
+        'people',
+        'delete',
+        { item: person },
+        { edit: { name: 'people', remove: person } },
+    )
+    assert.deepEqual(form.renders.at(-1)![1], layout(groups('one', [])))
+})
+
+test('`FormUpdates.write()` moves and removes existing rows without defaults and queues a server add', async () => {
+    const row = (item: string) => ({ type: 'row', props: { item } })
+    const other = {
+        type: 'custom',
+        key: 'other',
+        props: { name: 'members' },
+        schema: [row('a'), row('b'), row('summary')],
+    }
+    const list = {
+        key: 'team',
+        type: 'list',
+        props: { name: 'members' },
+        schema: [row('a'), row('b')],
+    }
+    const form = harness({ members: ['a', 'b'] }, [list, other], {
+        limit: 10,
+        fields: { members: { limit: 5, mode: 'existing' } },
+    })
+    const items = ['b', 'a']
+    await form.updates.write(
+        'team',
+        'reorder',
+        { items },
+        { edit: { name: 'members', order: items } },
+    )
+    assert.deepEqual(form.renders[0], [
+        { ...list, schema: [row('b'), row('a')] },
+        other,
+    ])
+    await form.updates.write(
+        'team',
+        'delete',
+        { item: 'a' },
+        { edit: { name: 'members', remove: 'a' } },
+    )
+    assert.deepEqual(form.renders[1], [{ ...list, schema: [row('b')] }, other])
+    const add = form.updates.write(
+        'team',
+        'add',
+        {},
+        { edit: { name: 'members' } },
+    )
+    await tick()
+    assert.deepEqual(form.requests[0].request, {
+        component: 'team',
+        method: 'add',
+        arguments: {},
+        state: { members: ['b'] },
+        updated: ['members'],
+        old: { members: ['a', 'b'] },
+    })
+    const queued = form.updates.write(
+        'team',
+        'delete',
+        { item: 'b' },
+        { edit: { name: 'members', remove: 'b' } },
+    )
+    form.requests[0].resolve({ result: null, state: { members: ['other'] } })
+    await add
+    await assert.rejects(queued, /list changed/)
+    assert.deepEqual(form.values().members, ['other'])
+})
+
 test('`FormUpdates.write()` cancels queued item changes when a partial update replaces the record, including nested additions', async () => {
     const form = harness(
         { members: ['a'], 'members.a.id': 7, 'members.a.links': [] },
@@ -872,6 +1182,103 @@ test('`FormUpdates.write()` cancels queued item changes when a partial update re
     await tick()
     assert.equal(form.requests.length, 1)
     await Promise.all(cancelled)
+})
+
+test('`FormUpdates.write()` cancels an owned write without merging its response or failing the surviving form', async () => {
+    for (const phase of ['queued', 'in flight', 'response ready']) {
+        const form = harness({ title: 'Draft' })
+        const owner = new AbortController()
+        const ahead =
+            phase === 'queued' ? form.updates.write('other', 'save', {}) : null
+        const write = form.updates.write(
+            'editor',
+            'surface',
+            {},
+            { signal: owner.signal },
+        )
+        const cancelled = assert.rejects(write, { name: 'AbortError' })
+        await tick()
+
+        if (phase === 'response ready') {
+            form.requests[0].resolve({
+                result: null,
+                state: { title: 'Stale' },
+                nodes: {},
+            })
+        }
+
+        owner.abort()
+        if (ahead) {
+            form.requests[0].resolve({ result: null })
+            await ahead
+        }
+        await cancelled
+
+        assert.equal(form.requests.length, 1, phase)
+        assert.deepEqual(form.values(), { title: 'Draft' }, phase)
+        assert.deepEqual(form.renders, [], phase)
+        assert.deepEqual(form.reports, ahead ? ['succeeded'] : [], phase)
+
+        const next = form.updates.write('other', 'save', {})
+        await tick()
+        form.requests[1].resolve({ result: null, state: { title: 'Current' } })
+        await next
+        assert.equal(form.values().title, 'Current', phase)
+    }
+})
+
+test('`FormUpdates.write()` checks availability before starting without dropping a completed write', async () => {
+    const form = harness({ title: 'Original' })
+    let available = true
+    const run = () =>
+        form.updates.write('editor', 'apply', {}, { canStart: () => available })
+    const writing = run()
+    await tick()
+    const refused = assert.rejects(run(), /action changed/)
+    available = false
+    form.requests[0].resolve({ result: null, state: { title: 'Accepted' } })
+    await writing
+    await refused
+    assert.equal(form.values().title, 'Accepted')
+    assert.equal(form.requests.length, 1)
+})
+
+test('`FormUpdates.write()` ignores a response whose record owner changed before React disposed its control', async () => {
+    const form = harness({ _record: 1, title: 'Original' })
+    const write = form.updates.write(
+        'editor',
+        'apply',
+        {},
+        { isCurrent: (values) => values._record === 1 },
+    )
+    const cancelled = assert.rejects(write, { name: 'AbortError' })
+    await tick()
+    form.set('_record', 2)
+    form.requests[0].resolve({
+        result: null,
+        state: { title: 'Stale' },
+        nodes: {},
+    })
+    await cancelled
+    assert.equal(form.values().title, 'Original')
+    assert.deepEqual(form.renders, [])
+    assert.deepEqual(form.reports, [])
+})
+
+test('`FormUpdates.write()` skips an action queued before a successful form reset', async () => {
+    const form = harness({ title: 'Draft' })
+    const submit = form.updates.submit()
+    const write = form.updates.write('editor', 'apply', {})
+    const cancelled = assert.rejects(write, { name: 'AbortError' })
+    await tick()
+    form.requests[0].resolve({
+        result: null,
+        submitted: { state: { title: 'Reloaded' }, schema: [] },
+    })
+    await submit
+    await cancelled
+    assert.equal(form.requests.length, 1)
+    assert.equal(form.values().title, 'Reloaded')
 })
 
 test("`FormUpdates.write()` drops the values of a repeater's deleted items, so they aren't sent again", async () => {
@@ -952,6 +1359,58 @@ test('`FormUpdates.write()` drops the pending changes when the server refuses th
     form.requests[1].resolve({ result: null })
     await next
 })
+
+for (const status of [413, 422]) {
+    test(`a local draft rejected with ${status} still sends its hooks after the user reduces the batch`, async () => {
+        const list = {
+            type: 'list',
+            key: 'people',
+            props: { name: 'people' },
+            schema: [
+                {
+                    type: 'row',
+                    key: 'people.__fi__',
+                    props: { item: '__fi__' },
+                },
+            ],
+        }
+        const form = harness({ people: [] }, [{ ...list, schema: [] }], {
+            limit: 100,
+            fields: { people: { limit: 100, mode: 'create' } },
+            schema: [list],
+            state: { 'people.__fi__.name': '' },
+        })
+        for (let index = 0; index < 100; index++) {
+            await form.updates.write(
+                'people',
+                'add',
+                {},
+                { edit: { name: 'people' } },
+            )
+            const item = (form.values().people as string[])[index]
+            form.set(`people.${item}.name`, `Person ${index}`)
+        }
+        const submit = form.updates.submit()
+        await tick()
+        const { updated } = form.requests[0].request
+        assert.equal(updated.length, 101)
+        form.requests[0].reject(
+            new MethodError('Too many fields changed at once.', status),
+        )
+        await assert.rejects(submit)
+        const item = (form.values().people as string[])[99]
+        await form.updates.write(
+            'people',
+            'delete',
+            { item },
+            { edit: { name: 'people', remove: item } },
+        )
+        assert.deepEqual(await form.nextUpdated(), [
+            ...updated.slice(0, 99),
+            'people',
+        ])
+    })
+}
 
 test('a live update queued behind a failed submit leaves the error and later edits for the next request', async () => {
     const form = harness({ title: 'a', notes: '' })

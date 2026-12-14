@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::Context;
 use filament::expression::{state, value};
 use filament::forms::{Repeater, TextInput};
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -170,7 +170,7 @@ async fn hundreds_of_new_items_restore_protected_defaults_with_a_bounded_schema_
                     .into_iter()
                     .map(|name| {
                         Repeater::new(name)
-                            .max_items(250)
+                            .item_limit(250)
                             .schema([
                                 TextInput::new("role")
                                     .default("member")

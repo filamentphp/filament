@@ -1,5 +1,5 @@
 {
-    "description": "Adding or duplicating an item when the form's fields already hold the form's `max_items` together, though the repeater holds more by itself, changes nothing: the repeater renders again with its items, and no state comes back.",
+    "description": "Adding or duplicating an item when the form's fields already hold the form's `item_limit` together, though the repeater holds more by itself, changes nothing: the repeater renders again with its items, and no state comes back.",
     "steps": [
         {
             "request": {

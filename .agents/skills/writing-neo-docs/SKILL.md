@@ -29,7 +29,8 @@ Write user-facing documentation so it stands alone, without Classic or Livewire 
 - Set `expressions="browser"` when the browser follows the expression, `"server"` when only the server evaluates it, or `"none"` when expressions are unsupported. The component always describes contextual callbacks: verify each method's actual inputs before using it, preserving PHP utility injection versus typed Rust/Go context. Describe fixed-only or expression-only inputs directly.
 - Keep method-specific restrictions beside the method. Keep expression guides focused on capabilities, evaluation boundaries and examples, without inventories of supported settings. Shared explanatory copy belongs in the site's renderer component, not generated comment blocks or repeated prose.
 - PHP callbacks request only the native injections they use; name a `Context` argument `$context`. Name the callback argument `context` in Rust and `ctx` in Go.
-- Go examples are top-level expressions or declarations (the checker wraps statements in `var _ = ...`). A Go type that implements an interface asserts it, such as `var _ filament.Field = (*Rating)(nil)`.
+- Import each component from its feature family, for example `Filament\Schemas\Components\Section`, `filament::schemas::Section` or `schemas.NewSection()` from `github.com/filamentphp/filament-laravel-go/schemas`. Import `Schema` itself from the root.
+- Go examples include their own imports and use top-level expressions or declarations (the checker wraps expressions in `var _ = ...`). A Go type that implements an interface asserts it, such as `var _ filament.Field = (*Rating)(nil)`.
 - UI examples use only the package's public entry points (`@filament-hq/ui/pages`, `/react`, `/theme.css`, `/components.css`), and custom fields keep `aria-invalid` and `aria-describedby` on the focusable input.
 
 ## Checking

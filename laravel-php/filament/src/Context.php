@@ -5,10 +5,13 @@ namespace Filament;
 use ArrayObject;
 use Closure;
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Item;
+use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Forms\State;
-use Filament\Schema\Components\Component;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\ResolvedComponent;
+use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
@@ -18,23 +21,38 @@ use LogicException;
 use ReflectionAttribute;
 use ReflectionFunction;
 use ReflectionParameter;
+use stdClass;
 use WeakMap;
 
+/** @phpstan-type EntryScope array{fromState: bool, path: string, inlineLabel: bool} */
 class Context
 {
     /**
-     * @var ArrayObject<string, array{identity: object, type: class-string, passive: bool, parent: ?SubjectScope, parentRevision: int, parentResolution: int, container: string, state: array<array-key, mixed>, scope: SubjectScope}>
+     * @var ArrayObject<string, array{identity: object, type: class-string | null, passive: bool, parent: ?SubjectScope, parentRevision: int, parentResolution: int, container: string, state: array<array-key, mixed>, scope: SubjectScope}>
      *
      * @internal
      */
     public ArrayObject $subjects;
 
+    /** @internal */
+    public ?stdClass $wireRequest = null;
+
     protected ?SubjectScope $subject = null;
+
+    protected bool $isItemTemplate = false;
+
+    protected ?ResolvedComponent $resolvedComponent = null;
+
+    /** @var EntryScope | null */
+    protected ?array $entryScope = null;
 
     /** @var array<string, SubjectScope | null> */
     protected array $itemSubjects = [];
 
-    /** @var WeakMap<SubjectScope, object> | null */
+    /** @var array<string, EntryScope> */
+    protected array $itemEntryScopes = [];
+
+    /** @var WeakMap<SubjectScope, object | array<array-key, mixed>> | null */
     protected ?WeakMap $subjectReplacements = null;
 
     /** @var WeakMap<Closure, list<ReflectionParameter>> | null */
@@ -43,12 +61,112 @@ class Context
     /** @var Closure(string): mixed | null */
     protected ?Closure $expressionValues = null;
 
+    protected ?Tree $entryFields = null;
+
+    /** @internal */
+    public bool $isSubmitting = false;
+
+    /** @var Closure(string): Upload | null */
+    protected ?Closure $resolveUpload = null;
+
     /** @var array<string, array<string, mixed>> */
     protected array $expressions = [];
 
+    /** @var array<string, mixed> */
+    protected array $arguments = [];
+
+    /** @var array<array-key, mixed> | null */
+    protected ?array $parentData = null;
+
+    /** @var list<array<array-key, mixed>> */
+    protected array $ancestorDrafts = [];
+
+    /** @var list<string> */
+    protected array $surfacePath = [];
+
+    /**
+     * @internal
+     *
+     * @param  array<array-key, mixed>  $data
+     */
+    public function withParentData(array $data): static
+    {
+        $context = clone $this;
+        $context->parentData = $data;
+
+        return $context;
+    }
+
+    /** @return array<array-key, mixed> | null */
+    public function getParentData(): ?array
+    {
+        return $this->parentData;
+    }
+
+    /** @return list<array<array-key, mixed>> Outermost first, excluding the current draft. */
+    public function getAncestorDrafts(): array
+    {
+        return $this->ancestorDrafts;
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     *
+     * @internal
+     */
+    public function withArguments(array $arguments, bool $merge = false): static
+    {
+        $context = clone $this;
+        $context->arguments = $merge ? array_replace($this->arguments, $arguments) : $arguments;
+
+        return $context;
+    }
+
+    /** @internal */
+    public function forSurface(?string $name = null): static
+    {
+        $context = app(static::class, ['request' => $this->request])->withArguments($this->arguments);
+        $context->ancestorDrafts = [...$this->ancestorDrafts, $this->state->all()];
+
+        if ($name !== null) {
+            $context->surfacePath = [...$this->getComponentDefinitionPath(), $name];
+        }
+
+        $arguments = $this->wireRequest->arguments ?? null;
+
+        if ($arguments instanceof stdClass && ($arguments->request ?? null) instanceof stdClass) {
+            $context->wireRequest = $arguments->request;
+        }
+
+        return $context;
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<string>
+     */
+    public function getComponentDefinitionPath(): array
+    {
+        $entry = $this->resolvedComponent;
+
+        if ($entry === null) {
+            return $this->surfacePath;
+        }
+
+        // Keep the form root and named owners, but never partition a definition by browser item keys.
+        $key = ($entry->ancestors[0] ?? $entry)->parentKey;
+
+        foreach ([...$entry->ancestors, $entry] as $part) {
+            $key = trim($key . '.' . ($part->component instanceof Item ? '*' : $part->component->getKey()), '.');
+        }
+
+        return [...$this->surfacePath, $key];
+    }
+
     public function __construct(
         public Request $request,
-        public State $state = new State,
+        public FormState $state = new FormState,
         protected string $container = '',
         protected mixed $previous = null,
     ) {
@@ -58,6 +176,97 @@ class Context
     public function getContainer(): string
     {
         return $this->container;
+    }
+
+    /** @internal */
+    public function withResolvedComponent(ResolvedComponent $component): static
+    {
+        $context = clone $this;
+        $context->resolvedComponent = $component;
+
+        return $context;
+    }
+
+    /** @internal */
+    public function withFormUploads(Tree $tree, FormState $state): static
+    {
+        $context = clone $this;
+        $context->resolveUpload = function (string $key) use ($tree, $state): Upload {
+            $entry = $tree->find($key) ?? abort(404);
+
+            return $entry->context($this, $state)->upload();
+        };
+
+        return $context;
+    }
+
+    public function upload(?string $key = null): Upload
+    {
+        if ($key !== null && $this->resolveUpload !== null) {
+            return ($this->resolveUpload)($key);
+        }
+
+        $entry = $this->resolvedComponent;
+
+        if ($key !== null || $entry === null || ($upload = $entry->component->getUpload()) === null) {
+            abort(404);
+        }
+
+        return $upload->bind($this, $entry);
+    }
+
+    /**
+     * @internal
+     *
+     * @return EntryScope | null
+     */
+    public function getEntryScope(): ?array
+    {
+        return $this->entryScope;
+    }
+
+    /**
+     * @internal
+     *
+     * @param  EntryScope | null  $scope
+     */
+    public function withEntryScope(?array $scope): static
+    {
+        if ($scope === null && $this->entryScope === null) {
+            return $this;
+        }
+
+        $context = clone $this;
+        $context->entryScope = $scope;
+
+        return $context;
+    }
+
+    /** @internal */
+    public function forComponent(Component $component): Context
+    {
+        $entries = $this->resolvedComponent === null ? [] : [...$this->resolvedComponent->ancestors, $this->resolvedComponent];
+        $entry = array_find(array_reverse($entries), static fn (ResolvedComponent $entry): bool => $entry->component === $component);
+
+        if ($entry === null) {
+            throw new LogicException('The component does not own this context.');
+        }
+
+        return $entry->context($this, $this->state, writing: true);
+    }
+
+    /** @internal */
+    public function withSubjectPath(string $path): static
+    {
+        if (($this->entryScope['path'] ?? '') === $path) {
+            return $this;
+        }
+
+        return $this->withEntryScope([
+            'path' => $path,
+            'fromState' => $this->entryScope['fromState'] ?? false,
+            'inlineLabel' => $this->entryScope['inlineLabel'] ?? false,
+        ]);
     }
 
     protected ?string $itemKey = null;
@@ -70,6 +279,20 @@ class Context
         $context = clone $this;
         $context->itemKey = $key;
         $context->itemIndex = $index;
+
+        return $context;
+    }
+
+    /** @internal */
+    public function withoutItem(): static
+    {
+        if ($this->itemKey === null) {
+            return $this;
+        }
+
+        $context = clone $this;
+        $context->itemKey = null;
+        $context->itemIndex = null;
 
         return $context;
     }
@@ -94,9 +317,9 @@ class Context
      * @template TSubject of object
      *
      * @param  class-string<TSubject> | null  $subjectType
-     * @return ($subjectType is null ? object : TSubject) | null
+     * @return ($subjectType is null ? object | array<array-key, mixed> : TSubject) | null
      */
-    public function getSubject(?string $subjectType = null): ?object
+    public function getSubject(?string $subjectType = null): object | array | null
     {
         if ($this->subject === null) {
             return null;
@@ -109,19 +332,25 @@ class Context
         return $this->subjectReplacements[$this->subject] ?? $this->subject->instance;
     }
 
-    /** @param class-string | null $subjectType */
-    public function getParentSubject(?string $subjectType = null): ?object
+    /**
+     * @template TSubject of object
+     *
+     * @param  class-string<TSubject> | null  $subjectType
+     * @return ($subjectType is null ? object | array<array-key, mixed> : TSubject) | null
+     */
+    public function getParentSubject(?string $subjectType = null): object | array | null
     {
         return $this->withSubjectScope($this->subject?->parent)->getSubject($subjectType);
     }
 
-    public function replaceSubject(object $subject): void
+    /** @param array<array-key, mixed> | object $subject */
+    public function replaceSubject(object | array $subject): void
     {
         if ($this->subjectReplacements === null || $this->subject === null) {
             throw new LogicException('Subjects may only be replaced by submit handlers and writing methods with a subject.');
         }
 
-        if (! $subject instanceof $this->subject->type) {
+        if ($this->subject->type === null ? ! is_array($subject) : ! $subject instanceof $this->subject->type) {
             throw new LogicException('A replacement subject must match the configured subject type.');
         }
         $this->subjectReplacements[$this->subject] = $subject;
@@ -138,6 +367,15 @@ class Context
     {
         $context = clone $this;
         $context->subject = $scope;
+
+        return $context;
+    }
+
+    /** @internal */
+    public function forItemTemplate(): static
+    {
+        $context = $this->withSubjectScope(null);
+        $context->isItemTemplate = true;
 
         return $context;
     }
@@ -173,7 +411,7 @@ class Context
 
     public function get(string $path): mixed
     {
-        return $this->state->get(State::relative($this->container, $path));
+        return $this->state->get(FormState::relative($this->container, $path));
     }
 
     public function getString(string $path): string
@@ -185,7 +423,7 @@ class Context
 
     public function set(string $path, mixed $value): void
     {
-        $this->state->set(State::relative($this->container, $path), $value);
+        $this->state->set(FormState::relative($this->container, $path), $value);
     }
 
     public function old(): mixed
@@ -211,6 +449,10 @@ class Context
             return $value;
         }
 
+        if ($this->isItemTemplate) {
+            throw new LogicException('Item templates cannot evaluate callbacks.');
+        }
+
         static::$callbackParameters ??= new WeakMap;
         $reflectedParameters = static::$callbackParameters[$value] ??= new ReflectionFunction($value)->getParameters();
 
@@ -223,15 +465,16 @@ class Context
         $named = [
             'context' => $this,
             'request' => $this->request,
-            'state' => $this->state,
+            'formState' => $this->state,
             'old' => $this->old(),
             'subjectType' => $this->getSubjectType(),
             'subject' => $this->getSubject(),
             'parentSubject' => $this->getParentSubject(),
+            'arguments' => $this->arguments,
         ];
         $objects = [$this, $this->request, $this->state];
 
-        if (($subject = $this->getSubject()) !== null) {
+        if (is_object($subject = $this->getSubject())) {
             $objects[] = $subject;
         }
 
@@ -240,7 +483,7 @@ class Context
             $objects[] = $component;
 
             if ($component instanceof Field) {
-                $named['value'] = $this->get($component->getName());
+                $named['state'] = $this->get($component->getName());
             }
         }
 
@@ -343,18 +586,51 @@ class Context
         return $this->expressions;
     }
 
+    /** @internal */
+    public function hasEntryField(string $path): bool
+    {
+        return $this->entryFields?->hasEntryField(FormState::relative($this->container, $path)) ?? false;
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<string>
+     */
+    public function getEntryItemKeys(string $path): array
+    {
+        return $this->entryFields?->getEntryItemKeys($this->withoutItem(), FormState::relative($this->container, $path)) ?? [];
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<string, mixed> | null  $expression
+     */
+    public function setEntryStateExpression(?array $expression): void
+    {
+        if ($expression === null) {
+            unset($this->expressions['state']);
+
+            return;
+        }
+
+        $this->expressions['state'] = $expression;
+    }
+
     public function getExpressionValue(string $path): mixed
     {
-        $path = State::relative($this->container, $path);
+        $path = FormState::relative($this->container, $path);
 
         return $this->expressionValues === null ? $this->state->get($path) : ($this->expressionValues)($path);
     }
 
     /** @param Closure(string): mixed | null $values */
-    public function withExpressionValues(?Closure $values): static
+    public function withExpressionValues(?Closure $values, ?Tree $entryFields = null): static
     {
         $context = clone $this;
         $context->expressionValues = $values;
+        $context->entryFields = $entryFields;
 
         return $context;
     }
@@ -362,9 +638,10 @@ class Context
     /** The same request with its own copy of the state, for a component in the container at `$container`, relative to this one. */
     public function inside(string $container): static
     {
-        $container = State::relative($this->container, $container);
-        $context = $this->at(clone $this->state, $container)
-            ->withSubjectScope($this->itemSubjects[$container] ?? $this->subject);
+        $container = FormState::relative($this->container, $container);
+        $context = $this->at(clone $this->state, $container);
+        $context->subject = array_key_exists($container, $this->itemSubjects) ? $this->itemSubjects[$container] : $this->subject;
+        $context->entryScope = $this->itemEntryScopes[$container] ?? $this->entryScope;
         $context->subjectReplacements = null;
 
         return $context;
@@ -372,18 +649,20 @@ class Context
 
     /**
      * @param  array<string, SubjectScope | null>  $subjects
+     * @param  array<string, EntryScope>  $entryScopes
      *
      * @internal
      */
-    public function withItemSubjects(array $subjects): static
+    public function withItemScopes(array $subjects, array $entryScopes): static
     {
         $context = clone $this;
         $context->itemSubjects = $subjects;
+        $context->itemEntryScopes = $entryScopes;
 
         return $context;
     }
 
-    public function at(State $state, string $container = '', mixed $old = null): static
+    public function at(FormState $state, string $container = '', mixed $old = null): static
     {
         $context = clone $this;
         $context->state = $state;

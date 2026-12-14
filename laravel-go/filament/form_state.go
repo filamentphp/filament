@@ -2,6 +2,7 @@ package filament
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -117,7 +118,7 @@ func (s *FormState) sameValues(other *FormState) bool {
 
 // decode copies the values into dst, such as a pointer to a struct with a
 // json-tagged field for each one, and a nested struct for each state path
-// that nests, for [Form.SubmitUsing]. Like a method's arguments, the values must
+// that nests, for [FormBase.SubmitUsing]. Like a method's arguments, the values must
 // hold every field of dst that isn't optional, with a value that fits it, as
 // serde requires a Laravel Rust submit handler's.
 func (s *FormState) decode(dst any) error {
@@ -142,16 +143,39 @@ func (s *FormState) decode(dst any) error {
 	return nil
 }
 
-// Items is a [Repeater]'s value in a [FormState]: its items in the order the
+// Items is a collection field's value in a [FormState]: its items in the order the
 // user arranged them, each with its key and its fields' values. State paths
 // go through an item by its key, such as `members.k3f9.name`. It encodes to a
 // JSON object keyed by item, in order.
 type Items []Item
 
-// Item is one item of a [Repeater]: its key, and its fields' values by name.
+// Item is one item of a collection: its key, and its fields' values by name.
 type Item struct {
 	Key    string
 	Values map[string]any
+}
+
+// Clone copies an item's values under a new key without sharing nested state.
+func (i Item) Clone(key string) Item {
+	values, _ := cloneValue(i.Values).(map[string]any)
+
+	return Item{Key: key, Values: values}
+}
+
+// NewKey returns a random key not used by any existing item.
+func (i Items) NewKey() string {
+	const digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+	for {
+		key := []byte(rand.Text()[:8])
+		for index, character := range key {
+			key[index] = digits[int(character)%len(digits)]
+		}
+
+		if !slices.ContainsFunc(i, func(item Item) bool { return item.Key == string(key) }) {
+			return string(key)
+		}
+	}
 }
 
 // MarshalJSON encodes the items as an object keyed by item, in order.
@@ -315,8 +339,14 @@ func setIn(container any, segments []string, value any) any {
 // `../` leaves one level. A level is one name, state path, key or item key,
 // even when it holds a `.`.
 func relative(levels, root []string, path string) string {
+	container, name := relativeScope(levels, root, path)
+
+	return join(strings.Join(container, "."), name)
+}
+
+func relativeScope(levels, root []string, path string) ([]string, string) {
 	if absolute, ok := strings.CutPrefix(path, "/"); ok {
-		return join(strings.Join(root, "."), absolute)
+		return root, absolute
 	}
 
 	depth := len(levels)
@@ -331,7 +361,7 @@ func relative(levels, root []string, path string) string {
 		depth = max(depth-1, 0)
 	}
 
-	return join(strings.Join(levels[:depth], "."), path)
+	return levels[:depth], path
 }
 
 // join returns parent and child joined with a `.`, or child alone without a
@@ -342,4 +372,31 @@ func join(parent, child string) string {
 	}
 
 	return parent + "." + child
+}
+
+// validItemKey reports whether key can key a repeater's item: it can't hold
+// a `.`, which would nest the item's state path.
+func validItemKey(key string) bool {
+	if key == "" || len(key) > 64 {
+		return false
+	}
+
+	return !strings.ContainsFunc(key, func(character rune) bool {
+		return (character < 'a' || character > 'z') && (character < 'A' || character > 'Z') &&
+			(character < '0' || character > '9') && character != '-' && character != '_'
+	})
+}
+
+// browserItems returns the skeleton of the items whose keys are in value,
+// which their fields fill.
+func browserItems(value any) any {
+	seen := map[string]bool{}
+	keys := slices.DeleteFunc(itemKeys(value), func(key string) bool {
+		repeated := seen[key]
+		seen[key] = true
+
+		return repeated || !validItemKey(key)
+	})
+
+	return skeleton(keys)
 }

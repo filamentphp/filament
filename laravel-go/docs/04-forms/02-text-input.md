@@ -7,9 +7,9 @@ title: Text input
 The text input allows you to interact with a string:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("name")
+forms.NewTextInput("name")
 ```
 
 An empty text input submits `null`, not an empty string. Use a pointer for optional text in your submit handler's input type:
@@ -23,12 +23,12 @@ type settings struct {
 
 ## Setting the input type
 
-Use `InputType()` with `filament.InputTypeText` (the default), `InputTypeEmail`, `InputTypePassword`, `InputTypeTel`, `InputTypeURL`, `InputTypeNumeric` or `InputTypeInteger`. The type controls how the browser presents the input; email, phone and URL types also validate the value. `Email()`, `Password()`, `Tel()` and `URL()` are shortcuts, and [numbers](#accepting-numbers) have their own:
+Use `InputType()` with `forms.InputTypeText` (the default), `forms.InputTypeEmail`, `forms.InputTypePassword`, `forms.InputTypeTel`, `forms.InputTypeURL`, `forms.InputTypeNumeric` or `forms.InputTypeInteger`. The type controls how the browser presents the input; email, phone and URL types also validate the value. `Email()`, `Password()`, `Tel()` and `URL()` are shortcuts, and [numbers](#accepting-numbers) have their own:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("support_email").
+forms.NewTextInput("support_email").
 	Email()
 ```
 
@@ -41,12 +41,15 @@ Switching between text and numbers converts the existing value. Invalid decimal 
 For example, choose a type from another field's value:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewTextInput("contact").
-	InputType(filament.Switch(filament.State("contact_method"), filament.InputTypeText,
-		filament.Case("email", filament.InputTypeEmail),
-		filament.Case("phone", filament.InputTypeTel),
+forms.NewTextInput("contact").
+	InputType(filament.Switch(filament.State("contact_method"), forms.InputTypeText,
+		filament.Case("email", forms.InputTypeEmail),
+		filament.Case("phone", forms.InputTypeTel),
 	))
 ```
 
@@ -55,9 +58,9 @@ filament.NewTextInput("contact").
 You may hide what the user types, for a password, using the `Password()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("password").
+forms.NewTextInput("password").
 	Password()
 ```
 
@@ -69,9 +72,9 @@ filament.NewTextInput("password").
 You may add a button that reveals and hides what the user types, so they can check a long password, using the `Revealable()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("password").
+forms.NewTextInput("password").
 	Password().
 	Revealable(true)
 ```
@@ -88,9 +91,9 @@ The button shows only while the input's type is a password, and it's disabled wh
 You may accept only numbers using the `Numeric()` method, or only whole numbers using the `Integer()` method. The input then holds a number instead of text, with buttons that step it up and down, and the up and down arrow keys step it too:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("quantity").
+forms.NewTextInput("quantity").
 	Integer().
 	MinValue(1).
 	MaxValue(100)
@@ -117,9 +120,9 @@ The browser holds the value as a JavaScript number. Filament rejects a numeric v
 You may set the lowest and highest number the input accepts using the `MinValue()` and `MaxValue()` methods. The step buttons stop at them, a typed number outside them moves to the nearest one when the user leaves the input, and Filament validates them when the form submits:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("discount").
+forms.NewTextInput("discount").
 	Numeric().
 	MinValue(0).
 	MaxValue(100)
@@ -134,9 +137,9 @@ A callback returns a `*float64`, or `nil` for no limit.
 The input steps by `1` until you set another step using the `Step()` method. The value must land on a step, counted from `MinValue()`, or from 0 without one, so a numeric input accepts only whole numbers until you set a smaller step, such as `0.01` for an amount of money:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("price").
+forms.NewTextInput("price").
 	Numeric().
 	MinValue(0).
 	Step(0.01)
@@ -151,9 +154,9 @@ A typed number snaps to the nearest step when the user leaves the input. A step 
 Use `Copyable(true)` to show a copy button. Copying requires a secure context, such as HTTPS, a user gesture and browser Clipboard API support. Enable it only for values the user may copy. The button copies the displayed text, including unsaved edits, without the prefix or suffix. Disabled inputs cannot be copied. Users must first reveal a password using the toggle enabled by `Revealable(true)`.
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("reference").
+forms.NewTextInput("reference").
 	Copyable(true).
 	CopyMessage("Reference copied").
 	CopyMessageDuration(3000)
@@ -170,9 +173,9 @@ Each setter replaces only its own setting. For example, `Copyable(false)` disabl
 You may set the value the input starts with when the form has none, using the `Default()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("site_name").
+forms.NewTextInput("site_name").
 	Default("My site")
 ```
 
@@ -187,9 +190,9 @@ It reads the fields before this one as already filled.
 You may set the text shown in the empty input using the `Placeholder()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("site_name").
+forms.NewTextInput("site_name").
 	Placeholder("Acme Inc.")
 ```
 
@@ -198,9 +201,12 @@ filament.NewTextInput("site_name").
 An empty text shows no placeholder:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewTextInput("city").
+forms.NewTextInput("city").
 	Placeholder(filament.Switch(filament.State("country"), "",
 		filament.Case("gb", "London"),
 		filament.Case("fr", "Paris"),
@@ -212,9 +218,9 @@ filament.NewTextInput("city").
 You may place text before and after the input using the `Prefix()` and `Suffix()` methods:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("domain").
+forms.NewTextInput("domain").
 	Prefix("https://").
 	Suffix(".com")
 ```
@@ -224,9 +230,12 @@ filament.NewTextInput("domain").
 For example, choose a unit from another field's value. An empty text shows no affix:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewTextInput("weight").
+forms.NewTextInput("weight").
 	Suffix(filament.When(filament.State("unit").Is("lb"), "lb", "kg"))
 ```
 
@@ -235,9 +244,9 @@ filament.NewTextInput("weight").
 You may limit the value to a number of characters using the `MaxLength()` method. The input stops the user typing more, and Filament validates the length when the form submits:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("site_name").
+forms.NewTextInput("site_name").
 	MaxLength(255)
 ```
 
@@ -248,9 +257,12 @@ Filament counts characters, not bytes, so `"café"` is 4 characters long. Passin
 For example, vary the limit by plan:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewTextInput("headline").
+forms.NewTextInput("headline").
 	MaxLength(filament.When(filament.State("plan").Is("pro"), 255, 60))
 ```
 
@@ -259,9 +271,9 @@ filament.NewTextInput("headline").
 You may suggest values as the user types, such as manufacturers or recently used tags, using the `Datalist()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("manufacturer").
+forms.NewTextInput("manufacturer").
 	Datalist([]string{"BMW", "Ford", "Mercedes-Benz", "Toyota"})
 ```
 

@@ -1,11 +1,11 @@
+use laravel::config::filesystems::Filesystems;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use crate::forms::FormState;
 use crate::panel::MethodRequest;
-use crate::schema::{Node, SchemaLayout};
-use crate::tree::{self, Mode};
-use crate::{Context, Schema};
+use crate::schemas::{Component, Dispatch, Inner, MethodMode, Node, SchemaLayout};
+use crate::tree::{self, Mode, Tree};
+use crate::{Context, Schema, Upload};
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
 #[derive(Clone, Debug)]
@@ -51,25 +51,29 @@ impl Page {
         &self.title
     }
 
-    pub(crate) async fn props(&self, url: &str, context: &Context) -> laravel::Result<PageProps> {
-        let empty = FormState::default();
-        let tree = tree::resolve(
-            &self.schema.components,
+    async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
+        tree::resolve(
+            &self.schema,
             &[],
             &[],
             Mode::Live {
                 context,
-                state: &empty,
+                state: context.state(),
                 discover_hidden_schemas: false,
                 schemas_hidden: false,
             },
         )
-        .await?;
+        .await
+    }
 
+    pub(crate) async fn props(&self, url: &str, context: &Context) -> laravel::Result<PageProps> {
+        let tree = self.tree(context).await?;
         Ok(PageProps {
             title: self.title.clone(),
             methods_url: url.to_owned(),
-            schema: tree.render_all(&tree.roots, context, &empty).await?,
+            schema: tree
+                .render_all(&tree.roots, context, context.state())
+                .await?,
             schema_layout: self.schema.layout.clone(),
         })
     }
@@ -79,8 +83,15 @@ impl Page {
     /// component with methods without a key, and two components with the same absolute key,
     /// which a request or a partial render couldn't tell apart. Components that only a
     /// `schema()` callback returns aren't checked.
-    pub(crate) async fn problems(&self) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema.components, &[], &[], Mode::Static).await?;
+    pub(crate) async fn problems(&self, filesystems: &Filesystems) -> laravel::Result<Vec<String>> {
+        let tree = tree::resolve(&self.schema, &[], &[], Mode::Static).await?;
+        Self::tree_problems(&tree, Some(filesystems)).await
+    }
+
+    pub(crate) async fn tree_problems(
+        tree: &Tree,
+        filesystems: Option<&Filesystems>,
+    ) -> laravel::Result<Vec<String>> {
         let mut problems = Vec::new();
 
         for entry in &tree.entries {
@@ -99,6 +110,25 @@ impl Page {
         }
 
         for entry in &tree.entries {
+            if let Some(upload) = entry.upload_policy() {
+                let Some(filesystems) = filesystems else {
+                    problems.push(": uploads are only supported in the page schema".to_owned());
+                    continue;
+                };
+                if entry.key.is_none() {
+                    problems.push(format!(
+                        ": a \"{}\" component with an upload needs key()",
+                        entry.kind()
+                    ));
+                }
+                for problem in upload.problems(filesystems) {
+                    problems.push(format!(
+                        ", component \"{}\", upload \"{}\": {problem}",
+                        entry.key.as_deref().unwrap_or_default(),
+                        upload.name
+                    ));
+                }
+            }
             if entry.key.is_none() && !entry.methods().is_empty() {
                 problems.push(format!(
                     ": a \"{}\" component has methods, so it needs key(), which addresses them",
@@ -116,84 +146,186 @@ impl Page {
         Ok(problems)
     }
 
-    /// Runs a component's method for `request` and returns the response, or `None` when the
-    /// page has no such component or method, or the component is hidden. A component in a
-    /// form runs with the values the browser sent for it, as [`Form::call`](crate::forms::Form)
-    /// describes. Outside a form, it has no values, and only returns its `result`.
+    // Laravel applies one multipart limit before reading the component key. Reserve its
+    // default 16 MiB for callback schemas whose policies aren't known at registration.
+    pub(crate) fn upload_limit(&self) -> usize {
+        fn maximum(components: &[Component]) -> usize {
+            components
+                .iter()
+                .map(|component| {
+                    let nested = match &*component.0 {
+                        Inner::Form(form) => return maximum(&form.schema.components),
+                        Inner::Node(node) => Some(&node.schema),
+                        Inner::Field(field) => field.item_schema(),
+                    };
+                    let children = nested.map_or(0, |schema| {
+                        schema
+                            .value()
+                            .map_or(16 * 1024 * 1024, |schema| maximum(&schema.components))
+                    });
+                    let slots = match &*component.0 {
+                        Inner::Node(node) => maximum(&node.slots),
+                        _ => 0,
+                    };
+                    component
+                        .upload_policy()
+                        .map_or(0, Upload::byte_limit)
+                        .max(children)
+                        .max(slots)
+                })
+                .max()
+                .unwrap_or_default()
+        }
+        maximum(&self.schema.components)
+    }
+
+    // An explicit form takes precedence over overlapping dotted keys. Otherwise prefer
+    // an exact page component, then the longest matching form prefix.
+    fn target(tree: &Tree, component: &str, form: Option<&str>) -> Option<usize> {
+        let matches = |key: &str| {
+            component
+                .strip_prefix(key)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        };
+        if let Some(key) = form.filter(|key| !key.is_empty()) {
+            return tree
+                .index_of(key)
+                .filter(|index| matches(key) && tree.entries[*index].form().is_some());
+        }
+        tree.index_of(component).or_else(|| {
+            tree.entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.form().is_some())
+                .filter_map(|(index, entry)| Some((index, entry.key.as_deref()?)))
+                .filter(|(_, key)| matches(key))
+                .max_by_key(|(_, key)| key.len())
+                .map(|(index, _)| index)
+        })
+    }
+
+    pub(crate) async fn upload_context(
+        &self,
+        context: Context,
+        component: &str,
+        form: Option<&str>,
+        input: &Map<String, Value>,
+        writes: bool,
+    ) -> laravel::Result<Context> {
+        let tree = self.tree(&context).await?;
+        let index = Self::target(&tree, component, form).ok_or_else(|| laravel::abort(404))?;
+        let entry = &tree.entries[index];
+        if let Some(form) = entry.form() {
+            let (hidden, disabled) = tree
+                .hidden_disabled(index, &context, context.state())
+                .await?;
+            if hidden {
+                return Err(laravel::abort(404));
+            }
+            let key = entry.key.as_deref().expect("form key");
+            let (bound, state, tree) = form
+                .resolve_request(&context.disabled_around(disabled), key, input)
+                .await?;
+            return tree.upload_context(component, &bound, &state, writes).await;
+        }
+        tree.upload_context(component, &context, context.state(), writes)
+            .await
+    }
+
+    /// Runs a component's method, with protected browser state inside a form.
     pub(crate) async fn call(
         &self,
         context: Context,
         request: MethodRequest,
     ) -> laravel::Result<Option<Value>> {
-        let empty = FormState::default();
-        let tree = tree::resolve(
-            &self.schema.components,
-            &[],
-            &[],
-            Mode::Live {
-                context: &context,
-                state: &empty,
-                discover_hidden_schemas: false,
-                schemas_hidden: false,
-            },
-        )
-        .await?;
+        let tree = self.tree(&context).await?;
+        // Rendering an enclosing draft can fail after a mounted form has already saved.
+        // Discard every draft delta and stop retries at the submitted form's depth.
+        match Self::dispatch(&tree, &context, request, Dispatch::Page).await {
+            Err(error) if let Some(saved) = context.saved.get() => {
+                if error.status().is_client_error() {
+                    tracing::warn!(form = saved.key, status = %error.status(), "The saved form could not reload.");
+                }
+                laravel::report(error);
+                let mut response = json!({ "result": null, "savedWithoutReload": true });
+                for _ in 0..saved.depth {
+                    response = json!({ "result": response });
+                }
+                Ok(Some(response))
+            }
+            result => result,
+        }
+    }
 
-        // The form holding the component is the one whose key is the longest `.`-prefix of
-        // the component's, or the form itself. One pass over the forms keeps a long key cheap.
+    pub(crate) async fn dispatch(
+        tree: &Tree,
+        context: &Context,
+        request: MethodRequest,
+        dispatch: Dispatch<'_>,
+    ) -> laravel::Result<Option<Value>> {
+        match Self::execute(tree, context, request, dispatch).await {
+            Err(ref error) if let Some(stop) = context.action_stop(error) => {
+                Ok(Some(json!({"result":null, "outcome":stop})))
+            }
+            result => result,
+        }
+    }
+
+    async fn execute(
+        tree: &Tree,
+        context: &Context,
+        request: MethodRequest,
+        dispatch: Dispatch<'_>,
+    ) -> laravel::Result<Option<Value>> {
+        let empty = context.state();
         let component = request.component.as_str();
-        let holding = tree
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| entry.form().is_some())
-            .filter_map(|(index, entry)| Some((index, entry.key.as_deref()?)))
-            .filter(|(_, key)| {
-                component
-                    .strip_prefix(key)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-            })
-            .max_by_key(|(_, key)| key.len());
+        let Some(index) = Self::target(tree, component, request.form.as_deref()) else {
+            return Ok(None);
+        };
 
-        if let Some((index, key)) = holding
-            && let Some(form) = tree.entries[index].form()
+        if let Some(form) = tree.entries[index].form()
+            && let Some(key) = tree.entries[index].key.as_deref()
         {
             // A form inside a hidden component can't be used, and one inside a disabled
             // component is disabled.
-            let (hidden, disabled) = tree.hidden_disabled(index, &context, &empty).await?;
+            let (hidden, disabled) = tree.hidden_disabled(index, context, empty).await?;
 
             if hidden {
                 return Ok(None);
             }
 
-            let key = key.to_owned();
+            dispatch.target((component == key && request.method == "submit").then_some(key))?;
 
             return form
-                .call(&context.disabled_around(disabled), &key, request)
+                .call(&context.disabled_around(disabled), key, request, dispatch)
                 .await;
         }
 
-        let Some(index) = tree.index_of(&request.component) else {
-            return Ok(None);
-        };
-        let Some(method) = tree.entries[index].methods().remove(&request.method) else {
+        dispatch.target(None)?;
+        let Some(method) = tree.entries[index].method(&request.method) else {
             return Ok(None);
         };
 
-        if !tree.usable(index, &context, &empty, method.writes).await? {
+        if !tree
+            .usable(index, context, empty, method.mode != MethodMode::Read)
+            .await?
+        {
             return Ok(None);
         }
 
-        let mut called = tree.at(&context, index);
-        if method.writes {
+        dispatch.check(method.mode)?;
+        let mut called = tree.at(context, index);
+        if method.mode.writes() {
             called = called.writing();
         }
-        let result = method
+        let response = method
             .call(called.clone(), request.arguments.unwrap_or_default())
             .await?;
-        let _ = called.publish_subject();
+        if method.mode != MethodMode::Apply || response.result.get("submitted").is_some() {
+            let _ = called.publish_subject();
+        }
 
-        Ok(Some(json!({ "result": result })))
+        Ok(Some(response.into()))
     }
 }
 

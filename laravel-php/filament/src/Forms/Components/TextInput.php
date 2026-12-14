@@ -64,6 +64,16 @@ class TextInput extends Field
         return 'text-input';
     }
 
+    public function supportsLocalItems(bool $fromState): bool
+    {
+        return static::class === self::class && $this->hasFixedItemSettings();
+    }
+
+    public function hasLocalItemDefault(): bool
+    {
+        return is_string($this->inputType) && parent::hasLocalItemDefault();
+    }
+
     /** @param string | Expression<string> | Closure $type */
     public function inputType(string | Expression | Closure $type): static
     {

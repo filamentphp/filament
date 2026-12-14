@@ -11,10 +11,10 @@ use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schema\Components\Component;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
-use Filament\Schema\Method;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Method;
 use Illuminate\Http\Request;
 use Illuminate\Support\Fluent;
 use Illuminate\Validation\Rule;
@@ -24,12 +24,15 @@ it('fills nested state, converts text values, and submits only declared fields a
     $saved = [];
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('profile')
-            ->fillUsing(function () use (&$saved): array {
+            ->fillUsing(function (array $arguments) use (&$saved): array {
+                expect($arguments)->toBe([]);
+
                 return $saved;
             })
             ->submitActionLabel(static fn (Context $context): string => $context->get('name') ?: 'Create')
-            ->submitUsing(function (Context $context, array $data) use (&$saved): void {
-                expect($context->state->all())->toBe($data);
+            ->submitUsing(function (Context $context, array $data, array $arguments) use (&$saved): void {
+                expect($context->state->all())->toBe($data)
+                    ->and($arguments)->toBe(['data' => 'untrusted', 'context' => 'untrusted']);
                 $saved = $data;
             })
             ->schema([
@@ -48,6 +51,7 @@ it('fills nested state, converts text values, and submits only declared fields a
 
     $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit',
+        'arguments' => ['data' => 'untrusted', 'context' => 'untrusted'],
         'state' => ['name' => 'Dan', 'address.city' => 'York', 'optional' => '', 'flag' => 'true', 'admin' => true],
     ])->assertOk()->assertJsonPath('submitted.state.name', 'Dan');
 
@@ -309,21 +313,21 @@ it('injects scoped utilities into fills, settings, hooks, transforms and submit 
                 Section::make('Address')->statePath('address')->schema([
                     TextInput::make('city')
                         ->fillUsing(static fn (): never => throw new RuntimeException('Replaced fill ran'))
-                        ->fillUsing(static function (mixed $value, Set $write): string {
+                        ->fillUsing(static function (mixed $state, Set $write): string {
                             $write('../summary', 'Must stay isolated');
 
-                            return '[' . $value . ']';
+                            return '[' . $state . ']';
                         })
                         ->placeholder(static function (Set $write): string {
                             $write('city', 'Must stay isolated');
 
                             return 'Choose a city';
                         })
-                        ->afterStateUpdated(static function ($value, Set $write, $old): void {
-                            $write('../summary', $old . ' to ' . $value);
+                        ->afterStateUpdated(static function ($state, Set $write, $old): void {
+                            $write('../summary', $old . ' to ' . $state);
                         })
                         ->submitUsing(static fn (): never => throw new RuntimeException('Replaced submit ran'))
-                        ->submitUsing(static fn ($value, Get $read): string => strtoupper($value) . ':' . $read('../summary')),
+                        ->submitUsing(static fn ($state, Get $read): string => strtoupper($state) . ':' . $read('../summary')),
                 ]),
                 TextInput::make('summary'),
             ]),
@@ -395,6 +399,82 @@ it('preserves source objects for custom `toBrowser()` conversions', function ():
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.state.email', 'ada@example.com');
+});
+
+it('keeps custom collection item types and props separate from repeater actions while protecting item identity', function (): void {
+    $field = new class('tasks') extends Field
+    {
+        public function getType(): string
+        {
+            return 'tasks';
+        }
+
+        public function getItemSchema(?Context $context = null): ?Schema
+        {
+            return $this->getSchema($context);
+        }
+
+        public function getItemIdentity(): ?string
+        {
+            return '_record';
+        }
+
+        public function getItemType(): string
+        {
+            return 'task';
+        }
+
+        public function getItemProps(Context $context): array
+        {
+            return [
+                'item' => $context->prop('item', Expression::when(Expression::all(), 'ignored', 'other')),
+                'done' => $context->prop('done', Expression::state('status')->is('done')),
+            ];
+        }
+    };
+    $form = Form::make('edit')->fillUsing(static fn (): array => ['tasks' => ['first' => ['_record' => 5, 'status' => 'done']]])
+        ->schema([$field->schema([TextInput::make('status')])]);
+    $node = Schema::render([$form], new Context(Request::create('/')))[0];
+    $item = $node['schema'][0]['schema'][0];
+    expect($node['props']['state']->{'tasks.first._record'})->toBe(5)
+        ->and($item['type'])->toBe('task')
+        ->and($item['key'])->toBe('edit.tasks.first')
+        ->and((array) $item['expressions'])->toBe(['done' => Expression::state('status')->is('done')->toArray('tasks.first')])
+        ->and((array) $item['props'])->toBe(['item' => 'first', 'done' => true]);
+});
+
+it('refreshes a nested collection when a custom field builds its item schema from context', function (): void {
+    $teams = new class('teams') extends Field
+    {
+        public function getType(): string
+        {
+            return 'teams';
+        }
+
+        public function hasDynamicSchema(): bool
+        {
+            return true;
+        }
+
+        public function getItemSchema(?Context $context = null): Schema
+        {
+            return Schema::make()->components($context === null ? [] : [
+                Repeater::make('members')->schema([TextInput::make('name')]),
+            ]);
+        }
+    };
+    $form = Form::make('edit')->schema([
+        TextInput::make('mode')->live()->rendersOnly(['/teams.a.members.b']),
+        $teams,
+    ]);
+    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+
+    $nodes = $this->postJson('/admin/teams', [
+        'component' => 'edit', 'method' => 'afterStateUpdated', 'updated' => ['mode'],
+        'state' => ['mode' => 'cards', 'teams' => ['a'], 'teams.a.members' => ['b'], 'teams.a.members.b.name' => 'Ada'],
+    ])->assertOk()->assertJsonMissingPath('schema')->json('nodes');
+
+    expect(array_keys($nodes))->toBe(['edit.teams.a.members']);
 });
 
 it('rejects custom simple collections with record identity during requests', function (string $method): void {
@@ -823,7 +903,7 @@ it('validates shared paths when one field is editable and transforms values only
         })
             ->schema([
                 TextInput::make('name')->key('hidden-name')->hidden()->submittedWhenHidden(),
-                TextInput::make('name')->required()->submitUsing(static fn (Context $context, mixed $value): string => strtoupper($value)),
+                TextInput::make('name')->required()->submitUsing(static fn (Context $context, mixed $state): string => strtoupper($state)),
                 TextInput::make('confirmation')->submitted(false),
             ]),
     ])])->register();

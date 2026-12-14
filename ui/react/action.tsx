@@ -1,0 +1,726 @@
+import { ToolbarButton, ToolbarLink } from '@ui-sdk/react/toolbar'
+import { useShortcut, useShortcutHint } from '@ui-sdk/react/shortcuts'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
+import {
+    createContext,
+    type HTMLAttributes,
+    type ReactElement,
+    type ReactNode,
+    useContext,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react'
+
+import type {
+    ActionProps,
+    ActionReplacement,
+    FormValue,
+    MethodResponse,
+    ModalProps,
+} from '../core/contract'
+import { sameValue } from '../core/expression'
+import { navigate, navigationUrl, NotificationsContext } from './action-effects'
+import { useActionGroup } from './action-group'
+import { Badge } from './badge'
+import { Button } from './button'
+import { useComponentMethod } from './component-methods'
+import { FormContext } from './form'
+import { failureMessage, hasValidationErrors } from './form-updates'
+import type { ItemEdit } from './local-items'
+import { FormTargetsContext, submitters } from './form-targets'
+import { hasIcon, Icon } from './icon'
+import {
+    invocationArguments,
+    type OperationOptions,
+    type OperationScope,
+    OperationScopeContext,
+} from './operation-scope'
+import { SurfaceActivityContext } from './surface-context'
+import { useSurface } from './use-surface'
+
+interface ButtonScope {
+    edit?: () => ItemEdit
+    modalLabels?: ModalProps
+    footerForm?: string
+    defaultFooter?: boolean
+    submitActionColor?: string | null
+    appendTo?: string
+    toolbar?: boolean
+    color?: string
+    labelSuffix?: string
+    className?: string
+    attributes?: HTMLAttributes<HTMLElement> & {
+        ref?: (element: HTMLElement | null) => void
+    }
+    componentKey?: string
+}
+
+/** Lets a component arrange schema buttons without replacing their renderers or operations. */
+export const ButtonScopeContext = createContext<ButtonScope>({})
+
+export function ButtonScope({
+    value,
+    children,
+}: {
+    value: ButtonScope & OperationScope
+    children: ReactNode
+}) {
+    const {
+        arguments: methodArguments,
+        lifetime,
+        isCurrent,
+        run,
+        disabled,
+        busy,
+        ...presentation
+    } = value
+
+    return (
+        <OperationScopeContext.Provider
+            value={{
+                arguments: methodArguments,
+                lifetime,
+                isCurrent,
+                run,
+                disabled,
+                busy,
+            }}
+        >
+            <ButtonScopeContext.Provider
+                value={{ color: 'gray', ...presentation }}
+            >
+                {children}
+            </ButtonScopeContext.Provider>
+        </OperationScopeContext.Provider>
+    )
+}
+
+/** A schema control whose presentation is independent of navigation and server actions. */
+export function Action({
+    componentKey,
+    hiddenTrigger,
+    arguments: defaults,
+    size,
+    outlined,
+    iconPosition,
+    labeledFrom,
+    badge,
+    tooltip,
+    keyBindings,
+    extraAttributes,
+    postToUrl,
+    openUrlInNewTab,
+    openFromUrl,
+    resetFormAfterSubmit,
+    successNotificationTitle,
+    failureNotificationTitle,
+    successRedirectUrl,
+    label,
+    actionName,
+    modalLabel,
+    cancelParentActions,
+    cancelParentActionsOnClose,
+    color,
+    presentation = 'button',
+    icon,
+    url,
+    disabled = false,
+    action,
+    surface: configuredSurface,
+    surfaceKey,
+    requiresConfirmation = true,
+    validateParentForm,
+    submit,
+    close,
+}: ActionProps & { componentKey: string; surfaceKey?: string }) {
+    const surface = requiresConfirmation ? configuredSurface : null
+    const group = useActionGroup()
+    const notify = useContext(NotificationsContext)
+    const element = useRef<HTMLElement | null>(null)
+    const scope = useContext(ButtonScopeContext)
+    const address = scope.footerForm
+        ? `footer.${componentKey.slice(scope.footerForm.length + '.modalFooter.'.length)}`
+        : componentKey
+    const operation = useContext(OperationScopeContext)
+    const surfaces = useSurface(componentKey)
+    const targets = useContext(FormTargetsContext)
+    const activity = useContext(SurfaceActivityContext)
+    const form = useContext(FormContext)
+    const methods = useComponentMethod(action?.component ?? componentKey)
+    const [pending, setPending] = useState(false)
+    const [validating, setValidating] = useState(false)
+    const validation = useRef<AbortController | null>(null)
+    const [error, setError] = useState<string | null>(null)
+    const running = useRef(false)
+    const controller = useRef<{
+        execution: AbortController
+        owned: boolean
+    } | null>(null)
+
+    const appendTo =
+        action?.repeaterOperation === 'add' ? scope.appendTo : undefined
+    useLayoutEffect(() => {
+        setPending(false)
+        setValidating(false)
+        setError(null)
+        return () => {
+            validation.current?.abort()
+            validation.current = null
+            if (controller.current?.owned) controller.current.execution.abort()
+            controller.current = null
+            running.current = false
+        }
+    }, [
+        componentKey,
+        operation.lifetime,
+        appendTo ? undefined : form?.resetVersion,
+    ])
+
+    const formKey =
+        submit === true ? (form?.componentKey ?? activity?.applyForm) : submit
+    const primary =
+        (scope.modalLabels || scope.footerForm) && address === 'footer.submit'
+    const blocked =
+        disabled ||
+        operation.disabled ||
+        (formKey &&
+            formKey === form?.componentKey &&
+            (form.submitting || form.uploading)) ||
+        (validateParentForm && form?.uploading)
+    const unavailable =
+        blocked ||
+        operation.busy ||
+        pending ||
+        Boolean(formKey && targets?.saved.has(formKey))
+    const modalText =
+        modalLabel && scope.modalLabels?.[`${modalLabel}ActionLabel`]
+    const text = (modalText ?? label).trim() || 'Continue'
+    const buttonColor =
+        color ??
+        (primary && scope.defaultFooter
+            ? scope.submitActionColor
+            : undefined) ??
+        scope.color ??
+        (close ? 'gray' : 'primary')
+    const name = scope.labelSuffix ? `${text} ${scope.labelSuffix}` : text
+    const safeUrl = navigationUrl(url)
+    const keys = hiddenTrigger ? undefined : keyBindings?.join(' ')
+    const hint = useShortcutHint(keys ?? '')
+    useShortcut(unavailable ? null : keys, () => element.current?.click(), {
+        description: text,
+        layer: activity ? element : undefined,
+    })
+    const succeeded = (skipRedirect: boolean) => {
+        if (successNotificationTitle) notify?.success(successNotificationTitle)
+        const redirect = navigationUrl(successRedirectUrl)
+        if (redirect && !skipRedirect) window.location.assign(redirect)
+    }
+    const failed = () => {
+        if (failureNotificationTitle) notify?.error(failureNotificationTitle)
+    }
+
+    const identity = JSON.stringify([
+        safeUrl,
+        defaults,
+        resetFormAfterSubmit,
+        postToUrl,
+        openUrlInNewTab,
+        actionName,
+        cancelParentActions,
+        cancelParentActionsOnClose,
+        submit,
+        formKey,
+        close,
+        action?.method,
+        action?.component,
+        action?.repeaterOperation,
+        action?.writing,
+        action?.repeaterOperation ? undefined : action?.arguments,
+        validateParentForm,
+        surface,
+        surface && surfaceKey,
+    ])
+    const latest = useRef({ identity, unavailable, blocked })
+    useLayoutEffect(() => {
+        latest.current = { identity, unavailable, blocked }
+    })
+    const dialogs = targets?.actions.dialogs
+    const canExecute = (expected: string, queued: boolean) =>
+        latest.current.identity === expected &&
+        !(queued ? latest.current.blocked : latest.current.unavailable)
+
+    const execute = async (
+        signal?: AbortSignal,
+        confirmation?: OperationOptions['confirmation'],
+        supplied = defaults,
+    ) => {
+        // A refreshed schema can move the trigger while its dialog stays mounted.
+        const current = (queued: boolean) =>
+            signal && dialogs && componentKey
+                ? (dialogs.get(address)?.canExecute(identity, queued) ?? false)
+                : canExecute(identity, queued)
+        if (signal && !current(false)) {
+            throw new Error(
+                'This action changed. Close the dialog and try again.',
+            )
+        }
+        if (unavailable || running.current) return
+
+        const version = targets?.actions.version
+        const trigger =
+            confirmation?.trigger ??
+            group?.trigger() ??
+            element.current ??
+            undefined
+        const cancelParents =
+            action && cancelParentActions
+                ? activity?.cancellation(cancelParentActions)
+                : undefined
+        const transition = (replacement?: ActionReplacement) => {
+            if (cancelParents) cancelParents(replacement)
+            else if (replacement && targets && version !== undefined) {
+                targets.actions.replace({
+                    source: address,
+                    actionName,
+                    lifetime: operation.lifetime,
+                    replacement,
+                    trigger,
+                    version,
+                    unavailable: () =>
+                        notify?.error('The next action is unavailable.'),
+                })
+            }
+        }
+        const execution = new AbortController()
+        signal?.throwIfAborted()
+        const abort = () => execution.abort()
+        const watchDialog = () =>
+            signal?.addEventListener('abort', abort, { once: true })
+        // An append can survive a preceding save resetting its confirmation.
+        // Watch for its own response removing the dialog only once it starts.
+        if (!appendTo) watchDialog()
+        const executionSignal = execution.signal
+        controller.current = { execution, owned: !signal }
+        running.current = true
+        setPending(true)
+        setError(null)
+        let reportedByForm = false
+        let detached = false
+
+        try {
+            const invoke = async (): Promise<MethodResponse> => {
+                if (submit) {
+                    if (formKey == null) {
+                        if (!activity)
+                            throw new Error(
+                                'This button must be inside a surface.',
+                            )
+                        await activity.submit(supplied)
+                        return { result: null }
+                    }
+                    const target = targets?.forms.get(formKey)
+                    if (!target)
+                        throw new Error(
+                            `The form \`${formKey}\` is not mounted.`,
+                        )
+                    submitters.set(target, {
+                        arguments: supplied,
+                        resetFormAfterSubmit,
+                    })
+                    try {
+                        target.requestSubmit()
+                    } finally {
+                        submitters.delete(target)
+                    }
+                    return { result: null }
+                }
+
+                if (close) {
+                    if (!activity)
+                        throw new Error('This button must be inside a surface.')
+                    if (!activity.close())
+                        throw new Error(
+                            'Wait for the current change to finish.',
+                        )
+                    return { result: null }
+                }
+
+                if (!action) return { result: null }
+                const methodArguments = invocationArguments(
+                    { ...action.arguments, ...supplied },
+                    operation.arguments,
+                )
+                try {
+                    if (action.writing)
+                        return await methods.write(
+                            action.method,
+                            methodArguments,
+                            {
+                                signal: executionSignal,
+                                menuTrigger: group?.trigger(),
+                                edit: scope.edit?.(),
+                                appendTo,
+                                canStart: () => {
+                                    if (appendTo) watchDialog()
+                                    return current(true)
+                                },
+                                isCurrent: operation.isCurrent,
+                                onDetached: () => {
+                                    // The repeater still has to accept the result before we can close a parent.
+                                    detached = true
+                                },
+                            },
+                        )
+                    return await methods.read(
+                        action.method,
+                        methodArguments,
+                        executionSignal,
+                    )
+                } catch (failure) {
+                    executionSignal.throwIfAborted()
+                    reportedByForm = Boolean(form && action.writing)
+                    throw new Error(failureMessage(failure))
+                }
+            }
+            const response =
+                operation.run && action
+                    ? await operation.run(
+                          invoke,
+                          action.component ?? componentKey,
+                          {
+                              expectsItemChange: !!action.repeaterOperation,
+                              confirmation,
+                          },
+                      )
+                    : await invoke()
+            if (!detached) executionSignal.throwIfAborted()
+            if (hasValidationErrors(response)) {
+                if (!signal || detached) return
+                throw new Error(
+                    'Correct the errors in the surrounding form before continuing.',
+                )
+            }
+            if (response.outcome) return response.outcome
+            if (safeUrl) navigate(safeUrl, { postToUrl, openUrlInNewTab })
+            if (action) succeeded(!!response.replacement)
+            if (signal && !detached) return response.replacement
+            if (
+                response.replacement ||
+                confirmation?.closeAfterSubmit !== false
+            )
+                transition(response.replacement)
+        } catch (failure) {
+            if (!detached) executionSignal.throwIfAborted()
+            failed()
+            const message =
+                failure instanceof Error
+                    ? failure.message
+                    : failureMessage(failure)
+            if (
+                group &&
+                !surface &&
+                !failureNotificationTitle &&
+                !reportedByForm
+            ) {
+                notify?.error(message)
+            } else if ((!surface || signal?.aborted) && !reportedByForm) {
+                if (form && action?.writing) form.reportFailure(message)
+                else setError(message)
+            }
+            throw new Error(message)
+        } finally {
+            signal?.removeEventListener('abort', abort)
+            if (controller.current?.execution === execution) {
+                controller.current = null
+                running.current = false
+                setPending(false)
+            }
+        }
+    }
+
+    const open = (
+        trigger?: HTMLElement,
+        mount?: Record<string, unknown>,
+        replacing = false,
+        validated = false,
+    ): boolean => {
+        if (!surface || unavailable || validation.current) return false
+        setError(null)
+        try {
+            const supplied = { ...defaults, ...mount }
+            // A replacement can forward the row arguments it received. The row still owns them.
+            if (replacing && mount && operation.arguments) {
+                for (const [name, value] of Object.entries(
+                    operation.arguments,
+                )) {
+                    if (!Object.hasOwn(mount, name)) continue
+                    if (
+                        !sameValue(
+                            mount[name] as FormValue,
+                            value as FormValue,
+                        ) ||
+                        (defaults && Object.hasOwn(defaults, name))
+                    )
+                        return false
+                    delete supplied[name]
+                }
+            }
+            if (validateParentForm && !validated) {
+                if (!surfaces.canOpen(surface)) return false
+                if (!form)
+                    throw new Error('This action requires a parent form.')
+                const request = new AbortController()
+                const version = targets?.actions.version
+                validation.current = request
+                setValidating(true)
+                void form
+                    .write(
+                        componentKey,
+                        'validateParentForm',
+                        {},
+                        {
+                            signal: request.signal,
+                            menuTrigger: group?.trigger(),
+                            canStart: () => canExecute(identity, true),
+                            isCurrent: operation.isCurrent,
+                        },
+                    )
+                    .then(
+                        (response) => {
+                            if (
+                                request.signal.aborted ||
+                                response.outcome ||
+                                hasValidationErrors(response) ||
+                                version !== targets?.actions.version ||
+                                !canExecute(identity, false)
+                            )
+                                return
+                            validation.current = null
+                            opener.current(trigger, mount, replacing, true)
+                        },
+                        () => {
+                            // The parent form reports validation request failures.
+                        },
+                    )
+                    .finally(() => {
+                        if (request.signal.aborted) return
+                        validation.current = null
+                        setValidating(false)
+                    })
+                return true
+            }
+            return surfaces.open(surface, supplied, {
+                source: address,
+                trigger: trigger ?? group?.trigger() ?? undefined,
+                color: buttonColor,
+                actionName,
+                cancelParentActions,
+                cancelParentActionsOnClose,
+                canStart: () =>
+                    dialogs?.get(address)?.canApply() ??
+                    !latest.current.blocked,
+                succeeded,
+                failed,
+                action:
+                    action || safeUrl || submit || close
+                        ? (signal, confirmation, submitArguments) =>
+                              execute(signal, confirmation, {
+                                  ...supplied,
+                                  ...submitArguments,
+                              })
+                        : undefined,
+            })
+        } catch (failure) {
+            setError(
+                failure instanceof Error
+                    ? failure.message
+                    : failureMessage(failure),
+            )
+            return false
+        }
+    }
+    const opener = useRef(open)
+    useLayoutEffect(() => {
+        opener.current = open
+    })
+    useLayoutEffect(() => {
+        if (!dialogs || !surface || !componentKey) return
+        dialogs.set(address, {
+            canExecute,
+            canApply: () => !latest.current.blocked,
+            open: (trigger, mount, transition) => {
+                if (transition && transition.lifetime !== operation.lifetime)
+                    return false
+                return opener.current(trigger, mount, !!transition)
+            },
+        })
+        return () => {
+            dialogs.delete(address)
+        }
+    }, [dialogs, surface, componentKey, address, operation.lifetime])
+    useEffect(() => {
+        if (!surface || unavailable || !componentKey || !targets) return
+        if (
+            openFromUrl &&
+            !activity &&
+            !targets.actions.openedFromUrl.has(componentKey) &&
+            new URLSearchParams(location.search).get('action') === componentKey
+        ) {
+            // The parent form installs its write queue after its children's effects.
+            let cancelled = false
+            queueMicrotask(() => {
+                if (
+                    cancelled ||
+                    targets.actions.openedFromUrl.has(componentKey)
+                )
+                    return
+                targets.actions.openedFromUrl.add(componentKey)
+                opener.current(group?.trigger() ?? element.current ?? undefined)
+            })
+            return () => {
+                cancelled = true
+            }
+        }
+    })
+
+    if (hiddenTrigger) return null
+
+    const graphic = hasIcon(icon) ? (
+        <Icon
+            name={icon}
+            size={size}
+            className="fi-btn-icon"
+            fallback={
+                !group && (presentation === 'icon' || labeledFrom) ? text : null
+            }
+        />
+    ) : null
+    const content = (
+        <>
+            {iconPosition !== 'after' && graphic}
+            {(presentation !== 'icon' || !graphic || group) &&
+                (labeledFrom && graphic && !group ? (
+                    <span className="fi-btn-label" data-from={labeledFrom}>
+                        {text}
+                    </span>
+                ) : (
+                    text
+                ))}
+            {iconPosition === 'after' && graphic}
+            {badge && <Badge color={buttonColor}>{badge}</Badge>}
+        </>
+    )
+    const scoped =
+        scope.componentKey === undefined || scope.componentKey === componentKey
+            ? scope.attributes
+            : undefined
+    const attributes = {
+        ...Object.fromEntries(
+            Object.entries(extraAttributes ?? {}).filter(([key]) =>
+                /^(?:id|title|aria-describedby|data-(?!fi-)[\w-]+)$/.test(key),
+            ),
+        ),
+        ...scoped,
+        ref: (node: HTMLElement | null) => {
+            element.current = node
+            if (primary && formKey && targets) {
+                if (node) targets.primarySubmitters.set(formKey, node)
+                else targets.primarySubmitters.delete(formKey)
+            }
+            scoped?.ref?.(node)
+        },
+        size,
+        'aria-keyshortcuts': keys ? hint.ariaKeyshortcuts : undefined,
+        color: buttonColor,
+        variant:
+            presentation === 'link' || outlined
+                ? ('outlined' as const)
+                : ('solid' as const),
+        className: [
+            presentation === 'link' && 'fi-btn-link',
+            presentation === 'icon' && graphic && !group && 'fi-btn-icon-only',
+            extraAttributes?.class,
+            scope.className,
+        ]
+            .filter(Boolean)
+            .join(' '),
+        disabled: unavailable || validating,
+        focusableWhenDisabled:
+            pending ||
+            validating ||
+            Boolean(operation.busy) ||
+            Boolean(scope.toolbar),
+        'aria-label': name,
+        'aria-busy': pending || validating || undefined,
+        'aria-haspopup': surface ? ('dialog' as const) : undefined,
+        'data-fi-action': address || undefined,
+        'data-fi-surface-close': close ? '' : undefined,
+    }
+
+    const wrap = (control: ReactElement, link: boolean) => {
+        if (group) return group.wrap(control, link)
+        if (!tooltip) return control
+        return (
+            <Tooltip>
+                <TooltipTrigger render={control} />
+                <TooltipContent className="fi-btn-tooltip">
+                    {tooltip}
+                </TooltipContent>
+            </Tooltip>
+        )
+    }
+    if (safeUrl && !surface && !postToUrl) {
+        const link = (
+            <Button
+                {...attributes}
+                render={
+                    <a
+                        href={safeUrl}
+                        target={openUrlInNewTab ? '_blank' : undefined}
+                        rel={openUrlInNewTab ? 'noopener' : undefined}
+                    />
+                }
+            >
+                {content}
+            </Button>
+        )
+
+        return wrap(scope.toolbar ? <ToolbarLink render={link} /> : link, true)
+    }
+
+    const trigger = (
+        <Button
+            {...attributes}
+            type="button"
+            onClick={(event) => {
+                if (!surface) {
+                    void execute().catch(() => {})
+                    return
+                }
+                open(group?.trigger() ?? event.currentTarget)
+            }}
+        >
+            {content}
+        </Button>
+    )
+
+    return (
+        <>
+            {wrap(
+                scope.toolbar ? (
+                    <ToolbarButton disabled={unavailable} render={trigger} />
+                ) : (
+                    trigger
+                ),
+                false,
+            )}
+            {error && (
+                <p className="fi-modal-error" role="alert">
+                    {error}
+                </p>
+            )}
+        </>
+    )
+}

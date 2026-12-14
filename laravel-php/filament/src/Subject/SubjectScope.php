@@ -9,6 +9,9 @@ class SubjectScope
 
     public int $resolution = 0;
 
-    /** @param class-string $type */
-    public function __construct(public string $type, public ?object $instance, public ?self $parent = null) {}
+    /**
+     * @param  class-string | null  $type
+     * @param  array<array-key, mixed> | object | null  $instance
+     */
+    public function __construct(public ?string $type, public array | object | null $instance, public ?self $parent = null) {}
 }

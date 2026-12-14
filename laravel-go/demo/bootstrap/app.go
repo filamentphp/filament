@@ -14,15 +14,23 @@ import (
 	"app/database/schema"
 	"app/database/seeders"
 	"app/filament/admin"
+	"app/filament/admin/pages"
 	apppanel "app/filament/app"
 	"app/models"
 	"app/resources"
 )
 
 func Options() laravel.Options {
+	documents := pages.Documents()
+
 	return laravel.Options{
+		Configure: func(_ *config.Config, env *config.Env) {
+			if env.Bool("FILAMENT_DEMO_S3", false) {
+				documents.TemporaryDisk("s3").Direct(true).ChunkBytes(5 << 20)
+			}
+		},
 		Packages: []laravel.Package{
-			admin.Panel(),
+			admin.Panel(documents),
 			apppanel.Panel(),
 		},
 		// The panels register their own routes.

@@ -5,6 +5,8 @@ import (
 	"net/http"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
@@ -85,8 +87,8 @@ func subjectDescription(ctx *filament.Context) (string, error) {
 	return post.ID + ":" + post.Title, nil
 }
 
-func subjectSnapshot() *filament.Text {
-	return filament.NewText("").Content(subjectDescription)
+func subjectSnapshot() *schemas.Text {
+	return schemas.NewText("").Content(subjectDescription)
 }
 
 func subjectConformancePage() *filament.Page {
@@ -109,7 +111,7 @@ func subjectConformancePage() *filament.Page {
 		return &subjectPost{ID: "child-" + parent.ID, Title: parent.Title}, nil
 	})
 
-	form := filament.NewForm("bound").Subject(existing).
+	form := forms.NewForm("bound").Subject(existing).
 		FillUsing(func(ctx *filament.Context) (any, error) {
 			post, err := ctx.Subject[subjectPost]()
 			if err != nil {
@@ -119,7 +121,7 @@ func subjectConformancePage() *filament.Page {
 			return map[string]any{"headline": post.Title, "body": post.Body, "locked": "server", "members": []any{map[string]any{}, map[string]any{}}}, nil
 		}).
 		Schema([]filament.Component{
-			filament.NewTextInput("headline").Required(func(ctx *filament.Context) (bool, error) {
+			forms.NewTextInput("headline").Required(func(ctx *filament.Context) (bool, error) {
 				post, err := ctx.Subject[subjectPost]()
 
 				return post != nil, err
@@ -129,21 +131,21 @@ func subjectConformancePage() *filament.Page {
 
 				return err
 			}),
-			filament.NewTextInput("body").Default("fallback"),
-			filament.NewTextInput("missing").Default(subjectDescription),
-			filament.NewTextInput("locked").Disabled(true),
-			filament.NewTextInput("seen"),
+			forms.NewTextInput("body").Default("fallback"),
+			forms.NewTextInput("missing").Default(subjectDescription),
+			forms.NewTextInput("locked").Disabled(true),
+			forms.NewTextInput("seen"),
 			subjectSnapshot(),
-			filament.NewSection("Inherited").StatePath("meta").Schema([]filament.Component{subjectSnapshot()}),
-			filament.NewSection("New child").Subject(filament.NewSubject[subjectPost]()).Schema([]filament.Component{subjectSnapshot()}),
-			filament.NewSection("Data").Subject(nil).Schema([]filament.Component{subjectSnapshot()}),
-			filament.NewSection("Child").Subject(dependent).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			schemas.NewSection("Inherited").StatePath("meta").Schema([]filament.Component{subjectSnapshot()}),
+			schemas.NewSection("New child").Subject(filament.NewSubject[subjectPost]()).Schema([]filament.Component{subjectSnapshot()}),
+			schemas.NewSection("Data").Subject(nil).Schema([]filament.Component{subjectSnapshot()}),
+			schemas.NewSection("Child").Subject(dependent).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 				label, err := subjectDescription(ctx)
 
-				return []filament.Component{filament.NewText(label)}, err
+				return []filament.Component{schemas.NewText(label)}, err
 			}),
-			filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name").Default(subjectDescription)}),
-			filament.NewForm("independent").Schema([]filament.Component{subjectSnapshot()}),
+			forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name").Default(subjectDescription)}),
+			forms.NewForm("independent").Schema([]filament.Component{subjectSnapshot()}),
 		}).
 		SubmitUsing(func(ctx *filament.Context, input map[string]any) error {
 			post, err := ctx.Subject[subjectPost]()
@@ -167,7 +169,7 @@ func subjectConformancePage() *filament.Page {
 			return nil
 		})
 
-	create := filament.NewForm("create").Subject(filament.NewSubject[subjectPost]()).
+	create := forms.NewForm("create").Subject(filament.NewSubject[subjectPost]()).
 		FillUsing(func(ctx *filament.Context) (any, error) {
 			post, err := ctx.Subject[subjectPost]()
 			if err != nil || post == nil {
@@ -176,7 +178,7 @@ func subjectConformancePage() *filament.Page {
 
 			return map[string]any{"headline": post.Title}, nil
 		}).
-		Schema([]filament.Component{filament.NewTextInput("headline"), subjectSnapshot()}).
+		Schema([]filament.Component{forms.NewTextInput("headline"), subjectSnapshot()}).
 		SubmitUsing(func(ctx *filament.Context, input struct {
 			Headline *string `json:"headline"`
 		},
@@ -187,47 +189,47 @@ func subjectConformancePage() *filament.Page {
 	selected := filament.NewSubject[subjectPost]().ResolveUsing(func(ctx *filament.Context) (*subjectPost, error) {
 		return &subjectPost{ID: ctx.String("headline"), Title: "Selected"}, nil
 	})
-	methods := filament.NewForm("methods").Subject(existing).Schema([]filament.Component{
-		filament.NewTextInput("headline"), newSubjectProbe(), filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
+	methods := forms.NewForm("methods").Subject(existing).Schema([]filament.Component{
+		forms.NewTextInput("headline"), newSubjectProbe(), schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
 			label, err := subjectDescription(ctx)
 			return label + "|" + ctx.String("headline"), err
 		}),
-		filament.NewSelect("lookup").SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
+		forms.NewSelect("lookup").SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
 			label, err := subjectDescription(ctx)
-			return []filament.SelectOption{{Value: "0", Label: label}}, err
-		}).ResolveOptionsUsing(func(ctx *filament.Context, _ []string) ([]filament.SelectOption, error) {
+			return []forms.SelectOption{{Value: "0", Label: label}}, err
+		}).ResolveOptionsUsing(func(ctx *filament.Context, _ []string) ([]forms.SelectOption, error) {
 			label, err := subjectDescription(ctx)
-			return []filament.SelectOption{{Value: "0", Label: label}}, err
+			return []forms.SelectOption{{Value: "0", Label: label}}, err
 		}).DisableOptionWhen(func(ctx *filament.Context, value, label string) (bool, error) {
 			expected, err := subjectDescription(ctx)
 			return value != "0" || label != expected, err
 		}),
-		filament.NewSection("Selected").Key("selected").Subject(selected).Schema([]filament.Component{subjectSnapshot()}),
+		schemas.NewSection("Selected").Key("selected").Subject(selected).Schema([]filament.Component{subjectSnapshot()}),
 	})
 
 	return filament.NewPage("subjects").Schema([]filament.Component{
-		form, create, filament.NewForm("data").Schema([]filament.Component{subjectSnapshot()}), methods,
-		filament.NewForm("nested").MaxItems(1).Schema([]filament.Component{
-			filament.NewTextInput("headline"),
-			filament.NewSection("Parent").Key("parent").Subject(existing).Schema([]filament.Component{
-				filament.NewSection("Nested").Key("scope").Subject(existing).Schema([]filament.Component{newSubjectProbe(), subjectSnapshot()}),
+		form, create, forms.NewForm("data").Schema([]filament.Component{subjectSnapshot()}), methods,
+		forms.NewForm("nested").ItemLimit(1).Schema([]filament.Component{
+			forms.NewTextInput("headline"),
+			schemas.NewSection("Parent").Key("parent").Subject(existing).Schema([]filament.Component{
+				schemas.NewSection("Nested").Key("scope").Subject(existing).Schema([]filament.Component{newSubjectProbe(), subjectSnapshot()}),
 			}),
-			filament.NewRepeater("rows").Schema([]filament.Component{filament.NewTextInput("name")}),
+			forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("name")}),
 		}),
 		subjectRoles(),
 		newSubjectProbe().Subject(filament.NewSubject[subjectPost]()),
 	})
 }
 
-func subjectRoles() *filament.Form {
+func subjectRoles() *forms.Form {
 	shared := filament.NewSubject[subjectPost]()
 
-	return filament.NewForm("roles").Schema([]filament.Component{
-		filament.NewTextInput("headline"),
-		filament.NewSection("Dynamic").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+	return forms.NewForm("roles").Schema([]filament.Component{
+		forms.NewTextInput("headline"),
+		schemas.NewSection("Dynamic").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			return []filament.Component{
-				filament.NewSection("Role").Key(ctx.String("headline")).Schema([]filament.Component{
-					filament.NewSection("Scope").Key("scope").Subject(shared).Schema([]filament.Component{newSubjectProbe(), subjectSnapshot()}),
+				schemas.NewSection("Role").Key(ctx.String("headline")).Schema([]filament.Component{
+					schemas.NewSection("Scope").Key("scope").Subject(shared).Schema([]filament.Component{newSubjectProbe(), subjectSnapshot()}),
 				}),
 			}, nil
 		}),

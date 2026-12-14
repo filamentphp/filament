@@ -1,21 +1,39 @@
 // Components ship without CSS. Panels load a theme built on `@filament-hq/ui/theme.css`, and
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export type {
+    Alignment,
+    CollectionItemProps,
     Color,
+    ActionGroupProps,
+    ActionProps,
+    ActionReplacement,
+    ModalProps,
+    ModalSurfaceDefinition,
+    SurfaceContent,
+    SurfaceResponse,
+    PreparedProps,
     ColumnCount,
     ColumnSpan,
     Expression,
     CustomSchemaComponent,
     DisclosureProps,
+    EntryLabelProps,
+    EntryProps,
     FieldProps,
+    FileUploadFieldProps,
+    FileUploadImage,
     FormProps,
     FormValue,
     HeadingLevel,
     HiddenSchemaComponent,
+    LocalItems,
     MethodResponse,
     NavigationItem,
     Page,
     Panel,
+    RepeatableEntryProps,
+    RepeaterFieldProps,
+    RepeaterItemProps,
     Responsive,
     SchemaComponent,
     SchemaComponentProps,
@@ -23,13 +41,21 @@ export type {
     SectionProps,
     SelectFieldProps,
     SelectOption,
+    TableColumn,
     TextInputFieldProps,
     TextProps,
     TextSize,
     TextWeight,
+    UnorderedListProps,
+    UploadFile,
 } from '../core/contract'
+export { UploadError } from '../core/upload'
+export { FileUpload } from './file-upload'
+export { useUpload } from './upload'
+export { canDuplicateFiles } from './upload-queue'
 export { Select, type SelectProps } from './select'
 export { useComponentMethod, useField } from './component-methods'
+export type { ItemEdit } from './local-items'
 export { useClipboard } from './clipboard'
 export { type ComponentRenderer, registerComponents } from './components'
 export { evaluate } from '../core/expression'
@@ -40,8 +66,20 @@ export {
     DisclosureScope,
     DisclosureTrigger,
 } from './disclosure'
+export { Icon, type IconProps, hasIcon } from './icon'
+export { Modal } from './modal'
+export { Action } from './action'
+export { openAction } from './form-targets'
+export { ActionGroup } from './action-group'
+export { Confirmation } from './confirmation'
+export { SurfaceOwner, useSurface } from './use-surface'
 export { Section } from './section'
 export { Text } from './text'
+export { Entry, EntryLayout } from './infolists/entry'
+export { RepeatableEntry } from './infolists/repeatable-entry'
+export { RepeatableTable, RepeatableTableCells } from './repeatable-table'
+export { TextEntry } from './infolists/text-entry'
+export { UnorderedList } from './unordered-list'
 export { Button, type ButtonProps } from './button'
 export { Badge, type BadgeProps } from './badge'
 export { useColor } from './colors'

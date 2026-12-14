@@ -7,7 +7,7 @@ title: Custom components
 A custom component has two halves: a React component that renders it, and a Rust value that sends that component's props. Create the Rust half with `CustomComponent::new()`, passing the `type` of its React component and its props, a value that serializes to a JSON object, such as a struct, or `()` for none:
 
 ```rust
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 use serde_json::json;
 
 CustomComponent::new("badge", json!({ "label": "New" }))
@@ -25,7 +25,7 @@ You may pass a callback to `CustomComponent::new()` to work out its props each t
 
 ```rust
 use filament::Context;
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 use serde_json::json;
 
 CustomComponent::new("greeting", |context: Context| async move {
@@ -49,7 +49,7 @@ You may let a prop follow an [expression](expressions), or a closure, by returni
 use filament::Context;
 use filament::expression::{state, when};
 use filament::props::{Prop, Props};
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 
 let label: Prop<String> = when(state("plan").is("pro"), "Pro", "Free").into();
 
@@ -71,7 +71,7 @@ CustomComponent::new("badge", move |context: Context| {
 You may set the components inside a custom component using the `schema()` method. It also takes a closure that [works out its components](overview#working-out-components-from-the-forms-state) from the form's state. Its React component receives them already rendered:
 
 ```rust
-use filament::schema::{CustomComponent, Text};
+use filament::schemas::{CustomComponent, Text};
 
 CustomComponent::new("card", ())
     .schema([Text::new("Inside the card.")])
@@ -83,6 +83,43 @@ Fields inside it render, validate and submit as part of the form around it. Cust
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />
 
+### Repeating a read-only schema
+
+Use `display_items()` to render the body once per item. Register a [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component) for the component and one for the item type passed to `DisplayItems::new()`:
+
+```rust
+use filament::infolists::TextEntry;
+use filament::schemas::{CustomComponent, DisplayItem, DisplayItems};
+use serde_json::json;
+
+CustomComponent::new("directory", ())
+    .display_items(DisplayItems::new("contact-card", [
+        DisplayItem::new("design", json!({"name": "Ada"})),
+        DisplayItem::new("sales", json!({"name": "Bea"})),
+    ]))
+    .schema([TextEntry::new("name")])
+```
+
+Give each item a distinct, stable key and a subject. The schema callback and its children can read `context.item_key()`, `context.item_index()` and `context.subject()`. Filament sends an opaque key and the rendered children, not the raw key or subject. Authorize records before returning them.
+
+Items can't contain fields, forms, actions, action groups, surfaces or component methods. Neither the owner nor the items can have persistence mappings. Slots on the owner render once, outside the items. `DisplayItems::grid()` arranges the items, while `columns()` and `gap()` on the component arrange each item's children.
+
+For a dynamic list, pass a callback returning `Vec<DisplayItem>`. To preview a [collection field](../forms/custom-fields#holding-a-list-of-items) inside a form, use `DisplayItem::from_state()` instead of exposing each item's raw state:
+
+```rust
+use filament::Context;
+use filament::infolists::TextEntry;
+use filament::schemas::{CustomComponent, DisplayItem, DisplayItems};
+
+CustomComponent::new("directory", ())
+    .display_items(DisplayItems::new("contact-card", |context: Context| async move {
+        DisplayItem::from_state(&context, "members", 50)
+    }))
+    .schema([TextEntry::new("name")])
+```
+
+The last argument limits the number of items. Only declared fields sent to the browser can supply direct entry values. Filament refreshes the form after collection methods change its items. Use `DisplayItems::validate_schema_using()` to check the immediate child count against the owner's props, as in [custom collection fields](../forms/custom-fields#holding-a-list-of-items).
+
 ## Hiding and disabling a custom component
 
 You may hide a custom component using the `hidden()` method, or its opposite `visible()`, and disable the fields inside it using the `disabled()` method. They work as a [section's](overview#hiding-components) do:
@@ -91,11 +128,28 @@ You may hide a custom component using the `hidden()` method, or its opposite `vi
 
 ```rust
 use filament::expression::state;
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 
 CustomComponent::new("notes", ())
     .visible(state("type").is("company"))
 ```
+
+## Owning separately mounted content
+
+A keyed component can own a [modal](actions) without an action button. Unlike a slot, a surface has its own lifetime and isolated form drafts:
+
+```rust
+use filament::schemas::{CustomComponent, Modal, Text};
+
+CustomComponent::new("history", ())
+    .key("history")
+    .surface("details", Modal::new()
+        .key("v2")
+        .heading("Details")
+        .schema([Text::new("Only published revisions appear here.")]))
+```
+
+Open it from React using [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/03-custom-components.md#opening-owned-surfaces). Names must start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. `surface()` replaces the configuration with the same name; pass `None` to remove it. Owners reserve `prepareSurface`, `readSurface`, `surface` and `applySurface` for transport. Form and field owners use the same API.
 
 ## Adding methods
 
@@ -103,7 +157,7 @@ You may add a method that the React component calls on the server using the `met
 
 ```rust
 use filament::Context;
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -136,7 +190,7 @@ You may add a method that changes the form's state using the `write_method()` me
 
 ```rust
 use filament::Context;
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 use serde::de::IgnoredAny;
 
 CustomComponent::new("template-picker", ())

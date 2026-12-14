@@ -30,7 +30,7 @@ class FilamentServiceProvider extends ServiceProvider
 
 Add this provider to your application's `bootstrap/providers.php`. Panel routes support Laravel's `route:cache`. Keep panel and page registration independent of the current user. Resolve request-dependent content through [component callbacks](../03-schemas/01-overview.md#resolving-settings-from-the-request).
 
-A new panel uses `/{id}` as its path and its ID as its brand name, and starts with an empty "Dashboard" page. `pages()` replaces these pages. Navigation follows their configured order, and the panel path redirects to the first page. An empty page list registers no routes.
+A new panel uses `/{id}` as its path and its ID as its brand name, and starts with an empty "Dashboard" page. `pages()` replaces these pages. Navigation follows their configured order, and the panel path redirects to the first page. An empty page list registers no page routes or redirect.
 
 ## Changing the path
 
@@ -60,7 +60,7 @@ Panel::make('admin')
     ->register();
 ```
 
-This protects page visits, component method requests and the panel redirect. Middleware controls access to the panel; your application must also authorize the data each page exposes. Hiding content or omitting a navigation link does not replace authorization.
+This protects page visits, component method requests, uploads and the panel redirect. Middleware controls access to the panel; your application must also authorize the data each page exposes. Hiding content or omitting a navigation link does not replace authorization.
 
 ### Replacing the middleware group
 
@@ -105,11 +105,13 @@ You own the replacement stack, including cookie handling, sessions, request-forg
 
 ## Calling component methods
 
-Each page has separate `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the Inertia page; the `POST` calls a component method and returns JSON. The POST route is named `filament.{id}.pages.{slug}.methods`.
+Each page has separate `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the Inertia page; the `POST` calls a component method or handles an [upload](../04-forms/08-uploads.md#understanding-request-and-validation-limits) identified by `X-Filament-Upload`. The POST route is named `filament.{id}.pages.{slug}.methods`.
 
 Use the server-provided `page.methodsUrl` for method requests. It includes the page's query string, so record resolvers can read the same selectors on subsequent requests. Resolve and authorize records on every request; these selectors remain untrusted. Form values, method arguments and changed fields belong in the JSON body, not the URL. Do not derive the endpoint from `window.location` or append a suffix.
 
-The shared frontend sends `Accept: application/json`, `Content-Type: application/json` and the CSRF token without `X-Inertia`. These are not Inertia visits: JSON requests carrying `X-Inertia` fail with `400`, and non-JSON bodies fail with `415`. Both routes use the panel's middleware, including any configured authentication and CSRF checks. Authentication failures use Laravel's JSON response when the request accepts JSON; middleware may reject a request before Filament checks its body.
+For a component inside a form, include the form's absolute key as `form` alongside the absolute `component` key. Filament checks that the component belongs to that form. If you omit `form`, Filament looks for an exact page component first, then the longest matching form prefix. Include `form` to distinguish dotted keys that share a prefix. The shared frontend does this automatically.
+
+For component methods, the shared frontend sends `Accept: application/json`, `Content-Type: application/json` and the CSRF token without `X-Inertia`. These are not Inertia visits: JSON requests carrying `X-Inertia` fail with `400`, and non-JSON bodies fail with `415`. Both routes use the panel's middleware, including any configured authentication and CSRF checks. Authentication failures use Laravel's JSON response when the request accepts JSON; middleware may reject a request before Filament checks its body.
 
 Method bodies are limited to 512 KiB, 64 nesting levels and 1,000 values, counting object members and list items recursively. Oversized bodies or value counts fail with `413`; excessive nesting fails with `400`. These POST checks do not apply to GET page rendering.
 

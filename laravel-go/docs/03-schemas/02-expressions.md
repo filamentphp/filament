@@ -13,28 +13,32 @@ Each configuration method documents which of these forms it accepts:
 Here the contact field's label, input type and requirement follow the "Contact by" select in the browser, and the "Agency" section shows once the agency is filled in. The server applies the same rules when it needs these settings:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("Contact").
+schemas.NewSection("Contact").
 	Schema([]filament.Component{
-		filament.NewSelect("contact_by").
+		forms.NewSelect("contact_by").
 			Label("Contact by").
-			Options([]filament.SelectOption{
-				filament.NewSelectOption("email", "Email"),
-				filament.NewSelectOption("phone", "Phone"),
+			Options([]forms.SelectOption{
+				forms.NewSelectOption("email", "Email"),
+				forms.NewSelectOption("phone", "Phone"),
 			}).
 			Default("email"),
-		filament.NewTextInput("contact").
+		forms.NewTextInput("contact").
 			Label(filament.When(filament.State("contact_by").Is("phone"), "Phone number", "Email address")).
-			InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail,
-				filament.Case("phone", filament.InputTypeTel))).
+			InputType(filament.Switch(filament.State("contact_by"), forms.InputTypeEmail,
+				filament.Case("phone", forms.InputTypeTel))).
 			Required(filament.State("contact_by").IsFilled()),
-		filament.NewTextInput("agency").
+		forms.NewTextInput("agency").
 			HelperText("Fill in to add its contact."),
-		filament.NewSection("Agency").
+		schemas.NewSection("Agency").
 			Visible(filament.State("agency").IsFilled()).
 			Schema([]filament.Component{
-				filament.NewTextInput("agency_contact").
+				forms.NewTextInput("agency_contact").
 					Required(true),
 			}),
 	})
@@ -51,7 +55,9 @@ Use an expression when the setting depends only on the form's values. Use a call
 
 You may read a value from the form's state with `filament.State()`, passing a state path relative to the component's container. It reads the path as `ctx.Get()` does. Each leading `../` leaves one level, such as a [repeater](../forms/repeater) item, and a leading `/` starts from the form. A repeater's value reads as the list of its item keys.
 
-Read fields' values with `filament.State()`. Only declared field paths are readable: container paths and undeclared paths within field values read as `null` on both server and browser. A server-hidden field also reads as `null` unless a non-server-hidden field shares its path.
+`filament.State()` reads declared fields and the record selectors sent to the browser for rendered items. For example, inside a repeater with `RecordIdentity(true)`, `filament.State("_record").IsFilled()` tells you whether the item carries a selector. Never use this untrusted value to authorize access to a record.
+
+Container paths and undeclared paths within field values read as `null` on both server and browser. A server-hidden field also reads as `null` unless a non-server-hidden field shares its path. Hiding a repeater on the server also withholds its selectors.
 
 An expression reads only the form's state and the values written into it. You may write in a value the server worked out with `filament.Value()`, such as one that a [`Schema()`](overview#working-out-components-from-the-forms-state) callback read from the request. The value must encode to JSON.
 
@@ -68,9 +74,12 @@ You may chain completed expressions with `And(expression)` and `Or(expression)`,
 Use `filament.All()` for an explicit group in which every expression must hold, and `filament.Any()` for one in which at least one must hold:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewTextInput("vat_number").
+forms.NewTextInput("vat_number").
 	Visible(filament.State("billing_type").Is("company").
 		And(filament.Any(
 			filament.State("country").IsNotIn("fr", "gb"),
@@ -83,9 +92,12 @@ filament.NewTextInput("vat_number").
 You may work out a value other than a `bool` with `filament.When()`, which returns its second argument while its first holds, and its third otherwise. You may also use `filament.Switch()`, which returns the value of the first `filament.Case()` whose value equals the subject, using the same JSON equality as `Is()`. When none does, it returns the default it takes after the subject. Result branches and case values are literal JSON values, not operands or nested expressions. Result branches must have the same type:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewTextInput("contact").
+forms.NewTextInput("contact").
 	Placeholder(filament.Switch(filament.State("contact_by"), "",
 		filament.Case("email", "you@example.com"),
 		filament.Case("phone", "+44 20 7946 0000"),
@@ -96,7 +108,7 @@ filament.NewTextInput("contact").
 
 The browser follows an expression only when the component sends the rule with its props, using `filament.Prop`, as the [custom component guide](custom-components#following-expressions) explains. A server callback sends its resolved result, not executable Go. Fields read by a callback need [live updates](../forms/live-updates) when their changes should trigger a new server result.
 
-Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the expression's declared-field state view: server-hidden fields read as `nil`. Use a callback when you need protected values or server services.
+Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A field default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the same state paths: server-hidden fields read as `nil`. Use a callback when you need protected values or server services.
 
 The note beside each method states where expressions run. Where supported, fixed values, callbacks and expressions share a setter; the last call replaces the previous setting.
 

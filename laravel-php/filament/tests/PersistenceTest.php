@@ -7,14 +7,20 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
+use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
-use Filament\Schema\Method;
+use Filament\Schema as FilamentSchema;
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Method;
+use Filament\Schemas\Modal;
 use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -320,12 +326,18 @@ it('isolates models and schemas when forms share a `ModelPersistence` configurat
     expect($post->fresh()->title)->toBe('Post title')->and($comment->fresh()->body)->toBe('Edited comment');
 });
 
-it('rejects non-Eloquent subjects with `ModelPersistence`', function (bool $dynamic): void {
+it('rejects non-Eloquent subjects with `ModelPersistence`', function (string $source): void {
     $this->withoutExceptionHandling();
-    registerPersistenceForm(Form::make('form')->subject($dynamic ? static fn (): stdClass => new stdClass : stdClass::class)
+    $subject = match ($source) {
+        'class' => stdClass::class,
+        'dynamic object' => static fn (): stdClass => new stdClass,
+        'array' => ['title' => 'Example'],
+        'dynamic array' => static fn (): array => ['title' => 'Example'],
+    };
+    registerPersistenceForm(Form::make('form')->subject($subject)
         ->persistence(postMapping())->schema([TextInput::make('title')]));
     $this->get('/admin/persistence', ['X-Inertia' => 'true']);
-})->with([false, true])->throws(LogicException::class, 'ModelPersistence requires an Eloquent model.');
+})->with(['class', 'dynamic object', 'array', 'dynamic array'])->throws(LogicException::class, 'ModelPersistence requires an Eloquent model.');
 
 it('rejects unsaved Eloquent objects instead of treating them as creation', function (): void {
     registerPersistenceForm(Form::make('form')->subject(new PersistedPost(['title' => 'Unsaved']))
@@ -337,11 +349,11 @@ it('fills native attributes and helper defaults once when loading a persistent f
     $post = PersistedPost::create(['title' => 'Original']);
     $post->comments()->create(['body' => 'Comment']);
     $fills = [];
-    $fill = static function (TextInput $component, mixed $value) use (&$fills): string {
+    $fill = static function (TextInput $component, mixed $state) use (&$fills): string {
         $name = $component->getName();
         $fills[$name] = ($fills[$name] ?? 0) + 1;
 
-        return $value . ' filled';
+        return $state . ' filled';
     };
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title')->fillUsing($fill),
@@ -351,8 +363,10 @@ it('fills native attributes and helper defaults once when loading a persistent f
             TextInput::make('kind')->default('threaded')->fillUsing($fill)->submitted(false),
         ]),
     ]));
-    $state = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
-    expect($state)->toMatchArray([
+    $props = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props');
+    expect($props['localItems'])->toBe([
+        'limit' => 500, 'fields' => ['comments' => ['limit' => 100, 'mode' => 'existing']],
+    ])->and($props['state'])->toMatchArray([
         'title' => 'Original filled', 'mode' => 'edit filled', 'comments.0.body' => 'Comment filled', 'comments.0.kind' => 'threaded filled',
     ])->and($fills)->toEqual(['title' => 1, 'mode' => 1, 'body' => 1, 'kind' => 1]);
 });
@@ -361,7 +375,7 @@ it('skips omitted relationship lists on create but transforms explicit lists', f
     registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([
         TextInput::make('title'),
         Repeater::make('comments')->relationship()->schema([TextInput::make('body')])
-            ->submitUsing(static fn (array $value): array => [...$value, ['body' => 'Added']]),
+            ->submitUsing(static fn (array $state): array => [...$state, ['body' => 'Added']]),
     ]));
     $submit = ['component' => 'form', 'method' => 'submit'];
     $this->postJson('/admin/persistence', [...$submit, 'state' => ['title' => 'Omitted']])->assertOk()->assertJsonStructure(['submitted']);
@@ -384,6 +398,71 @@ it('rejects malformed relationship lists without clearing existing rows', functi
     $response->assertUnprocessable()->assertJsonValidationErrors('comments');
 })->with(['null' => [null], 'empty string' => [''], 'object' => [new stdClass], 'numeric keys' => [(object) ['0' => 'row']], 'invalid key' => [['bad.key']], 'duplicate keys' => [['row', 'row']]]);
 
+it('keeps a newly saved related record on the next submission of a persistent modal', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    registerPersistenceForm(Form::make('owner')->schema([
+        Action::make('edit')->modal(Modal::make()->closeAfterSubmit(false)->schema([
+            Form::make('editor')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+                Repeater::make('comments')->relationship()->schema([TextInput::make('body')]),
+            ]),
+        ])->applyUsing('editor', static fn (): string => 'Updated')),
+    ]));
+
+    $save = fn (array $state): array => $this->postJson('/admin/persistence', [
+        'component' => 'owner.edit', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'editor', 'method' => 'submit', 'arguments' => (object) [], 'state' => $state,
+        ]],
+    ])->assertOk()->assertJsonPath('result.completion.close', false)->assertJsonPath('result.result', 'Updated')->json('result.submitted.state');
+
+    $state = $save(['comments' => ['draft'], 'comments.draft.body' => 'First']);
+    $comment = $post->comments()->sole();
+    $key = $state['comments'][0];
+    $save([...$state, "comments.{$key}.body" => 'Second']);
+    expect($post->comments()->sole()->id)->toBe($comment->id)
+        ->and($comment->fresh()->body)->toBe('Second')
+        ->and($state["comments.{$key}._record"])->toBe($comment->id);
+});
+
+it('reports the saved modal record when `applyUsing()` rejects the handoff', function (): void {
+    Exceptions::fake();
+    registerPersistenceForm(Form::make('owner')->schema([
+        Action::make('create')->modal(Modal::make()->schema([
+            Form::make('editor')->subject(PersistedPost::class)->persistence(postMapping())->schema([TextInput::make('title')]),
+        ])->applyUsing('editor', static fn (): never => throw ValidationException::withMessages(['title' => 'Rejected']))),
+    ]));
+
+    $this->postJson('/admin/persistence', [
+        'component' => 'owner.create', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'editor', 'method' => 'submit', 'arguments' => (object) [], 'state' => ['title' => 'Saved'],
+        ]],
+    ])->assertOk()->assertExactJson(['result' => ['result' => null, 'savedWithoutReload' => true]]);
+    expect(PersistedPost::sole()->title)->toBe('Saved');
+    Exceptions::assertReported(static fn (AfterSaveException $exception): bool => $exception->getPrevious() instanceof ValidationException);
+});
+
+it('distinguishes an empty object from an empty relationship list inside a surface', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'Keep']);
+    registerPersistenceForm(Form::make('owner')->schema([
+        Action::make('edit')->modal(Modal::make()->schema([
+            Form::make('editor')->subject($post)->persistence(postMapping())->schema([
+                Repeater::make('comments')->relationship()->schema([TextInput::make('body')]),
+            ]),
+        ])),
+    ]));
+
+    $this->postJson('/admin/persistence', [
+        'component' => 'owner.edit', 'method' => 'surface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'editor', 'method' => 'submit', 'arguments' => (object) [],
+            'state' => ['comments' => new stdClass],
+        ]],
+    ])->assertUnprocessable()->assertJsonValidationErrors('comments');
+    expect($comment->fresh())->not->toBeNull();
+});
+
 it('leaves absent relationships untouched and fills authorized rows when the schema reveals them', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $comment = $post->comments()->create(['body' => 'First', 'position' => 7]);
@@ -397,8 +476,8 @@ it('leaves absent relationships untouched and fills authorized rows when the sch
         TextInput::make('title'),
         TextInput::make('show')->live()->submitted(false),
         Section::make('Thread')->schema(static fn (Get $get): array => $get('show') === 'yes' ? [
-            Repeater::make('comments')->relationship(persistence: $policy)->schema([
-                TextInput::make('body')->fillUsing(static fn (string $value): string => strtoupper($value)),
+            Repeater::make('comments')->relationship(persistence: $policy)->schema(static fn (array $state): array => [
+                TextInput::make('body')->fillUsing(static fn (string $state): string => strtoupper($state)),
                 TextInput::make('position')->disabled(),
                 Repeater::make('replies')->relationship()->schema([TextInput::make('body')]),
             ]),
@@ -440,10 +519,10 @@ it('loads and submits relationships through the persistence owner when a layout 
     $transforms = 0;
     $rows = Repeater::make('comments')->relationship()->schema([
         TextInput::make('body')->label(static fn (PersistedComment $subject): string => $subject->body),
-    ])->submitUsing(static function (array $value) use (&$transforms): array {
+    ])->submitUsing(static function (array $state) use (&$transforms): array {
         $transforms++;
 
-        return $value;
+        return $state;
     });
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
         TextInput::make('show')->live()->submitted(false),
@@ -467,7 +546,7 @@ it('retains the mapped rows when a helper repeater shares a revealed relationshi
     $comment = $post->comments()->create(['body' => 'Stored']);
     $helper = Repeater::make('notes')->key('helper')->submitted($submitHelper)->schema([TextInput::make('body'), TextInput::make('caption')]);
     $mapped = Repeater::make('notes')->key('mapped')->relationship('comments')->schema([
-        TextInput::make('body')->fillUsing(static fn (string $value): string => strtoupper($value)),
+        TextInput::make('body')->fillUsing(static fn (string $state): string => strtoupper($state)),
     ]);
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
         TextInput::make('show')->live()->submitted(false),
@@ -498,19 +577,19 @@ it('keeps relationship edits across reveals with or without a hidden helper', fu
     $comment = $post->comments()->create(['body' => 'Stored', 'position' => 7]);
     $helper = Repeater::make('notes')->key('helper')->hidden()->submitted(false)->schema([TextInput::make('body')]);
     $section = Section::make('Notes')->schema(static fn (Get $get): array => $get($viaDefault ? 'ready' : 'show') === 'yes' ? [
-        Repeater::make('notes')->key('mapped')->relationship('comments')->maxItems(1)->schema([
+        Repeater::make('notes')->key('mapped')->relationship('comments')->itemLimit(1)->schema([
             TextInput::make('body'),
             TextInput::make('position')->disabled()->submittedWhenDisabled(),
         ]),
     ] : []);
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
         TextInput::make('show')->live()->submitted(false),
-        TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set, mixed $value): void {
+        TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set, mixed $state): void {
             $set('show', 'yes');
 
-            if ($value === 'replace') {
+            if ($state === 'replace') {
                 $set('notes', ['new' => ['body' => 'From hook']]);
-            } elseif ($value === 'clear') {
+            } elseif ($state === 'clear') {
                 $set('notes', []);
             }
         }),
@@ -590,8 +669,8 @@ it('applies partial hook writes to revealed relationship rows without replacing 
         }),
         Repeater::make('notes')->key('helper')->hidden()->submitted(false)->schema([TextInput::make('body')]),
         Section::make('Notes')->schema(static fn (Get $get): array => $get('ready') === 'yes' ? [
-            Repeater::make('notes')->key('mapped')->relationship('comments')->maxItems(2)->schema([
-                TextInput::make('body')->fillUsing(static fn (string $value): string => strtoupper($value)),
+            Repeater::make('notes')->key('mapped')->relationship('comments')->itemLimit(2)->schema([
+                TextInput::make('body')->fillUsing(static fn (string $state): string => strtoupper($state)),
                 TextInput::make('position')->disabled()->submittedWhenDisabled(),
             ]),
         ] : []),
@@ -655,20 +734,22 @@ it('creates a new record when a hook replaces a whole item without `_record` on 
     expect($post->comments()->sole()->id)->not->toBe($original->id);
 });
 
-it('appends only explicitly written rows when a hook reveals a relationship', function (bool $retained): void {
+it('keeps stored or retained rows and appends only explicit writes when an action or hook reveals a relationship', function (bool $retained): void {
     $post = PersistedPost::create(['title' => 'Parent', 'notes' => [['body' => 'Helper']]]);
     $comment = $post->comments()->create(['body' => 'Stored', 'position' => 7]);
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
         TextInput::make('show')->submitted(false),
+        Action::make('reveal')->action(static fn (Set $set) => $set('show', 'yes')),
         TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set): void {
             $set('show', 'yes');
             $set('notes.new.body', 'Added');
             $set('notes.2', ['body' => 'Another']);
             $set('notes.new.body', 'Updated');
         }),
-        Repeater::make('notes')->key('helper')->hidden()->submitted(false)->schema([TextInput::make('body')]),
+        Repeater::make('notes')->key('helper')->hidden()->submitted(false)
+            ->fillUsing(static fn (): array => [['body' => 'Template']])->schema([TextInput::make('body')]),
         Section::make('Notes')->schema(static fn (Get $get): array => $get('show') === 'yes' ? [
-            Repeater::make('notes')->key('mapped')->relationship('comments')->maxItems(3)->schema([
+            Repeater::make('notes')->key('mapped')->relationship('comments')->itemLimit(3)->schema([
                 TextInput::make('body'),
                 TextInput::make('position')->default('3'),
             ]),
@@ -684,9 +765,16 @@ it('appends only explicitly written rows when a hook reveals a relationship', fu
         ];
     }
 
+    $key = $retained ? 'kept' : '0';
+    $revealed = $this->postJson('/admin/persistence', [
+        'component' => 'form.reveal', 'method' => 'action', 'state' => $state,
+    ])->assertOk()->json('state');
+    expect([...$state, ...$revealed])->toMatchArray([
+        'notes' => [$key], "notes.{$key}._record" => $comment->id, "notes.{$key}.body" => $retained ? 'Draft' : 'Stored',
+    ]);
+
     $request = ['component' => 'form', 'updated' => ['trigger'], 'state' => $state];
     $changes = $this->postJson('/admin/persistence', [...$request, 'method' => 'afterStateUpdated'])->assertOk()->json('state');
-    $key = $retained ? 'kept' : '0';
     expect([...$state, ...$changes])->toMatchArray([
         'notes' => [$key, 'new', '2'],
         "notes.{$key}._record" => $comment->id, "notes.{$key}.body" => $retained ? 'Draft' : 'Stored',
@@ -785,11 +873,14 @@ it('checks `deletable()` against the owned record rather than its parent or brow
             expect($context->getParentSubject())->toBeInstanceOf(PersistedPost::class);
 
             return $subject?->body !== 'locked';
-        })->schema([TextInput::make('body')]),
+        })->schema(static fn (Context $context, array $state): array => [
+            TextInput::make('body')->label('Comment ' . ($context->getItemIndex() + 1) . ' of ' . count($state)),
+        ]),
     ]));
 
     $response = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk();
-    $response->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.deletable', false)
+    $response->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.label', 'Comment 1 of 2')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.deletable', false)
         ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.deletable', true);
     $state = $response->json('props.page.schema.0.props.state');
     $state['comments.0.body'] = 'open';
@@ -859,7 +950,7 @@ it('persists related row order across saving and reloading and rolls it back on 
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title'),
         Repeater::make('comments')->relationship(persistence: $policy)
-            ->submitUsing(static fn (array $value): array => array_reverse($value))
+            ->submitUsing(static fn (array $state): array => array_reverse($state))
             ->schema([TextInput::make('body'), TextInput::make('position')]),
     ]));
     $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
@@ -1022,8 +1113,8 @@ it('fills newly revealed fields from their owning records before applying defaul
         TextInput::make('mode')->live()->submitted(false),
         Section::make('Details')->schema(static fn (Get $get): array => $get('mode') === 'edit' ? [
             TextInput::make('headline')->attribute('title')->default('New title')
-                ->fillUsing(static fn (string $value): string => "Title: {$value}")
-                ->submitUsing(static fn (string $value): string => Str::after($value, 'Title: ')),
+                ->fillUsing(static fn (string $state): string => "Title: {$state}")
+                ->submitUsing(static fn (string $state): string => Str::after($state, 'Title: ')),
             TextInput::make('subtitle')->default('New subtitle'),
             Section::make('Metadata')->relationship('metadata')->schema([TextInput::make('summary')->default('New summary')]),
         ] : []),
@@ -1054,15 +1145,15 @@ it('keeps edits and explicit nulls when a hook reopens mapped fields unless the 
     $post = PersistedPost::create(['title' => 'Stored', 'subtitle' => 'Stored subtitle']);
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
         TextInput::make('mode')->live()->submitted(false),
-        TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set, string $value): void {
+        TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set, string $state): void {
             $set('mode', 'edit');
 
-            if ($value === 'replace') {
+            if ($state === 'replace') {
                 $set('title', 'From hook');
             }
         }),
         Section::make('Details')->schema(static fn (Get $get): array => $get('mode') === 'edit' ? [
-            TextInput::make('title')->default('New')->fillUsing(static fn (string $value): string => strtoupper($value)),
+            TextInput::make('title')->default('New')->fillUsing(static fn (string $state): string => strtoupper($state)),
             TextInput::make('subtitle')->default('New subtitle'),
         ] : []),
     ]));
@@ -1118,7 +1209,7 @@ it('resolves dynamic attributes from full state before submission removes helper
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('mode')->default('edit')->submitted(false),
         Section::make('Details')->schema(static fn (Get $get): array => $get('mode') === 'edit' ? [
-            TextInput::make('headline')->attribute('title')->required()->submitUsing(static fn (string $value): string => strtoupper($value)),
+            TextInput::make('headline')->attribute('title')->required()->submitUsing(static fn (string $state): string => strtoupper($state)),
         ] : []),
         Section::make('Metadata')->statePath('metadata')->relationship('metadata', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
             ->schema(static fn (Get $get): array => $get('../mode') === 'edit' ? [TextInput::make('summary')] : []),
@@ -1146,7 +1237,7 @@ it('uses defaults for transform-created items instead of borrowing an existing r
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('mode')->default('edit')->submitted(false),
         Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
-            ->submitUsing(static fn (array $value): array => [['body' => 'Plain', 'note' => 'Injected', 'kind' => 'plain', 'id' => 999, 'replies' => [['body' => 'Excluded']]], ...$value])
+            ->submitUsing(static fn (array $state): array => [['body' => 'Plain', 'note' => 'Injected', 'kind' => 'plain', 'id' => 999, 'replies' => [['body' => 'Excluded']]], ...$state])
             ->schema([
                 TextInput::make('kind')->default('plain')->submitted(false),
                 TextInput::make('id')->submitted(false),
@@ -1173,7 +1264,7 @@ it('resolves transform-created item schemas with their own key and submitted ind
     $comment = $post->comments()->create(['body' => 'Original']);
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         Repeater::make('comments')->relationship('comments')
-            ->submitUsing(static fn (array $value): array => [...$value, ['second' => 'Created']])
+            ->submitUsing(static fn (array $state): array => [...$state, ['second' => 'Created']])
             ->schema(static function (Context $context): array {
                 expect($context->getItemKey())->not->toBeNull();
 
@@ -1184,6 +1275,22 @@ it('resolves transform-created item schemas with their own key and submitted ind
         'comments' => ['kept'], 'comments.kept._record' => $comment->id, 'comments.kept.first' => 'Updated',
     ]])->assertOk()->assertJsonMissingPath('errors');
     expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Updated', 'Created']);
+});
+
+it('requires field opt-ins when a hidden relationship transform creates a row', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship()->hidden()->submittedWhenHidden()
+            ->schema(static fn (): array => [
+                TextInput::make('body')->submittedWhenHidden(),
+                TextInput::make('position'),
+            ])
+            ->submitUsing(static fn (): array => [['body' => 'Created', 'position' => 42]]),
+    ]));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['comments' => []]])
+        ->assertOk()->assertJsonMissingPath('errors');
+    expect($post->comments()->sole())->body->toBe('Created')->position->toBe(0);
 });
 
 it('preserves field participation when a relationship transform supplies values', function (string $restriction, bool $optIn): void {
@@ -1198,7 +1305,7 @@ it('preserves field participation when a relationship transform supplies values'
     };
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
-            ->submitUsing(static fn (array $value): array => [[...$value[0], 'body' => 'Injected'], ['public' => 'New public', 'body' => 'Injected']])
+            ->submitUsing(static fn (array $state): array => [[...$state[0], 'body' => 'Injected'], ['public' => 'New public', 'body' => 'Injected']])
             ->schema([TextInput::make('public')->attribute('body'), ...$children]),
     ]));
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
@@ -1214,9 +1321,9 @@ it('does not revive excluded singular relationships injected by a collection tra
     $reply = $withReply->reply()->create(['body' => 'Original reply']);
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         Repeater::make('comments')->relationship('comments')
-            ->submitUsing(static fn (array $value): array => array_map(
+            ->submitUsing(static fn (array $state): array => array_map(
                 static fn (array $item): array => [...$item, 'reply' => ['body' => 'Injected']],
-                [...$value, ['body' => 'Added by transform']],
+                [...$state, ['body' => 'Added by transform']],
             ))
             ->schema([
                 TextInput::make('body'),
@@ -1236,6 +1343,219 @@ it('does not revive excluded singular relationships injected by a collection tra
     ]])->assertOk()->assertJsonMissingPath('errors');
     expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Updated with reply', 'Updated without reply', 'Added by transform']);
     expect(PersistedReply::count())->toBe(1)->and($reply->fresh()->body)->toBe('Original reply');
+});
+
+it('scopes entries to authorized related data without moving the owner or reading missing intermediates', function (): void {
+    $post = PersistedPost::create(['title' => 'Owner', 'notes' => ['contacts' => [['title' => 'Contact']]]]);
+    $post->metadata()->create(['summary' => 'Published']);
+    $allowed = true;
+    $policy = ModelPersistence::make()->authorizeUsing(static function () use (&$allowed): bool {
+        return $allowed;
+    });
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Section::make('Contact')->statePath('notes.contacts.0')->schema([
+            TextEntry::make('title'),
+            TextEntry::make('address.city')->default('Missing'),
+            TextEntry::make('title')->hidden(static fn (Context $context, Entry $component): bool => $component->getState($context) === 'Contact')
+                ->schema(static fn (): never => throw new RuntimeException('The hidden entry schema was evaluated')),
+        ]),
+        Section::make('Details')->relationship('metadata', $policy)->schema([
+            TextEntry::make('summary')->tooltip(static fn (PersistedPost $parentSubject): string => $parentSubject->title),
+        ]),
+        TextEntry::make('title'),
+    ]));
+
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.state', 'Contact')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.state', 'Missing')
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.state', 'Published')
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.tooltip', 'Owner')
+        ->assertJsonPath('props.page.schema.0.schema.2.props.state', 'Owner');
+
+    $allowed = false;
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertForbidden()->assertDontSee('Published');
+});
+
+it('checks relationship repeater visibility against the surrounding schema before resolving item schemas', function (): void {
+    $post = PersistedPost::create(['title' => 'Post', 'notes' => ['plan' => 'Public']]);
+    $post->comments()->create(['body' => 'Confidential']);
+    $plan = TextEntry::make('notes.plan');
+    $schema = FilamentSchema::make()->subject(['notes' => ['plan' => 'Private']])->components([
+        Section::make('Details')->schema([
+            Repeater::make('comments')->relationship('comments')
+                ->hidden(static fn (Context $context): bool => $plan->getState($context) === 'Private' && $context->get('title') !== null)
+                ->schema(static fn (): never => throw new RuntimeException('The hidden item schema was evaluated')),
+        ]),
+        TextInput::make('title')->live(),
+    ]);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema($schema));
+
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('Confidential');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'afterStateUpdated', 'state' => ['title' => 'Draft'], 'updated' => ['title']])
+        ->assertOk()->assertDontSee('Confidential');
+});
+
+it('loads hidden relationship items and their nested values before an opted-in collection fills', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'Comment']);
+    $comment->replies()->create(['body' => 'Reply']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship()->hidden()->submittedWhenHidden()
+            ->schema(static fn (): array => [
+                TextInput::make('body'),
+                Repeater::make('replies')->relationship()->schema(static fn (): array => [TextInput::make('body')]),
+            ])
+            ->fillUsing(static function (array $state): array {
+                $state[0]['body'] = strtoupper($state[0]['body'] . ' ' . $state[0]['replies'][0]['body']);
+
+                return $state;
+            }),
+        TextEntry::make('summary')->state(static fn (Get $get): mixed => $get('comments.0.body')),
+    ]));
+
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state', [])
+        ->assertJsonPath('props.page.schema.0.schema.1.props.state', 'COMMENT REPLY');
+});
+
+it('defers field previews while loading a newly revealed relationship schema', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $post->comments()->create(['body' => 'Stored']);
+    $preview = TextEntry::make('/title')->default('Pending');
+    $comments = Repeater::make('comments')->relationship()->hidden()->submittedWhenHidden()
+        ->schema(static function (Context $context) use ($preview): array {
+            expect($preview->getState($context))->toBe('Pending');
+
+            return [TextInput::make('body')];
+        });
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema(FilamentSchema::make()->fromState()->components([
+        TextInput::make('title')->live(),
+        Section::make('Discussion')->schema(static fn (Get $get): array => $get('title') === 'Edited' ? [$comments] : []),
+        TextEntry::make('summary')->state(static fn (Get $get): mixed => $get('comments.0.body')),
+    ])));
+
+    $this->postJson('/admin/persistence', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['title'], 'state' => ['title' => 'Edited'],
+    ])->assertOk()->assertJsonPath('schema.2.props.state', 'Stored');
+});
+
+it('exposes relationship item selectors only while resolving the item schema and its subject', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'Comment']);
+    $comment->replies()->create(['body' => 'Reply']);
+    $details = FilamentSchema::make()->subject(static function (Context $context, array $subject): array {
+        expect($context->getItemKey())->toBeNull()->and($context->getItemIndex())->toBeNull();
+
+        return $subject;
+    })->components([TextEntry::make('name')]);
+    $item = FilamentSchema::make()->subject(static function (Context $context, PersistedComment $subject): array {
+        expect($context->getItemKey())->toBe('0')->and($context->getItemIndex())->toBe(0);
+
+        return ['name' => $subject->body];
+    })->components([
+        Section::make('Details')->schema($details),
+        Repeater::make('replies')->relationship()
+            ->hidden(static fn (Context $context): bool => $context->getItemKey() === null && $context->getItemIndex() === null)
+            ->schema(static fn (): never => throw new RuntimeException('The hidden reply schema was evaluated')),
+    ]);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship()->schema($item),
+    ]));
+
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.schema.0.props.state', 'Comment');
+});
+
+it('keeps related records and owners in policies when schemas bind arrays during loading, saving and removal', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'Comment']);
+    $reply = $comment->replies()->create(['body' => 'Reply']);
+    $body = TextEntry::make('body');
+    $comments = ModelPersistence::make()->authorizeUsing(static fn (Context $context, PersistedPost $parentSubject): bool => $parentSubject->is($post) && $body->getState($context) === 'Comment');
+    $replies = ModelPersistence::make()->authorizeUsing(static fn (Context $context, PersistedComment $parentSubject): bool => $parentSubject->is($comment) && in_array($body->getState($context), ['Reply', 'Updated'], true));
+    $schema = FilamentSchema::make()->subject(['body' => 'Outer'])->components([
+        Repeater::make('comments')->relationship('comments', $comments)->schema(FilamentSchema::make()->subject(['body' => 'Inner'])->components([
+            Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
+        ])),
+    ]);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema($schema));
+
+    $state = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        ...$state, 'comments.0.replies.0.body' => 'Updated',
+    ]])->assertOk()->assertJsonStructure(['submitted']);
+    expect($reply->fresh()->body)->toBe('Updated');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['comments' => []]])
+        ->assertOk()->assertJsonStructure(['submitted']);
+    expect(PersistedReply::count())->toBe(0);
+});
+
+it('reads nested related models once without mapping display rows into persistence', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'Comment']);
+    $comment->replies()->create(['body' => 'Reply']);
+    $schemas = 0;
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        RepeatableEntry::make('comments')->schema(static function (PersistedComment $subject, PersistedPost $parentSubject) use (&$schemas): array {
+            $schemas++;
+            expect($subject->post_id)->toBe($parentSubject->id);
+
+            return [
+                TextEntry::make('body'),
+                RepeatableEntry::make('replies')->schema([
+                    TextEntry::make('body')->tooltip(static fn (PersistedComment $parentSubject): string => $parentSubject->body),
+                ]),
+            ];
+        }),
+    ]));
+    expect($schemas)->toBe(0);
+
+    DB::enableQueryLog();
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state', ['title' => 'Original'])
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.schema.0.props.state', 'Comment')
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.schema.1.schema.0.schema.0.props.state', 'Reply')
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.schema.1.schema.0.schema.0.props.tooltip', 'Comment');
+    expect($schemas)->toBe(1)->and(DB::getQueryLog())->toHaveCount(2);
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Changed', 'comments' => [],
+    ]])->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->title)->toBe('Changed')->and($comment->fresh()->body)->toBe('Comment');
+});
+
+it('reads entries from each related subject and its immediate parent, not the editable item state', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $first = $post->comments()->create(['body' => 'First']);
+    $second = $post->comments()->create(['body' => 'Second']);
+
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship('comments')->schema([
+            TextInput::make('body')->live(),
+            TextEntry::make('body')->tooltip(static fn (string $state, PersistedPost $parentSubject): string => $parentSubject->title . ': ' . $state),
+            TextEntry::make('summary')
+                ->subject(static fn (PersistedComment $subject): object => (object) ['summary' => strtoupper($subject->body)])
+                ->state(static fn (stdClass $subject, PersistedComment $parentSubject): string => $parentSubject->body . ': ' . $subject->summary),
+            Section::make('Preview')->schema(FilamentSchema::make()->fromState()->components([
+                TextEntry::make('_record')->default('Unknown')->tooltip(static fn (string $state): string => $state),
+                TextEntry::make('body'),
+            ])),
+        ]),
+    ]));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['comments.a.body'], 'state' => [
+        'comments' => ['a', 'b'],
+        'comments.a._record' => $second->id, 'comments.a.body' => 'Edited',
+        'comments.b._record' => $first->id, 'comments.b.body' => 'Draft',
+    ]])->assertOk()
+        ->assertJsonPath('schema.0.schema.0.schema.1.props.tooltip', 'Original: Second')
+        ->assertJsonPath('schema.0.schema.0.schema.2.props.state', 'Second: SECOND')
+        ->assertJsonPath('schema.0.schema.0.schema.3.schema.0.props.tooltip', 'Unknown')
+        ->assertJsonMissingPath('schema.0.schema.0.schema.3.schema.0.expressions')
+        ->assertJsonPath('schema.0.schema.0.schema.3.schema.1.props.state', 'Edited')
+        ->assertJsonPath('schema.0.schema.1.schema.1.props.tooltip', 'Original: First')
+        ->assertJsonPath('schema.0.schema.1.schema.2.props.state', 'First: FIRST');
 });
 
 it('provides authorized related scopes to callbacks and rejects foreign selectors before exposing records', function (): void {
@@ -1331,7 +1651,7 @@ it('uses the `relationship()` condition to skip creation, create, update and del
     $section = Section::make('Metadata')->statePath('metadata')
         ->relationship('metadata', condition: static fn (): bool => throw new LogicException('Replaced callback ran.'))
         ->relationship('metadata', condition: $condition)
-        ->schema([TextInput::make('summary')->submitUsing(static fn (string $value): string => strtoupper($value))]);
+        ->schema([TextInput::make('summary')->submitUsing(static fn (string $state): string => strtoupper($state))]);
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title')->required(),
         TextInput::make('mode')->submitted(false),
@@ -1500,7 +1820,7 @@ it('reconstructs omitted rows from transformed attributes and defaults before au
 
             return [
                 TextInput::make('body'),
-                TextInput::make('kind')->attribute($native ? 'body' : null)->default('THREADED')->fillUsing(static fn (string $value): string => strtolower($value))->submitted(false),
+                TextInput::make('kind')->attribute($native ? 'body' : null)->default('THREADED')->fillUsing(static fn (string $state): string => strtolower($state))->submitted(false),
                 ...($context->getItemIndex() === 1 && $context->getString('kind') === 'threaded' ? [
                     Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
                 ] : []),
@@ -1564,18 +1884,23 @@ it('reports a failed read after creation without returning form state or implyin
     Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getPrevious() instanceof HttpException && $exception->getPrevious()->getStatusCode() === 403);
 });
 
-it('reports a successful insert even when encoding the reloaded form fails', function (): void {
+it('reports a successful insert even when encoding the submitted form fails', function (bool $surface): void {
     Exceptions::fake();
-    registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([
+    $form = Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([
         TextInput::make('title'),
         Text::make(static fn (?PersistedPost $subject): string => substr($subject?->title ?? '', 0, 1)),
-    ]));
+    ]);
+    registerPersistenceForm($surface ? Form::make('owner')->schema([Action::make('create')->modal(Modal::make()->schema([$form]))]) : $form);
 
-    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Émile']])
-        ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+    $submit = ['component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Émile'], 'arguments' => (object) []];
+    $saved = ['result' => null, 'savedWithoutReload' => true];
+    $this->postJson('/admin/persistence', $surface ? [
+        'component' => 'owner.create', 'method' => 'surface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => $submit],
+    ] : $submit)->assertOk()->assertExactJson($surface ? ['result' => $saved] : $saved);
     expect(PersistedPost::sole()->title)->toBe('Émile');
     Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getPrevious() instanceof InvalidArgumentException);
-});
+})->with(['page' => false, 'surface' => true]);
 
 it('reports a committed insert when a `ShouldHandleEventsAfterCommit` observer throws without an `afterSave()` hook', function (bool $validation, bool $nested): void {
     Exceptions::fake();
@@ -1768,3 +2093,22 @@ it('requires an explicit authorization grant for both reads and writes', functio
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['headline' => 'Forbidden']])->assertForbidden();
     expect($post->fresh()->title)->toBe('Original');
 })->with([null, false, 1, 'yes']);
+
+it('keeps customized default repeater operations in the owner subject while customizing in the item subject', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'Comment']);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship('comments')
+            ->reorderable(static fn (PersistedPost $subject, Context $context): bool => $subject->id === $post->id && $context->getItemKey() === null)
+            ->modifyMoveDownActionUsing(static fn (Action $action, PersistedComment $subject): Action => $action->label('Move ' . $subject->body))
+            ->schema([TextInput::make('body')]),
+    ]));
+    $second = $post->comments()->create(['body' => 'Second']);
+    $response = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk();
+    $state = $response->json('props.page.schema.0.props.state');
+    $item = $state['comments'][0];
+    $this->postJson('/admin/persistence', [
+        'component' => 'form.comments.' . $item . '.@moveDownButton.button', 'method' => 'action', 'state' => $state,
+    ])->assertOk()->assertJsonPath('result', true)->assertJsonPath('state.comments', array_reverse($state['comments']));
+    expect($comment->fresh()->body)->toBe('Comment')->and($second->fresh()->body)->toBe('Second');
+});

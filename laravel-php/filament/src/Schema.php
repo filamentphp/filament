@@ -3,14 +3,20 @@
 namespace Filament;
 
 use Filament\Forms\Components\Field;
-use Filament\Schema\Columns;
-use Filament\Schema\Components\Component;
-use Filament\Schema\Gap;
-use Filament\Schema\Tree;
+use Filament\Forms\Components\Item;
+use Filament\Schemas\Columns;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Concerns\HasSubject;
+use Filament\Schemas\Contracts\HasDisplayItems;
+use Filament\Schemas\DisplayItems;
+use Filament\Schemas\Gap;
+use Filament\Schemas\Tree;
 use LogicException;
 
 class Schema
 {
+    use HasSubject;
+
     /** @var list<Component> */
     protected array $components = [];
 
@@ -18,6 +24,10 @@ class Schema
     protected array $columns = [];
 
     protected Gap $gap = Gap::Default;
+
+    protected ?bool $isFromState = null;
+
+    protected ?bool $isLabelInline = null;
 
     public static function make(): static
     {
@@ -50,6 +60,52 @@ class Schema
     public function getColumns(): array
     {
         return $this->columns;
+    }
+
+    public function fromState(?bool $condition = true): static
+    {
+        $this->isFromState = $condition;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function supportsLocalItems(): bool
+    {
+        return static::class === self::class && $this->subjectBinding === null;
+    }
+
+    public function inlineLabel(?bool $condition = true): static
+    {
+        $this->isLabelInline = $condition;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function scopeContext(Context $context, string $address, string $container, ?Item $item = null): Context
+    {
+        if ($this->subjectBinding !== null) {
+            $source = $context->at(clone $context->state, $container);
+
+            if ($item !== null) {
+                $source = $source->withItem((string) $item->getKey(), $item->index);
+            }
+
+            $bound = $this->subjectBinding->resolve($source, 'schema:' . $address);
+            $context = $context->withSubjectScope($bound->getSubjectScope());
+        } elseif ($this->isFromState === null && $this->isLabelInline === null) {
+            return $context;
+        }
+
+        $parent = $context->getEntryScope();
+        $inherited = $this->subjectBinding === null ? $parent : null;
+
+        return $context->withEntryScope([
+            'fromState' => $this->isFromState ?? $inherited['fromState'] ?? false,
+            'path' => $inherited['path'] ?? '',
+            'inlineLabel' => $this->isLabelInline ?? $parent['inlineLabel'] ?? false,
+        ]);
     }
 
     public function gap(Gap $gap): static
@@ -123,18 +179,30 @@ class Schema
      * @param  list<Component>  $components
      * @param  array<string, true>  $keys
      */
-    protected static function validateComponents(array $components, string $parentKey, array &$keys): void
+    protected static function validateComponents(array $components, string $parentKey, array &$keys, bool $displayOnly = false): void
     {
         foreach ($components as $component) {
+            DisplayItems::validateComponent($component, $displayOnly);
             $component->validate();
+            $component->getUpload()?->validate();
+            $component->validateFixedSchema();
+
+            foreach ($component->getSurfaces() as $surface) {
+                $surface->validate($component);
+            }
+
             $key = static::absoluteKey($parentKey, $component->getKey());
             static::checkKey($component->getKey() !== null && $component->getKey() !== '' ? $key : '', $keys);
-            static::validateComponents($component->getSlots(), $key, $keys);
+            static::validateComponents($component->getSlots(), $key, $keys, $displayOnly);
 
-            if ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
+            if ($component instanceof HasDisplayItems) {
+                // Each item gets its own key namespace, even when its owner has no key.
+                $itemKeys = [];
+                static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, displayOnly: true);
+            } elseif ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
                 static::validateComponents($schema->getComponents(), $key . '.*', $keys);
             } else {
-                static::validateComponents($component->getSchema()->getComponents(), $key, $keys);
+                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly);
             }
         }
     }

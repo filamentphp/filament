@@ -1,0 +1,180 @@
+package filament_test
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/validation"
+	"go.laravel.com/web"
+)
+
+func actionsConformancePage() *filament.Page {
+	type renameInput struct {
+		Title string `json:"title"`
+	}
+
+	rename := filament.NewWriteMethod(func(ctx *filament.Context, data renameInput) (bool, error) {
+		ctx.Set("title", data.Title)
+		if data.Title == "Cancel" {
+			return false, filament.ErrCancel
+		}
+
+		return false, nil
+	})
+	editor := schemas.NewAction("editTitle").
+		Color(filament.When(filament.State("title").Is("Draft"), filament.ColorSuccess, filament.ColorWarning)).
+		Modal(schemas.NewModal().SlideOver(true).Lazy(false).UnsavedChangesAlert(true).CloseAfterSubmit(false).
+			Alignment(filament.AlignmentCenter).SlideOverPosition("start").
+			StickyHeader(true).StickyFooter(true).CloseButton(false).CloseByClickingAway(false).
+			CloseByEscaping(false).Autofocus(false).Icon("pencil").Eyebrow("Settings").
+			Footer([]filament.Component{
+				schemas.NewAction("apply").Submit(), schemas.NewAction("cancel").Close(),
+				schemas.NewAction("review").RequiresConfirmation(true).ValidateParentForm(true).
+					Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+						previous, _ := ctx.ParentData()["title"].(string)
+						ctx.Set("title", "Reviewed")
+
+						return previous, nil
+					})),
+				schemas.NewAction("independent").ParentForm(false).
+					Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })),
+			})).
+		Schema([]filament.Component{
+			schemas.NewSection("Details").Schema(filament.NewSchema([]filament.Component{
+				forms.NewTextInput("title").Required(true).Label(func(ctx *filament.Context) (string, error) {
+					if ctx.Get("title") == "Unrenderable" {
+						return "", web.Errorf(http.StatusForbidden, "Cannot render title")
+					}
+
+					return "Title", nil
+				}),
+				infolists.NewTextEntry("title"),
+				schemas.NewSection("Organization").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+					if ctx.String("title") != "Business" {
+						return nil, nil
+					}
+
+					return []filament.Component{forms.NewTextInput("company").Required(true).Default("Acme")}, nil
+				}),
+			}).FromState(true)).AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("title", strings.TrimLeft(ctx.String("title"), "#"))
+
+				return nil
+			}),
+			schemas.NewAction("rename").Schema([]filament.Component{forms.NewTextInput("title").Required(true)}).
+				Action(filament.NewWriteMethod(func(context *filament.Context, data renameInput) (map[string]any, error) {
+					previous := context.Get("title")
+					context.Set("title", data.Title)
+					if data.Title == "Taken" {
+						var invalid validation.Errors
+						invalid.Add("title", "Unavailable")
+
+						return nil, &web.InputError{Fields: invalid}
+					}
+
+					return map[string]any{"previous": previous, "mount": context.MountArguments()}, nil
+				})),
+		}).
+		FillForm(map[string]any{"title": filament.State("title")}).
+		Modal(func(modal *schemas.Modal) *schemas.Modal { return modal.Width("lg") }).
+		Action(rename)
+	settings := forms.NewForm("settings").Schema([]filament.Component{
+		forms.NewTextInput("title"),
+		forms.NewTextInput("other").Required(true),
+		schemas.NewAction("reset").IconButton().Icon("heroicon-trash").Color(filament.ColorDanger).
+			Modal(schemas.NewModal().
+				ModifySubmitActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() }).
+				ExtraFooterActions(schemas.NewAction("delete").RequiresConfirmation(true).
+					CancelParentActions("reset").CancelParentActionsOnClose(true).
+					Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })))).
+			RequiresConfirmation(filament.State("title").Is("Draft")).
+			Modal(func(modal *schemas.Modal) *schemas.Modal { return modal.Heading("Reset title?") }).
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
+				ctx.Set("title", "Reset")
+
+				return true, nil
+			})),
+		editor,
+		forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}).
+			AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("other", "Changed")
+
+				return nil
+			}).
+			Deletable(func(ctx *filament.Context) (bool, error) { return ctx.ItemIndex() != 0, nil }).
+			Duplicable(func(ctx *filament.Context) (bool, error) { return ctx.ItemKey() != "first", nil }).
+			ModifyAddActionUsing(func(action *schemas.Action) *schemas.Action { return action.RequiresConfirmation(true) }).
+			ModifyDeleteActionUsing(func(action *schemas.Action) *schemas.Action {
+				return action.Label("Remove").RequiresConfirmation(true)
+			}),
+		schemas.NewSection("Locked").Disabled(true).Schema([]filament.Component{
+			schemas.NewAction("visit").URL("/admin").Disabled(filament.State("title").Is("locked")),
+		}),
+		schemas.NewSection("Draft").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.Get("title") == "Done" {
+				return nil, nil
+			}
+
+			return []filament.Component{schemas.NewAction("finish").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+				ctx.Set("title", "Done")
+
+				return nil, nil
+			}))}, nil
+		}).AfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("other", "Finished")
+
+			return nil
+		}),
+		schemas.NewActionGroup("tools").Icon("heroicon-plus").Color(filament.ColorWarning).
+			Disabled(filament.State("title").Is("Locked")).Schema([]filament.Component{
+			schemas.NewActionGroup("reports").ButtonGroup(true).Schema([]filament.Component{
+				schemas.NewAction("export").Arguments(map[string]any{"format": "csv"}).
+					Action(filament.NewWriteMethod(func(context *filament.Context, _ struct{}) (any, error) {
+						format, present := context.MountArguments()["format"]
+						if !present {
+							context.Set("title", "Discarded")
+
+							return nil, filament.ErrHalt
+						}
+						if format == "review" {
+							context.ReplaceAction("preview", map[string]any{"format": "csv"})
+						}
+
+						return format, nil
+					})),
+			}),
+		}),
+	}).SubmitUsing(func(ctx *filament.Context, data map[string]any) error {
+		if ctx.MountArguments()["publish"] == true && data["title"] == "Draft" {
+			var invalid validation.Errors
+			invalid.Add("title", "Choose a title before publishing.")
+
+			return &web.InputError{Fields: invalid}
+		}
+
+		return nil
+	})
+	history := schemas.NewSection("History").Key("history").Surface("details", schemas.NewModal().Key("v2").
+		Schema(func(ctx *filament.Context) (*filament.Schema, error) {
+			title, ok := ctx.MountArguments()["title"].(string)
+			if !ok {
+				title = "Unknown"
+			}
+
+			return filament.NewSchema([]filament.Component{
+				schemas.NewText(title),
+				infolists.NewTextEntry("title"),
+				schemas.NewAction("peek").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Read", nil })),
+				schemas.NewAction("archive").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) { return "Archived", nil })),
+			}).Subject(filament.NewMapSubject(map[string]any{"title": title})).InlineLabel(true), nil
+		}))
+
+	return filament.NewPage("actions").Schema([]filament.Component{
+		schemas.NewAction("viewProjects").Link().Color(func(*filament.Context) (filament.Color, error) { return "navy", nil }).URL("/admin/projects"), settings, history,
+		schemas.NewAction("settings.preview").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Preview", nil })),
+	})
+}

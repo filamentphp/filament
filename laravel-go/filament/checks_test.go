@@ -9,6 +9,8 @@ import (
 	"go.laravel.com/laraveltest"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 // startupError returns the error of an app with this panel installed.
@@ -22,11 +24,11 @@ func startupError(panel *filament.Panel) error {
 	return err
 }
 
-func search(*filament.Context, string) ([]filament.SelectOption, error) {
+func search(*filament.Context, string) ([]forms.SelectOption, error) {
 	return nil, nil
 }
 
-func resolveOptions(*filament.Context, []string) ([]filament.SelectOption, error) {
+func resolveOptions(*filament.Context, []string) ([]forms.SelectOption, error) {
 	return nil, nil
 }
 
@@ -38,23 +40,25 @@ func wantStartupError(problems ...string) string {
 
 func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 	settings := filament.NewPage("settings").Schema([]filament.Component{
-		filament.NewForm("settings").Schema([]filament.Component{
-			filament.NewSelect("owner").SearchOptionsUsing(search),
-			filament.NewSelect("city").Live(true).RendersOnly([]string{"country", "region"}),
-			filament.NewTextInput("country"),
+		forms.NewForm("settings").Schema([]filament.Component{
+			forms.NewSelect("owner").SearchOptionsUsing(search),
+			forms.NewSelect("city").Live(true).RendersOnly([]string{"country", "region"}),
+			forms.NewTextInput("country"),
 			newPreview().Key("owner"),
 			newGreeter("country"),
-			filament.NewSelect("tags").Multiple(true).Default("news"),
+			forms.NewSelect("tags").Multiple(true).Default("news"),
 			// An empty default chooses nothing, as with no default.
-			filament.NewSelect("labels").Multiple(true).Default(""),
-			filament.NewTextInput("owner"),
-			filament.NewSelect("status").ResolveOptionsUsing(resolveOptions),
-			filament.NewSelect("narrow").OptionsLimit(-1),
-			filament.NewSelect("counts").SearchResultsMessage(map[string]string{"one": ":count result", "plenty": ":count results", "lots": ":count"}),
+			forms.NewSelect("labels").Multiple(true).Default(""),
+			forms.NewTextInput("owner"),
+			forms.NewSelect("status").ResolveOptionsUsing(resolveOptions),
+			forms.NewSelect("narrow").OptionsLimit(-1),
+			forms.NewSelect("fewest").Multiple(true).MinItems(-1).MaxItems(-1),
+			forms.NewSelect("crossed").Multiple(true).MinItems(3).MaxItems(2),
+			forms.NewSelect("counts").SearchResultsMessage(map[string]string{"one": ":count result", "plenty": ":count results", "lots": ":count"}),
 			// Forms for every category but other are valid alongside it.
-			filament.NewSelect("totals").SearchResultsMessage(map[string]string{"zero": "None", "few": ":count", "other": ":count"}),
-			filament.NewTextInput("title").MaxItems(5),
-			filament.NewRepeater("members").MaxItems(5),
+			forms.NewSelect("totals").SearchResultsMessage(map[string]string{"zero": "None", "few": ":count", "other": ":count"}),
+			forms.NewTextInput("title").ItemLimit(5),
+			forms.NewRepeater("members").ItemLimit(5),
 		}),
 	})
 
@@ -65,10 +69,13 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 		`panel "admin", page "settings", form "settings", field "city": RendersOnly names "region", which isn't a component in the form`,
 		`panel "admin", page "settings", form "settings", field "status": it has ResolveOptionsUsing without SearchOptionsUsing, which is the only kind of select that uses it`,
 		`panel "admin", page "settings", form "settings", field "narrow": its OptionsLimit is negative; use 0 to show every match`,
+		`panel "admin", page "settings", form "settings", field "fewest": its MinItems is negative; use 0 for no minimum`,
+		`panel "admin", page "settings", form "settings", field "fewest": its MaxItems is negative; use 0 for no maximum`,
+		`panel "admin", page "settings", form "settings", field "crossed": its MinItems is greater than its MaxItems`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "lots", which isn't one of zero, one, two, few, many, other`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "plenty", which isn't one of zero, one, two, few, many, other`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has no "other" form, which every language uses`,
-		`panel "admin", page "settings", form "settings", field "title": MaxItems only applies to a field with items, such as a repeater`,
+		`panel "admin", page "settings", form "settings", field "title": ItemLimit only applies to a field with items, such as a repeater`,
 		`panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another Key`,
 		`panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another Key`,
 	)
@@ -80,14 +87,14 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 
 func TestAFieldCantHoldTheStateOfAnother(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
-		filament.NewForm("settings").Schema([]filament.Component{
-			filament.NewTextInput("address"),
-			filament.NewSection("Address").Key("billing").StatePath("address").Schema([]filament.Component{filament.NewTextInput("city")}),
+		forms.NewForm("settings").Schema([]filament.Component{
+			forms.NewTextInput("address"),
+			schemas.NewSection("Address").Key("billing").StatePath("address").Schema([]filament.Component{forms.NewTextInput("city")}),
 			// Fields with different keys may share a state path, and a
 			// path that only starts with another's text is its own.
-			filament.NewTextInput("address_line"),
-			filament.NewTextInput("city").Key("other_city").Visible(func(*filament.Context) (bool, error) { return false, nil }),
-			filament.NewTextInput("city"),
+			forms.NewTextInput("address_line"),
+			forms.NewTextInput("city").Key("other_city").Visible(func(*filament.Context) (bool, error) { return false, nil }),
+			forms.NewTextInput("city"),
 		}),
 	})))
 
@@ -102,8 +109,8 @@ func TestAFieldCantHoldTheStateOfAnother(t *testing.T) {
 
 func TestASelectsProblemsAreListedInOrder(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
-		filament.NewForm("settings").Schema([]filament.Component{
-			filament.NewSelect("tags").Multiple(true).Default("news").RendersOnly([]string{"country"}).SearchOptionsUsing(search),
+		forms.NewForm("settings").Schema([]filament.Component{
+			forms.NewSelect("tags").Multiple(true).Default("news").RendersOnly([]string{"country"}).SearchOptionsUsing(search),
 		}),
 	})))
 
@@ -122,9 +129,9 @@ func TestAComponentWithMethodsNeedsAKeyThatAddressesOnlyIt(t *testing.T) {
 		newGreeter(""),
 		// Outside the form, `city` doesn't clash with the form's city.
 		newGreeter("city"),
-		filament.NewForm("settings").Schema([]filament.Component{
-			filament.NewSelect("city"),
-			filament.NewSection("Inside").Schema([]filament.Component{newGreeter("city")}),
+		forms.NewForm("settings").Schema([]filament.Component{
+			forms.NewSelect("city"),
+			schemas.NewSection("Inside").Schema([]filament.Component{newGreeter("city")}),
 		}),
 		newGreeter("settings.city"),
 	})))
@@ -144,8 +151,8 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 	// each holding the same misconfigured select, whose key repeats with its
 	// form's, so only the form's is reported.
 	settings := func() *filament.Page {
-		form := func() *filament.Form {
-			return filament.NewForm("settings").Schema([]filament.Component{filament.NewSelect("owner").SearchOptionsUsing(search)})
+		form := func() *forms.Form {
+			return forms.NewForm("settings").Schema([]filament.Component{forms.NewSelect("owner").SearchOptionsUsing(search)})
 		}
 
 		return filament.NewPage("settings").Schema([]filament.Component{form(), form()})
@@ -167,15 +174,15 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 	panel := filament.NewPanel("admin").Pages(
 		filament.NewPage("settings").Schema([]filament.Component{
-			filament.NewForm("settings").Schema([]filament.Component{
-				filament.NewSelect("owner").SearchOptionsUsing(search).ResolveOptionsUsing(resolveOptions),
-				filament.NewSelect("country").Default("fr").Live(true).RendersOnly([]string{"city", "greeter"}),
-				filament.NewSelect("city"),
+			forms.NewForm("settings").Schema([]filament.Component{
+				forms.NewSelect("owner").SearchOptionsUsing(search).ResolveOptionsUsing(resolveOptions),
+				forms.NewSelect("country").Default("fr").Live(true).RendersOnly([]string{"city", "greeter"}),
+				forms.NewSelect("city"),
 				newGreeter("greeter"),
 			}),
-			filament.NewForm("profile").Schema([]filament.Component{filament.NewTextInput("owner")}),
+			forms.NewForm("profile").Schema([]filament.Component{forms.NewTextInput("owner")}),
 		}),
-		filament.NewPage("profile").Schema([]filament.Component{filament.NewForm("settings")}),
+		filament.NewPage("profile").Schema([]filament.Component{forms.NewForm("settings")}),
 	)
 
 	if err := startupError(panel); err != nil {
@@ -184,13 +191,13 @@ func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 }
 
 func TestDuplicateFormKeysInADynamicPageSchemaFailBeforeRenderingOrDispatch(t *testing.T) {
-	client := newPage(t, filament.NewSection("Dynamic").Schema(func(*filament.Context) ([]filament.Component, error) {
+	client := newPage(t, schemas.NewSection("Dynamic").Schema(func(*filament.Context) ([]filament.Component, error) {
 		return []filament.Component{
-			filament.NewForm("account").SubmitUsing(func(*filament.Context, struct{}) error {
+			forms.NewForm("account").SubmitUsing(func(*filament.Context, struct{}) error {
 				t.Error("a form with an ambiguous key handled the submission")
 				return nil
 			}),
-			filament.NewForm("account"),
+			forms.NewForm("account"),
 		}, nil
 	}))
 
@@ -199,8 +206,8 @@ func TestDuplicateFormKeysInADynamicPageSchemaFailBeforeRenderingOrDispatch(t *t
 }
 
 func TestPartialRenderTargetsInsideDynamicItemsAreDeferredWithoutRunningCallbacks(t *testing.T) {
-	dynamic := func(name string) *filament.Repeater {
-		return filament.NewRepeater(name).Schema(func(*filament.Context) ([]filament.Component, error) {
+	dynamic := func(name string) *forms.Repeater {
+		return forms.NewRepeater(name).Schema(func(*filament.Context) ([]filament.Component, error) {
 			t.Fatal("item schemas must not run at startup")
 			return nil, nil
 		})
@@ -208,16 +215,16 @@ func TestPartialRenderTargetsInsideDynamicItemsAreDeferredWithoutRunningCallback
 	for _, scenario := range []struct {
 		name     string
 		target   string
-		repeater *filament.Repeater
+		repeater *forms.Repeater
 	}{
 		{"top-level", "rows.stable.name", dynamic("rows")},
-		{"simple", "rows.stable.cells.0.name", filament.NewRepeater("rows").Simple(dynamic("cells"))},
-		{"schema", "rows.stable.cells.0.name", filament.NewRepeater("rows").Schema([]filament.Component{dynamic("cells")})},
+		{"simple", "rows.stable.cells.0.name", forms.NewRepeater("rows").Simple(dynamic("cells"))},
+		{"schema", "rows.stable.cells.0.name", forms.NewRepeater("rows").Schema([]filament.Component{dynamic("cells")})},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			panel := filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
-				filament.NewForm("settings").Schema([]filament.Component{
-					filament.NewTextInput("trigger").Live(true).RendersOnly([]string{scenario.target}),
+				forms.NewForm("settings").Schema([]filament.Component{
+					forms.NewTextInput("trigger").Live(true).RendersOnly([]string{scenario.target}),
 					scenario.repeater,
 				}),
 			}))
@@ -232,9 +239,9 @@ func TestDynamicItemsDoNotAllowPartialRenderTargetsOutsideTheirScope(t *testing.
 	for _, target := range []string{"rows.stable.cells_extra.0.name", "rows.stable.extra.cells.0.name", "other.stable.cells.0.name"} {
 		t.Run(target, func(t *testing.T) {
 			panel := filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
-				filament.NewForm("settings").Schema([]filament.Component{
-					filament.NewTextInput("trigger").Live(true).RendersOnly([]string{target}),
-					filament.NewRepeater("rows").Simple(filament.NewRepeater("cells").Schema(func(*filament.Context) ([]filament.Component, error) {
+				forms.NewForm("settings").Schema([]filament.Component{
+					forms.NewTextInput("trigger").Live(true).RendersOnly([]string{target}),
+					forms.NewRepeater("rows").Simple(forms.NewRepeater("cells").Schema(func(*filament.Context) ([]filament.Component, error) {
 						t.Fatal("item schemas must not run at startup")
 						return nil, nil
 					})),
@@ -265,14 +272,21 @@ func TestAComponentBaseThatIsntAPointerStopsTheApp(t *testing.T) {
 	}
 }
 
-func TestASimpleRepeaterWithRecordIdentityStopsTheApp(t *testing.T) {
+func TestSimpleCollectionsWithRecordIdentityStopTheApp(t *testing.T) {
+	field := &tags{}
+	field.FieldBase = filament.NewFieldBase(field, "tags", "notes")
+
 	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
-		filament.NewForm("settings").Schema([]filament.Component{
-			filament.NewRepeater("emails").Simple(filament.NewTextInput("email")).RecordIdentity(true),
+		forms.NewForm("settings").Schema([]filament.Component{
+			forms.NewRepeater("emails").Simple(forms.NewTextInput("email")).RecordIdentity(true),
+			field.Relationship[persistedArticle, persistedNote]("Notes"),
 		}),
 	})))
 
-	want := wantStartupError(`panel "admin", page "settings", form "settings", field "emails": it has Simple with Relationship or RecordIdentity, which need items that are maps`)
+	want := wantStartupError(
+		`panel "admin", page "settings", form "settings", field "emails": a simple collection cannot have item identity, which needs items that are maps`,
+		`panel "admin", page "settings", form "settings", field "notes": a simple collection cannot have item identity, which needs items that are maps`,
+	)
 	if err == nil || err.Error() != want {
 		t.Fatalf("got the error:\n%v\nwant:\n%s", err, want)
 	}

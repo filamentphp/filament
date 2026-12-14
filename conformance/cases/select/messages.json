@@ -38,6 +38,9 @@
                                                 "searchDebounce": 300,
                                                 "optionsLimit": null,
                                                 "caseSensitiveSearch": false,
+                                                "minItems": null,
+                                                "maxItems": null,
+                                                "maxItemsMessage": null,
                                                 "options": [
                                                     {
                                                         "value": "a",

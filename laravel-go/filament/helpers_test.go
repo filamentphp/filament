@@ -21,6 +21,7 @@ import (
 	"go.laravel.com/webtest"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
 // rootView shows the view data that panel pages pass to the root view, as an
@@ -67,6 +68,7 @@ func newApp(t testing.TB, rawInput bool, panels ...*filament.Panel) *laraveltest
 		laraveltest.Env(map[string]string{
 			"DATABASE_URL": cmp.Or(os.Getenv("DATABASE_URL"), "sqlite::memory:"),
 		}),
+		laraveltest.FakeDisk("local", "public"),
 		laraveltest.RefreshDatabase,
 	)
 }
@@ -184,8 +186,8 @@ func call(component, method string, arguments, state map[string]any) map[string]
 
 // recordingForm returns the form "form", which keeps each valid submission's
 // values in submitted, as ctx.State holds them, without decoding them.
-func recordingForm(submitted *map[string]any) *filament.Form {
-	return filament.NewForm("form").SubmitUsing(func(ctx *filament.Context, _ map[string]any) error {
+func recordingForm(submitted *map[string]any) *forms.Form {
+	return forms.NewForm("form").SubmitUsing(func(ctx *filament.Context, _ map[string]any) error {
 		*submitted = ctx.State.All()
 
 		return nil

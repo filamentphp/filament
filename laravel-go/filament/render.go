@@ -3,9 +3,13 @@ package filament
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
+
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // wireNode is one component of a schema as the frontend receives it, as
@@ -16,10 +20,12 @@ import (
 // changes the form and those of its props, by name, and the components
 // inside it.
 type wireNode struct {
+	Surfaces     map[string]modalDefinition `json:"surfaces,omitempty"`
 	Type         string                     `json:"type"`
 	Key          string                     `json:"key,omitempty"`
 	Hidden       bool                       `json:"hidden,omitzero"`
 	HiddenWhen   *expressionNode            `json:"hiddenWhen,omitempty"`
+	ItemsFrom    string                     `json:"itemsFrom,omitempty"`
 	Props        any                        `json:"props"`
 	Expressions  map[string]*expressionNode `json:"expressions,omitempty"`
 	Schema       []wireNode                 `json:"schema,omitempty"`
@@ -33,14 +39,19 @@ func hiddenNode(kind string) wireNode {
 	return wireNode{Type: kind, Hidden: true, Props: struct{}{}}
 }
 
-// renderItem returns the repeater item entry, with the props its field
-// works out inside it, as `RepeaterItemProps` in `ui/core/contract.ts` types
-// them.
+// The collection owns the item's presentation, but not its key.
 func (t *tree) renderItem(here *Context, entry *entry, state *FormState) (wireNode, error) {
 	inside := here.where
 	inside.container = with(entry.container, entry.item)
 
 	field := t.entries[entry.parent].field
+	// During fill an item can still be missing the values that choose its
+	// fields. Check the settled row here, even when rendered by key alone.
+	if entry.dynamic && !here.where.rendersHidden {
+		if err := validateItemSchema(field.Field, len(entry.children)); err != nil {
+			return wireNode{}, err
+		}
+	}
 
 	settings, err := field.ItemProps(at(here, inside, copyState(state)))
 	if err != nil {
@@ -57,14 +68,9 @@ func (t *tree) renderItem(here *Context, entry *entry, state *FormState) (wireNo
 	}
 
 	props["item"] = entry.item
+	delete(exprs, "item")
 
-	// Record-backed items aren't copied until the application defines how.
-	if field.ItemIdentity() != "" {
-		props["duplicable"] = false
-		delete(exprs, "duplicable")
-	}
-
-	return wireNode{Type: "repeater-item", Props: props, Expressions: exprs}, nil
+	return wireNode{Type: field.ItemType(), Props: props, Expressions: exprs}, nil
 }
 
 func (t *tree) renderRoots(ctx context.Context, state *FormState) ([]wireNode, error) {
@@ -98,6 +104,18 @@ func (t *tree) renderKeys(ctx context.Context, keys []string, state *FormState) 
 			return nil, fmt.Errorf("filament: no component has the key %q to render again", key)
 		}
 
+		// A schema callback may have changed the headings or switched the
+		// collection out of table mode entirely. Only promote whole items.
+		if item := &t.entries[index]; item.item != "" {
+			owner := &t.entries[item.parent]
+			if owner.fromDynamicSchema || owner.field.ShouldRenderWithItem() {
+				index, key = item.parent, owner.key
+			}
+		}
+		if _, rendered := nodes[key]; rendered {
+			continue
+		}
+
 		node, err := t.render(ctx, index, state)
 		if err != nil {
 			return nil, err
@@ -124,12 +142,14 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		// can't follow that.
 		disabled := here.where.disabled
 
-		return form.render(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key)
+		return form.render(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, t.fillTargets[entry.key])
 	}
 
+	layout := entry.schemaLayout
 	var (
 		node       wireNode
 		hiddenWhen *expressionNode
+		rows       []wireNode
 	)
 
 	switch component := entry.component.(type) {
@@ -156,11 +176,49 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		}
 
 		hiddenWhen = flags.hiddenWhen
+		var itemsFrom string
+		if display, ok := component.(DisplayItemComponent); ok {
+			if err := validateFixedItemSchema(display, &display.componentBase().schema); err != nil {
+				return wireNode{}, err
+			}
+			items, err := display.DisplayItems(here.Clone())
+			if err != nil {
+				return wireNode{}, err
+			}
+			if template := here.where.tree.template; template != nil {
+				itemsFrom = strings.Join(items.preview, ".")
+				source, found := template.Fields[itemsFrom]
+				if !found || items.Len() != 1 || template.previews[display] < min(source.Limit, template.Limit) {
+					return wireNode{}, fmt.Errorf("filament: cannot preview local items from %q", itemsFrom)
+				}
+			}
+			layout.Columns = items.Columns
+			if items.values.IsValid() {
+				here.where.entryState = items.values.Interface()
+			}
+			rows, err = renderDisplayItems(here, entry, display, items)
+			if err != nil {
+				return wireNode{}, err
+			}
+		}
 
 		if node, err = renderNode(component, at(here, here.where, copyState(state))); err != nil {
 			return wireNode{}, err
 		}
+		node.ItemsFrom = itemsFrom
 		node.ColumnSpan = component.componentBase().columnSpan
+		if _, action := component.(FooterAction); action {
+			if props, ok := node.Props.(map[string]any); ok && props["disabled"] != nil {
+				// A custom Node can return the same props on every request.
+				props = maps.Clone(props)
+				node.Props = props
+				props["disabled"] = here.where.disabled || flags.disabled
+				delete(node.Expressions, "disabled")
+				if !here.where.locked && (!flags.disabled || flags.disabledWhen != nil) {
+					node.Expressions = disabledExpressions(node.Expressions, here.where.disabledWhen, flags.disabledWhen)
+				}
+			}
+		}
 	default:
 		if node, err = renderNode(component, at(here, here.where, copyState(state))); err != nil {
 			return wireNode{}, err
@@ -177,16 +235,21 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		return node, nil
 	}
 
-	node.SchemaLayout = entry.schemaLayout
+	node.SchemaLayout = layout
 
-	children, err := t.renderAll(ctx, entry.children, state)
+	if node.Surfaces, err = entry.surfaces.render(here); err != nil {
+		return wireNode{}, err
+	}
+	indexes := entry.children
+	if len(entry.buttons) > 0 {
+		indexes = slices.Concat(entry.buttons, indexes)
+	}
+	children, err := t.renderAll(ctx, indexes, state)
 	if err != nil {
 		return wireNode{}, err
 	}
 
-	if len(children) > 0 {
-		node.Schema = children
-	}
+	node.Schema = append(children, rows...)
 
 	return node, nil
 }
@@ -250,7 +313,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	// Its own settings, apart from those of the components around it.
 	ownHidden, ownDisabled := resolved.hidden, resolved.disabled
 	if where.hidden {
-		if ownHidden, err = f.hidden.resolve(ctx, ctx.State); err != nil {
+		if ownHidden, err = f.ownHidden(ctx, ctx.State); err != nil {
 			return wireNode{}, err
 		}
 	}
@@ -265,6 +328,10 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	// its props.
 	if where.rendersHidden || ownHidden && hiddenWhen == nil {
 		return hiddenNode(f.kind), nil
+	}
+
+	if err := validateFixedItemSchema(f.Field, f.ItemSchema()); err != nil {
+		return wireNode{}, err
 	}
 
 	// Settings isolate their callbacks; only visible custom props need a copy.
@@ -283,7 +350,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		}
 	}
 
-	props, err := jsonValues(own)
+	props, err := wire.Object(own)
 	if err != nil {
 		return wireNode{}, fmt.Errorf("filament: the props of the field %q aren't a JSON object: %w", resolved.path, err)
 	}
@@ -319,7 +386,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 
 	props["name"] = resolved.path
 	props["label"] = resolved.label
-	props["helperText"] = textOrNull(resolved.helperText)
+	props["helperText"] = wire.TextOrNull(resolved.helperText)
 	props["required"] = resolved.required
 	props["disabled"] = resolved.disabled
 	props["live"] = live
@@ -340,19 +407,23 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	// A field is disabled while any component around it is, so its
 	// expression is any of theirs.
 	if !locked {
-		expressions := slices.Clone(where.disabledWhen)
-		if expr := f.disabled.exprAt(where.container); expr != nil {
-			expressions = append(expressions, expr)
-		}
-
-		switch len(expressions) {
-		case 0:
-		case 1:
-			exprs = withExpr(exprs, "disabled", expressions[0])
-		default:
-			exprs = withExpr(exprs, "disabled", &expressionNode{op: "any", args: expressions})
-		}
+		exprs = disabledExpressions(exprs, where.disabledWhen, f.disabled.exprAt(where.container))
 	}
 
 	return wireNode{Type: f.kind, Props: props, Expressions: exprs, HiddenWhen: hiddenWhen, ColumnSpan: f.columnSpan}, nil
+}
+
+func disabledExpressions(exprs map[string]*expressionNode, ancestors []*expressionNode, own *expressionNode) map[string]*expressionNode {
+	expressions := slices.Clip(ancestors)
+	if own != nil {
+		expressions = append(expressions, own)
+	}
+	switch len(expressions) {
+	case 0:
+		return exprs
+	case 1:
+		return withExpr(exprs, "disabled", expressions[0])
+	default:
+		return withExpr(exprs, "disabled", &expressionNode{op: "any", args: expressions})
+	}
 }
