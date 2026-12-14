@@ -40,7 +40,7 @@ install_server() {
 boot_bucket() {
     local options=(--cacert "$certificate" --silent --show-error --fail)
     curl --cacert "$certificate" --silent --fail --retry 20 --retry-connrefused --retry-delay 1 "$endpoint/health/ready" >/dev/null || {
-        echo 'RustFS did not become ready. Check `amp orb service logs rustfs`.' >&2
+        echo 'RustFS did not become ready. Check the logs with: amp orb service logs rustfs' >&2
         return 1
     }
     local credentials
@@ -70,9 +70,13 @@ case "${1:-}" in
     test)
         shift
         if (( $# == 0 )); then set -- laravel-php laravel-rust laravel-go; fi
+        chrome=$(printf '%s\n' "$HOME"/.agent-browser/browsers/chrome-*/chrome | sort -V | tail -1)
+        if [[ ! -x "$chrome" ]]; then
+            echo 'Chrome not found. Install it with: agent-browser install' >&2
+            exit 1
+        fi
         "$root/.agents/rustfs" start
         fingerprint=$(openssl x509 -in "$certificate" -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64)
-        chrome=$(ls -d "$HOME"/.agent-browser/browsers/chrome-*/chrome | sort -V | tail -1)
         for demo in "$@"; do
             case "$demo" in
                 laravel-php) command='php artisan serve --no-reload --host=127.0.0.1 --port=19001' ;;
@@ -86,14 +90,14 @@ case "${1:-}" in
                 --command "APP_URL=$origin ASSET_URL=$origin ../../.agents/rustfs exec $command"
             trap 'amp orb service stop rustfs-demo' EXIT
             curl --silent --fail --retry 15 --retry-connrefused --retry-delay 1 "$origin/up" >/dev/null || {
-                echo 'Demo did not start. Check `amp orb service logs rustfs-demo`.' >&2
+                echo 'Demo did not start. Check the logs with: amp orb service logs rustfs-demo' >&2
                 exit 1
             }
             node "$root/conformance/rustfs.mjs" "$chrome" "$fingerprint" "$origin" "$endpoint" "$demo"
             amp orb service stop rustfs-demo
             trap - EXIT
             # The supervisor can return before the demo releases the shared CORS origin.
-            for attempt in {1..50}; do
+            for _ in {1..50}; do
                 [[ -z $(ss -Hlt 'sport = :19001') ]] && break
                 sleep 0.1
             done
