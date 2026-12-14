@@ -185,6 +185,12 @@ class TextInput extends Field
     }
 
     /** @param int | Expression<int> | Closure $length */
+    public function length(int | Expression | Closure $length): static
+    {
+        return $this->minLength($length)->maxLength($length);
+    }
+
+    /** @param int | Expression<int> | Closure $length */
     public function minLength(int | Expression | Closure $length): static
     {
         $this->minLength = $length;

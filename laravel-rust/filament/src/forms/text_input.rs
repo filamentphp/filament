@@ -252,6 +252,14 @@ impl TextInput {
         self
     }
 
+    /// Requires a filled value to have exactly this many characters, setting both
+    /// [`min_length()`](Self::min_length) and [`max_length()`](Self::max_length).
+    #[must_use]
+    pub fn length(self, length: impl Into<Prop<usize>>) -> Self {
+        let length = length.into();
+        self.min_length(length.clone()).max_length(length)
+    }
+
     /// Requires a filled value to have at least this many characters: a number, a closure, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows. An empty value is
     /// only rejected when the field is required. `0` means no minimum.

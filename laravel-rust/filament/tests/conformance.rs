@@ -1293,6 +1293,7 @@ fn text_lengths() -> Page {
             TextInput::new("bounded").min_length(2).max_length(4).into(),
             TextInput::new("needed").required(true).min_length(3).into(),
             TextInput::new("amount").numeric().min_length(3).into(),
+            TextInput::new("pin").length(4_usize).into(),
         ],
     )])
 }

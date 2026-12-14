@@ -1210,6 +1210,7 @@ func textLengthsConformancePage() *filament.Page {
 			forms.NewTextInput("bounded").MinLength(2).MaxLength(4),
 			forms.NewTextInput("needed").Required(true).MinLength(3),
 			forms.NewTextInput("amount").Numeric().MinLength(3),
+			forms.NewTextInput("pin").Length(4),
 		),
 	})
 }

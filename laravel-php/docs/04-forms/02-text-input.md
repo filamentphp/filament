@@ -150,6 +150,19 @@ Filament counts characters, not bytes. An empty value passes unless the field is
 
 <DynamicSetting language="php" methods="minLength()" expressions="browser" />
 
+### Requiring an exact length
+
+You may require an exact number of characters using the `length()` method, which sets both the minimum and the maximum:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('pin')
+    ->length(4);
+```
+
+<DynamicSetting language="php" methods="length()" expressions="browser" />
+
 ## Suggesting values with a datalist
 
 `datalist()` suggests values as the user types, such as manufacturers or recently used tags. An empty array or `null` suggests nothing:

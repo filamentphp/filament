@@ -448,6 +448,7 @@ class ConformanceFixture
                     TextInput::make('bounded')->minLength(2)->maxLength(4),
                     TextInput::make('needed')->required()->minLength(3),
                     TextInput::make('amount')->numeric()->minLength(3),
+                    TextInput::make('pin')->length(4),
                 ]),
             ]),
             Page::make('text-inputs')->schema([

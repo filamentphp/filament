@@ -1,5 +1,5 @@
 {
-    "description": "A text input's minimum length rejects a shorter filled value, counting characters rather than bytes or UTF-16 units, and leaves an empty value to `required`. A numeric input ignores it.",
+    "description": "A text input's minimum length rejects a shorter filled value, counting characters rather than bytes or UTF-16 units, and leaves an empty value to `required`. A numeric input ignores it. `length` sets both limits.",
     "steps": [
         {
             "request": {
@@ -12,7 +12,8 @@
                         "code": "ab",
                         "bounded": "",
                         "needed": "abc",
-                        "amount": null
+                        "amount": null,
+                        "pin": ""
                     }
                 }
             },
@@ -37,7 +38,8 @@
                         "code": "😀😀",
                         "bounded": "",
                         "needed": "abc",
-                        "amount": null
+                        "amount": null,
+                        "pin": ""
                     }
                 }
             },
@@ -62,7 +64,8 @@
                         "code": "ééé",
                         "bounded": "ab",
                         "needed": "abc",
-                        "amount": 5
+                        "amount": 5,
+                        "pin": ""
                     }
                 }
             },
@@ -85,7 +88,8 @@
                         "code": "",
                         "bounded": "a",
                         "needed": "abc",
-                        "amount": null
+                        "amount": null,
+                        "pin": ""
                     }
                 }
             },
@@ -110,7 +114,8 @@
                         "code": "",
                         "bounded": "abcde",
                         "needed": "abc",
-                        "amount": null
+                        "amount": null,
+                        "pin": ""
                     }
                 }
             },
@@ -135,7 +140,8 @@
                         "code": "",
                         "bounded": "",
                         "needed": "",
-                        "amount": null
+                        "amount": null,
+                        "pin": ""
                     }
                 }
             },
@@ -160,7 +166,8 @@
                         "code": "",
                         "bounded": "",
                         "needed": "ab",
-                        "amount": null
+                        "amount": null,
+                        "pin": ""
                     }
                 }
             },
@@ -185,7 +192,84 @@
                         "code": "  ",
                         "bounded": "ab",
                         "needed": "abc",
-                        "amount": 5
+                        "amount": 5,
+                        "pin": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-lengths",
+                "json": {
+                    "component": "lengths",
+                    "method": "submit",
+                    "state": {
+                        "code": "ééé",
+                        "bounded": "ab",
+                        "needed": "abc",
+                        "amount": 5,
+                        "pin": "123"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "pin": "The pin field must be at least 4 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-lengths",
+                "json": {
+                    "component": "lengths",
+                    "method": "submit",
+                    "state": {
+                        "code": "ééé",
+                        "bounded": "ab",
+                        "needed": "abc",
+                        "amount": 5,
+                        "pin": "12345"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "pin": "The pin field must not be greater than 4 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-lengths",
+                "json": {
+                    "component": "lengths",
+                    "method": "submit",
+                    "state": {
+                        "code": "ééé",
+                        "bounded": "ab",
+                        "needed": "abc",
+                        "amount": 5,
+                        "pin": "1234"
                     }
                 }
             },

@@ -270,6 +270,19 @@ Filament counts characters, not bytes. An empty value passes unless the field is
 
 <DynamicSetting language="go" methods="MinLength()" expressions="browser" />
 
+### Requiring an exact length
+
+You may require an exact number of characters using the `Length()` method, which sets both the minimum and the maximum:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("pin").
+	Length(4)
+```
+
+<DynamicSetting language="go" methods="Length()" expressions="browser" />
+
 For example, vary the limit by plan:
 
 ```go

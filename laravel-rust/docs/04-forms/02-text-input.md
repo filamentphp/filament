@@ -265,6 +265,19 @@ Filament counts characters, not bytes. An empty value passes unless the field is
 
 <DynamicSetting language="rust" methods="min_length()" expressions="browser" />
 
+### Requiring an exact length
+
+You may require an exact number of characters using the `length()` method, which sets both the minimum and the maximum:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("pin")
+    .length(4_usize)
+```
+
+<DynamicSetting language="rust" methods="length()" expressions="browser" />
+
 For example, vary the limit by plan:
 
 ```rust

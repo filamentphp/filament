@@ -265,6 +265,14 @@ func (t *TextInput) MaxLength[V int | func(ctx *filament.Context) (int, error) |
 	return t
 }
 
+// Length requires a filled value to have exactly this many characters,
+// setting both MinLength and MaxLength.
+func (t *TextInput) Length[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](length V) *TextInput {
+	t.MinLength(length)
+
+	return t.MaxLength(length)
+}
+
 // MinLength sets the fewest characters a filled value may have: an int, a
 // callback, or an [filament.Expression] the browser follows. An empty value is only
 // rejected when the field is required. 0 means no minimum.
