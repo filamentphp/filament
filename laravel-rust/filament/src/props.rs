@@ -11,7 +11,7 @@ use crate::Context;
 pub use prop::Prop;
 
 /// The props a React component receives, returned by
-/// [`Field::props`](crate::forms::Field::props) or [`CustomComponent::props`](crate::schema::CustomComponent::props): plain values, and settings whose
+/// [`Field::props`](crate::forms::Field::props) or [`CustomComponent::props`](crate::schemas::CustomComponent::props): plain values, and settings whose
 /// [`Expression`](crate::expression::Expression) the browser follows as the user changes the form.
 ///
 /// ```no_run
@@ -131,7 +131,7 @@ impl From<Map<String, Value>> for Props {
     }
 }
 
-/// What a custom component's [`props()`](crate::schema::CustomComponent::props) closure
+/// What a custom component's [`props()`](crate::schemas::CustomComponent::props) closure
 /// returns: [`Props`], so the browser follows their expressions, or any value that serializes to
 /// a JSON object, such as a struct, or to `null`, such as `()`, for none.
 pub trait IntoProps {

@@ -23,7 +23,7 @@ use crate::panel::MethodRequest;
 use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::Prop;
-use crate::schema::{Breakpoint, Component, Gap, Inner, Method, Node, Responsive, Span};
+use crate::schemas::{Breakpoint, Component, Gap, Inner, Method, Node, Responsive, Span};
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};

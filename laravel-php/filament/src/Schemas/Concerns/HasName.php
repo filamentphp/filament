@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Schema\Concerns;
+namespace Filament\Schemas\Concerns;
 
 use Illuminate\Support\Str;
 

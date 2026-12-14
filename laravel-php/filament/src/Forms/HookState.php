@@ -2,7 +2,7 @@
 
 namespace Filament\Forms;
 
-use Filament\Schema\ResolvedComponent;
+use Filament\Schemas\ResolvedComponent;
 
 /** @internal */
 class HookState extends FormState

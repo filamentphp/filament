@@ -7,7 +7,7 @@ title: Custom components
 A custom component has two halves: a React component that renders it, and a Rust value that sends that component's props. Create the Rust half with `CustomComponent::new()`, passing the `type` of its React component and its props, a value that serializes to a JSON object, such as a struct, or `()` for none:
 
 ```rust
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 use serde_json::json;
 
 CustomComponent::new("badge", json!({ "label": "New" }))
@@ -25,7 +25,7 @@ You may pass a callback to `CustomComponent::new()` to work out its props each t
 
 ```rust
 use filament::Context;
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 use serde_json::json;
 
 CustomComponent::new("greeting", |context: Context| async move {
@@ -49,7 +49,7 @@ You may let a prop follow an [expression](expressions), or a closure, by returni
 use filament::Context;
 use filament::expression::{state, when};
 use filament::props::{Prop, Props};
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 
 let label: Prop<String> = when(state("plan").is("pro"), "Pro", "Free").into();
 
@@ -71,7 +71,7 @@ CustomComponent::new("badge", move |context: Context| {
 You may set the components inside a custom component using the `schema()` method. It also takes a closure that [works out its components](overview#working-out-components-from-the-forms-state) from the form's state. Its React component receives them already rendered:
 
 ```rust
-use filament::schema::{CustomComponent, Text};
+use filament::schemas::{CustomComponent, Text};
 
 CustomComponent::new("card", ())
     .schema([Text::new("Inside the card.")])
@@ -91,7 +91,7 @@ You may hide a custom component using the `hidden()` method, or its opposite `vi
 
 ```rust
 use filament::expression::state;
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 
 CustomComponent::new("notes", ())
     .visible(state("type").is("company"))
@@ -103,7 +103,7 @@ You may add a method that the React component calls on the server using the `met
 
 ```rust
 use filament::Context;
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -136,7 +136,7 @@ You may add a method that changes the form's state using the `write_method()` me
 
 ```rust
 use filament::Context;
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 use serde::de::IgnoredAny;
 
 CustomComponent::new("template-picker", ())

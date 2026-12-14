@@ -8,10 +8,10 @@ use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schema\Components\Component;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
-use Filament\Schema\Gap;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Gap;
 use Illuminate\Http\Request;
 
 it('renders nested components through the public extension API with absolute keys', function (): void {

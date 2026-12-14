@@ -13,28 +13,32 @@ Each configuration method documents which of these forms it accepts:
 Here the contact field's label, input type and requirement follow the "Contact by" select in the browser, and the "Agency" section shows once the agency is filled in. The server applies the same rules when it needs these settings:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("Contact").
+schemas.NewSection("Contact").
 	Schema([]filament.Component{
-		filament.NewSelect("contact_by").
+		forms.NewSelect("contact_by").
 			Label("Contact by").
-			Options([]filament.SelectOption{
-				filament.NewSelectOption("email", "Email"),
-				filament.NewSelectOption("phone", "Phone"),
+			Options([]forms.SelectOption{
+				forms.NewSelectOption("email", "Email"),
+				forms.NewSelectOption("phone", "Phone"),
 			}).
 			Default("email"),
-		filament.NewTextInput("contact").
+		forms.NewTextInput("contact").
 			Label(filament.When(filament.State("contact_by").Is("phone"), "Phone number", "Email address")).
-			InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail,
-				filament.Case("phone", filament.InputTypeTel))).
+			InputType(filament.Switch(filament.State("contact_by"), forms.InputTypeEmail,
+				filament.Case("phone", forms.InputTypeTel))).
 			Required(filament.State("contact_by").IsFilled()),
-		filament.NewTextInput("agency").
+		forms.NewTextInput("agency").
 			HelperText("Fill in to add its contact."),
-		filament.NewSection("Agency").
+		schemas.NewSection("Agency").
 			Visible(filament.State("agency").IsFilled()).
 			Schema([]filament.Component{
-				filament.NewTextInput("agency_contact").
+				forms.NewTextInput("agency_contact").
 					Required(true),
 			}),
 	})
@@ -70,9 +74,12 @@ You may chain completed expressions with `And(expression)` and `Or(expression)`,
 Use `filament.All()` for an explicit group in which every expression must hold, and `filament.Any()` for one in which at least one must hold:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewTextInput("vat_number").
+forms.NewTextInput("vat_number").
 	Visible(filament.State("billing_type").Is("company").
 		And(filament.Any(
 			filament.State("country").IsNotIn("fr", "gb"),
@@ -85,9 +92,12 @@ filament.NewTextInput("vat_number").
 You may work out a value other than a `bool` with `filament.When()`, which returns its second argument while its first holds, and its third otherwise. You may also use `filament.Switch()`, which returns the value of the first `filament.Case()` whose value equals the subject, using the same JSON equality as `Is()`. When none does, it returns the default it takes after the subject. Result branches and case values are literal JSON values, not operands or nested expressions. Result branches must have the same type:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewTextInput("contact").
+forms.NewTextInput("contact").
 	Placeholder(filament.Switch(filament.State("contact_by"), "",
 		filament.Case("email", "you@example.com"),
 		filament.Case("phone", "+44 20 7946 0000"),

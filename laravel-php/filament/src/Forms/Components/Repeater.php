@@ -9,7 +9,7 @@ use Filament\Expression;
 use Filament\Forms\Items;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
-use Filament\Schema\Method;
+use Filament\Schemas\Method;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 

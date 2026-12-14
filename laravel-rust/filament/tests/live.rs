@@ -11,7 +11,7 @@ use filament::Context;
 use filament::expression::{state, when};
 use filament::forms::{Form, InputType, Live, Select, SelectOption, TextInput};
 use filament::props::{Prop, Props};
-use filament::schema::{Component, CustomComponent, Section, Text};
+use filament::schemas::{Component, CustomComponent, Section, Text};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 

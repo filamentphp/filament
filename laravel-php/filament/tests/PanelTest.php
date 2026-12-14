@@ -6,7 +6,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Text;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;

@@ -79,7 +79,7 @@ type submittedForm struct {
 
 // call runs a component's method for request and returns the response. A
 // component in a form runs with the values the browser sent for it, as
-// [Form.call] describes. Outside a form, it has no values, and only returns
+// [formSettings.call] describes. Outside a form, it has no values, and only returns
 // its Result. ok is false when the page has no such component or method, or
 // the component is hidden.
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {

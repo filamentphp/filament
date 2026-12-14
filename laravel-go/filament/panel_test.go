@@ -16,6 +16,8 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 func TestAPanelRedirectsToItsFirstPage(t *testing.T) {
@@ -95,7 +97,7 @@ func TestAPanelPagePassesItsThemeToTheRootView(t *testing.T) {
 }
 
 func TestAPanelNamesItsRoutes(t *testing.T) {
-	client := newPage(t, filament.NewForm("form"))
+	client := newPage(t, forms.NewForm("form"))
 
 	for name, want := range map[string]string{
 		"filament.admin":                    "/admin",
@@ -122,9 +124,9 @@ func TestAPanelPreservesPageQueryInputsForMethodRecordResolution(t *testing.T) {
 		return &routedRecord{ID: query.Record}, err
 	})
 	client := newClient(t, filament.NewPanel("admin").Path("staff").Pages(filament.NewPage("edit").Schema([]filament.Component{
-		filament.NewForm("form").Subject(subject).Schema([]filament.Component{
-			filament.NewTextInput("title"),
-			filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
+		forms.NewForm("form").Subject(subject).Schema([]filament.Component{
+			forms.NewTextInput("title"),
+			schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
 				record, err := ctx.Subject[routedRecord]()
 				if err != nil {
 					return "", err
@@ -153,7 +155,7 @@ func TestAPanelRunsItsMiddlewareOnEveryRoute(t *testing.T) {
 
 	client := newClient(t, filament.NewPanel("admin").
 		Middleware(requireKey).
-		Pages(filament.NewPage("edit").Schema([]filament.Component{filament.NewForm("form").Schema([]filament.Component{filament.NewSelect("status").Live(true)})})))
+		Pages(filament.NewPage("edit").Schema([]filament.Component{forms.NewForm("form").Schema([]filament.Component{forms.NewSelect("status").Live(true)})})))
 
 	options := map[string]any{"component": "form", "method": "afterStateUpdated", "updated": []string{"status"}}
 
@@ -203,7 +205,7 @@ func TestAPanelReplacesOnlyItsBaseGroupAndRetainsAdditionsAndNativeProtections(t
 		MiddlewareGroup(group).
 		Middleware(trace("second")).
 		Pages(filament.NewPage("settings").Schema([]filament.Component{
-			filament.NewForm("settings").
+			forms.NewForm("settings").
 				FillUsing(func(ctx *filament.Context) (any, error) {
 					name := ctx.Request().Session().Get("staff.name")
 					if name == nil {
@@ -216,7 +218,7 @@ func TestAPanelReplacesOnlyItsBaseGroupAndRetainsAdditionsAndNativeProtections(t
 					ctx.Request().Session().Put("staff.name", values["name"])
 					return nil
 				}).
-				Schema([]filament.Component{filament.NewTextInput("name")}),
+				Schema([]filament.Component{forms.NewTextInput("name")}),
 		}))
 	group[0] = denyHost
 	client := laraveltest.New(t, laravel.Options{

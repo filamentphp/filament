@@ -194,12 +194,15 @@ func Case[T any](when any, then T) SwitchCase[T] { return SwitchCase[T]{when: wh
 // Switch returns the value of the first case whose value the subject equals,
 // or otherwise, such as an input type for each contact method:
 //
-//	import "github.com/filamentphp/filament-laravel-go"
+//	import (
+//		"github.com/filamentphp/filament-laravel-go"
+//		"github.com/filamentphp/filament-laravel-go/forms"
+//	)
 //
 //	filament.Switch(
 //		filament.State("contact_by"),
-//		filament.InputTypeEmail,
-//		filament.Case("phone", filament.InputTypeTel),
+//		forms.InputTypeEmail,
+//		filament.Case("phone", forms.InputTypeTel),
 //	)
 func Switch[T any](subject Operand, otherwise T, cases ...SwitchCase[T]) Expression[T] {
 	node := &expressionNode{op: "switch", args: []*expressionNode{subject.node, literal(otherwise)}}

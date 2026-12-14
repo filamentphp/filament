@@ -164,17 +164,17 @@ where
 }
 
 /// Adds the builders that every component shares, which
-/// [`CustomComponent`](crate::schema::CustomComponent) has, to `$type`: `key()`, `state_path()`,
+/// [`CustomComponent`](crate::schemas::CustomComponent) has, to `$type`: `key()`, `state_path()`,
 /// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
 /// `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
-/// its props with [`CustomComponent::props`](crate::schema::CustomComponent::props) when it
-/// converts into a [`Component`](crate::schema::Component). They're inherent methods, so apps
-/// call them without importing a trait. Filament's [`Section`](crate::schema::Section) and
-/// [`Text`](crate::schema::Text) use it, and so do custom components:
+/// its props with [`CustomComponent::props`](crate::schemas::CustomComponent::props) when it
+/// converts into a [`Component`](crate::schemas::Component). They're inherent methods, so apps
+/// call them without importing a trait. Filament's [`Section`](crate::schemas::Section) and
+/// [`Text`](crate::schemas::Text) use it, and so do custom components:
 ///
 /// ```no_run
 /// use filament::props::{Prop, Props};
-/// use filament::schema::{Component, CustomComponent};
+/// use filament::schemas::{Component, CustomComponent};
 /// use filament::{Context, component_builders};
 ///
 /// #[derive(Clone, Debug)]
@@ -233,7 +233,7 @@ macro_rules! component_builders {
             }
 
             /// Sets the key that addresses the component on its page and nests the keys of the
-            /// components inside it, as [`CustomComponent::key`]($crate::schema::CustomComponent::key)
+            /// components inside it, as [`CustomComponent::key`]($crate::schemas::CustomComponent::key)
             /// does.
             #[must_use]
             pub fn key(mut self, key: impl Into<String>) -> Self {
@@ -242,11 +242,11 @@ macro_rules! component_builders {
             }
 
             /// Replaces the span in the parent schema, as
-            /// [`CustomComponent::column_span`]($crate::schema::CustomComponent::column_span) does.
+            /// [`CustomComponent::column_span`]($crate::schemas::CustomComponent::column_span) does.
             #[must_use]
             pub fn column_span(
                 mut self,
-                span: impl Into<$crate::schema::Responsive<$crate::schema::Span>>,
+                span: impl Into<$crate::schemas::Responsive<$crate::schemas::Span>>,
             ) -> Self {
                 self.component = self.component.column_span(span);
                 self
@@ -260,7 +260,7 @@ macro_rules! component_builders {
             }
 
             /// Nests fields and entries inside the component under `path`, as
-            /// [`CustomComponent::state_path`]($crate::schema::CustomComponent::state_path) does.
+            /// [`CustomComponent::state_path`]($crate::schemas::CustomComponent::state_path) does.
             #[must_use]
             pub fn state_path(mut self, path: impl Into<String>) -> Self {
                 self.component = self.component.state_path(path);
@@ -269,22 +269,22 @@ macro_rules! component_builders {
 
             /// Sets the components inside this one: an array, a vector, or a closure that
             /// works them out from the [`Context`]($crate::Context), as
-            /// [`CustomComponent::schema`]($crate::schema::CustomComponent::schema) describes.
+            /// [`CustomComponent::schema`]($crate::schemas::CustomComponent::schema) describes.
             #[must_use]
             pub fn schema<Kind>(
                 mut self,
-                components: impl Into<$crate::schema::ComponentSchema<Kind>>,
+                components: impl Into<$crate::schemas::ComponentSchema<Kind>>,
             ) -> Self {
                 self.component = self.component.schema(components);
                 self
             }
 
             /// Overrides the body schema's column counts, as
-            /// [`CustomComponent::columns`]($crate::schema::CustomComponent::columns) does.
+            /// [`CustomComponent::columns`]($crate::schemas::CustomComponent::columns) does.
             #[must_use]
             pub fn columns(
                 mut self,
-                columns: impl Into<$crate::schema::Responsive<usize>>,
+                columns: impl Into<$crate::schemas::Responsive<usize>>,
             ) -> Self {
                 self.component = self.component.columns(columns);
                 self
@@ -292,7 +292,7 @@ macro_rules! component_builders {
 
             /// Overrides the spacing between the body schema's immediate children.
             #[must_use]
-            pub fn gap(mut self, gap: $crate::schema::Gap) -> Self {
+            pub fn gap(mut self, gap: $crate::schemas::Gap) -> Self {
                 self.component = self.component.gap(gap);
                 self
             }
@@ -302,14 +302,14 @@ macro_rules! component_builders {
             pub fn slot<Kind>(
                 mut self,
                 name: impl Into<String>,
-                components: impl Into<$crate::schema::ComponentSchema<Kind>>,
+                components: impl Into<$crate::schemas::ComponentSchema<Kind>>,
             ) -> Self {
                 self.component = self.component.slot(name, components);
                 self
             }
 
             /// Runs `hook` after a field inside the component changes, as
-            /// [`CustomComponent::after_state_updated`]($crate::schema::CustomComponent::after_state_updated)
+            /// [`CustomComponent::after_state_updated`]($crate::schemas::CustomComponent::after_state_updated)
             /// does.
             #[must_use]
             pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
@@ -326,7 +326,7 @@ macro_rules! component_builders {
             /// Sets whether the component and everything inside it are hidden: a `bool`, a
             /// closure, or an [`Expression`]($crate::expression::Expression) that the browser follows as the user
             /// changes the form, such as `!state("has_company").is_true()`, as
-            /// [`CustomComponent::hidden`]($crate::schema::CustomComponent::hidden) describes.
+            /// [`CustomComponent::hidden`]($crate::schemas::CustomComponent::hidden) describes.
             #[must_use]
             pub fn hidden(mut self, hidden: impl Into<$crate::props::Prop<bool>>) -> Self {
                 self.component = self.component.hidden(hidden);
@@ -341,7 +341,7 @@ macro_rules! component_builders {
             }
 
             /// Sets whether every field inside the component is disabled, as
-            /// [`CustomComponent::disabled`]($crate::schema::CustomComponent::disabled) takes it.
+            /// [`CustomComponent::disabled`]($crate::schemas::CustomComponent::disabled) takes it.
             #[must_use]
             pub fn disabled(mut self, disabled: impl Into<$crate::props::Prop<bool>>) -> Self {
                 self.component = self.component.disabled(disabled);
@@ -405,7 +405,7 @@ impl CustomComponent {
     ///
     /// ```no_run
     /// use filament::Context;
-    /// use filament::schema::CustomComponent;
+    /// use filament::schemas::CustomComponent;
     /// use serde_json::json;
     ///
     /// CustomComponent::new("greeting", |context: Context| async move {
@@ -572,7 +572,7 @@ impl CustomComponent {
     ///
     /// ```no_run
     /// use filament::Context;
-    /// use filament::schema::CustomComponent;
+    /// use filament::schemas::CustomComponent;
     /// use serde::Deserialize;
     /// use serde_json::json;
     ///

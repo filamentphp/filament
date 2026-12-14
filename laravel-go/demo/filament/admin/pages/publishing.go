@@ -5,53 +5,55 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 func Publishing() *filament.Page {
-	reviewers := []filament.SelectOption{
-		filament.NewSelectOption("1", "Ada Lovelace"),
-		filament.NewSelectOption("2", "Alan Turing"),
-		filament.NewSelectOption("3", "Grace Hopper"),
+	reviewers := []forms.SelectOption{
+		forms.NewSelectOption("1", "Ada Lovelace"),
+		forms.NewSelectOption("2", "Alan Turing"),
+		forms.NewSelectOption("3", "Grace Hopper"),
 	}
 
 	return filament.NewPage("publishing").Title("Publishing").Schema([]filament.Component{
-		filament.NewSection("Publication settings").
+		schemas.NewSection("Publication settings").
 			Description("Choose where your publication appears and who reviews it.").
 			Schema([]filament.Component{
-				filament.NewForm("publishing").
+				forms.NewForm("publishing").
 					SubmitActionLabel("Save publication").
 					FillUsing(fillFromSession("publication", map[string]any{
 						"status": "draft", "country": "gb", "city": "london", "reviewer": "1",
 					})).
 					SubmitUsing(saveToSession("publication")).
 					Schema([]filament.Component{
-						filament.NewSelect("status").Required(true).Options([]filament.SelectOption{
-							filament.NewSelectOption("draft", "Draft"),
-							filament.NewSelectOption("review", "In review"),
+						forms.NewSelect("status").Required(true).Options([]forms.SelectOption{
+							forms.NewSelectOption("draft", "Draft"),
+							forms.NewSelectOption("review", "In review"),
 							{Value: "published", Label: "Published", Disabled: true},
 						}),
-						filament.NewSelect("country").Required(true).Live(true).Options([]filament.SelectOption{
-							filament.NewSelectOption("gb", "United Kingdom"),
-							filament.NewSelectOption("fr", "France"),
+						forms.NewSelect("country").Required(true).Live(true).Options([]forms.SelectOption{
+							forms.NewSelectOption("gb", "United Kingdom"),
+							forms.NewSelectOption("fr", "France"),
 						}),
-						filament.NewSelect("city").Required(true).Placeholder("Choose a city").
+						forms.NewSelect("city").Required(true).Placeholder("Choose a city").
 							Options(filament.When(filament.State("country").Is("fr"),
-								[]filament.SelectOption{filament.NewSelectOption("paris", "Paris"), filament.NewSelectOption("lyon", "Lyon")},
-								[]filament.SelectOption{filament.NewSelectOption("london", "London"), filament.NewSelectOption("edinburgh", "Edinburgh")},
+								[]forms.SelectOption{forms.NewSelectOption("paris", "Paris"), forms.NewSelectOption("lyon", "Lyon")},
+								[]forms.SelectOption{forms.NewSelectOption("london", "London"), forms.NewSelectOption("edinburgh", "Edinburgh")},
 							)),
-						filament.NewSelect("topics").Multiple(true).Default([]string{"guides"}).Searchable(true).
+						forms.NewSelect("topics").Multiple(true).Default([]string{"guides"}).Searchable(true).
 							Placeholder("Choose topics").
-							Options([]filament.SelectOption{
-								filament.NewSelectOption("guides", "Guides"),
-								filament.NewSelectOption("news", "News"),
-								filament.NewSelectOption("releases", "Releases"),
+							Options([]forms.SelectOption{
+								forms.NewSelectOption("guides", "Guides"),
+								forms.NewSelectOption("news", "News"),
+								forms.NewSelectOption("releases", "Releases"),
 							}).
 							DisableOptionWhen(func(ctx *filament.Context, value, _ string) (bool, error) {
 								return value == "releases" && ctx.String("country") == "fr", nil
 							}),
-						filament.NewSelect("reviewer").Placeholder("Search for a reviewer").
-							SearchOptionsUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
-								var matches []filament.SelectOption
+						forms.NewSelect("reviewer").Placeholder("Search for a reviewer").
+							SearchOptionsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
+								var matches []forms.SelectOption
 								for _, reviewer := range reviewers {
 									if strings.Contains(strings.ToLower(reviewer.Label), strings.ToLower(search)) {
 										matches = append(matches, reviewer)
@@ -60,8 +62,8 @@ func Publishing() *filament.Page {
 
 								return matches, nil
 							}).
-							ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
-								var matches []filament.SelectOption
+							ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+								var matches []forms.SelectOption
 								for _, reviewer := range reviewers {
 									if slices.Contains(values, reviewer.Value) {
 										matches = append(matches, reviewer)

@@ -4,7 +4,7 @@ namespace Filament\Forms\Components;
 
 use Filament\Context;
 use Filament\Schema;
-use Filament\Schema\Components\Component;
+use Filament\Schemas\Components\Component;
 
 /** @internal */
 class Item extends Component

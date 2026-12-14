@@ -21,18 +21,27 @@ type componentSettings struct {
 
 // ComponentBase holds what components share, such as a key, the components
 // inside them and whether they're hidden, and the setters for it. A custom
-// component embeds it with itself as Self, as [Section] does, so the setters
+// component embeds it with itself as Self, as schemas.Section does, so the setters
 // return the component and chain with its own. A component that needs none
 // of it, such as one that only shows content, needs only a Node method.
 type ComponentBase[Self any] struct {
 	componentSettings
 
 	self Self
+	leaf string
 }
 
 // NewComponentBase returns the base of the component self.
 func NewComponentBase[Self any](self Self) ComponentBase[Self] {
 	return ComponentBase[Self]{self: self, componentSettings: componentSettings{relationshipCondition: fixed(true)}}
+}
+
+// NewLeafComponentBase rejects child schemas, slots and child layout on a component that renders no children.
+func NewLeafComponentBase[Self any](self Self, kind string) ComponentBase[Self] {
+	base := NewComponentBase(self)
+	base.leaf = kind
+
+	return base
 }
 
 // Subject replaces the inherited subject for this component and its children.
@@ -210,7 +219,17 @@ func (c *ComponentBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error)
 	return c.self
 }
 
-func (c *ComponentBase[Self]) componentBase() *componentSettings { return &c.componentSettings }
+func (c *ComponentBase[Self]) componentBase() *componentSettings {
+	if c.leaf != "" {
+		children, fixed := c.schema.Value()
+		if !fixed || len(c.slots) > 0 || c.childLayout != (schemaLayoutOverrides{}) ||
+			(children != nil && (len(children.components) > 0 || len(children.layout.Columns) > 0 || children.layout.Gap != GapDefault)) {
+			panic("filament: " + c.leaf + " cannot contain a schema")
+		}
+	}
+
+	return &c.componentSettings
+}
 
 // baseComponent is a component that embeds a [ComponentBase].
 type baseComponent interface {

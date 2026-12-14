@@ -11,7 +11,7 @@ Use [expressions](../schemas/expressions) for settings the browser can update wi
 ```rust
 use filament::Context;
 use filament::forms::{Select, SelectOption};
-use filament::schema::Component;
+use filament::schemas::Component;
 
 [
     Component::from(
@@ -142,7 +142,7 @@ You may run a hook after any field inside a [section](../schemas/sections), or a
 
 ```rust
 use filament::forms::TextInput;
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("Address")
     .schema([
@@ -165,7 +165,7 @@ A live change renders the whole form again by default. When only some components
 ```rust
 use filament::Context;
 use filament::forms::{Select, TextInput};
-use filament::schema::Component;
+use filament::schemas::Component;
 
 [
     Component::from(

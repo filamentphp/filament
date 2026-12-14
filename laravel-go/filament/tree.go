@@ -44,7 +44,7 @@ type tree struct {
 	byPath map[string][]int
 	// same is whether the state last compared held values, and stale
 	// whether the state may have changed since, so a sweep over every field
-	// compares the state once. [Form.tree] forgets it each time it hands the
+	// compares the state once. [formSettings.tree] forgets it each time it hands the
 	// tree out, and so does whatever changes the state in place while it
 	// uses the tree, such as a hook, so every state compared between two
 	// forgets holds the same values.
@@ -102,10 +102,12 @@ type entry struct {
 	itemIndexes map[string]int
 }
 
-func (e *entry) form() *Form {
-	form, _ := e.component.(*Form)
+func (e *entry) form() *formSettings {
+	if form, ok := e.component.(formComponent); ok {
+		return form.formBase()
+	}
 
-	return form
+	return nil
 }
 
 func (e *entry) itemSchema() *Prop[*Schema] {
@@ -135,7 +137,7 @@ func (e *entry) hook() func(ctx *Context) error {
 // changes, and which the form runs itself.
 func (e *entry) methods() map[string]Method {
 	switch component := e.component.(type) {
-	case *Form:
+	case formComponent:
 		nothing := Method{call: func(*Context, map[string]any) (any, error) { return nil, nil }, writes: true}
 
 		return map[string]Method{afterStateUpdated: nothing, submit: nothing}
@@ -335,10 +337,10 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		place := where{container: statePath, entryScope: mode.entryScope}
 		var relationship *relationshipSetting
 		if field, ok := component.(Field); ok {
-			if mode.live && field.SimpleItem() != "" && field.ItemIdentity() != "" {
+			relationship = field.base().relationship
+			if mode.live && field.SimpleItem() != "" && (relationship != nil || field.ItemIdentity() != "") {
 				return errors.New("filament: a simple collection cannot have item identity, which needs items that are maps")
 			}
-			relationship = field.base().relationship
 		} else if settings := settingsOf(component); settings != nil {
 			relationship = settings.relationship
 		}
@@ -395,10 +397,11 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 
 		switch component := component.(type) {
-		case *Form:
+		case formComponent:
+			form := component.formBase()
 			innerKeys := keys
-			if component.key != "" {
-				innerKeys = with(keys, component.key)
+			if form.key != "" {
+				innerKeys = with(keys, form.key)
 				here.key = strings.Join(innerKeys, ".")
 			}
 
@@ -406,7 +409,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 			if !mode.live {
 				mode.entryScope = entryScope{}
-				if err := t.walk(component.schema, innerKeys, nil, index, mode); err != nil {
+				if err := t.walk(form.schema, innerKeys, nil, index, mode); err != nil {
 					return err
 				}
 			}

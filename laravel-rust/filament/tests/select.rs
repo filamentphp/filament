@@ -9,7 +9,7 @@ use std::time::Duration;
 use filament::Context;
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schema::{Component, CustomComponent};
+use filament::schemas::{Component, CustomComponent};
 use laravel::testing::prelude::*;
 
 use common::{METHODS, PAGE, Submission, Submitted};

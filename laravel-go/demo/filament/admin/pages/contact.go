@@ -1,23 +1,27 @@
 package pages
 
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 func Contact() *filament.Page {
 	return filament.NewPage("contact").Title("Contact").Schema([]filament.Component{
-		filament.NewForm("contact").
+		forms.NewForm("contact").
 			SubmitActionLabel("Save contact").
 			FillUsing(fillFromSession("contact", map[string]any{
 				"first_name": "Ada", "last_name": "Lovelace", "email": "ada@example.com",
 			})).
 			SubmitUsing(saveToSession("contact")).
 			Schema([]filament.Component{
-				filament.NewSection("Contact details").
+				schemas.NewSection("Contact details").
 					Description("Who should receive updates about this workspace?").
 					Columns(filament.Columns{"md": 2}).
 					Schema([]filament.Component{
-						filament.NewTextInput("first_name").Required(true),
-						filament.NewTextInput("last_name").Required(true),
-						filament.NewTextInput("email").Email().Required(true).ColumnSpanFull(),
+						forms.NewTextInput("first_name").Required(true),
+						forms.NewTextInput("last_name").Required(true),
+						forms.NewTextInput("email").Email().Required(true).ColumnSpanFull(),
 					}),
 			}),
 	})

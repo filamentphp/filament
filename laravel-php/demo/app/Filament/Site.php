@@ -10,7 +10,7 @@ use Filament\Forms\Set;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Schema;
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;

@@ -13,17 +13,18 @@ For example, using your application's native `Post` model and authorization help
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 
 	"app/models"
 )
 
-filament.NewForm("post").
+forms.NewForm("post").
 	Persistence(filament.NewModelPersistence[models.Post]().
 		AuthorizeUsing(models.AuthorizePost)).
 	Schema([]filament.Component{
-		filament.NewTextInput("title").
+		forms.NewTextInput("title").
 			Required(true),
-		filament.NewTextInput("body"),
+		forms.NewTextInput("body"),
 	})
 ```
 
@@ -73,7 +74,7 @@ In authorization and save callbacks, `ctx.Subject[models.Post]()` supplies the n
 
 ## Mapping allowed attributes
 
-Fields use their name as the column: `NewTextInput("title")` reads and writes `title`. Use `Attribute("title")` to map a differently named field, such as `NewTextInput("headline")`, to that column. A layout's `StatePath()` nests form values without changing the inferred column.
+Fields use their name as the column: `forms.NewTextInput("title")` reads and writes `title`. Use `Attribute("title")` to map a differently named field, such as `forms.NewTextInput("headline")`, to that column. A layout's `StatePath()` nests form values without changing the inferred column.
 
 When the browser omits an editable field, Filament fills it from the authorized record. This applies both to fields present from the start and to fields that appear during editing, even if you submit before the next live update. A stored `null` counts as a value. The field's `FillUsing()` transformation still runs on the stored value. New records use the field's default. In a relationship repeater, `_record` identifies the stored row even after reordering.
 
@@ -110,22 +111,24 @@ Use `Relationship()` on a layout with `StatePath()` for an owned has-one relatio
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 
 	"app/models"
 )
 
-filament.NewForm("post").
+forms.NewForm("post").
 	Persistence(filament.NewModelPersistence[models.Post]().
 		AuthorizeUsing(models.AuthorizePost)).
 	Schema([]filament.Component{
-		filament.NewTextInput("title"),
-		filament.NewSection("Metadata").
+		forms.NewTextInput("title"),
+		schemas.NewSection("Metadata").
 			StatePath("metadata").
 			Relationship[models.Post, models.PostMetadata]("Metadata").
-			Schema([]filament.Component{filament.NewTextInput("summary")}),
-		filament.NewRepeater("comments").
+			Schema([]filament.Component{forms.NewTextInput("summary")}),
+		forms.NewRepeater("comments").
 			Relationship[models.Post, models.Comment]("Comments").
-			Schema([]filament.Component{filament.NewTextInput("body")}),
+			Schema([]filament.Component{forms.NewTextInput("body")}),
 	})
 ```
 
@@ -162,6 +165,7 @@ Pass one optional `ModelPersistence[Related]` to add child authorization, server
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 
 	"app/models"
 )
@@ -169,9 +173,9 @@ import (
 var commentPersistence = filament.NewModelPersistence[models.Comment]().
 	AuthorizeUsing(models.AuthorizeComment)
 
-filament.NewRepeater("comments").
+forms.NewRepeater("comments").
 	Relationship[models.Post]("Comments", commentPersistence).
-	Schema([]filament.Component{filament.NewTextInput("body")})
+	Schema([]filament.Component{forms.NewTextInput("body")})
 ```
 
 The related type can be inferred when you supply a policy. `models.AuthorizeComment` is application code with the same signature as `models.AuthorizePost`; use `Subject()` and `ParentSubject()` for record-specific checks. Child authorization is optional, including when using `Value()`, `SaveUsing()` or `OrderColumn()`. Reusing a policy as a root still requires explicit authorization. Passing `nil`, multiple policies, or a policy with `RecordUsing()` or `AfterSave()` is a configuration error.
@@ -183,6 +187,7 @@ To retain row order after saving and reloading, configure an integer order colum
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 
 	"app/models"
 )
@@ -190,9 +195,9 @@ import (
 var commentPersistence = filament.NewModelPersistence[models.Comment]().
 	OrderColumn("position")
 
-filament.NewRepeater("comments").
+forms.NewRepeater("comments").
 	Relationship[models.Post]("Comments", commentPersistence).
-	Schema([]filament.Component{filament.NewTextInput("body")})
+	Schema([]filament.Component{forms.NewTextInput("body")})
 ```
 
 Add the integer `Position` field and `position` column to your related model and table. Filament writes positions starting at 1 in submitted order, after any collection submission transform, and loads by position with the primary key as a tie-breaker. You do not need a position field in the form; submitted attributes and `Value()` cannot override the assigned position.
@@ -232,23 +237,25 @@ Use `RelationshipCondition()` to decide whether to keep a singular owned record.
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 
 	"app/models"
 )
 
-filament.NewForm("post").
+forms.NewForm("post").
 	Persistence(filament.NewModelPersistence[models.Post]().
 		AuthorizeUsing(models.AuthorizePost)).
 	Schema([]filament.Component{
-		filament.NewTextInput("title"),
-		filament.NewTextInput("store_metadata").
+		forms.NewTextInput("title"),
+		forms.NewTextInput("store_metadata").
 			Default("yes").
 			Submitted(false),
-		filament.NewSection("Metadata").
+		schemas.NewSection("Metadata").
 			StatePath("metadata").
 			Relationship[models.Post, models.PostMetadata]("Metadata").
 			RelationshipCondition(filament.State("store_metadata").Is("yes")).
-			Schema([]filament.Component{filament.NewTextInput("summary")}),
+			Schema([]filament.Component{forms.NewTextInput("summary")}),
 	})
 ```
 

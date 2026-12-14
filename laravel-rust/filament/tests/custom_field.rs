@@ -11,7 +11,7 @@ use filament::expression;
 use filament::forms::{BoxFuture, Field, FieldBase, Form, ResolvedField, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schema::{Component, Gap, Method};
+use filament::schemas::{Component, Gap, Method};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::Deserialize;

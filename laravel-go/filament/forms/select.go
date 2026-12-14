@@ -1,13 +1,15 @@
-package filament
+package forms
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // SelectOption is one option of a [Select]: the value the form submits and
@@ -29,21 +31,20 @@ func NewSelectOption(value, label string) SelectOption {
 // come from a server search as the user types. Options that depend on another
 // field follow it when that field is [Select.Live].
 type Select struct {
-	FieldBase[*Select]
+	filament.FieldBase[*Select]
 
-	value          Prop[any]
-	placeholder    Prop[string]
-	multiple       Prop[bool]
-	searchable     Prop[bool]
-	hasDefault     bool
-	options        Prop[[]SelectOption]
-	search         func(ctx *Context, search string) ([]SelectOption, error)
-	resolveOptions func(ctx *Context, values []string) ([]SelectOption, error)
-	disableOption  func(ctx *Context, value, label string) (bool, error)
-	searchDebounce Prop[time.Duration]
-	optionsLimit   Prop[int]
-	caseSensitive  Prop[bool]
-	clearable      Prop[bool]
+	value          func(*filament.Context) (any, error)
+	placeholder    filament.Prop[string]
+	multiple       filament.Prop[bool]
+	searchable     filament.Prop[bool]
+	options        filament.Prop[[]SelectOption]
+	search         func(ctx *filament.Context, search string) ([]SelectOption, error)
+	resolveOptions func(ctx *filament.Context, values []string) ([]SelectOption, error)
+	disableOption  func(ctx *filament.Context, value, label string) (bool, error)
+	searchDebounce filament.Prop[time.Duration]
+	optionsLimit   filament.Prop[int]
+	caseSensitive  filament.Prop[bool]
+	clearable      filament.Prop[bool]
 	itemCount      itemCount
 	messages       selectMessages
 }
@@ -51,46 +52,54 @@ type Select struct {
 // selectMessages holds the select's own text, each sent as nil until it's
 // set, which keeps the browser's English.
 type selectMessages struct {
-	noOptions               Prop[string]
-	noSearchResults         Prop[string]
-	searchPrompt            Prop[string]
-	searching               Prop[string]
-	searchFailed            Prop[string]
-	searchResults           Prop[map[string]string]
-	searchPlaceholder       Prop[string]
-	searchInputLabel        Prop[string]
-	removeOptionActionLabel Prop[string]
-	clearActionLabel        Prop[string]
-	maxItems                Prop[string]
+	noOptions               filament.Prop[string]
+	noSearchResults         filament.Prop[string]
+	searchPrompt            filament.Prop[string]
+	searching               filament.Prop[string]
+	searchFailed            filament.Prop[string]
+	searchResults           filament.Prop[map[string]string]
+	searchPlaceholder       filament.Prop[string]
+	searchInputLabel        filament.Prop[string]
+	removeOptionActionLabel filament.Prop[string]
+	clearActionLabel        filament.Prop[string]
+	maxItems                filament.Prop[string]
 }
 
 // pluralCategories are the plural categories a result count's forms may use,
 // as Intl.PluralRules names them.
 var pluralCategories = []string{"zero", "one", "two", "few", "many", "other"}
 
+var _ filament.Field = (*Select)(nil)
+
 // NewSelect returns a select for the form value name. Until
 // [Select.Label] sets one, its label comes from the name: `owner_id` is
 // labelled "Owner id".
 func NewSelect(name string) *Select {
-	field := &Select{clearable: fixed(true), searchDebounce: fixed(300 * time.Millisecond)}
-	field.FieldBase = NewFieldBase(field, "select", name)
+	field := &Select{
+		clearable:      filament.NewProp[bool](true),
+		searchDebounce: filament.NewProp[time.Duration](300 * time.Millisecond),
+	}
+	field.FieldBase = filament.NewFieldBase(field, "select", name)
 
 	return field
 }
 
 // Options sets the options: a list, a callback that loads them from
-// ctx each time the form renders, or an [Expression] that the browser follows as
+// ctx each time the form renders, or an [filament.Expression] that the browser follows as
 // the user changes the form, such as a list for each country:
 //
-//	import "github.com/filamentphp/filament-laravel-go"
+//	import (
+//		"github.com/filamentphp/filament-laravel-go"
+//		"github.com/filamentphp/filament-laravel-go/forms"
+//	)
 //
-//	filament.NewSelect("city").
+//	forms.NewSelect("city").
 //		Options(filament.Switch(
 //			filament.State("country"),
-//			[]filament.SelectOption{},
-//			filament.Case("uk", []filament.SelectOption{
-//				filament.NewSelectOption("london", "London"),
-//				filament.NewSelectOption("edinburgh", "Edinburgh"),
+//			[]forms.SelectOption{},
+//			filament.Case("uk", []forms.SelectOption{
+//				forms.NewSelectOption("london", "London"),
+//				forms.NewSelectOption("edinburgh", "Edinburgh"),
 //			}),
 //		))
 //
@@ -98,24 +107,24 @@ func NewSelect(name string) *Select {
 // Then these options appear when the search is empty, and
 // [Select.ResolveOptionsUsing] labels and validates every choice.
 //
-// Make each field a callback reads live with [FieldBase.Live] to refresh its
+// Make each field a callback reads live with [filament.FieldBase.Live] to refresh its
 // options when that field changes. Read values
-// with [Context.Get]. They come from the browser without validation, so
+// with [filament.Context.Get]. They come from the browser without validation, so
 // authorize the user with ctx before querying with them.
-func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, error) | Expression[[]SelectOption]](options V) *Select {
-	s.options = NewProp[[]SelectOption](options)
+func (s *Select) Options[V []SelectOption | func(ctx *filament.Context) ([]SelectOption, error) | filament.Expression[[]SelectOption]](options V) *Select {
+	s.options = filament.NewProp[[]SelectOption](options)
 	if fixedOptions, ok := any(options).([]SelectOption); ok {
-		s.options = fixed(slices.Clone(fixedOptions))
+		s.options = filament.NewProp[[]SelectOption](slices.Clone(fixedOptions))
 	}
 
 	return s
 }
 
 // Searchable sets whether the user can filter the options by typing: a
-// bool, a callback, or an [Expression] the browser follows. A select that searches
+// bool, a callback, or an [filament.Expression] the browser follows. A select that searches
 // the server always can.
-func (s *Select) Searchable[V bool | func(ctx *Context) (bool, error) | Expression[bool]](searchable V) *Select {
-	s.searchable = NewProp[bool](searchable)
+func (s *Select) Searchable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](searchable V) *Select {
+	s.searchable = filament.NewProp[bool](searchable)
 
 	return s
 }
@@ -125,7 +134,7 @@ func (s *Select) Searchable[V bool | func(ctx *Context) (bool, error) | Expressi
 //
 // search and ctx.State come from the browser without validation, so
 // authorize the user with ctx before querying with them.
-func (s *Select) SearchOptionsUsing(search func(ctx *Context, search string) ([]SelectOption, error)) *Select {
+func (s *Select) SearchOptionsUsing(search func(ctx *filament.Context, search string) ([]SelectOption, error)) *Select {
 	s.search = search
 
 	return s
@@ -134,29 +143,29 @@ func (s *Select) SearchOptionsUsing(search func(ctx *Context, search string) ([]
 // SearchDebounce sets how long typing must pause before a server search
 // runs, 300 milliseconds until you set it: a duration or a callback. The
 // browser reads it when the select first renders.
-func (s *Select) SearchDebounce[V time.Duration | func(ctx *Context) (time.Duration, error)](debounce V) *Select {
-	s.searchDebounce = NewProp[time.Duration](debounce)
+func (s *Select) SearchDebounce[V time.Duration | func(ctx *filament.Context) (time.Duration, error)](debounce V) *Select {
+	s.searchDebounce = filament.NewProp[time.Duration](debounce)
 
 	return s
 }
 
 // OptionsLimit sets the most matching options the list shows while the
-// user can filter it, such as 20: an int, a callback, or an [Expression] the
+// user can filter it, such as 20: an int, a callback, or an [filament.Expression] the
 // browser follows. Zero shows every match. It limits what the browser
 // shows, not what a search callback returns, and chosen values keep their
 // labels.
-func (s *Select) OptionsLimit[V int | func(ctx *Context) (int, error) | Expression[int]](limit V) *Select {
-	s.optionsLimit = NewProp[int](limit)
+func (s *Select) OptionsLimit[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](limit V) *Select {
+	s.optionsLimit = filament.NewProp[int](limit)
 
 	return s
 }
 
 // CaseSensitiveSearch sets whether filtering loaded options matches letter
 // case, which it doesn't until this is true: a bool, a callback, or an
-// [Expression] the browser follows. The default follows the user's language. A
+// [filament.Expression] the browser follows. The default follows the user's language. A
 // server search matches in its own callback.
-func (s *Select) CaseSensitiveSearch[V bool | func(ctx *Context) (bool, error) | Expression[bool]](caseSensitive V) *Select {
-	s.caseSensitive = NewProp[bool](caseSensitive)
+func (s *Select) CaseSensitiveSearch[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](caseSensitive V) *Select {
+	s.caseSensitive = filament.NewProp[bool](caseSensitive)
 
 	return s
 }
@@ -165,7 +174,7 @@ func (s *Select) CaseSensitiveSearch[V bool | func(ctx *Context) (bool, error) |
 // including for a single select. Return canonical options in any order,
 // omitting unknown or unauthorized IDs. Missing and disabled options fail
 // validation. Use the same access scope as the search.
-func (s *Select) ResolveOptionsUsing(resolve func(ctx *Context, values []string) ([]SelectOption, error)) *Select {
+func (s *Select) ResolveOptionsUsing(resolve func(ctx *filament.Context, values []string) ([]SelectOption, error)) *Select {
 	s.resolveOptions = resolve
 
 	return s
@@ -175,7 +184,7 @@ func (s *Select) ResolveOptionsUsing(resolve func(ctx *Context, values []string)
 // in addition to its explicit flag. It receives isolated field context and
 // the exact option value and label. It replaces the previous predicate.
 // Options expressions resolve only on the server while this is configured.
-func (s *Select) DisableOptionWhen(disable func(ctx *Context, value, label string) (bool, error)) *Select {
+func (s *Select) DisableOptionWhen(disable func(ctx *filament.Context, value, label string) (bool, error)) *Select {
 	s.disableOption = disable
 
 	return s
@@ -184,34 +193,34 @@ func (s *Select) DisableOptionWhen(disable func(ctx *Context, value, label strin
 // Multiple sets whether the user can choose several options, which makes
 // the value a list: a bool, a callback that works it out from ctx each time
 // the form renders, validates and fills, such as for some users only, or an
-// [Expression] the browser follows. A value of the other shape becomes this one: a
+// [filament.Expression] the browser follows. A value of the other shape becomes this one: a
 // list keeps its first value, and a value becomes a list of it.
-func (s *Select) Multiple[V bool | func(ctx *Context) (bool, error) | Expression[bool]](multiple V) *Select {
-	s.multiple = NewProp[bool](multiple)
+func (s *Select) Multiple[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](multiple V) *Select {
+	s.multiple = filament.NewProp[bool](multiple)
 
 	return s
 }
 
 // MinItems sets the fewest options a multiple select accepts, none until it's
-// set: an int, a callback, or an [Expression] the browser follows. An empty
-// selection fails it even when the field isn't [FieldBase.Required]. A
+// set: an int, a callback, or an [filament.Expression] the browser follows. An empty
+// selection fails it even when the field isn't [filament.FieldBase.Required]. A
 // single select ignores it. Its message is "min_items" in
-// [FieldBase.ValidationMessages], in which `:min` is the minimum.
-func (s *Select) MinItems[V int | func(ctx *Context) (int, error) | Expression[int]](count V) *Select {
-	s.itemCount.min = NewProp[int](count)
+// [filament.FieldBase.ValidationMessages], in which `:min` is the minimum.
+func (s *Select) MinItems[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](count V) *Select {
+	s.itemCount.min = filament.NewProp[int](count)
 
 	return s
 }
 
 // MaxItems sets the most options a multiple select accepts, none until it's
-// set: an int, a callback, or an [Expression] the browser follows. At the
+// set: an int, a callback, or an [filament.Expression] the browser follows. At the
 // maximum, the user can't choose the other options, and the server rejects
 // more whatever the browser sends. A single select ignores it. Its message
-// is "max_items" in [FieldBase.ValidationMessages], in which `:max` is the
+// is "max_items" in [filament.FieldBase.ValidationMessages], in which `:max` is the
 // maximum. It doesn't raise the 100 values a select that searches the server
 // accepts.
-func (s *Select) MaxItems[V int | func(ctx *Context) (int, error) | Expression[int]](count V) *Select {
-	s.itemCount.max = NewProp[int](count)
+func (s *Select) MaxItems[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](count V) *Select {
+	s.itemCount.max = filament.NewProp[int](count)
 
 	return s
 }
@@ -220,82 +229,75 @@ func (s *Select) MaxItems[V int | func(ctx *Context) (int, error) | Expression[i
 // a callback, or an expression. Only a missing value uses the default; explicit
 // nil and empty lists don't. The current mode converts a list to its first
 // choice or text to a one-item list.
-func (s *Select) Default[V string | []string | func(ctx *Context) (string, error) | func(ctx *Context) ([]string, error) | Expression[string] | Expression[[]string]](value V) *Select {
-	s.hasDefault = true
+func (s *Select) Default[V string | []string | func(ctx *filament.Context) (string, error) | func(ctx *filament.Context) ([]string, error) | filament.Expression[string] | filament.Expression[[]string]](value V) *Select {
 	switch value := any(value).(type) {
-	case string:
-		s.value = fixed[any](value)
 	case []string:
-		s.value = fixed[any](slices.Clone(value))
-	case func(*Context) (string, error):
-		s.value = Prop[any]{using: func(ctx *Context) (any, error) { return value(ctx) }}
-	case func(*Context) ([]string, error):
-		s.value = Prop[any]{using: func(ctx *Context) (any, error) { return value(ctx) }}
-	case Expression[string]:
-		s.value = Prop[any]{expr: value.node}
-	case Expression[[]string]:
-		s.value = Prop[any]{expr: value.node}
+		s.value = defaultChoice[[]string](slices.Clone(value))
+	case func(*filament.Context) ([]string, error), filament.Expression[[]string]:
+		s.value = defaultChoice[[]string](value)
+	default:
+		s.value = defaultChoice[string](value)
 	}
 
 	return s
 }
 
 // Placeholder sets the text shown when nothing is chosen: a string, a
-// callback, or an [Expression] the browser follows. An empty text shows none.
-func (s *Select) Placeholder[V string | func(ctx *Context) (string, error) | Expression[string]](placeholder V) *Select {
-	s.placeholder = NewProp[string](placeholder)
+// callback, or an [filament.Expression] the browser follows. An empty text shows none.
+func (s *Select) Placeholder[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](placeholder V) *Select {
+	s.placeholder = filament.NewProp[string](placeholder)
 
 	return s
 }
 
 // Clearable sets whether the user can clear a single select back to nothing
-// chosen, which it can unless this is false: a bool, a callback, or an [Expression]
+// chosen, which it can unless this is false: a bool, a callback, or an [filament.Expression]
 // the browser follows. Clearing is separate from [Select.Required]: a
 // required select that the user clears fails validation on submit. A
 // multiple select ignores it, since each chosen option has its own remove
 // button.
-func (s *Select) Clearable[V bool | func(ctx *Context) (bool, error) | Expression[bool]](clearable V) *Select {
-	s.clearable = NewProp[bool](clearable)
+func (s *Select) Clearable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](clearable V) *Select {
+	s.clearable = filament.NewProp[bool](clearable)
 
 	return s
 }
 
 // NoOptionsMessage sets the message shown when the select has no options.
 // Like every message and label of the select, it takes a string, a callback,
-// such as one that translates it for the user's locale, or an [Expression], and an
+// such as one that translates it for the user's locale, or an [filament.Expression], and an
 // empty text keeps the English one.
-func (s *Select) NoOptionsMessage[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
-	s.messages.noOptions = NewProp[string](message)
+func (s *Select) NoOptionsMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Select {
+	s.messages.noOptions = filament.NewProp[string](message)
 
 	return s
 }
 
 // NoSearchResultsMessage sets the message shown when no option matches the
 // user's search.
-func (s *Select) NoSearchResultsMessage[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
-	s.messages.noSearchResults = NewProp[string](message)
+func (s *Select) NoSearchResultsMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Select {
+	s.messages.noSearchResults = filament.NewProp[string](message)
 
 	return s
 }
 
 // SearchPrompt sets the message a select that searches the server shows
 // when the search is empty and there are no initial options.
-func (s *Select) SearchPrompt[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
-	s.messages.searchPrompt = NewProp[string](message)
+func (s *Select) SearchPrompt[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Select {
+	s.messages.searchPrompt = filament.NewProp[string](message)
 
 	return s
 }
 
 // SearchingMessage sets the message shown while a server search loads.
-func (s *Select) SearchingMessage[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
-	s.messages.searching = NewProp[string](message)
+func (s *Select) SearchingMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Select {
+	s.messages.searching = filament.NewProp[string](message)
 
 	return s
 }
 
 // SearchFailedMessage sets the message shown when a server search fails.
-func (s *Select) SearchFailedMessage[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
-	s.messages.searchFailed = NewProp[string](message)
+func (s *Select) SearchFailedMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Select {
+	s.messages.searchFailed = filament.NewProp[string](message)
 
 	return s
 }
@@ -308,23 +310,23 @@ func (s *Select) SearchFailedMessage[V string | func(ctx *Context) (string, erro
 // translation fallback. The browser selects a cardinal form and formats
 // `:count` in that language, or the page's language when omitted, then uses
 // other, which every message needs. An empty map keeps the English one.
-func (s *Select) SearchResultsMessage[V map[string]string | func(ctx *Context) (map[string]string, error) | Expression[map[string]string]](message V) *Select {
-	s.messages.searchResults = NewProp[map[string]string](message)
+func (s *Select) SearchResultsMessage[V map[string]string | func(ctx *filament.Context) (map[string]string, error) | filament.Expression[map[string]string]](message V) *Select {
+	s.messages.searchResults = filament.NewProp[map[string]string](message)
 
 	return s
 }
 
 // SearchPlaceholder sets the placeholder of a single select's search field.
-func (s *Select) SearchPlaceholder[V string | func(ctx *Context) (string, error) | Expression[string]](placeholder V) *Select {
-	s.messages.searchPlaceholder = NewProp[string](placeholder)
+func (s *Select) SearchPlaceholder[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](placeholder V) *Select {
+	s.messages.searchPlaceholder = filament.NewProp[string](placeholder)
 
 	return s
 }
 
 // SearchInputLabel sets the accessible label of a single select's search field,
 // in which `:label` is the field's label.
-func (s *Select) SearchInputLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
-	s.messages.searchInputLabel = NewProp[string](label)
+func (s *Select) SearchInputLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *Select {
+	s.messages.searchInputLabel = filament.NewProp[string](label)
 
 	return s
 }
@@ -332,24 +334,24 @@ func (s *Select) SearchInputLabel[V string | func(ctx *Context) (string, error) 
 // RemoveOptionActionLabel sets the accessible label of the button that removes a
 // chosen option from a multiple select, in which `:label` is the option's
 // label.
-func (s *Select) RemoveOptionActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
-	s.messages.removeOptionActionLabel = NewProp[string](label)
+func (s *Select) RemoveOptionActionLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *Select {
+	s.messages.removeOptionActionLabel = filament.NewProp[string](label)
 
 	return s
 }
 
 // ClearActionLabel sets the accessible label of the button that clears the
 // select, in which `:label` is the field's label.
-func (s *Select) ClearActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
-	s.messages.clearActionLabel = NewProp[string](label)
+func (s *Select) ClearActionLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *Select {
+	s.messages.clearActionLabel = filament.NewProp[string](label)
 
 	return s
 }
 
 // MaxItemsMessage sets the message the list shows once a multiple select
 // holds its [Select.MaxItems], in which `:count` is the maximum.
-func (s *Select) MaxItemsMessage[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
-	s.messages.maxItems = NewProp[string](message)
+func (s *Select) MaxItemsMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Select {
+	s.messages.maxItems = filament.NewProp[string](message)
 
 	return s
 }
@@ -358,24 +360,24 @@ func (s *Select) MaxItemsMessage[V string | func(ctx *Context) (string, error) |
 // select with [Select.SearchOptionsUsing], which takes `{ "search": "..." }`.
 // They only read: its changes reach the server through its form's
 // afterStateUpdated.
-func (s *Select) Methods() map[string]Method {
-	methods := map[string]Method{}
+func (s *Select) Methods() map[string]filament.Method {
+	methods := map[string]filament.Method{}
 
 	if s.search != nil {
-		methods["search"] = NewMethod(func(ctx *Context, arguments struct {
+		methods["search"] = filament.NewMethod(func(ctx *filament.Context, arguments struct {
 			Search *string `json:"search"`
 		},
 		) ([]SelectOption, error) {
 			if arguments.Search == nil {
-				return nil, invalidArguments("arguments.search", "The search field is required.")
+				return nil, wire.InvalidArguments("arguments.search", "The search field is required.")
 			}
 
-			options, err := s.search(newContext(ctx, ctx.State), *arguments.Search)
+			options, err := s.search(ctx.Clone(), *arguments.Search)
 			if err != nil {
 				return nil, err
 			}
 
-			return s.applyOptionDisabling(ctx, options, ctx.State)
+			return s.applyOptionDisabling(ctx, options)
 		})
 	}
 
@@ -386,8 +388,8 @@ func (s *Select) Methods() map[string]Method {
 // are, and a value of the other shape to this one's: a list keeps its first
 // value, and a value becomes a list of it, without repeats. A multiple
 // select filled with nil starts with nothing chosen.
-func (s *Select) BrowserState(ctx *Context, value any) (any, error) {
-	multiple, err := s.multiple.resolve(ctx, ctx.State)
+func (s *Select) BrowserState(ctx *filament.Context, value any) (any, error) {
+	multiple, err := s.multiple.Resolve(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -432,12 +434,12 @@ func (s *Select) BrowserState(ctx *Context, value any) (any, error) {
 // SubmittedState submits nil for a single select with nothing chosen,
 // whether or not the app converts empty strings itself, and an empty list
 // for a multiple select the browser still holds as nil.
-func (s *Select) SubmittedState(ctx *Context, value any) (any, error) {
+func (s *Select) SubmittedState(ctx *filament.Context, value any) (any, error) {
 	if value != nil && value != "" {
 		return value, nil
 	}
 
-	multiple, err := s.multiple.resolve(ctx, ctx.State)
+	multiple, err := s.multiple.Resolve(ctx)
 	if err != nil || !multiple {
 		return nil, err
 	}
@@ -446,15 +448,15 @@ func (s *Select) SubmittedState(ctx *Context, value any) (any, error) {
 }
 
 // DefaultState returns Default's value, or nothing chosen.
-func (s *Select) DefaultState(ctx *Context) (any, error) {
-	if s.hasDefault {
-		value, err := s.value.resolve(ctx, ctx.State)
+func (s *Select) DefaultState(ctx *filament.Context) (any, error) {
+	if s.value != nil {
+		value, err := s.value(ctx)
 		if err != nil {
 			return nil, err
 		}
 
-		value, err = normalize(value)
-		if err != nil || s.fillUsing != nil {
+		value, err = wire.Normalize(value)
+		if err != nil || s.HasFillUsing() {
 			return value, err
 		}
 		if value != "" {
@@ -467,13 +469,12 @@ func (s *Select) DefaultState(ctx *Context) (any, error) {
 
 // ValidateState checks each chosen value is one of the options, or one
 // ResolveOptionsUsing resolves, excluding disabled options.
-func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
-	state := ctx.State
+func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
 	invalid := field.ValidationMessage("in", "The selected :attribute is invalid.")
 
 	shapeFits := false
 
-	multiple, err := s.multiple.resolve(ctx, state)
+	multiple, err := s.multiple.Resolve(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -498,7 +499,7 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 			return required, nil
 		}
 
-		return s.itemCount.error(ctx, state, field, 0)
+		return s.itemCount.error(ctx, field, 0)
 	}
 
 	// Checking duplicates first, and stopping at the first invalid value,
@@ -520,12 +521,12 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 	}
 
 	if multiple {
-		if message, err := s.itemCount.error(ctx, state, field, len(values)); err != nil || message != "" {
+		if message, err := s.itemCount.error(ctx, field, len(values)); err != nil || message != "" {
 			return message, err
 		}
 	}
 
-	options, err := s.selectedOptions(ctx, values, state)
+	options, err := s.selectedOptions(ctx, values)
 	if err != nil {
 		return "", err
 	}
@@ -580,10 +581,8 @@ func (s *Select) Problems() []string {
 
 // Props returns the select's settings and options for the form's state in
 // ctx, and the labels of its chosen values.
-func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
-	state := ctx.State
-
-	options, err := s.loadedOptions(ctx, state)
+func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any, error) {
+	options, err := s.loadedOptions(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -593,7 +592,7 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	// The browser decides which values the state holds, and each label may
 	// query the database, so each value is looked up once, and only the
 	// first ones.
-	values := selectedValues(state.Get(field.StatePath()))
+	values := selectedValues(ctx.State.Get(field.StatePath()))
 	seen := map[string]bool{}
 	values = slices.DeleteFunc(values, func(value string) bool {
 		repeated := seen[value]
@@ -605,7 +604,7 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	values = values[:min(len(values), maxLabels)]
 	selectedOptions := options
 	if s.search != nil {
-		selectedOptions, err = s.selectedOptions(ctx, values, state)
+		selectedOptions, err = s.selectedOptions(ctx, values)
 		if err != nil {
 			return nil, err
 		}
@@ -626,7 +625,7 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		}
 	}
 
-	debounce, err := s.searchDebounce.resolve(ctx, state)
+	debounce, err := s.searchDebounce.Resolve(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -637,27 +636,27 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 
 	props := map[string]any{
 		"searchDebounce":      debounce.Milliseconds(),
-		"optionsLimit":        MapProp(s.optionsLimit, limitOrNull),
+		"optionsLimit":        filament.MapProp(s.optionsLimit, limitOrNull),
 		"caseSensitiveSearch": s.caseSensitive,
-		"placeholder":         MapProp(s.placeholder, textOrNull),
+		"placeholder":         filament.MapProp(s.placeholder, wire.TextOrNull),
 		"multiple":            s.multiple,
 		"searchable":          s.searchable,
 		"searchesServer":      s.search != nil,
-		"options":             ResolvedProp(options, s.options),
+		"options":             filament.ResolvedProp(options, s.options),
 		"optionLabels":        labels,
 
 		"clearable":               s.clearable,
-		"noOptionsMessage":        MapProp(s.messages.noOptions, textOrNull),
-		"noSearchResultsMessage":  MapProp(s.messages.noSearchResults, textOrNull),
-		"searchPrompt":            MapProp(s.messages.searchPrompt, textOrNull),
-		"searchingMessage":        MapProp(s.messages.searching, textOrNull),
-		"searchFailedMessage":     MapProp(s.messages.searchFailed, textOrNull),
-		"searchResultsMessage":    MapProp(s.messages.searchResults, formsOrNull),
-		"searchPlaceholder":       MapProp(s.messages.searchPlaceholder, textOrNull),
-		"searchInputLabel":        MapProp(s.messages.searchInputLabel, textOrNull),
-		"removeOptionActionLabel": MapProp(s.messages.removeOptionActionLabel, textOrNull),
-		"clearActionLabel":        MapProp(s.messages.clearActionLabel, textOrNull),
-		"maxItemsMessage":         MapProp(s.messages.maxItems, textOrNull),
+		"noOptionsMessage":        filament.MapProp(s.messages.noOptions, wire.TextOrNull),
+		"noSearchResultsMessage":  filament.MapProp(s.messages.noSearchResults, wire.TextOrNull),
+		"searchPrompt":            filament.MapProp(s.messages.searchPrompt, wire.TextOrNull),
+		"searchingMessage":        filament.MapProp(s.messages.searching, wire.TextOrNull),
+		"searchFailedMessage":     filament.MapProp(s.messages.searchFailed, wire.TextOrNull),
+		"searchResultsMessage":    filament.MapProp(s.messages.searchResults, formsOrNull),
+		"searchPlaceholder":       filament.MapProp(s.messages.searchPlaceholder, wire.TextOrNull),
+		"searchInputLabel":        filament.MapProp(s.messages.searchInputLabel, wire.TextOrNull),
+		"removeOptionActionLabel": filament.MapProp(s.messages.removeOptionActionLabel, wire.TextOrNull),
+		"clearActionLabel":        filament.MapProp(s.messages.clearActionLabel, wire.TextOrNull),
+		"maxItemsMessage":         filament.MapProp(s.messages.maxItems, wire.TextOrNull),
 	}
 	maps.Copy(props, s.itemCount.props())
 
@@ -680,16 +679,16 @@ func limitOrNull(limit int) any {
 	return limit
 }
 
-func (s *Select) loadedOptions(ctx context.Context, state *FormState) ([]SelectOption, error) {
-	options, err := s.options.resolve(ctx, state)
+func (s *Select) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
+	options, err := s.options.Resolve(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return s.applyOptionDisabling(ctx, options, state)
+	return s.applyOptionDisabling(ctx, options)
 }
 
-func (s *Select) applyOptionDisabling(ctx context.Context, options []SelectOption, state *FormState) ([]SelectOption, error) {
+func (s *Select) applyOptionDisabling(ctx *filament.Context, options []SelectOption) ([]SelectOption, error) {
 	if options == nil {
 		return []SelectOption{}, nil
 	}
@@ -702,7 +701,7 @@ func (s *Select) applyOptionDisabling(ctx context.Context, options []SelectOptio
 		if option.Disabled {
 			continue
 		}
-		disabled, err := s.disableOption(newContext(ctx, state), option.Value, option.Label)
+		disabled, err := s.disableOption(ctx.Clone(), option.Value, option.Label)
 		if err != nil {
 			return nil, err
 		}
@@ -712,14 +711,14 @@ func (s *Select) applyOptionDisabling(ctx context.Context, options []SelectOptio
 	return options, nil
 }
 
-func (s *Select) selectedOptions(ctx context.Context, values []string, state *FormState) ([]SelectOption, error) {
+func (s *Select) selectedOptions(ctx *filament.Context, values []string) ([]SelectOption, error) {
 	if s.resolveOptions == nil {
-		return s.loadedOptions(ctx, state)
+		return s.loadedOptions(ctx)
 	}
 	if len(values) == 0 {
 		return []SelectOption{}, nil
 	}
-	options, err := s.resolveOptions(newContext(ctx, state), slices.Clone(values))
+	options, err := s.resolveOptions(ctx.Clone(), slices.Clone(values))
 	if err != nil {
 		return nil, err
 	}
@@ -743,7 +742,13 @@ func (s *Select) selectedOptions(ctx context.Context, values []string, state *Fo
 		}
 	}
 
-	return s.applyOptionDisabling(ctx, ordered, state)
+	return s.applyOptionDisabling(ctx, ordered)
+}
+
+func defaultChoice[T string | []string](value any) func(*filament.Context) (any, error) {
+	setting := filament.NewProp[T](value)
+
+	return func(ctx *filament.Context) (any, error) { return setting.Resolve(ctx) }
 }
 
 // formsOrNull returns a plural message's forms, or nil when it has none, as

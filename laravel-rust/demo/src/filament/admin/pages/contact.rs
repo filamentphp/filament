@@ -1,6 +1,6 @@
 use filament::Page;
 use filament::forms::{Form, TextInput};
-use filament::schema::{Breakpoint, Section};
+use filament::schemas::{Breakpoint, Section};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {

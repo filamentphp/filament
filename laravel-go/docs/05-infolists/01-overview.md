@@ -4,13 +4,16 @@ title: Infolists
 
 ## Introduction
 
-Infolists are a family of read-only entries you can use in ordinary [schemas](../schemas/overview), on their own or alongside [form fields](../forms/overview). You don't need a separate container. Use `NewTextEntry()` to display a labelled value as plain text:
+Infolists are a family of read-only entries you can use in ordinary [schemas](../schemas/overview), on their own or alongside [form fields](../forms/overview). You don't need a separate container. Use `infolists.NewTextEntry()` to display a labelled value as plain text:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
 
 filament.NewSchema([]filament.Component{
-	filament.NewTextEntry("account_owner").
+	infolists.NewTextEntry("account_owner").
 		State("Ada Lovelace"),
 })
 ```
@@ -26,11 +29,14 @@ Authorize access before returning data to the browser, including links, tooltips
 Pass a `map[string]any` to `NewMapSubject()` and bind it with `Subject()` on a schema or component. Entries read their names from the nearest [subject](../forms/subjects) without a callback for each key. Filament takes a snapshot and sends only the selected values to the browser:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
 
 filament.NewSchema([]filament.Component{
-	filament.NewTextEntry("plan"),
-	filament.NewTextEntry("contacts.0.display_name").
+	infolists.NewTextEntry("plan"),
+	infolists.NewTextEntry("contacts.0.display_name").
 		Placeholder("No contact"),
 }).
 	Subject(filament.NewMapSubject(map[string]any{
@@ -48,16 +54,20 @@ Select a string, finite number, boolean or `nil`. Selecting a record, map or lis
 Use a layout's [state path](../schemas/overview#nesting-state) to nest fields and entries together. Set `InlineLabel(true)` on a schema to put labels beside values by default:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 filament.NewPage("account").
 	Schema(filament.NewSchema([]filament.Component{
-		filament.NewTextEntry("name"),
-		filament.NewSection("Primary contact").
+		infolists.NewTextEntry("name"),
+		schemas.NewSection("Primary contact").
 			StatePath("contacts.0").
 			Schema(filament.NewSchema([]filament.Component{
-				filament.NewTextEntry("name"),
-				filament.NewTextEntry("region").
+				infolists.NewTextEntry("name"),
+				infolists.NewTextEntry("region").
 					InlineLabel(false),
 			}).
 				InlineLabel(true)),
@@ -83,9 +93,12 @@ Entry names must be nonblank and cannot contain blank segments like `account..na
 `Default()` supplies a value only when the original is missing, `nil`, empty text or entirely Unicode whitespace. A blank default also gives `nil`. `Placeholder()` supplies display text only when the result is `nil`. Filament preserves `0`, `"0"`, `false` and surrounding spaces on nonblank text.
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
 
-filament.NewTextEntry("plan").
+infolists.NewTextEntry("plan").
 	Default("Standard").
 	Tooltip(func(ctx *filament.Context) (string, error) {
 		plan, _ := ctx.EntryState().(string)
@@ -111,10 +124,14 @@ In a [form summary](#showing-a-form-summary), the browser can follow both the en
 Call `ResolveState(ctx)` to use the same calculation in visibility, a slot, a child schema or another component. For example, hide an absent plan and show a renewal note only for an annual plan:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-func planDetails() *filament.TextEntry {
-	plan := filament.NewTextEntry("plan")
+func planDetails() *infolists.TextEntry {
+	plan := infolists.NewTextEntry("plan")
 
 	return plan.
 		Visible(func(ctx *filament.Context) (bool, error) {
@@ -128,7 +145,7 @@ func planDetails() *filament.TextEntry {
 				return nil, err
 			}
 
-			return []filament.Component{filament.NewText("Renews once a year")}, nil
+			return []filament.Component{schemas.NewText("Renews once a year")}, nil
 		})
 }
 ```
@@ -142,18 +159,22 @@ Filament looks up entry names automatically only on `map[string]any` subjects. I
 Bind a [subject](../forms/subjects) on a section to share an authorized object with its entries. Supply a resolver that scopes the lookup to the current user and authorizes the read on every request. Read the object through `ctx.Subject[T]()` and return only the attribute you intend to display:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 type Customer struct {
 	DisplayName string
 }
 
-func customerDetails(resolveAuthorized func(*filament.Context) (*Customer, error)) *filament.Section {
-	return filament.NewSection("Customer").
+func customerDetails(resolveAuthorized func(*filament.Context) (*Customer, error)) *schemas.Section {
+	return schemas.NewSection("Customer").
 		Subject(filament.NewSubject[Customer]().
 			ResolveUsing(resolveAuthorized)).
 		Schema([]filament.Component{
-			filament.NewTextEntry("display_name").
+			infolists.NewTextEntry("display_name").
 				State(func(ctx *filament.Context) (any, error) {
 					customer, err := ctx.Subject[Customer]()
 					if err != nil || customer == nil {
@@ -177,17 +198,22 @@ In a [relationship repeater](../forms/persistence#saving-owned-relationships), e
 Use `FromState(true)` to preview a field as the user types. To calculate a different value from form state, pass [expressions](../schemas/expressions) to `State()` and `Default()`. Neither approach requires a live field:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewForm("edit").
+forms.NewForm("edit").
 	Schema([]filament.Component{
-		filament.NewSection("Address").
+		schemas.NewSection("Address").
 			StatePath("address").
 			Schema(filament.NewSchema([]filament.Component{
-				filament.NewTextInput("city"),
-				filament.NewTextEntry("city").
+				forms.NewTextInput("city"),
+				infolists.NewTextEntry("city").
 					Default("Unknown"),
-				filament.NewTextEntry("delivery").
+				infolists.NewTextEntry("delivery").
 					State(filament.When(filament.State("city").Is("York"), "Local", "")).
 					Default(filament.When(filament.State("city").Is("Bath"), "Courier", "Standard")),
 			}).
@@ -210,13 +236,17 @@ The server resolves the initial entry state and any needed default. If a fixed v
 `State()` and presentation callbacks run only on the server. Make the fields they depend on [live](../forms/live-updates) to recalculate as the user edits them. Here the server calculates the summary while the browser updates its label immediately:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
 
-filament.NewForm("edit").
+forms.NewForm("edit").
 	Schema([]filament.Component{
-		filament.NewTextInput("city").
+		forms.NewTextInput("city").
 			Live(true),
-		filament.NewTextEntry("summary").
+		infolists.NewTextEntry("summary").
 			State(func(ctx *filament.Context) (any, error) {
 				return "City: " + ctx.String("city"), nil
 			}).
@@ -229,9 +259,12 @@ Only `city` is submitted. A value sent by the browser as `summary` does not beco
 ## Presenting a value
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
 
-filament.NewTextEntry("contact").
+infolists.NewTextEntry("contact").
 	State("Ada").
 	Label("Primary contact").
 	InlineLabel(true).
@@ -252,13 +285,17 @@ Only the value or placeholder becomes a link. Validate destinations in your appl
 Use `Slot()` for a named position and `Schema()` for extra content below the value:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewTextEntry("contact").
+infolists.NewTextEntry("contact").
 	Key("contact").
 	State("Ada").
-	Slot("belowLabel", []filament.Component{filament.NewText("Primary contact")}).
-	Schema([]filament.Component{filament.NewText("Available on weekdays")})
+	Slot("belowLabel", []filament.Component{schemas.NewText("Primary contact")}).
+	Schema([]filament.Component{schemas.NewText("Available on weekdays")})
 ```
 
 Choose `aboveLabel`, `beforeLabel`, `afterLabel` or `belowLabel` around the label, and `aboveContent`, `beforeContent`, `afterContent` or `belowContent` around the value. The body follows `belowContent`. Slots nest keys and state paths under the slot name. Fields you place inside the entry still participate in the surrounding form.

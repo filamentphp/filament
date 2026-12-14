@@ -4,7 +4,7 @@ use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Page;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Text;
 
 enum PlanColor: string
 {

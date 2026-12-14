@@ -1,12 +1,12 @@
 <?php
 
-namespace Filament\Schema\Components;
+namespace Filament\Schemas\Components;
 
 use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Schema;
-use Filament\Schema\HeadingLevel;
+use Filament\Schemas\HeadingLevel;
 use LogicException;
 
 class Section extends Component

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 )
@@ -225,7 +226,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) 
 					}
 					key := persistenceKey(&found)
 					if retained[key] {
-						return invalidArguments("_record", "A record may only appear once.")
+						return wire.InvalidArguments("_record", "A record may only appear once.")
 					}
 					retained[key] = true
 					record = &found
@@ -562,14 +563,14 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 				}
 				destination := reflect.New(field.Value(reflect.ValueOf(&target).Elem()).Type())
 				if value == nil && destination.Elem().Kind() != reflect.Pointer {
-					return nil, invalidArguments(attribute.path, "The value has an invalid type.")
+					return nil, wire.InvalidArguments(attribute.path, "The value has an invalid type.")
 				}
 				raw, err := json.Marshal(value)
 				if err != nil {
 					return nil, err
 				}
 				if err := json.Unmarshal(raw, destination.Interface()); err != nil {
-					return nil, invalidArguments(attribute.path, "The value has an invalid type.")
+					return nil, wire.InvalidArguments(attribute.path, "The value has an invalid type.")
 				}
 				updates[attribute.column] = destination.Elem().Interface()
 				if record == nil {
@@ -989,7 +990,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 			} else {
 				component = components[index-len(named)]
 			}
-			if _, ok := component.(*Form); ok {
+			if _, ok := component.(formComponent); ok {
 				continue
 			}
 			address := location + "/" + strconv.Itoa(index)
@@ -1427,7 +1428,7 @@ func persistenceSelector[T any](value any) (any, error) {
 	if err := json.Unmarshal(raw, selector.Interface()); err != nil {
 		text, ok := value.(string)
 		if !ok || json.Unmarshal([]byte(text), selector.Interface()) != nil {
-			return nil, invalidArguments("_record", "The record identifier is invalid.")
+			return nil, wire.InvalidArguments("_record", "The record identifier is invalid.")
 		}
 	}
 

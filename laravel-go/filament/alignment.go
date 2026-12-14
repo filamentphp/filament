@@ -2,7 +2,7 @@ package filament
 
 import "fmt"
 
-// Alignment positions an entry's content or a [Repeater]'s add button.
+// Alignment positions an entry's content or a repeater's add button.
 type Alignment string
 
 const (
@@ -14,7 +14,8 @@ const (
 	AlignmentEnd Alignment = "end"
 )
 
-func alignmentProp(ctx *Context, setting Prop[Alignment]) (any, error) {
+// AlignmentProp validates the alignment, including every possible expression result.
+func AlignmentProp(ctx *Context, setting Prop[Alignment]) (any, error) {
 	check := func(value any) (any, error) {
 		switch value {
 		case string(AlignmentStart), string(AlignmentCenter), string(AlignmentEnd):

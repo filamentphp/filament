@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // EntryBase gives a custom entry [ComponentBase] and the settings shared by
@@ -146,7 +148,7 @@ func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
 		inlineLabel = *e.inlineLabel
 	}
 
-	alignment, err := alignmentProp(ctx, e.alignment)
+	alignment, err := AlignmentProp(ctx, e.alignment)
 	if err != nil {
 		return nil, err
 	}
@@ -154,12 +156,12 @@ func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
 	return map[string]any{
 		"label":           e.label,
 		"state":           state,
-		"placeholder":     MapProp(e.placeholder, textOrNull),
+		"placeholder":     MapProp(e.placeholder, wire.TextOrNull),
 		"hiddenLabel":     e.hiddenLabel,
 		"inlineLabel":     inlineLabel,
 		"alignment":       alignment,
-		"tooltip":         MapProp(e.tooltip, textOrNull),
-		"url":             MapProp(e.url, textOrNull),
+		"tooltip":         MapProp(e.tooltip, wire.TextOrNull),
+		"url":             MapProp(e.url, wire.TextOrNull),
 		"openUrlInNewTab": e.openURLInNewTab,
 	}, nil
 }
@@ -294,7 +296,7 @@ func entryWireState(state any) (any, bool) {
 		}
 
 		integer, err := number.Int64()
-		if errors.Is(err, strconv.ErrRange) || integer < -maxSafeInteger || integer > maxSafeInteger {
+		if errors.Is(err, strconv.ErrRange) || integer < -wire.MaxSafeInteger || integer > wire.MaxSafeInteger {
 			return number.String(), true
 		}
 
@@ -311,14 +313,14 @@ func entryWireState(state any) (any, bool) {
 		return scalar.Bool(), true
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		integer := scalar.Int()
-		if integer < -maxSafeInteger || integer > maxSafeInteger {
+		if integer < -wire.MaxSafeInteger || integer > wire.MaxSafeInteger {
 			return strconv.FormatInt(integer, 10), true
 		}
 
 		return integer, true
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		integer := scalar.Uint()
-		if integer > maxSafeInteger {
+		if integer > wire.MaxSafeInteger {
 			return strconv.FormatUint(integer, 10), true
 		}
 

@@ -41,6 +41,7 @@ import (
 	"errors"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 )
@@ -51,7 +52,7 @@ type Post struct {
 	Slug   string `json:"slug"`
 }
 
-filament.NewTextInput("slug").
+forms.NewTextInput("slug").
 	Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
 		post, err := ctx.Subject[Post]()
 		if err != nil {

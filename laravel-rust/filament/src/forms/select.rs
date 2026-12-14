@@ -14,7 +14,7 @@ use super::{BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, to_text}
 use crate::Context;
 use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
-use crate::schema::Method;
+use crate::schemas::Method;
 
 type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
 type ResolveFn =

@@ -122,7 +122,7 @@ For example, if your `Post` declares owned `metadata` and `comments` relationshi
 ```rust
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 
 use crate::models::{Comment, Post, PostMetadata, authorize_post};
 
@@ -255,7 +255,7 @@ For example, a helper excluded from writes can decide whether to keep metadata:
 use filament::expression::state;
 use filament::forms::{Form, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 
 use crate::models::{Post, PostMetadata, authorize_post};
 

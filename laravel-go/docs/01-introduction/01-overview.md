@@ -7,16 +7,19 @@ title: Overview
 Filament for Laravel Go lets you build admin panels for [Laravel Go](https://laravel.com/go) applications. You describe each page in Go, as a tree of components such as sections, forms and fields, and Filament renders it with React through [Inertia](https://inertiajs.com):
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
 filament.NewPanel("admin").
 	Pages(
 		filament.NewPage("settings").
 			Title("Settings").
 			Schema([]filament.Component{
-				filament.NewForm("settings").
+				forms.NewForm("settings").
 					Schema([]filament.Component{
-						filament.NewTextInput("site_name").
+						forms.NewTextInput("site_name").
 							Required(true),
 					}),
 			}),
@@ -42,7 +45,7 @@ A [form](../forms/overview) holds fields, such as a [text input](../forms/text-i
 
 ## Infolists
 
-An [infolist](../infolists/overview) displays read-only values. Add entries such as `NewTextEntry()` directly to a page's schema or use them to [preview form values](../infolists/overview#showing-a-form-summary). Entries don't add fields to the submission.
+An [infolist](../infolists/overview) displays read-only values. Add entries such as `infolists.NewTextEntry()` directly to a page's schema or use them to [preview form values](../infolists/overview#showing-a-form-summary). Entries don't add fields to the submission.
 
 ## Checking the setup at startup
 

@@ -8,14 +8,16 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 func TestASectionHoldsComponents(t *testing.T) {
 	client := newPage(t,
-		filament.NewSection("Welcome").
+		schemas.NewSection("Welcome").
 			Description("Start here.").
-			Schema([]filament.Component{filament.NewText("Hello.")}),
-		filament.NewSection("Empty"),
+			Schema([]filament.Component{schemas.NewText("Hello.")}),
+		schemas.NewSection("Empty"),
 	)
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema", []map[string]any{
@@ -37,15 +39,15 @@ func TestDynamicSlotsDoNotRepeatAncestorVisibilityCallbacksPerItem(t *testing.T)
 		for index := range count {
 			rows[fmt.Sprintf("r%d", index)] = map[string]any{"label": "Row"}
 		}
-		client := newPage(t, filament.NewForm("form").
+		client := newPage(t, forms.NewForm("form").
 			FillUsing(func(*filament.Context) (any, error) { return map[string]any{"rows": rows}, nil }).
 			Schema([]filament.Component{
-				filament.NewSection("Outer").
+				schemas.NewSection("Outer").
 					Hidden(func(*filament.Context) (bool, error) { calls++; return false, nil }).
-					Schema([]filament.Component{filament.NewRepeater("rows").Schema([]filament.Component{
-						filament.NewSection("Row").Header(func(*filament.Context) ([]filament.Component, error) {
-							return []filament.Component{filament.NewText("Summary")}, nil
-						}).Schema([]filament.Component{filament.NewTextInput("label")}),
+					Schema([]filament.Component{forms.NewRepeater("rows").Schema([]filament.Component{
+						schemas.NewSection("Row").Header(func(*filament.Context) ([]filament.Component, error) {
+							return []filament.Component{schemas.NewText("Summary")}, nil
+						}).Schema([]filament.Component{forms.NewTextInput("label")}),
 					})}),
 			}))
 		client.Get(editPage).AssertOK()
@@ -127,32 +129,32 @@ func (*greetingCard) Render(ctx *filament.Context) (filament.Node, error) {
 }
 
 func TestAFormsOwnExpressionReadsARepeaterAsItsItemKeys(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"members": map[string]any{"k1": map[string]any{}}}, nil
 		}).
 		SubmitActionLabel(filament.When(filament.State("members").IsIn("k1"), "Save k1", "Save")).
-		Schema([]filament.Component{filament.NewRepeater("members")}))
+		Schema([]filament.Component{forms.NewRepeater("members")}))
 
 	client.Get(editPage).AssertProp("page.schema.0.props.submitActionLabel", "Save k1")
 }
 
 func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
 	plan := func(ctx *filament.Context) string { return ctx.String("plan") }
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"plan": "pro", "members": []any{map[string]any{}}}, nil
 		}).
 		SubmitActionLabel(func(ctx *filament.Context) (string, error) { return "Save " + plan(ctx), nil }).
 		Schema([]filament.Component{
-			filament.NewTextInput("plan").Live(true),
-			filament.NewSection("Plan").
+			forms.NewTextInput("plan").Live(true),
+			schemas.NewSection("Plan").
 				Heading(func(ctx *filament.Context) (string, error) { return "The " + plan(ctx) + " plan", nil }).
 				Description(func(*filament.Context) (string, error) { return "", nil }).
-				Schema([]filament.Component{filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
+				Schema([]filament.Component{schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
 					return "You're on " + plan(ctx) + ".", nil
 				})}),
-			filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name")}).AddActionLabel(func(ctx *filament.Context) (string, error) {
+			forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}).AddActionLabel(func(ctx *filament.Context) (string, error) {
 				items, _ := ctx.Get("members").(filament.Items)
 
 				return fmt.Sprintf("Add member %d", len(items)+1), nil
@@ -177,9 +179,9 @@ func TestCustomComponentsRender(t *testing.T) {
 		badge{label: "New"},
 		newCard().Schema([]filament.Component{badge{label: "Inside"}}),
 		greeting{},
-		filament.NewForm("form").
+		forms.NewForm("form").
 			FillUsing(func(*filament.Context) (any, error) { return map[string]any{"name": "Dan"}, nil }).
-			Schema([]filament.Component{filament.NewTextInput("name"), greeting{}, newGreetingCard().Schema([]filament.Component{greeting{}})}),
+			Schema([]filament.Component{forms.NewTextInput("name"), greeting{}, newGreetingCard().Schema([]filament.Component{greeting{}})}),
 		divider{},
 	)
 
@@ -207,8 +209,8 @@ func TestTheFormSetsACustomComponentsKeyAndWhetherItsHiddenAroundItsTypeAndProps
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		newCard().Key("shown").Schema([]filament.Component{filament.NewTextInput("name").Required(true)}),
-		newCard().Key("gone").Hidden(true).Schema([]filament.Component{filament.NewTextInput("secret").Required(true)}),
+		newCard().Key("shown").Schema([]filament.Component{forms.NewTextInput("name").Required(true)}),
+		newCard().Key("gone").Hidden(true).Schema([]filament.Component{forms.NewTextInput("secret").Required(true)}),
 	}))
 
 	client.Get(editPage).AssertOK().
@@ -224,10 +226,10 @@ func TestTheFormSetsACustomComponentsKeyAndWhetherItsHiddenAroundItsTypeAndProps
 }
 
 func TestTextCanBeKeyedHiddenAndShownByAnExpression(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
-		filament.NewTextInput("show"),
-		filament.NewText("Shown").Key("note").Visible(filament.State("show").IsFilled()),
-		filament.NewText("Gone").Hidden(true),
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("show"),
+		schemas.NewText("Shown").Key("note").Visible(filament.State("show").IsFilled()),
+		schemas.NewText("Gone").Hidden(true),
 	}))
 
 	client.Get(editPage).AssertOK().
@@ -245,30 +247,30 @@ func TestTextRejectsUnsupportedStylingWithTheValueInTheError(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		want  string
-		texts []*filament.Text
+		texts []*schemas.Text
 	}{
 		{
 			name: "color", want: `filament: unsupported text color ["bad; color:red"]`,
-			texts: []*filament.Text{
-				filament.NewText("Invalid").Color(filament.Color("bad; color:red")),
-				filament.NewText("Invalid").Color(func(*filament.Context) (filament.Color, error) { return filament.Color("bad; color:red"), nil }),
-				filament.NewText("Invalid").Color(filament.When(filament.Value(true).Is(true), filament.Color("bad; color:red"), filament.ColorSuccess)),
+			texts: []*schemas.Text{
+				schemas.NewText("Invalid").Color(filament.Color("bad; color:red")),
+				schemas.NewText("Invalid").Color(func(*filament.Context) (filament.Color, error) { return filament.Color("bad; color:red"), nil }),
+				schemas.NewText("Invalid").Color(filament.When(filament.Value(true).Is(true), filament.Color("bad; color:red"), filament.ColorSuccess)),
 			},
 		},
 		{
 			name: "size", want: `filament: unsupported text size ["huge"]`,
-			texts: []*filament.Text{
-				filament.NewText("Invalid").Size(filament.TextSize("huge")),
-				filament.NewText("Invalid").Size(func(*filament.Context) (filament.TextSize, error) { return filament.TextSize("huge"), nil }),
-				filament.NewText("Invalid").Size(filament.When(filament.Value(true).Is(true), filament.TextSize("huge"), filament.TextSizeLg)),
+			texts: []*schemas.Text{
+				schemas.NewText("Invalid").Size(schemas.TextSize("huge")),
+				schemas.NewText("Invalid").Size(func(*filament.Context) (schemas.TextSize, error) { return schemas.TextSize("huge"), nil }),
+				schemas.NewText("Invalid").Size(filament.When(filament.Value(true).Is(true), schemas.TextSize("huge"), schemas.TextSizeLg)),
 			},
 		},
 		{
 			name: "weight", want: `filament: unsupported text weight ["heavy"]`,
-			texts: []*filament.Text{
-				filament.NewText("Invalid").Weight(filament.TextWeight("heavy")),
-				filament.NewText("Invalid").Weight(func(*filament.Context) (filament.TextWeight, error) { return filament.TextWeight("heavy"), nil }),
-				filament.NewText("Invalid").Weight(filament.When(filament.Value(true).Is(true), filament.TextWeight("heavy"), filament.TextWeightBold)),
+			texts: []*schemas.Text{
+				schemas.NewText("Invalid").Weight(schemas.TextWeight("heavy")),
+				schemas.NewText("Invalid").Weight(func(*filament.Context) (schemas.TextWeight, error) { return schemas.TextWeight("heavy"), nil }),
+				schemas.NewText("Invalid").Weight(filament.When(filament.Value(true).Is(true), schemas.TextWeight("heavy"), schemas.TextWeightBold)),
 			},
 		},
 	} {
@@ -295,7 +297,7 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 	var submitted map[string]any
 
 	client := newPage(t, newCard().Schema([]filament.Component{
-		filament.NewForm("form").
+		forms.NewForm("form").
 			SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 				state := values
 
@@ -303,7 +305,7 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 
 				return nil
 			}).
-			Schema([]filament.Component{newCard().Schema([]filament.Component{filament.NewTextInput("name").Required(true)})}),
+			Schema([]filament.Component{newCard().Schema([]filament.Component{forms.NewTextInput("name").Required(true)})}),
 	}))
 
 	client.Get(editPage).
@@ -331,17 +333,17 @@ func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
 		recordingForm(&submitted).
 			FillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
 			Schema([]filament.Component{
-				filament.NewSelect("type").Options([]filament.SelectOption{filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")}).Default("person"),
-				filament.NewSection("Company").Key("company").Visible(company).Schema([]filament.Component{
-					filament.NewTextInput("vat").Required(true),
-					filament.NewRepeater("directors").Required(true).Schema([]filament.Component{filament.NewTextInput("name")}),
+				forms.NewSelect("type").Options([]forms.SelectOption{forms.NewSelectOption("person", "Person"), forms.NewSelectOption("company", "Company")}).Default("person"),
+				schemas.NewSection("Company").Key("company").Visible(company).Schema([]filament.Component{
+					forms.NewTextInput("vat").Required(true),
+					forms.NewRepeater("directors").Required(true).Schema([]filament.Component{forms.NewTextInput("name")}),
 				}),
-				filament.NewSection("Billing").Disabled(true).Schema([]filament.Component{
-					filament.NewTextInput("plan"),
-					filament.NewRepeater("seats").Schema([]filament.Component{filament.NewTextInput("email")}),
+				schemas.NewSection("Billing").Disabled(true).Schema([]filament.Component{
+					forms.NewTextInput("plan"),
+					forms.NewRepeater("seats").Schema([]filament.Component{forms.NewTextInput("email")}),
 				}),
 			}),
-		filament.NewSection("Hidden").Hidden(true).Schema([]filament.Component{newShown()}),
+		schemas.NewSection("Hidden").Hidden(true).Schema([]filament.Component{newShown()}),
 	)
 
 	client.Get(editPage).AssertOK().
@@ -367,12 +369,12 @@ func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
 func TestAFormInsideADisabledComponentIsDisabled(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, filament.NewSection("Locked").Disabled(true).Schema([]filament.Component{
+	client := newRawInputPage(t, schemas.NewSection("Locked").Disabled(true).Schema([]filament.Component{
 		recordingForm(&submitted).
 			FillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
 			Schema([]filament.Component{
-				filament.NewTextInput("plan"),
-				filament.NewRepeater("seats").Schema([]filament.Component{filament.NewTextInput("email")}),
+				forms.NewTextInput("plan"),
+				forms.NewRepeater("seats").Schema([]filament.Component{forms.NewTextInput("email")}),
 			}),
 	}))
 
@@ -422,16 +424,16 @@ func TestASectionsSchemaCallbackChangesTheFieldsWithTheFormsState(t *testing.T) 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"type": "person"}, nil }).
 		Schema([]filament.Component{
-			filament.NewSelect("type").Options([]filament.SelectOption{filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")}).Live(true),
-			filament.NewSection("Details").Key("details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			forms.NewSelect("type").Options([]forms.SelectOption{forms.NewSelectOption("person", "Person"), forms.NewSelectOption("company", "Company")}).Live(true),
+			schemas.NewSection("Details").Key("details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 				if ctx.String("type") == "company" {
 					return []filament.Component{
-						filament.NewTextInput("company_name").Required(true),
-						filament.NewTextInput("vat").Default("GB"),
+						forms.NewTextInput("company_name").Required(true),
+						forms.NewTextInput("vat").Default("GB"),
 					}, nil
 				}
 
-				return []filament.Component{filament.NewTextInput("first_name").Required(true)}, nil
+				return []filament.Component{forms.NewTextInput("first_name").Required(true)}, nil
 			}),
 		}))
 
@@ -457,8 +459,8 @@ func TestTwoComponentsASchemaCallbackReturnsWithOneKeyFailTheRequest(t *testing.
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewSection("Group").Schema(func(*filament.Context) ([]filament.Component, error) {
-			return []filament.Component{filament.NewTextInput("name"), filament.NewTextInput("name")}, nil
+		schemas.NewSection("Group").Schema(func(*filament.Context) ([]filament.Component, error) {
+			return []filament.Component{forms.NewTextInput("name"), forms.NewTextInput("name")}, nil
 		}),
 	}))
 
@@ -475,16 +477,16 @@ func TestVisibilityAndWriteGuardsUseTheirOwnSubject(t *testing.T) {
 				post, err := ctx.Subject[subjectPost]()
 				return post != nil && post.ID == "private", err
 			}
-			section := filament.NewSection("Private").Key("private").Subject(bound).Schema([]filament.Component{
-				filament.NewTextInput("secret").Default("sensitive-value"),
-				filament.NewRepeater("rows"),
+			section := schemas.NewSection("Private").Key("private").Subject(bound).Schema([]filament.Component{
+				forms.NewTextInput("secret").Default("sensitive-value"),
+				forms.NewRepeater("rows"),
 			})
 			if disabled {
 				section.Disabled(condition)
 			} else {
 				section.Hidden(condition)
 			}
-			client := newRawInputPage(t, filament.NewForm("form").Schema([]filament.Component{section}))
+			client := newRawInputPage(t, forms.NewForm("form").Schema([]filament.Component{section}))
 			response := client.PostJSON(methodsURL, call("form.private.rows", "add", map[string]any{}, map[string]any{"secret": "forged", "rows": []string{}}))
 			if disabled {
 				response.AssertForbidden()
@@ -502,7 +504,7 @@ func TestSubjectScopesStayLocalToVisibilityAndDisabledCallbacks(t *testing.T) {
 			return &subjectPost{ID: id}, nil
 		})
 	}
-	input := func(name, expected string) *filament.TextInput {
+	input := func(name, expected string) *forms.TextInput {
 		check := func(ctx *filament.Context) (bool, error) {
 			post, err := ctx.Subject[subjectPost]()
 			if err != nil {
@@ -519,15 +521,15 @@ func TestSubjectScopesStayLocalToVisibilityAndDisabledCallbacks(t *testing.T) {
 			return false, nil
 		}
 
-		return filament.NewTextInput(name).Hidden(check).Disabled(check)
+		return forms.NewTextInput(name).Hidden(check).Disabled(check)
 	}
-	client := newRawInputPage(t, filament.NewForm("form").Subject(bind("root")).Schema([]filament.Component{
-		filament.NewSection("Outer").Subject(bind("outer")).Schema([]filament.Component{
-			filament.NewSection("Inner").Subject(bind("inner")).Schema([]filament.Component{input("inner", "inner")}),
+	client := newRawInputPage(t, forms.NewForm("form").Subject(bind("root")).Schema([]filament.Component{
+		schemas.NewSection("Outer").Subject(bind("outer")).Schema([]filament.Component{
+			schemas.NewSection("Inner").Subject(bind("inner")).Schema([]filament.Component{input("inner", "inner")}),
 			input("outer", "outer"),
 		}),
-		filament.NewSection("Sibling").Subject(bind("sibling")).Schema([]filament.Component{input("sibling", "sibling")}),
-		filament.NewSection("Cleared").Subject(nil).Schema([]filament.Component{input("cleared", "none")}),
+		schemas.NewSection("Sibling").Subject(bind("sibling")).Schema([]filament.Component{input("sibling", "sibling")}),
+		schemas.NewSection("Cleared").Subject(nil).Schema([]filament.Component{input("cleared", "none")}),
 		input("root", "root"),
 	}))
 	client.Get(editPage).AssertOK()

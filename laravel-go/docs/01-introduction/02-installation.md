@@ -21,13 +21,15 @@ Keep your application's Inertia middleware in the `web` middleware group. The ex
 
 ## Installing the module
 
-From your application's root, clone the [Filament repository](https://github.com/filamentphp/filament) beside your app. Use a `replace` directive to load the `filament` package from that checkout:
+From your application's root, clone the [Filament repository](https://github.com/filamentphp/filament) beside your app. Use a `replace` directive to load the Go module from that checkout:
 
 ```bash
 git clone --branch 5.x https://github.com/filamentphp/filament.git ../filament
 go mod edit -replace github.com/filamentphp/filament-laravel-go=../filament/laravel-go/filament
 go get github.com/filamentphp/filament-laravel-go@v0.0.0
 ```
+
+Import the root package, `filament`, for panels, pages and shared types such as `filament.Schema` and `filament.Component`. The same module provides `forms` for forms and fields, `infolists` for read-only entries and `schemas` for layout and content components.
 
 ## Installing the frontend
 

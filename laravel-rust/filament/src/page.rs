@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 use crate::forms::FormState;
 use crate::panel::MethodRequest;
-use crate::schema::{Node, SchemaLayout};
+use crate::schemas::{Node, SchemaLayout};
 use crate::tree::{self, Mode};
 use crate::{Context, Schema};
 

@@ -1,7 +1,7 @@
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation, Relationship};
-use filament::schema::{Component, Section, Text};
+use filament::schemas::{Component, Section, Text};
 use filament::{Context, Page};
 
 use crate::models::{Project, ProjectBrief, Task};

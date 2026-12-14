@@ -1,12 +1,12 @@
 <?php
 
-namespace Filament\Schema\Components;
+namespace Filament\Schemas\Components;
 
 use BackedEnum;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Schema\Concerns\HasTextSize;
+use Filament\Schemas\Concerns\HasTextSize;
 use LogicException;
 
 class Text extends Component

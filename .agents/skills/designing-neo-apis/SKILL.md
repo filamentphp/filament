@@ -18,7 +18,7 @@ Compare complete create, edit, dynamic and manual/service-backed call sites befo
 
 Prefer PHP named and default arguments when they keep related settings together. Rust or Go needing a builder doesn't justify a PHP wrapper or separate setters. Use an object when users need to customize that group independently, not for internal caching or hypothetical reuse. State backend restrictions beside the first example; wait for a second backend before adding an adapter interface.
 
-Keep package identities and public imports stable unless changing them is the task. Group distinct type families in PHP subnamespaces; leave subsystem-level APIs at the root and place helpers by responsibility. Consider Rust modules and re-exports separately. A Go subdirectory changes package and private access. Check the installed frameworks under `~/.cargo/registry/src/*/laravel-rust-*` and `$(go env GOMODCACHE)/go.laravel.com@*`.
+Keep `Schema` at the root and `schema()` singular. Group layout and content components under `Schemas` in PHP and `schemas` in Rust and Go. Use `Forms` / `forms` for fields and `Infolists` / `infolists` for entries. In Go, feature packages import `filament` for shared contracts and runtime behaviour. Keep dependencies one-way and use `internal/` for private helpers shared across packages. Check the installed frameworks under `~/.cargo/registry/src/*/laravel-rust-*` and `$(go env GOMODCACHE)/go.laravel.com@*`.
 
 ## Naming concepts
 

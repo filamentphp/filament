@@ -22,7 +22,7 @@ use filament::forms::{
 use filament::infolists::TextEntry;
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Props;
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;
@@ -521,7 +521,7 @@ async fn persistence_loads_fixed_hidden_slots_without_resolving_dynamic_slots_ac
                             .header([TextInput::new(Details::summary).submitted_when_hidden(true)])
                             .footer(dynamic)]),
                 ),
-                filament::schema::Text::new("Witness")
+                filament::schemas::Text::new("Witness")
                     .content(move |context: Context| {
                         let witnesses = Arc::clone(&witnessing);
                         async move {

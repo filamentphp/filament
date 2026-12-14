@@ -4,11 +4,11 @@ namespace Filament;
 
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
-use Filament\Schema\Columns;
-use Filament\Schema\Components\Component;
-use Filament\Schema\Concerns\HasSubject;
-use Filament\Schema\Gap;
-use Filament\Schema\Tree;
+use Filament\Schemas\Columns;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Concerns\HasSubject;
+use Filament\Schemas\Gap;
+use Filament\Schemas\Tree;
 use LogicException;
 
 class Schema

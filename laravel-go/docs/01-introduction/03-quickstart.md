@@ -78,6 +78,7 @@ package pages
 
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 
 	"app/settings"
 )
@@ -86,15 +87,15 @@ func Settings() *filament.Page {
 	return filament.NewPage("settings").
 		Title("Settings").
 		Schema([]filament.Component{
-			filament.NewForm("settings").
+			forms.NewForm("settings").
 				FillUsing(func(ctx *filament.Context) (any, error) {
 					return settings.Load(ctx)
 				}).
 				Schema([]filament.Component{
-					filament.NewTextInput("site_name").
+					forms.NewTextInput("site_name").
 						Required(true).
 						MaxLength(255),
-					filament.NewTextInput("support_email").
+					forms.NewTextInput("support_email").
 						Email(),
 				}).
 				SubmitUsing(func(ctx *filament.Context, submitted settings.Settings) error {

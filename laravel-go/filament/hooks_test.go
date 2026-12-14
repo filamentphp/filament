@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 func TestChangesToFieldsWithoutHooksOrThatAreDisabledRunNoHooksAndChangeNothing(t *testing.T) {
@@ -20,17 +22,17 @@ func TestChangesToFieldsWithoutHooksOrThatAreDisabledRunNoHooksAndChangeNothing(
 		}
 	}
 
-	client := newRawInputPage(t, filament.NewForm("form").
+	client := newRawInputPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"locked": "kept", "inner": "kept", "follows": "kept"}, nil
 		}).
 		Schema([]filament.Component{
-			filament.NewTextInput("plain"),
-			filament.NewTextInput("locked").Disabled(true).AfterStateUpdated(record("locked")),
-			filament.NewSection("Locks").Disabled(true).AfterStateUpdated(record("section")).Schema([]filament.Component{
-				filament.NewTextInput("inner").AfterStateUpdated(record("inner")),
+			forms.NewTextInput("plain"),
+			forms.NewTextInput("locked").Disabled(true).AfterStateUpdated(record("locked")),
+			schemas.NewSection("Locks").Disabled(true).AfterStateUpdated(record("section")).Schema([]filament.Component{
+				forms.NewTextInput("inner").AfterStateUpdated(record("inner")),
 			}),
-			filament.NewTextInput("follows").Disabled(filament.State("plain").Is("lock")).AfterStateUpdated(record("follows")),
+			forms.NewTextInput("follows").Disabled(filament.State("plain").Is("lock")).AfterStateUpdated(record("follows")),
 		}))
 
 	// The browser sends every field it changed, and the server keeps the
@@ -51,7 +53,7 @@ func TestValuesAHookSetsAreHeldAsTheBrowserIsToldInTheSameRequest(t *testing.T) 
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("seed").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
+		forms.NewTextInput("seed").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
 			// Go values, which the browser holds as the fields' types.
 			ctx.Set("qty", 5)
 			ctx.Set("flag", true)
@@ -60,12 +62,12 @@ func TestValuesAHookSetsAreHeldAsTheBrowserIsToldInTheSameRequest(t *testing.T) 
 
 			return nil
 		}),
-		filament.NewTextInput("qty").Required(true),
-		filament.NewTextInput("flag"),
-		filament.NewSelect("tags").Multiple(true).Required(true).Options([]filament.SelectOption{filament.NewSelectOption("x", "X")}),
-		filament.NewSelect("empty").Multiple(true).Options([]filament.SelectOption{filament.NewSelectOption("x", "X")}),
+		forms.NewTextInput("qty").Required(true),
+		forms.NewTextInput("flag"),
+		forms.NewSelect("tags").Multiple(true).Required(true).Options([]forms.SelectOption{forms.NewSelectOption("x", "X")}),
+		forms.NewSelect("empty").Multiple(true).Options([]forms.SelectOption{forms.NewSelectOption("x", "X")}),
 		// Reads the empty list the hook set as blank, as the browser does.
-		filament.NewText("summary").Content(filament.When(filament.State("empty").IsBlank(), "none", "some")),
+		schemas.NewText("summary").Content(filament.When(filament.State("empty").IsBlank(), "none", "some")),
 	}))
 
 	want := map[string]any{"qty": "5", "flag": "true", "tags": []any{"x"}, "empty": []any{}}
@@ -109,15 +111,15 @@ func TestHooksBubbleToEveryComponentAroundAFieldOnceInnermostFirst(t *testing.T)
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewSection("Team").
-			Schema([]filament.Component{filament.NewRepeater("members").
+		schemas.NewSection("Team").
+			Schema([]filament.Component{forms.NewRepeater("members").
 				Schema([]filament.Component{
-					filament.NewTextInput("name").AfterStateUpdated(record("name")),
-					filament.NewTextInput("role"),
+					forms.NewTextInput("name").AfterStateUpdated(record("name")),
+					forms.NewTextInput("role"),
 				}).
 				AfterStateUpdated(record("repeater"))}).
 			AfterStateUpdated(record("section")),
-		filament.NewTextInput("summary"),
+		forms.NewTextInput("summary"),
 	}))
 	state := map[string]any{
 		"members":        []string{"a", "b"},
@@ -169,15 +171,15 @@ func TestABubbledHookRunsOnWhateverHoldsTheChangedValueAfterEarlierHooks(t *test
 	}
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewSelect("type").Options([]filament.SelectOption{filament.NewSelectOption("company", "Company"), filament.NewSelectOption("person", "Person")}),
-		filament.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+		forms.NewSelect("type").Options([]forms.SelectOption{forms.NewSelectOption("company", "Company"), forms.NewSelectOption("person", "Person")}),
+		schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			if ctx.String("type") == "person" {
-				return []filament.Component{filament.NewSection("Person").Schema([]filament.Component{filament.NewTextInput("name")}).AfterStateUpdated(record("person"))}, nil
+				return []filament.Component{schemas.NewSection("Person").Schema([]filament.Component{forms.NewTextInput("name")}).AfterStateUpdated(record("person"))}, nil
 			}
 
-			return []filament.Component{filament.NewSection("Company").Schema([]filament.Component{filament.NewTextInput("name")}).AfterStateUpdated(record("company"))}, nil
+			return []filament.Component{schemas.NewSection("Company").Schema([]filament.Component{forms.NewTextInput("name")}).AfterStateUpdated(record("company"))}, nil
 		}),
-		filament.NewTextInput("switch").AfterStateUpdated(func(ctx *filament.Context) error {
+		forms.NewTextInput("switch").AfterStateUpdated(func(ctx *filament.Context) error {
 			ctx.Set("type", "person")
 
 			return nil
@@ -229,16 +231,16 @@ func TestABubbledHookRunsOnceWhenHooksMoveItsComponent(t *testing.T) {
 
 	runs := 0
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("count"),
-		filament.NewSection("Log").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+		forms.NewTextInput("count"),
+		schemas.NewSection("Log").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			schema := []filament.Component{}
 			for range count(ctx) {
-				schema = append(schema, filament.NewSection("Entry"))
+				schema = append(schema, schemas.NewSection("Entry"))
 			}
 
 			// Adds an entry above its own section each time it runs.
-			return append(schema, filament.NewSection("Inner").
-				Schema([]filament.Component{filament.NewTextInput("name")}).
+			return append(schema, schemas.NewSection("Inner").
+				Schema([]filament.Component{forms.NewTextInput("name")}).
 				AfterStateUpdated(func(ctx *filament.Context) error {
 					runs++
 
@@ -264,12 +266,12 @@ func TestBubbledHooksThatKeepAddingHookedComponentsFailTheRequest(t *testing.T) 
 
 	// Each hook wraps the field in one more section with the same hook.
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewTextInput("count"),
-		filament.NewSection("Levels").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
-			var component filament.Component = filament.NewTextInput("name")
+		forms.NewTextInput("count"),
+		schemas.NewSection("Levels").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			var component filament.Component = forms.NewTextInput("name")
 
 			for range count(ctx) + 1 {
-				component = filament.NewSection("Level").Schema([]filament.Component{component}).AfterStateUpdated(increment)
+				component = schemas.NewSection("Level").Schema([]filament.Component{component}).AfterStateUpdated(increment)
 			}
 
 			return []filament.Component{component}, nil
@@ -299,8 +301,8 @@ func TestBubbledHooksAtOneDepthRunInTheOrderOfEachFieldsLastChange(t *testing.T)
 	}
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewSection("A").Schema([]filament.Component{filament.NewTextInput("a")}).AfterStateUpdated(record("a")),
-		filament.NewSection("B").Schema([]filament.Component{filament.NewTextInput("b")}).AfterStateUpdated(record("b")),
+		schemas.NewSection("A").Schema([]filament.Component{forms.NewTextInput("a")}).AfterStateUpdated(record("a")),
+		schemas.NewSection("B").Schema([]filament.Component{forms.NewTextInput("b")}).AfterStateUpdated(record("b")),
 	}))
 
 	client.PostJSON(methodsURL, map[string]any{
@@ -321,15 +323,15 @@ func TestBubbledHooksRunOnceEachWhenAHookAddsOrRemovesAWrapperWithoutAHook(t *te
 		)
 
 		client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-			filament.NewTextInput("wrap"),
-			filament.NewSection("Outer").Schema([]filament.Component{
-				filament.NewSection("Inner").
+			forms.NewTextInput("wrap"),
+			schemas.NewSection("Outer").Schema([]filament.Component{
+				schemas.NewSection("Inner").
 					Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 						if ctx.String("wrap") == "yes" {
-							return []filament.Component{filament.NewSection("Grid").Schema([]filament.Component{filament.NewTextInput("name")})}, nil
+							return []filament.Component{schemas.NewSection("Grid").Schema([]filament.Component{forms.NewTextInput("name")})}, nil
 						}
 
-						return []filament.Component{filament.NewTextInput("name")}, nil
+						return []filament.Component{forms.NewTextInput("name")}, nil
 					}).
 					AfterStateUpdated(func(ctx *filament.Context) error {
 						runs = append(runs, "inner")
@@ -362,12 +364,12 @@ func TestAHookThatReplacesItsOwnComponentWithOneWithoutAHookStillBubblesOutwards
 	)
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewSelect("type").Options([]filament.SelectOption{filament.NewSelectOption("company", "Company"), filament.NewSelectOption("person", "Person")}),
-		filament.NewSection("Outer").Schema([]filament.Component{
-			filament.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+		forms.NewSelect("type").Options([]forms.SelectOption{forms.NewSelectOption("company", "Company"), forms.NewSelectOption("person", "Person")}),
+		schemas.NewSection("Outer").Schema([]filament.Component{
+			schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 				if ctx.String("type") == "company" {
-					return []filament.Component{filament.NewSection("Company").
-						Schema([]filament.Component{filament.NewTextInput("name")}).
+					return []filament.Component{schemas.NewSection("Company").
+						Schema([]filament.Component{forms.NewTextInput("name")}).
 						AfterStateUpdated(func(ctx *filament.Context) error {
 							runs = append(runs, "company")
 							ctx.Set("type", "person")
@@ -376,7 +378,7 @@ func TestAHookThatReplacesItsOwnComponentWithOneWithoutAHookStillBubblesOutwards
 						})}, nil
 				}
 
-				return []filament.Component{filament.NewSection("Person").Schema([]filament.Component{filament.NewTextInput("name")})}, nil
+				return []filament.Component{schemas.NewSection("Person").Schema([]filament.Component{forms.NewTextInput("name")})}, nil
 			}),
 		}).AfterStateUpdated(func(*filament.Context) error {
 			runs = append(runs, "outer")
@@ -397,16 +399,16 @@ func TestAHookThatReplacesItsOwnComponentWithOneWithoutAHookStillBubblesOutwards
 
 func TestAHookAddedToALaterUpdatedFieldStillRuns(t *testing.T) {
 	var ran []string
-	client := newRawInputPage(t, filament.NewForm("form").Schema([]filament.Component{
-		filament.NewTextInput("title").AfterStateUpdated(func(ctx *filament.Context) error {
+	client := newRawInputPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("title").AfterStateUpdated(func(ctx *filament.Context) error {
 			ran = append(ran, "title")
 			ctx.Set("mode", "on")
 
 			return nil
 		}),
-		filament.NewTextInput("mode").Default("off"),
-		filament.NewSection("Dynamic").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
-			extra := filament.NewTextInput("extra")
+		forms.NewTextInput("mode").Default("off"),
+		schemas.NewSection("Dynamic").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			extra := forms.NewTextInput("extra")
 			if ctx.String("mode") == "on" {
 				extra.AfterStateUpdated(func(*filament.Context) error {
 					ran = append(ran, "extra")

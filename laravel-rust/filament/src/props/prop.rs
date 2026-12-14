@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::Context;
 use crate::expression::{Expression, Node};
 use crate::forms::{CallbackFuture, FormState};
-use crate::schema::Component;
+use crate::schemas::Component;
 
 type UsingFn<T> = Arc<dyn Fn(Context) -> CallbackFuture<T> + Send + Sync>;
 type FromJson<T> = fn(Value) -> laravel::Result<T>;

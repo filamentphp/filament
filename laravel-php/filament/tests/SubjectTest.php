@@ -8,9 +8,9 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
-use Filament\Schema\Method;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Method;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 

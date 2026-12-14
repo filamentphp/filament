@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
 )
 
 // rating is a custom field built only from the package's public API, as an
@@ -105,9 +107,9 @@ func wholeNumber(value any) (int, bool) {
 	return 0, false
 }
 
-func ratingForm(submitted *map[string]any) *filament.Form {
+func ratingForm(submitted *map[string]any) *forms.Form {
 	return recordingForm(submitted).Schema([]filament.Component{
-		filament.NewSelect("scale").Options([]filament.SelectOption{filament.NewSelectOption("5", "Five"), filament.NewSelectOption("10", "Ten")}).Default("5").Live(true),
+		forms.NewSelect("scale").Options([]forms.SelectOption{forms.NewSelectOption("5", "Five"), forms.NewSelectOption("10", "Ten")}).Default("5").Live(true),
 		newRating("score").
 			Required(true).
 			Label("Score").
@@ -124,7 +126,7 @@ func ratingForm(submitted *map[string]any) *filament.Form {
 
 				return nil
 			}),
-		filament.NewTextInput("summary"),
+		forms.NewTextInput("summary"),
 		newRating("bonus").Hidden(func(ctx *filament.Context) (bool, error) {
 			return ctx.String("scale") != "10", nil
 		}),
@@ -200,7 +202,7 @@ func TestACustomFieldRunsItsHookAndItsMethods(t *testing.T) {
 
 func TestACustomFieldsProblemsStopTheApp(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(
-		filament.NewPage("settings").Schema([]filament.Component{filament.NewForm("settings").Schema([]filament.Component{newRating("score").Stars(0)})}),
+		filament.NewPage("settings").Schema([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{newRating("score").Stars(0)})}),
 	))
 
 	want := wantStartupError(`panel "admin", page "settings", form "settings", field "score": it has Stars(0), which shows no stars`)
@@ -223,7 +225,7 @@ func (t *tasks) Props(*filament.Context, filament.ResolvedField) (any, error) {
 }
 
 func (t *tasks) ItemSchema() *filament.Prop[*filament.Schema] {
-	schema := filament.NewProp[*filament.Schema](filament.NewSchema([]filament.Component{filament.NewTextInput("title"), filament.NewTextInput("done")}))
+	schema := filament.NewProp[*filament.Schema](filament.NewSchema([]filament.Component{forms.NewTextInput("title"), forms.NewTextInput("done")}))
 	return &schema
 }
 
@@ -239,7 +241,7 @@ func TestACustomFieldWithItemsSendsPropsForEachItemReadInsideIt(t *testing.T) {
 	field := &tasks{}
 	field.FieldBase = filament.NewFieldBase(field, "tasks", "tasks")
 
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"tasks": []any{
 				map[string]any{"title": "Write", "done": "yes"},
@@ -256,13 +258,13 @@ func TestACustomFieldWithItemsSendsPropsForEachItemReadInsideIt(t *testing.T) {
 func TestACustomIdentityIsALiteralItemKeyInEntryExpressions(t *testing.T) {
 	field := &tasks{identity: "@odata.id"}
 	field.FieldBase = filament.NewFieldBase(field, "tasks", "tasks")
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"tasks": []any{map[string]any{"@odata.id": "Tasks(7)"}}}, nil
 		}).
 		Schema([]filament.Component{
 			field,
-			filament.NewTextEntry("saved").State(filament.State("tasks.0.@odata.id").Is("Tasks(7)")),
+			infolists.NewTextEntry("saved").State(filament.State("tasks.0.@odata.id").Is("Tasks(7)")),
 		}))
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.props.state", true)
 }
@@ -280,7 +282,7 @@ func (t *tags) Props(*filament.Context, filament.ResolvedField) (any, error) {
 }
 
 func (t *tags) ItemSchema() *filament.Prop[*filament.Schema] {
-	schema := filament.NewProp[*filament.Schema](filament.NewSchema([]filament.Component{filament.NewTextInput("tag")}))
+	schema := filament.NewProp[*filament.Schema](filament.NewSchema([]filament.Component{forms.NewTextInput("tag")}))
 
 	return &schema
 }

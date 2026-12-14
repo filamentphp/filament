@@ -155,7 +155,7 @@ Pass `condition` to a singular layout's `relationship()` to control whether that
 ```php
 use Filament\Expression;
 use Filament\Forms\Components\TextInput;
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 
 Section::make('Metadata')
     ->relationship('metadata', condition: Expression::state('metadata.summary')->isFilled())

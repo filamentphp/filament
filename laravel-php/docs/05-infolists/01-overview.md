@@ -40,7 +40,7 @@ Use `subject()` on a schema to share an array or object across its components. U
 ```php
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schema;
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 
 Schema::make()
     ->subject([
@@ -105,7 +105,7 @@ For example, in an authenticated panel, bind the signed-in user to a section. Bi
 use App\Models\Post;
 use App\Models\User;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
@@ -139,7 +139,7 @@ Call `getState($context)` to calculate an entry's value in the current scope, in
 use Filament\Context;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schema;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Text;
 
 $plan = TextEntry::make('plan');
 
@@ -193,7 +193,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schema;
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 
 Form::make('edit')
     ->subject(['address' => ['city' => 'Bath']])
@@ -272,7 +272,7 @@ Use `slot()` to place components around the label or value. The body passed to `
 
 ```php
 use Filament\Infolists\Components\TextEntry;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Text;
 
 TextEntry::make('contact')
     ->key('contact')

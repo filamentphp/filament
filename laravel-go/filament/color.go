@@ -1,9 +1,5 @@
 package filament
 
-import "regexp"
-
-var colorName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-
 // Color names a semantic color, a Tailwind palette or a custom stylesheet color.
 type Color string
 

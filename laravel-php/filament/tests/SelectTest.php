@@ -10,8 +10,8 @@ use Filament\Forms\SelectOption;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 
 it('fills selects in browser representation and labels the first enabled option for each value', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([

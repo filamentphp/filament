@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::props::{Prop, Props};
-use filament::schema::{Breakpoint, Component, CustomComponent, Gap, Section, Span, Text};
+use filament::schemas::{Breakpoint, Component, CustomComponent, Gap, Section, Span, Text};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;

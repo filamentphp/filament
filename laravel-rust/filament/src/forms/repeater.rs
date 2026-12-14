@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use super::{BoxFuture, DEFAULT_ITEM_LIMIT, Field, FieldBase, Limit, ResolvedField, join};
 use crate::props::{Prop, Props};
-use crate::schema::{ComponentSchema, Gap, Method, Responsive};
+use crate::schemas::{ComponentSchema, Gap, Method, Responsive};
 use crate::{Alignment, Context, Schema};
 
 /// A list of items that each hold the same fields, which the user adds, deletes, duplicates and

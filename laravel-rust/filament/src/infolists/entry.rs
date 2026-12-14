@@ -5,7 +5,7 @@ use serde_json::{Number, Value, json};
 
 use crate::expression::Node;
 use crate::props::{Prop, Props, default_label, non_empty};
-use crate::schema::{Component, ComponentProps, CustomComponent, NodeProps};
+use crate::schemas::{Component, ComponentProps, CustomComponent, NodeProps};
 use crate::{Alignment, Context};
 
 const MAX_SAFE_INTEGER: u128 = 9_007_199_254_740_991;
@@ -196,7 +196,7 @@ impl From<Entry> for Component {
 /// ```
 /// use filament::entry_builders;
 /// use filament::infolists::Entry;
-/// use filament::schema::{Component, CustomComponent};
+/// use filament::schemas::{Component, CustomComponent};
 /// use serde_json::json;
 ///
 /// struct Score {

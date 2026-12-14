@@ -1,6 +1,6 @@
 use filament::forms::{Form, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
-use filament::schema::{Component, Text};
+use filament::schemas::{Component, Text};
 use filament::{Context, Page};
 use laravel::model::model;
 use serde::Deserialize;

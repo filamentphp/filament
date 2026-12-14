@@ -5,7 +5,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Schema\Components\Component;
+use Filament\Schemas\Components\Component;
 use Illuminate\Container\Attributes\Config;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Contracts\Container\BindingResolutionException;

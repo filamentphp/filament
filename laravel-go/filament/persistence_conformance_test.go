@@ -5,6 +5,8 @@ import (
 	"strconv"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/web"
 )
 
@@ -38,8 +40,8 @@ func persistenceConformancePage() *filament.Page {
 	}
 	fields := func() []filament.Component {
 		return []filament.Component{
-			filament.NewTextInput("headline").Attribute("title").Required(true),
-			filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
+			forms.NewTextInput("headline").Attribute("title").Required(true),
+			schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
 				record, err := ctx.Subject[persistedArticle]()
 				if err != nil || record == nil {
 					return "new", err
@@ -51,8 +53,8 @@ func persistenceConformancePage() *filament.Page {
 	}
 
 	return filament.NewPage("persistence").Schema([]filament.Component{
-		filament.NewForm("create").Persistence(mapping()).Schema(fields()),
-		filament.NewForm("edit").Persistence(mapping().RecordUsing(func(*filament.Context) (*persistedArticle, error) {
+		forms.NewForm("create").Persistence(mapping()).Schema(fields()),
+		forms.NewForm("edit").Persistence(mapping().RecordUsing(func(*filament.Context) (*persistedArticle, error) {
 			return &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}, nil
 		})).Schema(fields()),
 	})

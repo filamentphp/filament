@@ -8,7 +8,7 @@ The repeater holds a list of items which the user can add, delete, duplicate and
 
 ```rust
 use filament::forms::{Repeater, Select, TextInput};
-use filament::schema::Component;
+use filament::schemas::Component;
 
 Repeater::new("members")
     .columns(2)
@@ -29,7 +29,7 @@ Pass a closure to `schema()` to choose fields from the current item's values. Ma
 ```rust
 use filament::Context;
 use filament::forms::{Repeater, Select, TextInput};
-use filament::schema::Component;
+use filament::schemas::Component;
 
 Repeater::new("contacts")
     .schema(|context: Context| async move {

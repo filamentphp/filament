@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::Context;
 use filament::expression::{state, value};
 use filament::forms::{Repeater, TextInput};
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 

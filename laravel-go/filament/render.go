@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"slices"
 	"time"
+
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // wireNode is one component of a schema as the frontend receives it, as
@@ -283,7 +285,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		}
 	}
 
-	props, err := jsonValues(own)
+	props, err := wire.Object(own)
 	if err != nil {
 		return wireNode{}, fmt.Errorf("filament: the props of the field %q aren't a JSON object: %w", resolved.path, err)
 	}
@@ -319,7 +321,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 
 	props["name"] = resolved.path
 	props["label"] = resolved.label
-	props["helperText"] = textOrNull(resolved.helperText)
+	props["helperText"] = wire.TextOrNull(resolved.helperText)
 	props["required"] = resolved.required
 	props["disabled"] = resolved.disabled
 	props["live"] = live

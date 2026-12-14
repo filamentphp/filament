@@ -16,15 +16,22 @@
 // auth.User[U](ctx), and on other fields. Panels have no access control of
 // their own: protect them with [Panel.Middleware].
 //
+// # Schemas
+//
+// A [Schema] combines components from the same module. Use the schemas
+// package for layout and content, such as schemas.NewSection, or embed
+// [ComponentBase] in your own component.
+//
 // # Forms
 //
-// Use [NewForm] to load, validate and submit values from fields such as
-// [NewTextInput]. Embed [FieldBase] to build a custom field.
+// Use forms.NewForm to load, validate and submit values from fields such as
+// forms.NewTextInput. Embed [FieldBase] to build a custom field or
+// [CollectionBase] for a field with a schema per item.
 //
 // # Infolists
 //
 // Build an infolist by placing read-only entries directly in a [Schema],
-// on a page or alongside form fields. Use [NewTextEntry] to display a
+// on a page or alongside form fields. Use infolists.NewTextEntry to display a
 // labelled value or embed [EntryBase] to build a custom entry. Entries can
 // read data bound with [Schema.Subject] or preview fields with
 // [Schema.FromState] without adding values to the form submission.

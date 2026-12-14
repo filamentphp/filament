@@ -49,7 +49,7 @@ macro_rules! field_builders {
             #[must_use]
             pub fn column_span(
                 mut self,
-                span: impl Into<$crate::schema::Responsive<$crate::schema::Span>>,
+                span: impl Into<$crate::schemas::Responsive<$crate::schemas::Span>>,
             ) -> Self {
                 $crate::forms::Field::base_mut(&mut self).column_span = span.into();
                 self
@@ -58,7 +58,7 @@ macro_rules! field_builders {
             /// Spans the whole row at every width.
             #[must_use]
             pub fn column_span_full(self) -> Self {
-                self.column_span([($crate::schema::Breakpoint::Default, $crate::schema::Span::Full)])
+                self.column_span([($crate::schemas::Breakpoint::Default, $crate::schemas::Span::Full)])
             }
 
             /// Sets the label shown above the field: text, a closure that works it out from the

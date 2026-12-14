@@ -112,15 +112,6 @@ func OrIfBlank(setting Prop[string], fallback string) Prop[string] {
 	return fixed(or(setting.value))
 }
 
-// The browser expects null for unset text props.
-func textOrNull(text string) any {
-	if text == "" {
-		return nil
-	}
-
-	return text
-}
-
 func fixed[T any](value T) Prop[T] { return Prop[T]{value: value} }
 
 // not returns the opposite setting, for Visible.

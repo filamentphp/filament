@@ -20,7 +20,7 @@ use crate::forms::{
 };
 use crate::infolists::EntryScope;
 use crate::props::Prop;
-use crate::schema::{Component, Inner};
+use crate::schemas::{Component, Inner};
 use crate::tree::{self, Children, Mode, Tree};
 use crate::{Context, Schema, Subject};
 

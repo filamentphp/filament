@@ -15,7 +15,7 @@ Here the contact field's label, input type and requirement follow the "Contact b
 ```rust
 use filament::expression::{case, state, switch, when};
 use filament::forms::{InputType, Select, TextInput};
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 
 Section::new("Contact")
     .schema([

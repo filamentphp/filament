@@ -55,7 +55,7 @@ Use `state_path()` on a section to read entries from a branch of an inherited JS
 ```rust
 use filament::Schema;
 use filament::infolists::TextEntry;
-use filament::schema::Section;
+use filament::schemas::Section;
 use serde_json::json;
 
 let contact = Section::new("Primary contact")
@@ -119,7 +119,7 @@ For example, pass `customer_details()` a `Subject::of::<Customer>()` whose resol
 
 ```rust
 use filament::infolists::TextEntry;
-use filament::schema::Section;
+use filament::schemas::Section;
 use filament::{Context, Subject};
 use laravel::OrAbort;
 use serde_json::json;
@@ -180,7 +180,7 @@ use filament::Schema;
 use filament::expression::{state, when};
 use filament::forms::{Form, TextInput};
 use filament::infolists::TextEntry;
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 
 let preview = Schema::new([
     TextEntry::new("city")
@@ -218,7 +218,7 @@ use filament::Context;
 use filament::expression::{state, when};
 use filament::forms::{Form, TextInput};
 use filament::infolists::TextEntry;
-use filament::schema::Component;
+use filament::schemas::Component;
 use serde_json::json;
 
 Form::new("edit")
@@ -280,7 +280,7 @@ Use `schema()` for content below the value and `slot()` for a named position:
 
 ```rust
 use filament::infolists::TextEntry;
-use filament::schema::Text;
+use filament::schemas::Text;
 
 TextEntry::new("contact")
     .key("customer")
@@ -299,7 +299,7 @@ Visibility, slot, body and sibling callbacks don't receive the displayed value t
 
 ```rust
 use filament::infolists::TextEntry;
-use filament::schema::{Component, Text};
+use filament::schemas::{Component, Text};
 use filament::{Context, Schema};
 use serde_json::json;
 
@@ -337,7 +337,7 @@ Pass a [custom component](../schemas/custom-components) to `Entry::custom()` to 
 
 ```rust
 use filament::infolists::Entry;
-use filament::schema::CustomComponent;
+use filament::schemas::CustomComponent;
 use serde_json::json;
 
 let score = CustomComponent::new("score", json!({ "maximum": 5 }));

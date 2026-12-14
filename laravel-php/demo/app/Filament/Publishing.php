@@ -9,7 +9,7 @@ use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
 use Filament\Page;
 use Filament\Schema;
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 use Illuminate\Http\Request;
 
 class Publishing extends Page

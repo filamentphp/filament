@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::forms::{MAX_HOOKED_CHANGES, Repeater, Select, TextInput};
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 use filament::{Context, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Map;

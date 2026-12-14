@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Schema\Components;
+namespace Filament\Schemas\Components;
 
 use Closure;
 use Filament\Alignment;
@@ -10,11 +10,11 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
-use Filament\Schema\Columns;
-use Filament\Schema\Concerns\HasSubject;
-use Filament\Schema\Gap;
-use Filament\Schema\Method;
-use Filament\Schema\Slot;
+use Filament\Schemas\Columns;
+use Filament\Schemas\Concerns\HasSubject;
+use Filament\Schemas\Gap;
+use Filament\Schemas\Method;
+use Filament\Schemas\Slot;
 use Filament\Subject;
 use LogicException;
 

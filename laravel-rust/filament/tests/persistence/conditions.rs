@@ -5,7 +5,7 @@ use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Prop;
-use filament::schema::{Component, CustomComponent, Section};
+use filament::schemas::{Component, CustomComponent, Section};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde_json::Value;

@@ -1,18 +1,15 @@
 package filament
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"reflect"
-	"unicode/utf8"
 
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/web"
 )
 
 // Context is what a callback runs with, such as a select's
-// [Select.Options] callback: the request, and the values of the form around
+// options callback: the request, and the values of the form around
 // the component. Callbacks take it as their only argument besides their own
 // input, so Filament can add to it without changing their signatures.
 //
@@ -31,7 +28,7 @@ type Context struct {
 	// empty outside a form. They come from the browser without validation, so
 	// authorize the user before querying with them. Each callback gets its
 	// own copy, and Filament sends the browser the values that a hook, such
-	// as one from [TextInput.AfterStateUpdated], changes in it.
+	// as one from [FieldBase.AfterStateUpdated], changes in it.
 	State *FormState
 
 	// Old is, in an after-state-updated hook, the field's value before the
@@ -48,6 +45,10 @@ type Context struct {
 	itemKey      string
 	itemIndex    int
 }
+
+// Clone gives a setting callback its own copy of the current form state,
+// preserving the request, subject and relative paths without sharing writes.
+func (c *Context) Clone() *Context { return newContext(c, c.State) }
 
 // ItemKey returns the stable key of the item whose schema is being resolved,
 // or an empty string outside an item schema callback.
@@ -354,90 +355,10 @@ func hasStateReferences(valueType reflect.Type) bool {
 	return false
 }
 
-// normalize returns value as JSON decodes it, with numbers as `json.Number`,
-// so a number a hook sets compares with the text the browser sends. Items
-// stay as they are, in order, and so does a value JSON already decoded, such
-// as the browser's, so only values a hook set make the round trip.
 func normalize(value any) (any, error) {
-	if _, isItems := value.(Items); isItems || normalized(value) {
+	if _, ok := value.(Items); ok {
 		return value, nil
 	}
 
-	wrapped, err := jsonValues(map[string]any{"value": value})
-	if err != nil {
-		return nil, err
-	}
-
-	return wrapped["value"], nil
-}
-
-// normalized reports whether value is already as JSON decodes it with
-// numbers as `json.Number`: nil, a bool, a json.Number, valid UTF-8 text, or
-// a list or an object of those, nested no deeper than JSON input may be.
-func normalized(value any) bool {
-	return normalizedWithin(value, maxNormalizedDepth)
-}
-
-// maxNormalizedDepth is deeper than the request body may nest, so a value a
-// hook set that nests further, such as one that holds itself, makes the JSON
-// round trip, which reports it.
-const maxNormalizedDepth = 100
-
-func normalizedWithin(value any, depth int) bool {
-	if depth == 0 {
-		return false
-	}
-
-	switch value := value.(type) {
-	case nil, bool, json.Number:
-		return true
-	case string:
-		return utf8.ValidString(value)
-	case []any:
-		for _, item := range value {
-			if !normalizedWithin(item, depth-1) {
-				return false
-			}
-		}
-
-		return true
-	case map[string]any:
-		for key, item := range value {
-			if !utf8.ValidString(key) || !normalizedWithin(item, depth-1) {
-				return false
-			}
-		}
-
-		return true
-	}
-
-	return false
-}
-
-var errNotAnObject = errors.New("the value isn't a JSON object")
-
-// jsonValues returns value as it encodes to a JSON object, with numbers as
-// `json.Number`, so large IDs keep their digits. null returns nil.
-func jsonValues(value any) (map[string]any, error) {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-
-	var decoded any
-	if err := decoder.Decode(&decoded); err != nil {
-		return nil, err
-	}
-
-	switch decoded := decoded.(type) {
-	case map[string]any:
-		return decoded, nil
-	case nil:
-		return nil, nil
-	default:
-		return nil, errNotAnObject
-	}
+	return wire.Normalize(value)
 }

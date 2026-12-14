@@ -43,7 +43,8 @@ def files(areas, arguments=None):
                 for path in (directory / source).rglob("*")
                 if path.suffix in {".php", ".rs", ".ts", ".tsx", ".js"}
             )
-        paths.update((directory / "filament").glob("*.go"))
+        if area == "laravel-go":
+            paths.update((directory / "filament").rglob("*.go"))
     return sorted(path for path in paths if not path.name.endswith("_test.go"))
 
 

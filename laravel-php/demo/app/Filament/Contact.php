@@ -6,7 +6,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Schema;
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 use Illuminate\Http\Request;
 
 class Contact extends Page

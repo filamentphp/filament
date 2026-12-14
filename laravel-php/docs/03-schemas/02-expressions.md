@@ -9,7 +9,7 @@ An `Expression` describes a rule over form state. Supported settings follow the 
 ```php
 use Filament\Expression;
 use Filament\Forms\Components\TextInput;
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 
 Section::make('Support')
     ->schema([
@@ -98,7 +98,7 @@ Use `Context::prop()` in `getProps()` to resolve a setting and register its expr
 ```php
 use Filament\Context;
 use Filament\Expression;
-use Filament\Schema\Components\Component;
+use Filament\Schemas\Components\Component;
 
 class ContactStatus extends Component
 {

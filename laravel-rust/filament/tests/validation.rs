@@ -13,7 +13,7 @@ use filament::forms::{
     BoxFuture, Field, FieldBase, Form, Repeater, ResolvedField, Select, TextInput,
 };
 use filament::props::Props;
-use filament::schema::Component;
+use filament::schemas::Component;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
 use serde_json::Value;

@@ -3,10 +3,8 @@ package filament
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -77,7 +75,7 @@ type Field interface {
 	// default.
 	Problems() []string
 	// ItemSchema returns the presentation schema setting inside each item,
-	// for a field whose value is a list of items, such as a [Repeater], or
+	// for a field whose value is a list of items, such as a repeater, or
 	// nil, as by default. A non-nil empty schema still holds a collection.
 	// Filament snapshots its configuration when resolving the tree, without
 	// cloning its components. The form then holds its value as [Items], fills
@@ -90,7 +88,7 @@ type Field interface {
 	ItemSchema() *Prop[*Schema]
 	// SimpleItem returns the name of the one field each item holds, for a
 	// field with an ItemSchema whose value is a flat list of that field's
-	// values, such as a simple [Repeater], or "" for a list of maps, as by
+	// values, such as a simple repeater, or "" for a list of maps, as by
 	// default. The form fills each item from one value, holding it under this
 	// name, and submits each item as its value.
 	SimpleItem() string
@@ -232,7 +230,7 @@ type fieldSettings struct {
 
 // FieldBase holds what every field has, whatever its type, and the setters
 // for it. Each field embeds it with itself as Self, so the setters return the
-// field and chain with its own: NewTextInput("title").Label("Title").Email().
+// field and chain with its own: forms.NewTextInput("title").Label("Title").Email().
 // It gives the field the defaults of [Field]'s methods.
 type FieldBase[Self any] struct {
 	fieldSettings
@@ -359,6 +357,9 @@ func (f *FieldBase[Self]) FillUsing(fillUsing func(ctx *Context, value any) (any
 
 	return f.self
 }
+
+// HasFillUsing reports whether the application transforms the default before browser conversion.
+func (f *FieldBase[Self]) HasFillUsing() bool { return f.fillUsing != nil }
 
 // SubmitUsing transforms the field's value before the submit
 // handler receives it, such as to hash a password. submitUsing receives
@@ -624,7 +625,7 @@ func (f *FieldBase[Self]) ItemIdentity() string {
 }
 
 // ItemLimit sets the most items a field with an ItemSchema, such as a
-// [Repeater], holds, [DefaultItemLimit] until it's set: an int, or a callback
+// repeater, holds, [DefaultItemLimit] until it's set: an int, or a callback
 // that works it out from ctx each time it's needed. The callback gets the
 // request but no form state, since the limit applies while the browser's
 // values are read. The user can't add or duplicate items past it, and a
@@ -869,17 +870,4 @@ func (f *formField) validate(ctx context.Context, value any, state *FormState, r
 	}
 
 	return f.ValidateState(newContext(ctx, state), value, resolved)
-}
-
-// textOf returns a filled number or bool as the
-// text the frontend sends for it, and any other value as it is.
-func textOf(value any) any {
-	switch value := value.(type) {
-	case json.Number:
-		return value.String()
-	case bool:
-		return strconv.FormatBool(value)
-	}
-
-	return value
 }

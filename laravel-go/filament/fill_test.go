@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
 func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
@@ -17,7 +18,7 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 
 	var submitted map[string]any
 
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) { return project{Owner: 9007199254740993}, nil }).
 		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 			state := values
@@ -26,7 +27,7 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 
 			return nil
 		}).
-		Schema([]filament.Component{filament.NewSelect("owner").Options([]filament.SelectOption{filament.NewSelectOption(owner, "Ada Lovelace")})}))
+		Schema([]filament.Component{forms.NewSelect("owner").Options([]forms.SelectOption{forms.NewSelectOption(owner, "Ada Lovelace")})}))
 
 	response := client.Get(editPage).
 		AssertOK().
@@ -40,12 +41,12 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 	}
 }
 
-func fillForm(fill func(*filament.Context) (any, error)) *filament.Form {
-	return filament.NewForm("form").FillUsing(fill).Schema([]filament.Component{
-		filament.NewTextInput("name").Default("Untitled"),
-		filament.NewTextInput("code"),
-		filament.NewSelect("status").Default("draft").Options([]filament.SelectOption{filament.NewSelectOption("draft", "Draft")}),
-		filament.NewSelect("tags").Multiple(true),
+func fillForm(fill func(*filament.Context) (any, error)) *forms.Form {
+	return forms.NewForm("form").FillUsing(fill).Schema([]filament.Component{
+		forms.NewTextInput("name").Default("Untitled"),
+		forms.NewTextInput("code"),
+		forms.NewSelect("status").Default("draft").Options([]forms.SelectOption{forms.NewSelectOption("draft", "Draft")}),
+		forms.NewSelect("tags").Multiple(true),
 	})
 }
 
@@ -72,27 +73,27 @@ func TestProtectedItemDefaultsReadTheSettledProtectedValuesBeforeHooks(t *testin
 				FillUsing(func(*filament.Context) (any, error) {
 					return map[string]any{"gate": "ready", "plan": "server"}, nil
 				}).Schema([]filament.Component{
-				filament.NewTextInput("gate").Hidden(true).SubmittedWhenHidden(true),
-				filament.NewTextInput("plan").SubmittedWhenDisabled(true).Disabled(func(ctx *filament.Context) (bool, error) {
+				forms.NewTextInput("gate").Hidden(true).SubmittedWhenHidden(true),
+				forms.NewTextInput("plan").SubmittedWhenDisabled(true).Disabled(func(ctx *filament.Context) (bool, error) {
 					return ctx.String("gate") == "ready", nil
 				}),
-				filament.NewTextInput("helper").Default(func(ctx *filament.Context) (string, error) {
+				forms.NewTextInput("helper").Default(func(ctx *filament.Context) (string, error) {
 					return ctx.String("plan"), nil
 				}),
-				filament.NewRepeater("items").Schema([]filament.Component{
-					filament.NewTextInput("code").Disabled(true).SubmittedWhenDisabled(true).
+				forms.NewRepeater("items").Schema([]filament.Component{
+					forms.NewTextInput("code").Disabled(true).SubmittedWhenDisabled(true).
 						Default(func(ctx *filament.Context) (string, error) {
 							return "from-" + ctx.String("../../helper"), nil
 						}).FillUsing(func(_ *filament.Context, value any) (any, error) {
 						return value.(string) + "-filled", nil
 					}),
 				}),
-				filament.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
+				forms.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
 					ctx.Set("seen", ctx.String("items.n1.code"))
 
 					return nil
 				}),
-				filament.NewTextInput("seen"),
+				forms.NewTextInput("seen"),
 			}))
 
 			response := client.PostJSON(methodsURL, map[string]any{

@@ -1,11 +1,11 @@
 <?php
 
-namespace Filament\Schema;
+namespace Filament\Schemas;
 
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\FormState;
-use Filament\Schema\Components\Component;
+use Filament\Schemas\Components\Component;
 use Filament\Subject\SubjectScope;
 
 /**

@@ -1,6 +1,6 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, Select};
-use filament::schema::{Component, Section, Text, TextSize, TextWeight};
+use filament::schemas::{Component, Section, Text, TextSize, TextWeight};
 use filament::{Color, Page};
 use serde_json::{Value, json};
 

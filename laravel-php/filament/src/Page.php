@@ -4,8 +4,8 @@ namespace Filament;
 
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
-use Filament\Schema\Components\Component;
-use Filament\Schema\Tree;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Tree;
 use Illuminate\Support\Str;
 
 class Page

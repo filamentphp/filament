@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Schema;
+namespace Filament\Schemas;
 
 enum Gap: string
 {

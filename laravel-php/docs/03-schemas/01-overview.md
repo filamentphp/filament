@@ -7,8 +7,8 @@ title: Overview
 A schema arranges components inside a page or another component. You can use sections, text, [unordered lists](#showing-an-unordered-list), [infolist entries](../05-infolists/01-overview.md), [forms and fields](../04-forms/01-overview.md), or your own components. For example, a section groups content under a heading:
 
 ```php
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 
 Section::make('Welcome')
     ->description('Everything you need to run the site.')
@@ -19,7 +19,7 @@ Section::make('Welcome')
 
 Sections accept `heading()` and nullable `description()` settings; an empty description is sent as `null`. Text accepts `content()`. Content is plain text and is escaped by React, not rendered as HTML.
 
-Schema components live in `Filament\Schema\Components`; form components and their field base class live in `Filament\Forms\Components`. Non-component helpers keep their own namespaces, such as `Filament\Forms\Get`, `Filament\Forms\FormState` and `Filament\Forms\SelectOption`.
+Schema components live in `Filament\Schemas\Components`; form components and their field base class live in `Filament\Forms\Components`. Non-component helpers keep their own namespaces, such as `Filament\Forms\Get`, `Filament\Forms\FormState` and `Filament\Forms\SelectOption`.
 
 <DynamicSetting language="php" methods="heading() description() content()" expressions="browser" />
 
@@ -28,8 +28,8 @@ Schema components live in `Filament\Schema\Components`; form components and thei
 Sections use an `h2` heading by default. Choose `HeadingLevel::H1` through `HeadingLevel::H6` to match the document hierarchy, independently of typography:
 
 ```php
-use Filament\Schema\Components\Section;
-use Filament\Schema\HeadingLevel;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\HeadingLevel;
 
 Section::make('Billing')
     ->headingLevel(HeadingLevel::H3);
@@ -43,7 +43,7 @@ Use `aside()` to place the heading and description beside the content card when 
 
 ```php
 use Filament\Forms\Components\TextInput;
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 
 Section::make('Billing')
     ->description('Choose where invoices are sent.')
@@ -66,7 +66,7 @@ Use `collapsible()` to let the user expand and collapse a section, and `collapse
 
 ```php
 use Filament\Forms\Components\TextInput;
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 
 Section::make('Billing')
     ->key('billing')
@@ -93,8 +93,8 @@ Collapsing is presentation only, not authorization or lazy loading. The server s
 Use `header()` to add components below the heading and description, and `footer()` to add them below the body:
 
 ```php
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 
 Section::make('Billing')
     ->key('billing')
@@ -122,7 +122,7 @@ Custom layout components use `slot('name', $schema)` and render named content th
 You may set a text's semantic color using `color()`:
 
 ```php
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Text;
 
 Text::make('Published')
     ->color('success');
@@ -134,7 +134,7 @@ You can also use the `Color` enum for semantic colors and Tailwind CSS 4.1 palet
 
 ```php
 use Filament\Color;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Text;
 
 Text::make('Featured')
     ->color(Color::Indigo);
@@ -146,7 +146,7 @@ For example, you may change the color when a field's value changes:
 
 ```php
 use Filament\Expression;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Text;
 
 Text::make('Publication status')
     ->color(Expression::when(
@@ -161,7 +161,7 @@ Text::make('Publication status')
 [Define your custom colors in your stylesheet](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces), then pass a name such as `'navy'` or a case from your own string-backed enum. You don't need to register colors in PHP. Check contrast in both modes, especially when specifying exact colors.
 
 ```php
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Text;
 
 enum PlanColor: string
 {
@@ -182,7 +182,7 @@ Names must start with a lowercase ASCII letter and contain only lowercase ASCII 
 You may set the font size and weight independently:
 
 ```php
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Text;
 
 Text::make('Publication summary')
     ->size('lg')
@@ -200,7 +200,7 @@ Unsupported color, size or weight values fail rendering with an error that inclu
 You may present text as a noninteractive badge:
 
 ```php
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Text;
 
 Text::make('Published')
     ->color('success')
@@ -218,8 +218,8 @@ The `badge()` setting defaults to `false`. Pass `false` to return to ordinary te
 Use `UnorderedList` to show one bullet for each visible component in its `schema()`. Use `Text` for plain, escaped strings. A section or a custom component with its own children still counts as one item:
 
 ```php
-use Filament\Schema\Components\Text;
-use Filament\Schema\Components\UnorderedList;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\UnorderedList;
 
 UnorderedList::make()
     ->size('md')
@@ -250,8 +250,8 @@ Call `columns()` and `gap()` directly on a section, unordered list, form, repeat
 
 ```php
 use Filament\Forms\Components\TextInput;
-use Filament\Schema\Components\Section;
-use Filament\Schema\Gap;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Gap;
 
 Section::make('Contact')
     ->columns(['md' => 2])
@@ -290,7 +290,7 @@ Columns, spans and gaps take fixed values. To vary the layout with form state, r
 Content, text styling, headings, descriptions, visibility and child schemas may use callbacks. Request only the arguments you need, in any order. Filament injects the current `Context`, native Laravel `Request` and component by type or by the names `$context`, `$request` and `$component`. Other class dependencies resolve through Laravel's container:
 
 ```php
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Text;
 use Illuminate\Http\Request;
 
 Text::make(static fn (Request $request): string => $request->user()->name);
@@ -305,8 +305,8 @@ Protect this example's panel with authentication middleware. Callbacks run when 
 Use `key()` to give a component an identity. Keys nest, but components without a key add nothing to their children's keys:
 
 ```php
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 
 Section::make('Settings')
     ->key('settings')
@@ -329,7 +329,7 @@ Use `hidden(true)` or `visible(false)` to hide a component, or pass a callback t
 By default, hidden fields don't submit. A [repeater](../04-forms/04-repeater.md) that opts in with `submittedWhenHidden()` is an exception: Filament resolves its item schemas even while hidden, including nested items. This lets server callbacks read the same protected values when filling, editing and submitting the form. A conditional opt-in also needs these values to evaluate the condition. Filament still withholds the hidden items from the browser.
 
 ```php
-use Filament\Schema\Components\Section;
+use Filament\Schemas\Components\Section;
 use Illuminate\Http\Request;
 
 Section::make('Administration')
@@ -353,8 +353,8 @@ A form nested inside an expression-disabled section does not follow that outer e
 The same `schema()` method accepts an array or a callback that builds a component's children from the current request. The last call replaces the previous configuration, including when you switch between arrays and callbacks:
 
 ```php
-use Filament\Schema\Components\Section;
-use Filament\Schema\Components\Text;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Illuminate\Http\Request;
 
 Section::make('Account')
@@ -377,7 +377,7 @@ Extend `Component`, return the frontend type from `getType()`, and return its pr
 
 ```php
 use Filament\Context;
-use Filament\Schema\Components\Component;
+use Filament\Schemas\Components\Component;
 
 class StatusCard extends Component
 {
@@ -410,7 +410,7 @@ Register named methods with `methods()`. Reading methods get an isolated state c
 ```php
 use Filament\Context;
 use Filament\Forms\Set;
-use Filament\Schema\Method;
+use Filament\Schemas\Method;
 
 app(StatusCard::class)
     ->key('status')

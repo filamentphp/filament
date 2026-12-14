@@ -21,7 +21,7 @@ use crate::forms::{
     item_keys, join, keyed_items,
 };
 use crate::infolists::EntryScope;
-use crate::schema::{
+use crate::schemas::{
     Component, CustomComponent, Inner, Method, Node, NodeProps, Responsive, SchemaLayout,
 };
 use crate::subject::{Scope, Subjects};

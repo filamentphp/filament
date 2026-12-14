@@ -1,9 +1,9 @@
 <?php
 
-namespace Filament\Schema\Components;
+namespace Filament\Schemas\Components;
 
 use Filament\Context;
-use Filament\Schema\Concerns\HasTextSize;
+use Filament\Schemas\Concerns\HasTextSize;
 
 class UnorderedList extends Component
 {

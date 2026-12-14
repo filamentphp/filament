@@ -31,7 +31,7 @@ use filament::forms::{
 };
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schema::{
+use filament::schemas::{
     Breakpoint, Component, CustomComponent, Gap, HeadingLevel, Section, Span, Text, TextSize,
     TextWeight, UnorderedList,
 };

@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Schema;
+namespace Filament\Schemas;
 
 use Filament\Context;
 use Filament\Forms\Components\Field;
@@ -9,7 +9,7 @@ use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Forms\Items;
 use Filament\Schema;
-use Filament\Schema\Components\Component;
+use Filament\Schemas\Components\Component;
 use Filament\Subject\SubjectScope;
 use Illuminate\Validation\ValidationException;
 use LogicException;

@@ -1,9 +1,9 @@
 <?php
 
-namespace Filament\Schema;
+namespace Filament\Schemas;
 
 use Filament\Context;
-use Filament\Schema\Components\Component;
+use Filament\Schemas\Components\Component;
 use LogicException;
 
 /** @internal */

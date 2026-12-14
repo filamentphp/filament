@@ -11,8 +11,8 @@ import (
 // with the values the ones before it set, and with its field's value in old
 // as ctx.Old. Hooks of fields that are disabled or hidden for the current
 // values, or that aren't in the form, are skipped. The hooks of the
-// components around them run once these did, with [Form.runBubbled].
-func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[string]any) error {
+// components around them run once these did, with [formSettings.runBubbled].
+func (f *formSettings) runHooks(ctx *Context, key string, updated []string, old map[string]any) error {
 	var resolved *tree
 
 	for _, path := range updated {
@@ -122,7 +122,7 @@ func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
 // moves it, such as by adding a component before it, or replaces it with
 // another at that level. Hooks that keep adding
 // components with hooks around a change fail the request.
-func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
+func (f *formSettings) runBubbled(ctx *Context, key string, changed []change) error {
 	// ran holds each run component, as the change, which component holding
 	// it, and how many hooked components outside it.
 	var ran [][3]int

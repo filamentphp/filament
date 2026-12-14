@@ -8,7 +8,7 @@ A section groups components under a heading:
 
 ```rust
 use filament::forms::TextInput;
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("General")
     .schema([TextInput::new("site_name")])
@@ -19,7 +19,7 @@ Section::new("General")
 You may set the text shown under the heading using the `description()` method. An empty description is left out:
 
 ```rust
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("Billing")
     .description("Invoices are sent to this address.")
@@ -34,7 +34,7 @@ You may change the heading using the `heading()` method.
 Sections use an `h2` heading by default. Use `heading_level()` with `HeadingLevel::H1` through `HeadingLevel::H6` to match the surrounding document hierarchy. This changes semantics, not typography:
 
 ```rust
-use filament::schema::{HeadingLevel, Section};
+use filament::schemas::{HeadingLevel, Section};
 
 Section::new("Billing")
     .heading_level(HeadingLevel::H3)
@@ -50,7 +50,7 @@ Pass an empty heading to keep the card without a heading:
 
 ```rust
 use filament::forms::TextInput;
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("")
     .schema([TextInput::new("reference")])
@@ -64,7 +64,7 @@ Use `aside(true)` to place the heading and description beside the content card w
 
 ```rust
 use filament::forms::TextInput;
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("Billing")
     .description("Choose where invoices are sent.")
@@ -83,7 +83,7 @@ Use `collapsible(true)` to let the user expand and collapse a section, and `coll
 
 ```rust
 use filament::forms::TextInput;
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("Billing")
     .key("billing")
@@ -112,7 +112,7 @@ Collapsing is presentation only, not authorization or lazy loading. The server s
 Use `header()` to add components below the heading and description, and `footer()` to add components below the body:
 
 ```rust
-use filament::schema::{Section, Text};
+use filament::schemas::{Section, Text};
 
 Section::new("Billing")
     .key("billing")
@@ -136,7 +136,7 @@ Custom layout components use `slot("name", schema)` through `CustomComponent` or
 Sections have no key by default, so they add nothing to the keys of the components inside them. You may give one a key using the `key()` method, which it needs to be [rendered again on its own](../forms/live-updates#rendering-only-some-components-again):
 
 ```rust
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("Billing")
     .key("billing")
@@ -148,7 +148,7 @@ Use `state_path()` to nest fields and [entry lookups](../infolists/overview#shar
 
 ```rust
 use filament::forms::TextInput;
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("Address")
     .state_path("address")

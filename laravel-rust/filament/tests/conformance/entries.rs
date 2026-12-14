@@ -3,7 +3,7 @@ use std::sync::Arc;
 use filament::expression::{state, when};
 use filament::forms::TextInput;
 use filament::infolists::{Entry, TextEntry};
-use filament::schema::{Breakpoint, Component, CustomComponent, Gap, Section, Text};
+use filament::schemas::{Breakpoint, Component, CustomComponent, Gap, Section, Text};
 use filament::{Alignment, Context, Page, Schema};
 use serde_json::{Value, json};
 

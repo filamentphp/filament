@@ -1,10 +1,10 @@
 <?php
 
-namespace Filament\Schema;
+namespace Filament\Schemas;
 
 use Closure;
 use Filament\Context;
-use Filament\Schema\Components\Component;
+use Filament\Schemas\Components\Component;
 
 class Method
 {
